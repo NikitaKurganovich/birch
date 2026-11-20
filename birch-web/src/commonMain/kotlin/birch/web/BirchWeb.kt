@@ -1,0 +1,187 @@
+package birch.web
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import birch.core.BirchComposition
+import birch.core.BirchRoot
+import birch.core.devtools.FrameMonitor
+import birch.core.style.DeviceTheme
+import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalDeviceTheme
+import birch.core.ui.Color
+import birch.core.ui.Dp
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.resume
+import org.w3c.dom.HTMLElement
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** Frame clock driven by requestAnimationFrame (js(IR) and wasmJs). */
+internal object RafFrameClock : MonotonicFrameClock {
+
+    // DevTools (ROADMAP D1): one rAF per display frame, all waiters resumed from it,
+    // and the inter-frame delta recorded for FrameMonitor.
+    private val waiters = mutableListOf<(Long) -> Unit>()
+    private var scheduled = false
+    private var lastFrameTimeMs = -1.0
+
+    private fun schedule() {
+        if (scheduled) return
+        scheduled = true
+        window.requestAnimationFrame { timeMs ->
+            scheduled = false
+            val nanos = (timeMs * 1_000_000).toLong()
+            if (lastFrameTimeMs >= 0) FrameMonitor.recordFrame(((timeMs - lastFrameTimeMs) * 1_000_000).toLong())
+            lastFrameTimeMs = timeMs
+            val current = waiters.toList()
+            waiters.clear()
+            for (w in current) w(nanos)
+        }
+    }
+
+    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            waiters.add { nanos ->
+                try {
+                    cont.resume(onFrame(nanos), onCancellation = null)
+                } catch (t: Throwable) {
+                    cont.cancel(t)
+                }
+            }
+            schedule()
+        }
+}
+
+/**
+ * Neutral-modern default chrome (ROADMAP C3). Colors come from `--birch-*` variables
+ * with hardcoded fallbacks, so a theme-less app still looks intentional — and dark
+ * mode arrives via `prefers-color-scheme` until the app provides a theme whose tokens
+ * override the variables. Classes and variables are a documented override contract:
+ * user CSS (loaded after this) and inline Birch styles both win over these rules.
+ */
+private fun injectBaseStyles() {
+    val style = document.createElement("style") as HTMLElement
+    style.textContent = """
+        :root {
+            --birch-surface: #ffffff;
+            --birch-on-surface: #1b1b1f;
+            --birch-accent: #3d5afe;
+            --birch-on-accent: #ffffff;
+            --birch-radius: 10px;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --birch-surface: #1b1d22;
+                --birch-on-surface: #e5e9f0;
+                --birch-accent: #7c93ff;
+                --birch-on-accent: #10131a;
+            }
+        }
+        body { margin: 0; background: var(--birch-surface); }
+        .birch-root {
+            display: flex; flex-direction: column; width: 100%; height: 100vh;
+            background: var(--birch-surface); color: var(--birch-on-surface);
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .birch-column { display: flex; flex-direction: column; }
+        .birch-row { display: flex; flex-direction: row; }
+        .birch-scroll { overflow-y: auto; }
+        /* Overlay children are placed by the Box sync (absolute + anchored inset). */
+        .birch-text { display: block; }
+        .birch-button {
+            border: none; cursor: pointer; display: inline-flex; align-items: center;
+            justify-content: center; font: inherit;
+            background: var(--birch-accent); color: var(--birch-on-accent);
+            border-radius: var(--birch-radius);
+            padding: 8px 16px; font-weight: 500;
+            transition: filter 120ms ease, opacity 120ms ease;
+        }
+        .birch-button:hover:not(:disabled) { filter: brightness(1.08); }
+        .birch-button:active:not(:disabled) { filter: brightness(0.92); }
+        .birch-button:focus-visible { outline: 2px solid var(--birch-accent); outline-offset: 2px; }
+        .birch-button:disabled { opacity: 0.5; cursor: default; }
+        .birch-spacer { flex: 0 0 auto; }
+    """.trimIndent()
+    document.head?.appendChild(style)
+}
+
+private fun cssTokenName(name: String): String =
+    name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+private var appliedThemeVars: Set<String> = emptySet()
+
+/**
+ * Publishes the active theme's tokens as `--birch-<name>` variables on `:root`
+ * (the styling-override contract: plain CSS can consume them). Runs outside the
+ * tree snapshot pass — a plain [SideEffect] keyed on [LocalBirchTheme].
+ */
+@Composable
+internal fun ThemeCssSync() {
+    val theme = LocalBirchTheme.current
+    SideEffect {
+        val root = document.documentElement as? HTMLElement ?: return@SideEffect
+        val vars = buildMap {
+            for ((name, value) in theme.tokenValues) {
+                when (value) {
+                    is Color -> put(cssTokenName(name), cssColor(value))
+                    is Dp -> put(cssTokenName(name), "${value.value}px")
+                    else -> {}
+                }
+            }
+        }
+        // Drop variables a previous theme set that the current one no longer declares.
+        for (stale in appliedThemeVars - vars.keys) {
+            root.style.removeProperty("--birch-$stale")
+        }
+        for ((name, value) in vars) root.style.setProperty("--birch-$name", value)
+        appliedThemeVars = vars.keys
+    }
+}
+
+/** Observes the OS color scheme; live-updates [LocalDeviceTheme] (ROADMAP C2). */
+private fun observeDeviceTheme(): androidx.compose.runtime.MutableState<DeviceTheme> {
+    val mq = window.matchMedia("(prefers-color-scheme: dark)")
+    val state = mutableStateOf(if (mq.matches) DeviceTheme.Dark else DeviceTheme.Light)
+    mq.addEventListener(
+        "change",
+        { state.value = if (mq.matches) DeviceTheme.Dark else DeviceTheme.Light },
+    )
+    return state
+}
+
+/**
+ * Starts a Birch composition into the DOM. The tree mounts inside the element with
+ * id [containerId] (falling back to `document.body`), rendering via native DOM elements.
+ * Recomposition is pumped by [Dispatchers.Default]; frames come from requestAnimationFrame.
+ *
+ * [defaultStyles] injects the neutral default stylesheet + theme-variable sync;
+ * pass `false` for a fully custom CSS setup (the class names remain the contract).
+ * Hosts report the OS color scheme through [LocalDeviceTheme]; applying a preset
+ * theme is the app's decision (see `rememberPresetTheme`).
+ */
+public fun startBirchWeb(
+    containerId: String = "birch-root",
+    defaultStyles: Boolean = true,
+    content: @Composable () -> Unit,
+): BirchRoot {
+    if (defaultStyles) injectBaseStyles()
+    val host = document.createElement("div") as HTMLElement
+    val mount = document.getElementById(containerId) as? HTMLElement ?: document.body
+        ?: error("startBirchWeb: no element with id '$containerId' and no document.body")
+    mount.appendChild(host)
+    val deviceTheme = observeDeviceTheme()
+
+    val factory = DomWidgetFactory().apply { this.host = host }
+    return BirchComposition(factory, Dispatchers.Default, RafFrameClock) {
+        CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
+            if (defaultStyles) ThemeCssSync()
+            content()
+        }
+    }
+}

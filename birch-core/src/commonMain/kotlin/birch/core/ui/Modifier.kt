@@ -1,0 +1,92 @@
+package birch.core.ui
+
+/**
+ * Structural tree description: size, insets, flex behavior, semantics.
+ *
+ * Birch keeps [Modifier] strictly separate from `birch.core.style.StyleSpec`:
+ * modifiers describe *layout structure*, styles describe *paint*. Every renderer
+ * consumes them through separate paths (Compose modifiers / CSS layout props /
+ * the raylib layout engine / UIKit sizing).
+ *
+ * Modeled after Compose's own design: an interface whose companion is the empty
+ * modifier, so call sites read `Modifier.padding(8.dp)`.
+ */
+public interface Modifier {
+
+    /** Returns a modifier with [other]'s elements appended after this one's. */
+    public fun then(other: Modifier): Modifier {
+        if (other === None) return this
+        val extra = when (other) {
+            is ModifierList -> other.elements
+            is Element -> listOf(other)
+            else -> error("Unsupported Modifier implementation: $other")
+        }
+        return ModifierList(elements() + extra)
+    }
+
+    /** A single structural instruction. Implementations are data classes/objects. */
+    public interface Element : Modifier
+
+    /** The empty modifier, doubling as the extension namespace. */
+    public companion object None : Modifier {
+        override fun then(other: Modifier): Modifier = other
+    }
+}
+
+internal class ModifierList(internal val elements: List<Modifier.Element>) : Modifier
+
+/** Ordered structural instructions of this modifier. */
+public fun Modifier.elements(): List<Modifier.Element> =
+    when (this) {
+        is ModifierList -> elements
+        is Modifier.Element -> listOf(this)
+        else -> emptyList()
+    }
+
+public val Modifier.isEmpty: Boolean
+    get() = elements().isEmpty()
+
+public data class PaddingElement(val padding: Padding) : Modifier.Element
+public data class SizeElement(val width: Dp, val height: Dp) : Modifier.Element
+
+/** Per-child overlay anchor ([birch.core.widgets.BoxScope.align]); overrides the Box's default anchor. */
+public data class AlignElement(val alignment: Alignment2D) : Modifier.Element
+
+public data class GrowElement(val weight: Float) : Modifier.Element
+
+/**
+ * Visual-only scale around the node's layout center (web `transform: scale`,
+ * Compose `graphicsLayer`, raylib matrix). Layout bounds are unchanged, so
+ * surrounding siblings are not pushed away — the scaled node can overlap them.
+ */
+public data class ScaleElement(val scaleX: Float, val scaleY: Float) : Modifier.Element
+
+public fun Modifier.padding(all: Dp): Modifier =
+    then(PaddingElement(Padding(all, all, all, all)))
+
+public fun Modifier.padding(horizontal: Dp = Dp.Zero, vertical: Dp = Dp.Zero): Modifier =
+    then(PaddingElement(Padding(horizontal, vertical, horizontal, vertical)))
+
+public fun Modifier.padding(left: Dp, top: Dp, right: Dp, bottom: Dp): Modifier =
+    then(PaddingElement(Padding(left, top, right, bottom)))
+
+public fun Modifier.size(width: Dp, height: Dp): Modifier =
+    then(SizeElement(width, height))
+
+public fun Modifier.width(width: Dp): Modifier = then(SizeElement(width, Dp.Unspecified))
+
+public fun Modifier.height(height: Dp): Modifier = then(SizeElement(Dp.Unspecified, height))
+
+/** Grow along the parent's main axis (flex-grow semantics where the renderer supports it). */
+public fun Modifier.grow(weight: Float = 1f): Modifier =
+    if (weight > 0f) then(GrowElement(weight)) else this
+
+/**
+ * Visually scales the node around its layout center without changing layout
+ * bounds. `scale(2f)` doubles the painted size in place; `scale(x, y)` scales
+ * the axes independently. Values <= 0 are ignored (treated as 1).
+ */
+public fun Modifier.scale(scaleX: Float, scaleY: Float = scaleX): Modifier =
+    if (scaleX > 0f && scaleY > 0f && (scaleX != 1f || scaleY != 1f))
+        then(ScaleElement(scaleX, scaleY))
+    else this

@@ -1,0 +1,100 @@
+package birch.core.devtools
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import birch.core.BirchApplier
+import birch.core.BirchRootNode
+import birch.core.LocalWidgetFactory
+import birch.core.ManualFrameClock
+import birch.core.TestWidgetFactory
+import birch.core.startGlobalSnapshotNotifications
+import birch.core.widgets.Button
+import birch.core.widgets.Column
+import birch.core.widgets.Text
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+
+/**
+ * DevTools counters (ROADMAP D1): per-node counters count property writes and
+ * structural edits; the apply observer counts passes. Golden-value checks.
+ */
+class DevToolsTest {
+
+    private val clock = ManualFrameClock()
+    private val factory = TestWidgetFactory()
+    private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+    private val recomposer = Recomposer(scope.coroutineContext)
+    private val root: BirchRootNode = factory.root()
+    private val composition = Composition(BirchApplier(root), recomposer)
+    private val devObserver = BirchDevTools.installObserver()
+
+    init {
+        startGlobalSnapshotNotifications(scope)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        devObserver.dispose()
+        composition.dispose()
+        recomposer.cancel()
+        scope.cancel()
+    }
+
+    private fun compose(content: @Composable () -> Unit) = composition.setContent {
+        CompositionLocalProvider(LocalWidgetFactory provides factory) { content() }
+    }
+
+    @Test
+    fun perNodeCountersTrackWritesAndStructure() = runTest {
+        var label by mutableStateOf("hello")
+        var clicks by mutableStateOf(0)
+        compose {
+            Column {
+                Text(label)
+                Button(onClick = { clicks++ }) { Text("go") }
+            }
+        }
+
+        val stats = root.devStats()
+        // root, column, text, button, button's label
+        assertEquals(5, stats.nodeCount, "nodeCount: $stats")
+        // Only non-default values are written (NodeProp's equality guard) — the
+        // defaults never hit the counter, so the count is small but non-zero.
+        assertTrue(stats.propertyUpdates >= 3, "propertyUpdates=${stats.propertyUpdates}")
+        assertTrue(stats.insertions >= 4, "insertions=${stats.insertions} (stats=$stats)")
+
+        val before = root.devStats().propertyUpdates
+        label = "changed"
+        // Recomposition applies on the next frame; the manual clock delivers it.
+        clock.sendFrame()
+        // The text property write is the counter's core contract.
+        assertTrue(root.devStats().propertyUpdates >= before + 1, "delta < 1")
+        assertTrue(BirchDevTools.applyPasses >= 2, "applyPasses=${BirchDevTools.applyPasses}")
+    }
+
+    @Test
+    fun frameMonitorPercentilesAndFps() {
+        repeat(10) { FrameMonitor.recordFrame(16_000_000L) }
+        FrameMonitor.recordFrame(100_000_000L) // one long frame
+        assertEquals(11, FrameMonitor.frameCount())
+        // p50 of [16 ms × 10, 100 ms] is 16 ms (11 samples: index floor(10·0.5)=5).
+        assertEquals(16.0, FrameMonitor.frameMsPercentile(0.5), 0.01)
+        // With 11 samples p95 is still 16 ms (index 9); the max (p=1) is the outlier.
+        assertEquals(16.0, FrameMonitor.frameMsPercentile(0.95), 0.01)
+        assertEquals(100.0, FrameMonitor.frameMsPercentile(1.0), 0.01)
+        assertTrue(FrameMonitor.fps() > 0.0)
+    }
+}

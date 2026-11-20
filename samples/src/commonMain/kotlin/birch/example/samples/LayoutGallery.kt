@@ -1,0 +1,143 @@
+package birch.example.samples
+
+import androidx.compose.runtime.Composable
+import birch.core.style.SolidColor
+import birch.core.style.StyleSpec
+import birch.core.style.style
+import birch.core.ui.Arrangement
+import birch.core.ui.Alignment2D
+import birch.core.ui.Alignment
+import birch.core.ui.Color
+import birch.core.ui.Modifier
+import birch.core.ui.dp
+import birch.core.ui.grow
+import birch.core.ui.height
+import birch.core.ui.padding
+import birch.core.ui.size
+import birch.core.ui.width
+import birch.core.widgets.Box
+import birch.core.widgets.Column
+import birch.core.widgets.Row
+import birch.core.widgets.ScrollableColumn
+import birch.core.widgets.Text
+
+/**
+ * Layout acceptance artifact: exercises every arrangement mode, cross-axis
+ * alignment, and Box anchor. Mount it via the samples module (web `#layout`
+ * routing / DemoSelection "Layout") and compare rendering across
+ * web / Android / raylib.
+ *
+ * Every demo container carries a faint tint plus a 1px border so the space each
+ * layout mode allocates is actually visible (paint-only — it can't distort the
+ * layout under test).
+ */
+@Composable
+public fun LayoutGallery() {
+    ScrollableColumn(
+        modifier = Modifier.padding(all = 16.dp).grow(1f),
+        arrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Layout gallery", textStyle = titleStyle())
+
+        arrangementSection("SpacedBy(8)", Arrangement.spacedBy(8.dp))
+        arrangementSection("Start", Arrangement.Start)
+        arrangementSection("End", Arrangement.End)
+        arrangementSection("Center", Arrangement.Center)
+        arrangementSection("SpaceBetween", Arrangement.SpaceBetween)
+        arrangementSection("SpaceAround", Arrangement.SpaceAround)
+        arrangementSection("SpaceEvenly", Arrangement.SpaceEvenly)
+
+        Text("Cross-axis alignment (Row)", textStyle = titleStyle())
+        Row(arrangement = Arrangement.SpaceBetween) {
+            alignmentRow(Alignment.Start)
+            alignmentRow(Alignment.Center)
+            alignmentRow(Alignment.End)
+        }
+
+        Text("SpacedBy with alignment override", textStyle = titleStyle())
+        Row(
+            modifier = Modifier.grow(1f),
+            arrangement = Arrangement.spacedBy(8.dp, Alignment.Center),
+            style = demoExtentStyle(),
+        ) {
+            Text("tall\nbox", textStyle = captionStyle())
+            Text("centered")
+        }
+        Row(
+            modifier = Modifier.grow(1f),
+            arrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            style = demoExtentStyle(),
+        ) {
+            Text("tall\nbox", textStyle = captionStyle())
+            Text("end-aligned")
+        }
+
+        Text("Box anchors", textStyle = titleStyle())
+        Row(arrangement = Arrangement.spacedBy(8.dp)) {
+            anchorBox(Alignment2D.TopStart)
+            anchorBox(Alignment2D.TopCenter)
+            anchorBox(Alignment2D.TopEnd)
+            anchorBox(Alignment2D.CenterStart)
+            anchorBox(Alignment2D.Center)
+            anchorBox(Alignment2D.CenterEnd)
+            anchorBox(Alignment2D.BottomStart)
+            anchorBox(Alignment2D.BottomCenter)
+            anchorBox(Alignment2D.BottomEnd)
+        }
+
+        Text("Box grow child fills", textStyle = titleStyle())
+        Box(modifier = Modifier.grow(1f), style = demoExtentStyle()) {
+            Column(
+                modifier = Modifier.grow(1f),
+                arrangement = Arrangement.Center,
+                alignment = Alignment.Center,
+            ) {
+                Text("fills the Box")
+            }
+        }
+    }
+}
+
+/** Faint fill + 1px accent border marking the extent of a demo container. */
+private fun demoExtentStyle(): StyleSpec = style {
+    background = SolidColor(Color(alpha = 0.08f, red = 0.2f, green = 0.5f, blue = 0.9f))
+    borderWidth = 1.dp
+    borderColor = Color(0xFF3D5AFEu)
+}
+
+@Composable
+private fun arrangementSection(name: String, arrangement: Arrangement) {
+    Column(arrangement = Arrangement.spacedBy(2.dp)) {
+        Text(name, textStyle = captionStyle())
+        Row(
+            modifier = Modifier.grow(1f),
+            arrangement = arrangement,
+            style = demoExtentStyle(),
+        ) {
+            Text("A")
+            Text("BB")
+            Text("CCC")
+        }
+    }
+}
+
+@Composable
+private fun alignmentRow(alignment: Alignment) {
+    Row(
+        modifier = Modifier.grow(1f),
+        alignment = alignment,
+        style = demoExtentStyle(),
+    ) {
+        Text("Xy")
+    }
+}
+
+@Composable
+private fun anchorBox(anchor: Alignment2D) {
+    Box(alignment = anchor, modifier = Modifier.size(48.dp, 48.dp).grow(1f), style = demoExtentStyle()) {
+        Text("O", textStyle = captionStyle())
+    }
+}
+
+private fun titleStyle() = birch.core.ui.TextStyle(fontSize = 20.dp)
+private fun captionStyle() = birch.core.ui.TextStyle(fontSize = 12.dp)
