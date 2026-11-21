@@ -10,6 +10,8 @@ import birch.core.BirchRoot
 import birch.core.FramePulseClock
 import birch.core.devtools.FrameMonitor
 import birch.core.style.DeviceTheme
+import birch.ios.swiftui.SwiftUIBridge
+import birch.ios.swiftui.SwiftUIKitWidgetFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.useContents
@@ -61,6 +63,40 @@ public object BirchKit {
             root.dispose()
             // Stop the display link: without this it keeps firing into a dead
             // composition (and pins the clock alive) for the rest of the process.
+            clock.invalidate()
+        }
+    }
+
+    /**
+     * Composes [content] into the **SwiftUI** renderer (`birch-swiftui/`): the
+     * Kotlin node tree mirrors into observable models on the Swift side through
+     * [bridge], and SwiftUI renders the real native views. Returns the
+     * embeddable host view.
+     *
+     * The Swift side implements the exported `SwiftUIBridgeProtocol` (see
+     * `birch-swiftui/Sources/BirchSwiftUI.swift`, class `BirchSwiftUIBridge`)
+     * and passes itself in. Composables are not callable from Swift — expose a
+     * Kotlin entry point that captures the content:
+     *
+     * ```kotlin
+     * fun startApp(bridge: SwiftUIBridge): BirchKitHost = BirchKit.startSwiftUI(bridge) { App() }
+     * ```
+     */
+    public fun startSwiftUI(bridge: SwiftUIBridge, content: @Composable () -> Unit): BirchKitHost {
+        val factory = SwiftUIKitWidgetFactory(bridge)
+        val clock = DisplayLinkFrameClock()
+        clock.install()
+        val deviceTheme = mutableStateOf(DeviceTheme.Light)
+        val traitObserver = TraitObservingView(deviceTheme)
+        // A zero-frame hidden subview of the hosting view still receives the
+        // trait updates UIKit pushes down the whole hierarchy.
+        bridge.rootContainerView().addSubview(traitObserver)
+
+        val root = BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+            content()
+        }
+        return BirchKitHost(bridge.rootContainerView()) {
+            root.dispose()
             clock.invalidate()
         }
     }
