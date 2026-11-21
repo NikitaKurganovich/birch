@@ -42,15 +42,17 @@ class ApplierTest {
         applier.insertTopDown(0, a)
         applier.insertTopDown(1, b)
         applier.insertTopDown(2, c)
-        assertEquals(listOf<BirchNode>(a, b, c), root.children)
+        // SnapshotStateList does not structurally equal a plain List on all
+        // targets — compare contents via toList().
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
 
         // Move b (index 1) after c: [a, c, b]
         applier.move(1, 2, 1)
-        assertEquals(listOf<BirchNode>(a, c, b), root.children)
+        assertEquals(listOf<BirchNode>(a, c, b), root.children.toList())
 
         // Remove two from the front: [b]
         applier.remove(0, 2)
-        assertEquals(listOf<BirchNode>(b), root.children)
+        assertEquals(listOf<BirchNode>(b), root.children.toList())
     }
 
     @Test

@@ -14,7 +14,7 @@ fun main(args: Array<String>) {
     // Ray log noise down; the window itself owns the frame loop (LOG_WARNING == 2 in raylib).
     SetTraceLogLevel(2)
     BirchRaylib.runWindow(
-        title = "Birch Animation",
+        title = "Birch Demo",
         width = 420,
         height = 520,
         fps = Int.MAX_VALUE,

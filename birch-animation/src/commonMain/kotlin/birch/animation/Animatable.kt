@@ -91,7 +91,12 @@ public class Animatable<T>(initialValue: T, private val converter: TwoWayConvert
                             vel.values[i] += acc * dt
                             pos.values[i] += vel[i] * dt
                             val th = threshold?.get(i) ?: Spring.DefaultVisibilityThreshold
-                            if (kotlin.math.abs(to[i] - pos[i]) > th) settled = false
+                            // Displacement AND velocity must be inside the threshold:
+                            // an underdamped spring can sit near zero displacement at a
+                            // sample with large velocity, and would jitter forever.
+                            if (kotlin.math.abs(to[i] - pos[i]) > th || kotlin.math.abs(vel[i]) > th) {
+                                settled = false
+                            }
                         }
                         state.value = converter.convertFromVector(pos)
                         if (settled) {

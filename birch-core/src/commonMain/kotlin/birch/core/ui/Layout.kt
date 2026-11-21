@@ -49,3 +49,19 @@ public enum class Alignment2D {
     CenterStart, Center, CenterEnd,
     BottomStart, BottomCenter, BottomEnd,
 }
+
+/** 0 = pack at start, 1 = center, 2 = pack at end (horizontal side of this anchor). */
+public val Alignment2D.horizontalRank: Int
+    get() = when (this) {
+        Alignment2D.TopStart, Alignment2D.CenterStart, Alignment2D.BottomStart -> 0
+        Alignment2D.TopCenter, Alignment2D.Center, Alignment2D.BottomCenter -> 1
+        Alignment2D.TopEnd, Alignment2D.CenterEnd, Alignment2D.BottomEnd -> 2
+    }
+
+/** 0 = pack at start, 1 = center, 2 = pack at end (vertical side of this anchor). */
+public val Alignment2D.verticalRank: Int
+    get() = when (this) {
+        Alignment2D.TopStart, Alignment2D.TopCenter, Alignment2D.TopEnd -> 0
+        Alignment2D.CenterStart, Alignment2D.Center, Alignment2D.CenterEnd -> 1
+        Alignment2D.BottomStart, Alignment2D.BottomCenter, Alignment2D.BottomEnd -> 2
+    }

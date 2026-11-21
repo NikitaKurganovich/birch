@@ -55,6 +55,28 @@ public data class AlignElement(val alignment: Alignment2D) : Modifier.Element
 public data class GrowElement(val weight: Float) : Modifier.Element
 
 /**
+ * Reserves room for the system's safe-area insets (status bar / camera cutout,
+ * navigation bar, display cutout) on the sides the caller opts into. The renderer
+ * maps it to its native mechanism (Compose `safeDrawingPadding`-family, CSS
+ * `env(safe-area-inset-*)`, UIKit safe-area margins); on renderers without system
+ * chrome (raylib) it is a no-op. Apps place their root inside it:
+ * `Column(modifier = Modifier.safeArea(), ...)`.
+ */
+public data class SafeAreaElement(
+    val top: Boolean = true,
+    val bottom: Boolean = true,
+    val start: Boolean = true,
+    val end: Boolean = true,
+) : Modifier.Element
+
+/** Pads all safe-area sides. */
+public fun Modifier.safeArea(): Modifier = then(SafeAreaElement())
+
+/** Pads only the opted-in safe-area sides. */
+public fun Modifier.safeArea(top: Boolean, bottom: Boolean, start: Boolean, end: Boolean): Modifier =
+    then(SafeAreaElement(top, bottom, start, end))
+
+/**
  * Visual-only scale around the node's layout center (web `transform: scale`,
  * Compose `graphicsLayer`, raylib matrix). Layout bounds are unchanged, so
  * surrounding siblings are not pushed away — the scaled node can overlap them.

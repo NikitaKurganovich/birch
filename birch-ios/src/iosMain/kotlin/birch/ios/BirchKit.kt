@@ -3,18 +3,16 @@
 package birch.ios
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import birch.core.BirchComposition
 import birch.core.BirchRoot
+import birch.core.FramePulseClock
 import birch.core.devtools.FrameMonitor
 import birch.core.style.DeviceTheme
-import birch.core.style.LocalDeviceTheme
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.cinterop.ObjCAction
+import kotlinx.cinterop.useContents
 import platform.darwin.NSObject
 import platform.Foundation.NSRunLoop
 import platform.Foundation.NSRunLoopCommonModes
@@ -56,19 +54,22 @@ public object BirchKit {
         val traitObserver = TraitObservingView(deviceTheme)
         factory.rootNode.view.addSubview(traitObserver)
 
-        val root = BirchComposition(factory, Dispatchers.Main, clock) {
-            CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-                content()
-            }
+        val root = BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+            content()
         }
-        return BirchKitHost(factory.rootNode.view, root)
+        return BirchKitHost(factory.rootNode.view) {
+            root.dispose()
+            // Stop the display link: without this it keeps firing into a dead
+            // composition (and pins the clock alive) for the rest of the process.
+            clock.invalidate()
+        }
     }
 }
 
 /** Bridge value handed back from [BirchKit.start]; [view] is the embeddable root view. */
-public class BirchKitHost(public val view: UIView, private val root: BirchRoot) {
+public class BirchKitHost(public val view: UIView, private val disposeBlock: () -> Unit) {
     public fun dispose() {
-        root.dispose()
+        disposeBlock()
     }
 }
 
@@ -94,37 +95,39 @@ private class TraitObservingView(
  * Compose's Recomposer suspends in [withFrameNanos] between frames; [tick] resumes
  * the pending waiters.
  */
-internal class DisplayLinkFrameClock : MonotonicFrameClock {
+internal class DisplayLinkFrameClock : FramePulseClock() {
 
-    private val waiters = mutableListOf<CompletableDeferred<ULong>>()
+    // Frame times handed to waiters must be a monotonic timestamp, not a per-frame
+    // delta: Animatable's TweenSpec treats withFrameNanos values as absolute time
+    // (startNanos = now + delay). Anchored at clock creation.
+    private val started = TimeSource.Monotonic.markNow()
+    private var lastFrameNanos = -1L
+
+    private var displayLink: CADisplayLink? = null
 
     /** Needs an NSObject receiver for CADisplayLink's target/selector pair. */
     internal inner class Ticker : NSObject() {
         @ObjCAction
         fun tick() {
-            val now = TimeSource.Monotonic.markNow()
-            val nanos = now - lastTick
-            lastTick = now
+            val nowNanos = started.elapsedNow().inWholeNanoseconds
             // DevTools frame stat (ROADMAP D1); deltas start sane after the first tick.
-            if (frameCount++ > 0) FrameMonitor.recordFrame(nanos.inWholeNanoseconds)
-            val toResume = waiters.toList()
-            waiters.clear()
-            for (deferred in toResume) deferred.complete(nanos.inWholeNanoseconds.toULong())
+            if (lastFrameNanos >= 0) FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
+            lastFrameNanos = nowNanos
+            pulse(nowNanos)
         }
     }
 
     private val ticker = Ticker()
-    private var lastTick: kotlin.time.TimeSource.Monotonic.ValueTimeMark = TimeSource.Monotonic.markNow()
-    private var frameCount = 0
 
     internal fun install() {
-        val displayLink = CADisplayLink.displayLinkWithTarget(ticker, selector = sel_registerName("tick"))
-        displayLink?.addToRunLoop(NSRunLoop.mainRunLoop, forMode = NSRunLoopCommonModes)
+        displayLink = CADisplayLink.displayLinkWithTarget(ticker, selector = sel_registerName("tick"))
+            ?.also { it.addToRunLoop(NSRunLoop.mainRunLoop, forMode = NSRunLoopCommonModes) }
     }
 
-    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-        val deferred = CompletableDeferred<ULong>()
-        waiters.add(deferred)
-        return onFrame(deferred.await().toLong())
+    internal fun invalidate() {
+        displayLink?.invalidate()
+        displayLink = null
     }
+
+    // withFrameNanos (waiter list + cancellation cleanup) is inherited from [FramePulseClock].
 }

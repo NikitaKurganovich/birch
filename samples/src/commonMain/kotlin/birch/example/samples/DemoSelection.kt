@@ -10,6 +10,7 @@ import birch.core.ui.Modifier
 import birch.core.ui.dp
 import birch.core.ui.grow
 import birch.core.ui.padding
+import birch.core.ui.safeArea
 import birch.core.widgets.Button
 import birch.core.widgets.Column
 import birch.core.widgets.Row
@@ -24,7 +25,8 @@ public fun DemoSelection(){
         // use `grow` (the scroll viewport in particular) to the visible area.
         // Without this the whole screen measures at intrinsic content height and
         // a scroll container can never be shorter than its content.
-        modifier = Modifier.padding(4.dp).grow(1f),
+        // safeArea keeps the content out of the status bar / camera cutout.
+        modifier = Modifier.safeArea().padding(4.dp).grow(1f),
         arrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(arrangement = Arrangement.SpaceAround) {

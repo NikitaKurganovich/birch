@@ -2,7 +2,12 @@ package birch.core
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import birch.core.style.StyleSpec
+import birch.core.ui.Alignment2D
+import birch.core.ui.AlignElement
+import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
+import birch.core.ui.elements
 
 /**
  * Base class of the Birch node tree — the tree the [BirchApplier] mutates and every
@@ -22,6 +27,22 @@ public abstract class BirchNode {
     internal var parent: BirchNode? = null
 
     internal val _children: SnapshotStateList<BirchNode> = mutableStateListOf()
+
+    // Every node carries structural + paint properties — renderers read them
+    // without type dispatch. Widget nodes declare only their extras (text,
+    // arrangement, ...). See [NodeProp] in `Nodes.kt` for the storage contract.
+    private val modifierProp = NodeProp<Modifier>(this, Modifier) { onUpdated() }
+    private val styleProp = NodeProp(this, StyleSpec()) { onUpdated() }
+
+    /** Structural layout instructions; see [birch.core.ui.Modifier]. */
+    public open var modifier: Modifier
+        get() = modifierProp.value
+        set(value) { modifierProp.value = value }
+
+    /** Paint spec (background, border, radius, opacity, textStyle, ...). */
+    public open var style: StyleSpec
+        get() = styleProp.value
+        set(value) { styleProp.value = value }
 
     /** Times a property write landed (equality-guarded snapshot write fired). */
     internal var propertyUpdates: Int = 0
@@ -60,6 +81,14 @@ public abstract class BirchNode {
     /** Hook fired after any declared property changes (props are defined as `var`s). */
     public open fun onUpdated() {}
 
+    /**
+     * Hook fired after a child's property changed. Containers whose placement
+     * depends on child properties (Box anchors/grow) must re-sync here: Compose
+     * inserts a node into its parent BEFORE the node's update block runs, so
+     * insertion-time hooks observe the child without its properties.
+     */
+    public open fun onChildUpdated(child: BirchNode) {}
+
     internal fun insertChildAt(index: Int, child: BirchNode) {
         child.parent = this
         _children.add(index, child)
@@ -69,7 +98,14 @@ public abstract class BirchNode {
     }
 
     internal fun removeChildrenAt(index: Int, count: Int) {
-        repeat(count) { _children.removeAt(index).also { it.removals++; it.onRemoved() } }
+        // Fire hooks first (on a copy — hooks may observe the tree), then remove
+        // the whole range in one shot instead of count O(n) single removals.
+        val removed = _children.subList(index, index + count).toList()
+        for (child in removed) {
+            child.removals++
+            child.onRemoved()
+        }
+        _children.subList(index, index + count).clear()
         onChildrenRemoved(index, count)
     }
 
@@ -95,3 +131,11 @@ public open class BirchRootNode : BirchContainerNode()
 
 /** Base for nodes that hold children (Column, Row, Box, Button, ...). */
 public abstract class BirchContainerNode : BirchNode()
+
+/** Per-child overlay anchor ([birch.core.widgets.BoxScope.align]); null = use the Box's default. */
+public fun BirchNode.alignOf(): Alignment2D? =
+    modifier.elements().filterIsInstance<AlignElement>().firstOrNull()?.alignment
+
+/** Main-axis grow weight from [birch.core.ui.GrowElement]; 0 = fixed-size child. */
+public fun BirchNode.growWeight(): Float =
+    modifier.elements().filterIsInstance<GrowElement>().firstOrNull()?.weight ?: 0f

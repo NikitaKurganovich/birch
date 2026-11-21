@@ -2,6 +2,7 @@ package birch.core.style
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** The device-level color scheme the host reports (ROADMAP C1). */
@@ -22,8 +23,12 @@ public val LocalDeviceTheme: ProvidableCompositionLocal<DeviceTheme> =
  * (or a theme derived from it) via [LocalBirchTheme].
  */
 @Composable
-public fun rememberPresetTheme(): BirchTheme =
-    when (LocalDeviceTheme.current) {
-        DeviceTheme.Light -> BirchPresetThemes.light()
-        DeviceTheme.Dark -> BirchPresetThemes.dark()
+public fun rememberPresetTheme(): BirchTheme {
+    val device = LocalDeviceTheme.current
+    return remember(device) {
+        when (device) {
+            DeviceTheme.Light -> BirchPresetThemes.light()
+            DeviceTheme.Dark -> BirchPresetThemes.dark()
+        }
     }
+}

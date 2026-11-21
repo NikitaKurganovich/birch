@@ -15,8 +15,12 @@ import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchStackNode
 import birch.core.BirchTextNode
 import birch.core.BirchComposition
+import birch.core.FramePulseClock
+import birch.core.alignOf
+import birch.core.growWeight
 import birch.core.style.DeviceTheme
 import birch.core.devtools.FrameMonitor
 import birch.core.style.LocalDeviceTheme
@@ -26,7 +30,6 @@ import birch.core.ui.Arrangement
 import birch.core.ui.Color
 import birch.core.ui.Alignment2D
 import birch.core.ui.Alignment
-import birch.core.ui.AlignElement
 import birch.core.ui.Dp
 import birch.core.ui.GrowElement
 import birch.core.ui.FontWeight
@@ -35,6 +38,8 @@ import birch.core.ui.PaddingElement
 import birch.core.ui.ScaleElement
 import birch.core.ui.SizeElement
 import birch.core.ui.elements
+import birch.core.ui.horizontalRank
+import birch.core.ui.verticalRank
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -118,22 +123,13 @@ public object BirchRaylib {
  * window thread, so the recomposition+apply pass runs inline before drawing.
  *
  * No lock: every registration and tick happens on the single window thread
- * ([Dispatchers.Unconfined] keeps recompositions there too).
+ * ([Dispatchers.Unconfined] keeps recompositions there too). Waiter bookkeeping is
+ * inherited from [FramePulseClock].
  */
-internal class RaylibFrameClock : MonotonicFrameClock {
-
-    private val waiters = mutableListOf<CompletableDeferred<Long>>()
+internal class RaylibFrameClock : FramePulseClock() {
 
     fun tick(frameNanos: Long) {
-        val toResume = waiters.toList()
-        waiters.clear()
-        for (deferred in toResume) deferred.complete(frameNanos)
-    }
-
-    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-        val deferred = CompletableDeferred<Long>()
-        waiters.add(deferred)
-        return onFrame(deferred.await())
+        pulse(frameNanos)
     }
 }
 
@@ -159,6 +155,8 @@ private fun modifierSpec(modifier: Modifier): LayoutSpec {
                 if (element.height.isSpecified) height = element.height.value
             }
             is GrowElement -> grow = element.weight
+            // No system chrome in a raylib window: SafeAreaElement is a no-op.
+            else -> Unit
         }
     }
     return LayoutSpec(
@@ -201,21 +199,10 @@ private fun intrinsicSize(node: BirchNode): Size = when (node) {
         val content = if (label.isNotEmpty()) textSize(label, fontSize, weight) else Size(96f, 36f)
         Size(content.width + BUTTON_PADDING_H * 2f, content.height + BUTTON_PADDING_V * 2f)
     }
-    is BirchColumnNode -> run {
-        // Intrinsic main-axis size packs children with a fixed gap if the arrangement
-        // is SpacedBy; free-space modes contribute no intrinsic size.
-        var w = 0f; var h = 0f; var first = true
-        for (child in node.children) {
-            val m = outerSize(child)
-            if (m.width > w) w = m.width
-            if (!first) h += gapOf(node.arrangement)
-            h += m.height
-            first = false
-        }
-        Size(w, h)
-    }
-    // Same intrinsic size as a column: a scroll's content extent is its stacked children.
-    is BirchScrollNode -> run {
+    // Column and Scroll stack children identically on the main axis: intrinsic
+    // main-axis size packs them with a fixed gap if the arrangement is SpacedBy;
+    // free-space modes contribute no intrinsic size.
+    is BirchColumnNode, is BirchScrollNode -> run {
         var w = 0f; var h = 0f; var first = true
         for (child in node.children) {
             val m = outerSize(child)
@@ -253,7 +240,7 @@ private fun intrinsicSize(node: BirchNode): Size = when (node) {
 
 /** Outer size = intrinsic content + structural padding + explicit size overrides. */
 private fun outerSize(node: BirchNode): Size {
-    val spec = modifierSpec(modifierOf(node))
+    val spec = modifierSpec(node.modifier)
     val intrinsic = intrinsicSize(node)
     var width = intrinsic.width + spec.paddingH
     var height = intrinsic.height + spec.paddingV
@@ -291,7 +278,7 @@ private fun layoutNode(node: BirchNode, bounds: Frame) {
  * window origin (the "button appears above the text" bug).
  */
 private fun layoutButton(button: BirchButtonNode, bounds: Frame) {
-    val padding = modifierSpec(modifierOf(button))
+    val padding = modifierSpec(button.modifier)
     val inner = Frame(
         x = bounds.x + padding.padLeft + BUTTON_PADDING_H,
         y = bounds.y + padding.padTop + BUTTON_PADDING_V,
@@ -321,29 +308,8 @@ internal fun runLayout(root: BirchRootNode, width: Float, height: Float) {
     layoutNode(root, Frame(0f, 0f, width, height))
 }
 
-/**
- * Structural modifier lookup: only widget nodes (not the root) carry a `modifier` var.
- */
-internal fun modifierOf(node: BirchNode): Modifier = when (node) {
-    is BirchBoxNode -> node.modifier
-    is BirchColumnNode -> node.modifier
-    is BirchScrollNode -> node.modifier
-    is BirchRowNode -> node.modifier
-    is BirchTextNode -> node.modifier
-    is BirchButtonNode -> node.modifier
-    is BirchSpacerNode -> node.modifier
-    else -> Modifier
-}
-
-/** Per-child overlay anchor ([birch.core.widgets.BoxScope.align]); null = use the Box's default. */
-internal fun alignOf(node: BirchNode): Alignment2D? =
-    modifierOf(node).elements().filterIsInstance<AlignElement>().firstOrNull()?.alignment
-
-private fun BirchNode.growWeight(): Float =
-    modifierOf(this).elements().filterIsInstance<GrowElement>().firstOrNull()?.weight ?: 0f
-
 private fun layoutLinear(container: BirchContainerNode, bounds: Frame, vertical: Boolean) {
-    val padding = modifierSpec(modifierOf(container))
+    val padding = modifierSpec(container.modifier)
     val inner = Frame(
         x = bounds.x + padding.padLeft,
         y = bounds.y + padding.padTop,
@@ -353,18 +319,12 @@ private fun layoutLinear(container: BirchContainerNode, bounds: Frame, vertical:
     val children = container.children
     if (children.isEmpty()) return
 
-    val arrangement = when (container) {
-        is BirchColumnNode -> container.arrangement
-        is BirchRowNode -> container.arrangement
-        else -> Arrangement.Start
-    }
+    val arrangement = (container as? BirchStackNode)?.arrangement ?: Arrangement.Start
     // SpacedBy can carry a cross-axis alignment override; the container's own
     // alignment wins otherwise.
-    val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment ?: when (container) {
-        is BirchColumnNode -> container.alignment
-        is BirchRowNode -> container.alignment
-        else -> Alignment.Fill
-    }
+    val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment
+        ?: (container as? BirchStackNode)?.alignment
+        ?: Alignment.Fill
     val sizes = children.map { outerSize(it) }
     val mainAxis = if (vertical) inner.height else inner.width
     val crossAxis = if (vertical) inner.width else inner.height
@@ -436,7 +396,7 @@ private fun layoutLinear(container: BirchContainerNode, bounds: Frame, vertical:
  * Records the total content height on the node for clipping and wheel scrolling.
  */
 private fun layoutScroll(node: RaylibScrollNode, bounds: Frame) {
-    val padding = modifierSpec(modifierOf(node))
+    val padding = modifierSpec(node.modifier)
     val inner = Frame(
         x = bounds.x + padding.padLeft,
         y = bounds.y + padding.padTop,
@@ -471,7 +431,7 @@ private fun layoutScroll(node: RaylibScrollNode, bounds: Frame) {
  * positive [GrowElement] fills both axes instead.
  */
 private fun layoutOverlay(box: BirchBoxNode, bounds: Frame) {
-    val padding = modifierSpec(modifierOf(box))
+    val padding = modifierSpec(box.modifier)
     val inner = Frame(
         x = bounds.x + padding.padLeft,
         y = bounds.y + padding.padTop,
@@ -485,32 +445,19 @@ private fun layoutOverlay(box: BirchBoxNode, bounds: Frame) {
         val width = if (fills) inner.width else size.width
         val height = if (fills) inner.height else size.height
         // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
-        val childAnchor = alignOf(child) ?: anchor
-        val x = when (childAnchor.horizontalRank()) {
+        val childAnchor = child.alignOf() ?: anchor
+        val x = when (childAnchor.horizontalRank) {
             0 -> inner.x
             1 -> inner.x + (inner.width - width) / 2f
             else -> inner.x + (inner.width - width)
         }
-        val y = when (childAnchor.verticalRank()) {
+        val y = when (childAnchor.verticalRank) {
             0 -> inner.y
             1 -> inner.y + (inner.height - height) / 2f
             else -> inner.y + (inner.height - height)
         }
         layoutNode(child, Frame(x, y, width, height))
     }
-}
-
-/** 0 = pack at start, 1 = center, 2 = pack at end (per side of [Alignment2D]). */
-private fun Alignment2D.horizontalRank(): Int = when (this) {
-    Alignment2D.TopStart, Alignment2D.CenterStart, Alignment2D.BottomStart -> 0
-    Alignment2D.TopCenter, Alignment2D.Center, Alignment2D.BottomCenter -> 1
-    Alignment2D.TopEnd, Alignment2D.CenterEnd, Alignment2D.BottomEnd -> 2
-}
-
-private fun Alignment2D.verticalRank(): Int = when (this) {
-    Alignment2D.TopStart, Alignment2D.TopCenter, Alignment2D.TopEnd -> 0
-    Alignment2D.CenterStart, Alignment2D.Center, Alignment2D.CenterEnd -> 1
-    Alignment2D.BottomStart, Alignment2D.BottomCenter, Alignment2D.BottomEnd -> 2
 }
 
 // ---------------------------------------------------------------------------
@@ -688,7 +635,7 @@ private fun drawNode(
 }
 
 private fun scaleOf(node: BirchNode): ScaleElement? =
-    modifierOf(node).elements().filterIsInstance<ScaleElement>().firstOrNull()
+    node.modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
 
 // ---------------------------------------------------------------------------
 // Input
@@ -725,7 +672,7 @@ private fun applyWheel(node: RaylibScrollNode, wheel: Float) {
     // Wheel-up scrolls toward the top (raylib reports +1), matching natural
     // scroll direction; max scroll is the content extent beyond the padded
     // content area, not the outer bounds.
-    val viewport = (node.bounds.height - modifierSpec(modifierOf(node)).paddingV).coerceAtLeast(0f)
+    val viewport = (node.bounds.height - modifierSpec(node.modifier).paddingV).coerceAtLeast(0f)
     node.scrollY = (node.scrollY - wheel * 48f)
         .coerceIn(0f, max(0f, node.contentHeight - viewport))
 }

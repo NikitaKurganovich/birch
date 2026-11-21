@@ -22,7 +22,7 @@ import birch.core.widgets.Text
  * The one UI used by every platform demo: pure common code, no renderer imports.
  */
 @Composable
-public fun CounterApp() {
+internal fun CounterApp() {
     var count by remember { mutableStateOf(0) }
     Column(
         modifier = Modifier.padding(all = 24.dp).grow(1f),

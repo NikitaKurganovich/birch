@@ -5,10 +5,14 @@ import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshots.ObserverHandle
 import androidx.compose.runtime.snapshots.Snapshot
+import birch.core.style.DeviceTheme
+import birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +64,40 @@ public class BirchRoot internal constructor(
 }
 
 /**
+ * Base for host frame clocks: hosts keep their own frame source (rAF, CADisplayLink,
+ * raylib loop) and call [pulse] once per frame with a monotonic frame timestamp.
+ * Waiter registration, resume-all and cancellation cleanup live here so every host
+ * shares one correct implementation.
+ */
+public abstract class FramePulseClock : MonotonicFrameClock {
+
+    private val waiters = mutableListOf<CompletableDeferred<Long>>()
+
+    /** Resumes every pending [withFrameNanos] call with [frameNanos] (monotonic, NOT a per-frame delta). */
+    protected fun pulse(frameNanos: Long) {
+        val toResume = waiters.toList()
+        waiters.clear()
+        for (deferred in toResume) deferred.complete(frameNanos)
+    }
+
+    final override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+        onWaiterRegistered()
+        val deferred = CompletableDeferred<Long>()
+        waiters.add(deferred)
+        try {
+            return onFrame(deferred.await())
+        } finally {
+            // A cancelled waiter must not linger until the next pulse (no-op once
+            // pulse() has already taken and cleared the list).
+            waiters.remove(deferred)
+        }
+    }
+
+    /** Called before a waiter registers; hosts guarantee their frame source is scheduled here. */
+    protected open fun onWaiterRegistered() {}
+}
+
+/**
  * Starts a standalone Birch composition on the caller's supplied main plumbing.
  *
  * The platform entry point provides:
@@ -96,4 +134,22 @@ public fun BirchComposition(
         }
     }
     return BirchRoot(root, recomposer, scope, notifications, devObserver)
+}
+
+/**
+ * Host convenience overload: the host supplies an observable [deviceTheme] state
+ * (rAF-driven `prefers-color-scheme` on web, trait observation on iOS, a fixed
+ * value on raylib) and this composes it into [LocalDeviceTheme] for the content.
+ * The host entry points stay per-platform; only this glue is shared.
+ */
+public fun BirchComposition(
+    widgetFactory: WidgetFactory,
+    deviceTheme: State<DeviceTheme>,
+    mainDispatcher: CoroutineDispatcher,
+    frameClock: MonotonicFrameClock,
+    content: @Composable () -> Unit,
+): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock) {
+    CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
+        content()
+    }
 }

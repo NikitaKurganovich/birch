@@ -51,11 +51,16 @@ public fun <T> Crossfade(
     LaunchedEffect(targetState, animationSpec) {
         val entry = entries.firstOrNull { it.state == targetState }
             ?: CrossfadeEntry(targetState).also { entries.add(it) }
-        entry.alpha.animateTo(1f, animationSpec)
-        // New content is fully visible; retire everything else.
+        // Fade every other entry out, then remove it. Doing this HERE (not only
+        // after the fade-in completes) means a superseded effect can never strand
+        // old entries at partial alpha: the newest effect always re-runs this
+        // cleanup loop for whatever is left over.
         for (e in entries.toList()) {
-            if (e !== entry) entries.remove(e)
+            if (e === entry) continue
+            e.alpha.animateTo(0f, animationSpec)
+            entries.remove(e)
         }
+        entry.alpha.animateTo(1f, animationSpec)
     }
 
     Box(modifier = modifier) {

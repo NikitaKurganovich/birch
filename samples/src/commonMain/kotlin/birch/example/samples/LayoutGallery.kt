@@ -55,8 +55,11 @@ public fun LayoutGallery() {
         }
 
         Text("SpacedBy with alignment override", textStyle = titleStyle())
+        // Explicit height: the point of this section is cross-axis placement,
+        // which needs a tall container to be visible (a wrap-height row would
+        // be a thin line and the Center/End difference invisible).
         Row(
-            modifier = Modifier.grow(1f),
+            modifier = Modifier.height(64.dp),
             arrangement = Arrangement.spacedBy(8.dp, Alignment.Center),
             style = demoExtentStyle(),
         ) {
@@ -64,7 +67,7 @@ public fun LayoutGallery() {
             Text("centered")
         }
         Row(
-            modifier = Modifier.grow(1f),
+            modifier = Modifier.height(64.dp),
             arrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             style = demoExtentStyle(),
         ) {
@@ -86,7 +89,11 @@ public fun LayoutGallery() {
         }
 
         Text("Box grow child fills", textStyle = titleStyle())
-        Box(modifier = Modifier.grow(1f), style = demoExtentStyle()) {
+        // The Box has an explicit height and NO grow: grow on a direct child
+        // of a scroll column would add flex-grow + min-height:0 on web, letting
+        // the oversubscribed viewport crush it to a line. The CHILD's grow is
+        // the demo: it fills the fixed-size Box on every renderer.
+        Box(modifier = Modifier.height(88.dp), style = demoExtentStyle()) {
             Column(
                 modifier = Modifier.grow(1f),
                 arrangement = Arrangement.Center,
@@ -109,8 +116,11 @@ private fun demoExtentStyle(): StyleSpec = style {
 private fun arrangementSection(name: String, arrangement: Arrangement) {
     Column(arrangement = Arrangement.spacedBy(2.dp)) {
         Text(name, textStyle = captionStyle())
+        // No `grow`: the demo Row must wrap its content height. Vertical weight
+        // inside a wrap-content column measures zero (Android), and flex-grow
+        // with min-height:0 lets the scroll viewport crush it (web). Width
+        // comes from the parent Column's Fill alignment.
         Row(
-            modifier = Modifier.grow(1f),
             arrangement = arrangement,
             style = demoExtentStyle(),
         ) {

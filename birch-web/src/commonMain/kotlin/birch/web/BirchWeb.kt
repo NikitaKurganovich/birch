@@ -2,11 +2,12 @@ package birch.web
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import birch.core.BirchComposition
 import birch.core.BirchRoot
+import birch.core.FramePulseClock
 import birch.core.devtools.FrameMonitor
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalBirchTheme
@@ -16,17 +17,13 @@ import birch.core.ui.Dp
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.Dispatchers
-import kotlin.coroutines.resume
 import org.w3c.dom.HTMLElement
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Frame clock driven by requestAnimationFrame (js(IR) and wasmJs). */
-internal object RafFrameClock : MonotonicFrameClock {
+internal object RafFrameClock : FramePulseClock() {
 
     // DevTools (ROADMAP D1): one rAF per display frame, all waiters resumed from it,
     // and the inter-frame delta recorded for FrameMonitor.
-    private val waiters = mutableListOf<(Long) -> Unit>()
     private var scheduled = false
     private var lastFrameTimeMs = -1.0
 
@@ -38,23 +35,16 @@ internal object RafFrameClock : MonotonicFrameClock {
             val nanos = (timeMs * 1_000_000).toLong()
             if (lastFrameTimeMs >= 0) FrameMonitor.recordFrame(((timeMs - lastFrameTimeMs) * 1_000_000).toLong())
             lastFrameTimeMs = timeMs
-            val current = waiters.toList()
-            waiters.clear()
-            for (w in current) w(nanos)
+            pulse(nanos)
         }
     }
 
-    override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
-        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
-            waiters.add { nanos ->
-                try {
-                    cont.resume(onFrame(nanos), onCancellation = null)
-                } catch (t: Throwable) {
-                    cont.cancel(t)
-                }
-            }
-            schedule()
-        }
+    // Waiter list + cancellation cleanup are inherited from [FramePulseClock];
+    // this side only guarantees an rAF is in flight for the waiter about to
+    // register. `scheduled` guards against duplicate requests.
+    override fun onWaiterRegistered() {
+        schedule()
+    }
 }
 
 /**
@@ -114,8 +104,6 @@ private fun injectBaseStyles() {
 private fun cssTokenName(name: String): String =
     name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 
-private var appliedThemeVars: Set<String> = emptySet()
-
 /**
  * Publishes the active theme's tokens as `--birch-<name>` variables on `:root`
  * (the styling-override contract: plain CSS can consume them). Runs outside the
@@ -124,6 +112,9 @@ private var appliedThemeVars: Set<String> = emptySet()
 @Composable
 internal fun ThemeCssSync() {
     val theme = LocalBirchTheme.current
+    // Per-composition state: two Birch roots on one page each track the variables
+    // they set, instead of a module-level global they would fight over.
+    val appliedThemeVars = remember { mutableSetOf<String>() }
     SideEffect {
         val root = document.documentElement as? HTMLElement ?: return@SideEffect
         val vars = buildMap {
@@ -140,7 +131,8 @@ internal fun ThemeCssSync() {
             root.style.removeProperty("--birch-$stale")
         }
         for ((name, value) in vars) root.style.setProperty("--birch-$name", value)
-        appliedThemeVars = vars.keys
+        appliedThemeVars.clear()
+        appliedThemeVars.addAll(vars.keys)
     }
 }
 
@@ -171,6 +163,17 @@ public fun startBirchWeb(
     content: @Composable () -> Unit,
 ): BirchRoot {
     if (defaultStyles) injectBaseStyles()
+    // Required for env(safe-area-inset-*) to report real values on notched
+    // devices; only injected when the page doesn't declare its own viewport —
+    // a custom meta must include `viewport-fit=cover` for Modifier.safeArea().
+    if (document.querySelectorAll("meta[name=viewport]").length == 0) {
+        document.head?.appendChild(
+            (document.createElement("meta") as HTMLElement).apply {
+                setAttribute("name", "viewport")
+                setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover")
+            }
+        )
+    }
     val host = document.createElement("div") as HTMLElement
     val mount = document.getElementById(containerId) as? HTMLElement ?: document.body
         ?: error("startBirchWeb: no element with id '$containerId' and no document.body")
@@ -178,10 +181,8 @@ public fun startBirchWeb(
     val deviceTheme = observeDeviceTheme()
 
     val factory = DomWidgetFactory().apply { this.host = host }
-    return BirchComposition(factory, Dispatchers.Default, RafFrameClock) {
-        CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-            if (defaultStyles) ThemeCssSync()
-            content()
-        }
+    return BirchComposition(factory, deviceTheme, Dispatchers.Default, RafFrameClock) {
+        if (defaultStyles) ThemeCssSync()
+        content()
     }
 }
