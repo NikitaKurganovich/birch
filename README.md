@@ -29,10 +29,11 @@ fun CounterApp() {
 ## Why
 
 Compose's runtime (state, recomposition, appliers) is excellent and multiplatform,
-but its widget layer (`compose.ui`) draws everything itself. Birch keeps the
-runtime and swaps the drawing layer for the platform's own widgets — native DOM
-elements, real `UIView`s, real Compose UI on Android — while staying a small,
-inspectable library instead of a framework.
+but its widget layer (`compose.ui`) draws everything itself with Skia. Birch keeps
+the runtime and swaps the drawing layer per platform: native DOM elements on web,
+real SwiftUI-backed `UIView`s on iOS, Compose UI on Android (Skia-drawn — fast,
+but not platform widgets), and a raylib immediate-mode scene on desktop — while
+staying a small, inspectable library instead of a framework.
 
 - **Redwood-style node tree**: `BirchApplier` applies composition into
   renderer-neutral `BirchNode`s; renderers subclass widget contracts and sync

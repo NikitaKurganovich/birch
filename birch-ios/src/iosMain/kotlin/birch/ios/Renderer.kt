@@ -85,9 +85,7 @@ import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIView
 import platform.objc.sel_registerName
 
-// ---------------------------------------------------------------------------
 // Paint / text mapping (Birch -> UIKit)
-// ---------------------------------------------------------------------------
 
 internal fun Color.toUIColor(): UIColor = UIColor(
     red = red.toDouble(),
@@ -120,9 +118,7 @@ internal fun TextAlign.uiKitAlignment(): UITextAlignment = when (this) {
     TextAlign.End -> UITextAlignmentRight
 }
 
-// ---------------------------------------------------------------------------
 // Structural lookups
-// ---------------------------------------------------------------------------
 
 internal fun BirchNode.paddingOf(): Padding? =
     modifier.elements().filterIsInstance<PaddingElement>().firstOrNull()?.padding
@@ -185,12 +181,6 @@ private fun BirchNode.applySizeConstraints() {
 }
 
 /**
- * Modifier.scale: visual-only center-pivot view transform. Layout constraints
- * are untouched — the view keeps its laid-out size and merely paints scaled,
- * matching the web/raylib/Android renderers. Applied at insert time and on
- * every [sync]-style update so animated scales track recompositions.
- */
-/**
  * Modifier.safeArea: v1 approximation — makes the view's layout margins track
  * the safe area (`insetsLayoutMarginsFromSafeArea`) and seeds them from the
  * current `safeAreaInsets`. Margins are only correct once the view is in the
@@ -224,9 +214,7 @@ private fun applyScale(view: UIView, node: BirchNode) {
     )
 }
 
-// ---------------------------------------------------------------------------
 // Peer nodes
-// ---------------------------------------------------------------------------
 
 internal interface UIKitPeer {
     val view: UIView

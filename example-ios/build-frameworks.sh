@@ -59,8 +59,6 @@ BUILT_FRAMEWORK="$ROOT/samples/build/bin/$KMP_TARGET/$FRAMEWORK_BIN/$FRAMEWORK_N
 
 echo "Birch: building $BUILD_TYPE framework for $KMP_TARGET"
 "$ROOT/gradlew" -p "$ROOT" \
-  -Pbirch.android.enabled=false \
-  -Pbirch.raylib.enabled=false \
   --console=plain \
   ":samples:link${BUILD_TYPE}Framework${TASK_TARGET}"
 

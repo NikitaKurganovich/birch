@@ -39,5 +39,9 @@ gradlePlugin {
             id = "birch.android.app"
             implementationClass = "birch.build.BirchAndroidApplicationPlugin"
         }
+        create("birchRaylib") {
+            id = "birch.raylib"
+            implementationClass = "birch.build.BirchRaylibPlugin"
+        }
     }
 }

@@ -21,9 +21,7 @@ import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
 
-// ---------------------------------------------------------------------------
 // Color / paint snapshots
-// ---------------------------------------------------------------------------
 
 private fun Color.argbSnapshot(): Long = argb.toInt().toLong() and 0xFFFF_FFFFL
 
@@ -45,9 +43,7 @@ private fun flattenGradientSnapshot(paint: Paint.Gradient): Long {
     ).argbSnapshot()
 }
 
-// ---------------------------------------------------------------------------
 // Shared snapshot fills
-// ---------------------------------------------------------------------------
 
 internal fun BirchNode.fillStyleInto(target: SwiftUINode) {
     target.backgroundArgb = style.background.backgroundSnapshot()
@@ -98,9 +94,7 @@ internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Trip
     return Triple(kind, gap.toDouble(), crossInt)
 }
 
-// ---------------------------------------------------------------------------
 // Peers
-// ---------------------------------------------------------------------------
 
 /** Marker for peers whose snapshot the applier bridges into SwiftUI models. */
 internal interface SwiftUIPeerOwner {
@@ -282,9 +276,7 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
 }
 
-// ---------------------------------------------------------------------------
 // Factory
-// ---------------------------------------------------------------------------
 
 /**
  * Widget factory backing Birch with **SwiftUI** on Apple platforms. The Swift

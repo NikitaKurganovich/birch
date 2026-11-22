@@ -3,19 +3,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     id("birch.kmp")
     id("birch.compose")
-}
-
-val androidEnabled = providers.gradleProperty("birch.android.enabled").getOrElse("false") == "true"
-if (androidEnabled) {
-    pluginManager.apply("birch.android.library")
+    id("birch.android.library")
 }
 
 kotlin {
-    if (androidEnabled) {
-        androidTarget {
-            compilerOptions {
-                jvmTarget = JvmTarget.JVM_17
-            }
+    androidTarget {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_17
         }
     }
     jvm {

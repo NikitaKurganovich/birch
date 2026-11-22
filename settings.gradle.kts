@@ -38,11 +38,6 @@ include(":birch-web")
 include(":birch-ios")
 include(":samples")
 
-if (providers.gradleProperty("birch.android.enabled").get() == "true") {
-    include(":birch-android")
-    include(":example-android")
-}
-
-if (providers.gradleProperty("birch.raylib.enabled").get() == "true") {
-    include(":birch-raylib")
-}
+include(":birch-android")
+include(":example-android")
+include(":birch-raylib")

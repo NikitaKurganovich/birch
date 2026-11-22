@@ -5,8 +5,12 @@ import birch.core.ui.Dp
 
 /**
  * The 1-D vector math the animation engine needs. Birch deliberately does not
- * depend on compose-animation (it hard-depends on compose-ui), so a minimal
- * FloatArray-backed vector is implemented locally (ROADMAP E1).
+ * depend on `androidx.compose.animation:animation-core` and hand-rolls this
+ * instead (ROADMAP E1): at the current dependency line, AndroidX publishes only
+ * IDE stubs for animation-core on JVM, and JetBrains' desktop artifact dropped
+ * linux/mingw — no single coordinate covers Birch's 12 targets. Revisit if/when
+ * the whole Compose stack is bumped to a line with full multiplatform
+ * animation-core (1.12+).
  */
 public class AnimationVector internal constructor(internal val values: FloatArray) {
     public val size: Int get() = values.size

@@ -113,9 +113,7 @@ public object BirchRaylib {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Frame clock
-// ---------------------------------------------------------------------------
 
 /**
  * [MonotonicFrameClock] pulse fired once per raylib frame. Compose's Recomposer
@@ -133,9 +131,7 @@ internal class RaylibFrameClock : FramePulseClock() {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Modifier summary + measurement
-// ---------------------------------------------------------------------------
 
 private fun modifierSpec(modifier: Modifier): LayoutSpec {
     var padLeft = 0f; var padTop = 0f; var padRight = 0f; var padBottom = 0f
@@ -155,7 +151,6 @@ private fun modifierSpec(modifier: Modifier): LayoutSpec {
                 if (element.height.isSpecified) height = element.height.value
             }
             is GrowElement -> grow = element.weight
-            // No system chrome in a raylib window: SafeAreaElement is a no-op.
             else -> Unit
         }
     }
@@ -249,9 +244,7 @@ private fun outerSize(node: BirchNode): Size {
     return Size(width, height)
 }
 
-// ---------------------------------------------------------------------------
 // Layout pass
-// ---------------------------------------------------------------------------
 
 /** Two-phase flex-lite: measure children, then place them along the main axis. */
 private fun layoutNode(node: BirchNode, bounds: Frame) {
@@ -460,9 +453,7 @@ private fun layoutOverlay(box: BirchBoxNode, bounds: Frame) {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Drawing
-// ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalForeignApi::class)
 internal fun cColor(color: Color, alphaMultiplier: Float = 1f) = cValue<raylib.Color> {
@@ -637,9 +628,7 @@ private fun drawNode(
 private fun scaleOf(node: BirchNode): ScaleElement? =
     node.modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
 
-// ---------------------------------------------------------------------------
 // Input
-// ---------------------------------------------------------------------------
 
 @OptIn(ExperimentalForeignApi::class)
 private fun handleInput(root: BirchNode) {

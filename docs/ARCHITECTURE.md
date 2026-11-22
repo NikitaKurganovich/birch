@@ -28,7 +28,7 @@ platform above.
 
 **1. The node tree** (`BirchNode`, `BirchApplier`). Modeled after Redwood / Compose
 UI's own `LiApplier`: the Compose Runtime mutates widgets through an `Applier`
-(插入 / 扩展节点管理), while the tree itself is plain classes. Widget contracts
+while the tree itself is plain classes. Widget contracts
 (`BirchColumnNode`, `BirchTextNode`, …) are open classes in `birch.core` with
 simple `var` properties; each renderer module subclasses them and syncs a native
 peer from three hook families:

@@ -18,14 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.Modifier as ComposeModifier
+import androidx.compose.ui.Modifier as AndroidxModifier
 import birch.core.BirchNode
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.FontFamily
 import birch.core.ui.FontWeight
 import birch.core.ui.GrowElement
-import birch.core.ui.Modifier
+import birch.core.ui.Modifier as BirchModifier
 import birch.core.ui.PaddingElement
 import birch.core.ui.SafeAreaElement
 import birch.core.ui.ScaleElement
@@ -88,8 +88,8 @@ internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle 
 
 /** StyleSpec paint (background, border, corner radius) as a Compose modifier.
  *  Applied before the structural modifier so, like CSS, the paint covers padding. */
-internal fun StyleSpec.paintModifier(): ComposeModifier {
-    var m: ComposeModifier = ComposeModifier
+internal fun StyleSpec.paintModifier(): AndroidxModifier {
+    var m: AndroidxModifier = AndroidxModifier
     val shape = cornerRadius?.let { RoundedCornerShape(it.toCompose()) } ?: RectangleShape
     backgroundBrush(this)?.let { m = m.background(it, shape) }
     val width = borderWidth
@@ -107,16 +107,16 @@ internal fun StyleSpec.paintModifier(): ComposeModifier {
  * Visual transforms as the OUTERMOST layer: scale and opacity must wrap the
  * paint (background/border) too, or a scaled box keeps an unscaled background
  * and an opacity fade never dims the background — exactly what CSS `scale` /
- * `opacity` do on web. `Modifier.background(...).graphicsLayer{...}` does NOT
+ * `opacity` do on web. `BirchModifier.background(...).graphicsLayer{...}` does NOT
  * transform the background: modifiers earlier in the chain draw outside the
  * layer.
  */
 @Composable
-internal fun BirchNode.visualLayer(): ComposeModifier {
+internal fun BirchNode.visualLayer(): AndroidxModifier {
     val scale = modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
     val alpha = style.opacity
-    if (scale == null && (alpha == null || alpha >= 1f)) return ComposeModifier
-    return ComposeModifier.graphicsLayer {
+    if (scale == null && (alpha == null || alpha >= 1f)) return AndroidxModifier
+    return AndroidxModifier.graphicsLayer {
         if (scale != null) {
             scaleX = scale.scaleX
             scaleY = scale.scaleY
@@ -125,11 +125,11 @@ internal fun BirchNode.visualLayer(): ComposeModifier {
     }
 }
 
-/** Birch structural [Modifier] -> Compose [ComposeModifier]. */
+/** Birch structural [BirchModifier] -> Compose [AndroidxModifier]. */
 @Composable
-internal fun Modifier.toComposeModifier(): ComposeModifier {
-    var m: ComposeModifier = ComposeModifier
-    // SizeElements are consolidated and applied once: `Modifier.width(w).height(h)`
+internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
+    var m: AndroidxModifier = AndroidxModifier
+    // SizeElements are consolidated and applied once: `BirchModifier.width(w).height(h)`
     // produces two Birch SizeElements, and rebuilding two chained fixed-size
     // modifiers every animation frame is both wasteful and a positional-diffing
     // edge case in Compose's modifier update pass.

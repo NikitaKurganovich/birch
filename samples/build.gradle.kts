@@ -5,20 +5,14 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("birch.android.library")
 }
 
 // The single samples module: every Birch demo screen lives here, with entry
-// points for web (js+wasmJs) and desktop (raylib, property-gated). The mobile
-// shells stay separate modules but consume this one:
-//   - example-android depends on samples' androidTarget (needs the AGP library
-//     plugin, hence the same conditional below as every birch module).
+// points for web (js+wasmJs), desktop (raylib) and Android. The mobile shells
+// stay separate modules but consume this one:
+//   - example-android depends on samples' androidTarget.
 //   - example-ios links samples' BirchExample framework (see build-frameworks.sh).
-val androidEnabled = providers.gradleProperty("birch.android.enabled").getOrElse("false") == "true"
-val raylibEnabled = providers.gradleProperty("birch.raylib.enabled").getOrElse("false") == "true"
-
-if (androidEnabled) {
-    pluginManager.apply("birch.android.library")
-}
 
 kotlin {
     // Custom hierarchy template — defining one REPLACES the default, whose
@@ -36,13 +30,11 @@ kotlin {
                 withJs()
                 withWasmJs()
             }
-            if (raylibEnabled) {
-                group("native") {
-                    withLinuxX64()
-                    withMingwX64()
-                    withMacosX64()
-                    withMacosArm64()
-                }
+            group("native") {
+                withLinuxX64()
+                withMingwX64()
+                withMacosX64()
+                withMacosArm64()
             }
             group("ios") {
                 withIos()
@@ -50,11 +42,9 @@ kotlin {
         }
     }
 
-    if (androidEnabled) {
-        androidTarget {
-            compilerOptions {
-                jvmTarget = JvmTarget.JVM_17
-            }
+    androidTarget {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_17
         }
     }
     js(IR) {
@@ -74,31 +64,29 @@ kotlin {
     iosX64()
     iosSimulatorArm64()
 
-    if (raylibEnabled) {
-        // Every desktop OS Kotlin/Native supports for raylib. Only the host's
-        // targets actually build; the others are skipped by
-        // kotlin.native.ignoreDisabledTargets.
-        val raylibTargets = listOf(linuxX64(), mingwX64(), macosX64(), macosArm64())
-        raylibTargets.forEach { target ->
-            target.binaries.executable {
-                entryPoint = "birch.example.raylib.main"
-                // Cinterop commonization (enabled for IDE resolution of
-                // raylib.*) no longer propagates the library's cinterop
-                // linkerOpts to this link step, so link the static lib here.
-                linkerOpts.addAll(raylibLinkerOpts(target.targetName))
+    // Every desktop OS Kotlin/Native supports for raylib. Only the host's
+    // targets actually build; the others are skipped by
+    // kotlin.native.ignoreDisabledTargets.
+    val raylibTargets = listOf(linuxX64(), mingwX64(), macosX64(), macosArm64())
+    raylibTargets.forEach { target ->
+        target.binaries.executable {
+            entryPoint = "birch.example.raylib.main"
+            // Cinterop commonization (enabled for IDE resolution of
+            // raylib.*) no longer propagates the library's cinterop
+            // linkerOpts to this link step, so link the static lib here.
+            linkerOpts.addAll(raylibLinkerOpts(target.targetName))
+        }
+    }
+    // macOS example framework alongside the iOS ones (same BirchExample name).
+    targets.withType<KotlinNativeTarget>()
+        .matching { it.targetName.startsWith("macos") }
+        .configureEach {
+            binaries.framework {
+                baseName = "BirchExample"
+                isStatic = false
+                export(project(":birch-core"))
             }
         }
-        // macOS example framework alongside the iOS ones (same BirchExample name).
-        targets.withType<KotlinNativeTarget>()
-            .matching { it.targetName.startsWith("macos") }
-            .configureEach {
-                binaries.framework {
-                    baseName = "BirchExample"
-                    isStatic = false
-                    export(project(":birch-core"))
-                }
-            }
-    }
 
     sourceSets {
         commonMain.dependencies {

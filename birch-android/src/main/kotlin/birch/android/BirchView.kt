@@ -1,5 +1,7 @@
 package birch.android
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.Modifier as AndroidxModifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +93,7 @@ public fun BirchView(content: @Composable () -> Unit) {
 @Composable
 internal fun RenderNode(
     node: BirchNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     when (node) {
         is AndroidRootNode -> RootMirror(node)
@@ -113,11 +115,11 @@ internal fun RenderNode(
  */
 @Composable
 internal fun RootMirror(node: AndroidRootNode) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = AndroidxModifier.fillMaxSize()) {
         node.children.forEach { child ->
             val placement = when {
-                child.growWeight() > 0f -> Modifier.fillMaxSize()
-                else -> child.alignOf()?.let { Modifier.align(it.toAlignment2D()) } ?: Modifier
+                child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
+                else -> child.alignOf()?.let { AndroidxModifier.align(it.toAlignment2D()) } ?: AndroidxModifier
             }
             RenderNode(child, extraModifier = placement)
         }
@@ -133,8 +135,8 @@ private fun BirchNode.hasExplicitHeight(): Boolean =
 private fun ColumnScope.childModifier(
     child: BirchNode,
     alignment: Alignment,
-): Modifier {
-    var modifier: Modifier = Modifier
+): AndroidxModifier {
+    var modifier: AndroidxModifier = AndroidxModifier
 
     val weight = child.growWeight()
     if (weight > 0f) {
@@ -151,8 +153,8 @@ private fun ColumnScope.childModifier(
 private fun RowScope.childModifier(
     child: BirchNode,
     alignment: Alignment,
-): Modifier {
-    var modifier: Modifier = Modifier
+): AndroidxModifier {
+    var modifier: AndroidxModifier = AndroidxModifier
 
     val weight = child.growWeight()
     if (weight > 0f) {
@@ -169,18 +171,18 @@ private fun RowScope.childModifier(
 private fun ColumnScope.scrollChildModifier(
     child: BirchNode,
     alignment: Alignment,
-): Modifier {
+): AndroidxModifier {
     return if (alignment == Alignment.Fill && !child.hasExplicitWidth()) {
-        Modifier.fillMaxWidth()
+        AndroidxModifier.fillMaxWidth()
     } else {
-        Modifier
+        AndroidxModifier
     }
 }
 
 @Composable
 internal fun ColumnMirror(
     node: AndroidColumnNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     val alignment = effectiveAlignment(node.arrangement, node.alignment)
 
@@ -188,7 +190,7 @@ internal fun ColumnMirror(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier),
         verticalArrangement = node.arrangement.toVerticalComposeArrangement(),
         horizontalAlignment = alignment.toComposeHorizontalAlignment(),
@@ -205,7 +207,7 @@ internal fun ColumnMirror(
 @Composable
 internal fun RowMirror(
     node: AndroidRowNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     val alignment = effectiveAlignment(node.arrangement, node.alignment)
 
@@ -222,9 +224,9 @@ internal fun RowMirror(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier)
-            .then(if (needsIntrinsicBound) Modifier.height(IntrinsicSize.Min) else Modifier),
+            .then(if (needsIntrinsicBound) AndroidxModifier.height(IntrinsicSize.Min) else AndroidxModifier),
         horizontalArrangement = node.arrangement.toHorizontalComposeArrangement(),
         verticalAlignment = alignment.toComposeVerticalAlignment(),
     ) {
@@ -240,7 +242,7 @@ internal fun RowMirror(
 @Composable
 internal fun ScrollColumnMirror(
     node: AndroidScrollNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     val alignment = effectiveAlignment(node.arrangement, node.alignment)
 
@@ -248,7 +250,7 @@ internal fun ScrollColumnMirror(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = node.arrangement.toVerticalComposeArrangement(),
@@ -273,32 +275,30 @@ internal fun effectiveAlignment(
 @Composable
 internal fun BoxMirror(
     node: AndroidBoxNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     Box(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier),
         contentAlignment = node.alignment.toAlignment2D(),
     ) {
         node.children.forEach { child ->
             val placement = when {
                 // A Box has no main axis, so grow is defined here as fill-parent.
-                child.growWeight() > 0f -> Modifier.fillMaxSize()
+                child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
 
                 else -> child.alignOf()?.let { anchor ->
-                    Modifier.align(anchor.toAlignment2D())
-                } ?: Modifier
+                    AndroidxModifier.align(anchor.toAlignment2D())
+                } ?: AndroidxModifier
             }
 
             RenderNode(child, extraModifier = placement)
         }
     }
 }
-
-// --- Birch placement types to Compose types ----------------------------------
 
 internal fun Alignment.toComposeHorizontalAlignment():
         androidx.compose.ui.Alignment.Horizontal =
@@ -391,12 +391,10 @@ internal fun Arrangement.toHorizontalComposeArrangement():
             androidx.compose.foundation.layout.Arrangement.SpaceEvenly
     }
 
-// --- Leaf / interactive nodes -------------------------------------------------
-
 @Composable
 internal fun ButtonMirror(
     node: AndroidButtonNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     val spec = node.style
     val background = backgroundBrush(spec)
@@ -407,7 +405,7 @@ internal fun ButtonMirror(
         },
         enabled = node.enabled,
         modifier = node.visualLayer()
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier),
         shape = spec.cornerRadius?.let {
             RoundedCornerShape(it.toCompose())
@@ -437,7 +435,7 @@ internal fun ButtonMirror(
 @Composable
 internal fun TextMirror(
     node: AndroidTextNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     val spec: StyleSpec = node.style
     val textStyle: TextStyle = node.textStyle
@@ -447,7 +445,7 @@ internal fun TextMirror(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier),
         style = textStyle.toComposeTextStyle().copy(
             color = spec.foreground?.toCompose()
@@ -460,18 +458,16 @@ internal fun TextMirror(
 @Composable
 internal fun SpacerMirror(
     node: AndroidSpacerNode,
-    extraModifier: Modifier = Modifier,
+    extraModifier: AndroidxModifier = AndroidxModifier,
 ) {
     androidx.compose.foundation.layout.Spacer(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toComposeModifier())
+            .then(node.modifier.toAndroidxModifier())
             .then(extraModifier),
     )
 }
-
-// --- Concrete Android node implementations ----------------------------------
 
 internal class AndroidRootNode : BirchRootNode()
 internal class AndroidBoxNode : BirchBoxNode()
@@ -493,4 +489,17 @@ internal class AndroidWidgetFactory : WidgetFactory {
     override fun text(): BirchTextNode = AndroidTextNode()
     override fun button(): BirchButtonNode = AndroidButtonNode()
     override fun spacer(): BirchSpacerNode = AndroidSpacerNode()
+}
+
+/**
+ * Hosts the shared Birch UI in this activity. Wraps in MaterialTheme so the
+ * Material-backed widgets (Button) resolve their fallback colors. Apply
+ * `enableEdgeToEdge()` beforehand if the root should draw under system bars.
+ */
+public fun ComponentActivity.setBirchContent(content: @Composable () -> Unit) {
+    setContent {
+        MaterialTheme {
+            BirchView(content)
+        }
+    }
 }

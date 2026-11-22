@@ -8,6 +8,7 @@ import birch.core.ui.Arrangement
 import birch.core.ui.Alignment2D
 import birch.core.ui.Alignment
 import birch.core.ui.Color
+import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.dp
 import birch.core.ui.grow
@@ -46,6 +47,10 @@ public fun LayoutGallery() {
         arrangementSection("SpaceBetween", Arrangement.SpaceBetween)
         arrangementSection("SpaceAround", Arrangement.SpaceAround)
         arrangementSection("SpaceEvenly", Arrangement.SpaceEvenly)
+        // Cross-axis variants: an explicit height is what makes them visible —
+        // a wrap-height row would render them identically to SpacedBy(8).
+        arrangementSection("SpacedBy(8, Center)", Arrangement.spacedBy(8.dp, Alignment.Center), height = 56.dp)
+        arrangementSection("SpacedBy(8, End)", Arrangement.spacedBy(8.dp, Alignment.End), height = 56.dp)
 
         Text("Cross-axis alignment (Row)", textStyle = titleStyle())
         Row(arrangement = Arrangement.SpaceBetween) {
@@ -113,14 +118,16 @@ private fun demoExtentStyle(): StyleSpec = style {
 }
 
 @Composable
-private fun arrangementSection(name: String, arrangement: Arrangement) {
+private fun arrangementSection(name: String, arrangement: Arrangement, height: Dp? = null) {
     Column(arrangement = Arrangement.spacedBy(2.dp)) {
         Text(name, textStyle = captionStyle())
         // No `grow`: the demo Row must wrap its content height. Vertical weight
         // inside a wrap-content column measures zero (Android), and flex-grow
         // with min-height:0 lets the scroll viewport crush it (web). Width
-        // comes from the parent Column's Fill alignment.
+        // comes from the parent Column's Fill alignment. `height` is only for
+        // the cross-axis-alignment variants, which are invisible without it.
         Row(
+            modifier = height?.let { Modifier.height(it) } ?: Modifier,
             arrangement = arrangement,
             style = demoExtentStyle(),
         ) {
