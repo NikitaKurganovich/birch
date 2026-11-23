@@ -1,0 +1,71 @@
+# Writing a Custom Renderer
+
+Every Birch backend plugs into `birch-core` through one interface (`WidgetFactory`) and a small set of open node contracts. This guide shows the three proven renderer patterns and the checklist every host must satisfy.
+
+## 1. Pick a rendering architecture
+
+| Pattern | Existing examples | How it syncs with `BirchNode` | Best when… |
+|---|---|---|---|
+| **Peer-sync** | `birch-web`, `birch-ios` (UIKit), `birch-swiftui` | Subclass each node contract, own a native peer (DOM node, `UIView`, bridge model), and sync inside `onInserted` / `onUpdated` / `onChild*` hooks | Target toolkit is retained-mode (DOM, UIKit, GTK, SwiftUI bridge) |
+| **Mirror composition** | `birch-android` | Empty node subclasses; read `node.children` and properties directly inside another declarative runtime that observes Compose snapshots | Target toolkit already runs on Compose Runtime |
+| **Immediate-mode walk** | `birch-raylib` | Minimal node subclasses storing computed `bounds`; walk the tree every frame to lay out, hit-test, and draw | Target toolkit is a canvas / GPU / immediate-mode loop (raylib, Skia, Java2D) |
+
+## 2. Implement `WidgetFactory`
+
+A renderer must construct all eight node contracts:
+
+```kotlin
+internal class MyWidgetFactory : WidgetFactory {
+    override fun root(): BirchRootNode = MyRootNode()
+    override fun box(): BirchBoxNode = MyBoxNode()
+    override fun column(): BirchColumnNode = MyColumnNode()
+    override fun row(): BirchRowNode = MyRowNode()
+    override fun scrollColumn(): BirchScrollNode = MyScrollNode()
+    override fun text(): BirchTextNode = MyTextNode()
+    override fun button(): BirchButtonNode = MyButtonNode()
+    override fun spacer(): BirchSpacerNode = MySpacerNode()
+}
+```
+
+**Do not override `var` properties on node contracts** just to observe changes — core's `NodeProp<T>` already backs every property with Compose snapshot state, guards equality, increments `propertyUpdates`, and invokes `onUpdated()` and `parent.onChildUpdated(this)`.
+
+## 3. Wire the host entry point
+
+For any standalone host, call `BirchComposition(...)`:
+
+```kotlin
+fun startMyHost(content: @Composable () -> Unit): BirchRoot {
+    val factory = MyWidgetFactory()
+    val clock = MyFrameClock() // subclass FramePulseClock
+    val deviceTheme = observePlatformTheme() // State<DeviceTheme>
+    return BirchComposition(
+        widgetFactory = factory,
+        deviceTheme = deviceTheme,
+        mainDispatcher = myMainDispatcher,
+        frameClock = clock,
+        content = content,
+    )
+}
+```
+
+## 4. Renderer compliance checklist
+
+Before considering a new renderer complete, verify each contract:
+
+- **Lifecycle & disposal:** Always call `root.dispose()` before tearing down the window/view/surface, and stop your frame clock so timers/display links never fire into a dead composition.
+- **Monotonic clock timestamps:** Pass **monotonic nanoseconds** (not frame deltas) to `FramePulseClock.pulse(frameNanos)`. Record per-frame durations via `FrameMonitor.recordFrame(durationNanos)` so `DevOverlay` reports accurate FPS/p50/p95.
+- **Insertion vs. update ordering:** Remember `onChildInserted` runs *before* the child's `update` block sets its `modifier`/`style`. Re-sync container-level child placement in `onChildUpdated(child)` (critical for `Box` anchors and `grow`).
+- **Clear removed properties:** When a `StyleSpec` field becomes `null` or a `Modifier.Element` disappears (e.g., `ScaleElement` removed when scale returns to `1f`), reset the peer back to its default.
+- **Style & layout semantics:**
+  - `Arrangement.SpacedBy.alignment` overrides the container's `alignment` when non-null.
+  - `Column` / `Row` / `ScrollableColumn` default to `Alignment.Fill`.
+  - Paint (`StyleSpec.background` / `border`) covers structural padding; `StyleSpec.opacity` multiplies down subtrees; `Modifier.scale` scales around center without altering layout bounds.
+  - Never silently override `LocalBirchTheme` — publish OS dark mode via `LocalDeviceTheme` only.
+- **Tight public API surface:** Keep node classes and factories `internal`; expose only the host entry point, lifecycle handle, and intentional SPIs.
+
+## Key files & symbols
+
+- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
+- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — All eight node contracts
+- `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `FramePulseClock`
+- `birch-core/src/commonTest/kotlin/birch/core/TestSupport.kt` — Minimal in-memory `WidgetFactory` used by unit tests

@@ -1,0 +1,511 @@
+//
+// BirchSwiftUI.swift
+//
+// SwiftUI render backend for Birch (Phase 2 scaffold).
+//
+// Kotlin drives the Birch node tree (Compose runtime + applier); this file
+// mirrors that tree into observable models, and SwiftUI renders real native
+// views from them. Each Birch node maps to one `BirchNodeModel`; children keep
+// stable identities, so SwiftUI state preservation and animations behave as in
+// a hand-written SwiftUI app.
+//
+// Setup: add this file to the Xcode target that links the Birch Kotlin
+// framework (e.g. `BirchExample`), then from Swift:
+//
+//     let bridge = BirchSwiftUIBridge()
+//     let host = BirchExampleApp.shared.startSwiftUI(bridge: bridge)
+//     view.addSubview(host.view)
+//
+// Scaffold limitations (all additive later):
+//   - `Modifier.size(...)` / `Modifier.scale(...)` are not mapped
+//   - padding maps to a uniform inset
+//   - `BoxScope.align` per-child overrides are not mapped (default anchor only)
+//   - Arrangement free-space modes (SpaceBetween/Around/Evenly) are emulated
+//     with explicit Spacers
+//
+
+import SwiftUI
+import UIKit
+import BirchExample // ← the Kotlin framework that ships birch-ios
+
+// MARK: - Kind constants (mirror birch.ios.swiftui.SwiftUINode)
+
+public enum BirchKind {
+    public static let root = 0
+    public static let box = 1
+    public static let column = 2
+    public static let row = 3
+    public static let scroll = 4
+    public static let text = 5
+    public static let button = 6
+    public static let spacer = 7
+}
+
+public enum BirchArrangement {
+    public static let spacedBy = 0
+    public static let start = 1
+    public static let end = 2
+    public static let center = 3
+    public static let spaceBetween = 4
+    public static let spaceAround = 5
+    public static let spaceEvenly = 6
+}
+
+public enum BirchCrossAlignment {
+    public static let fill = 0
+    public static let start = 1
+    public static let center = 2
+    public static let end = 3
+}
+
+// MARK: - Model
+
+/// Observable snapshot of one Birch node. SwiftUI views read these published
+/// properties; the bridge refreshes them on every Birch property change.
+public final class BirchNodeModel: ObservableObject, Identifiable {
+    public let id = UUID()
+    public let kind: Int
+    /// Identity bookkeeping back-reference (the Kotlin peer node).
+    let kotlinNode: SwiftUINode
+
+    @Published public var text = ""
+    @Published public var fontSize: CGFloat = 17
+    @Published public var fontWeightIndex = 3
+    @Published public var textAlignIndex = 0
+    @Published public var backgroundArgb: Int64 = -1
+    @Published public var foregroundArgb: Int64 = -1
+    @Published public var borderColorArgb: Int64 = -1
+    @Published public var cornerRadius: CGFloat = 0
+    @Published public var borderWidth: CGFloat = 0
+    @Published public var opacity: Double = 1
+    @Published public var gap: CGFloat = 0
+    @Published public var arrangement = BirchArrangement.spacedBy
+    @Published public var crossAlignment = BirchCrossAlignment.fill
+    @Published public var boxAnchor = 0
+    @Published public var grow: Double = 0
+    @Published public var enabled = true
+    @Published public var padding: CGFloat = 0
+    @Published public var children: [BirchNodeModel] = []
+
+    var onTap: (() -> Void)?
+
+    init(kind: Int, kotlinNode: SwiftUINode) {
+        self.kind = kind
+        self.kotlinNode = kotlinNode
+    }
+
+    /// Copies the Kotlin peer's snapshot into the published properties, only
+    /// publishing when a value actually changed.
+    func refresh(from node: SwiftUINode) {
+        if text != node.text { text = node.text }
+        let nextFontSize = CGFloat(node.fontSize)
+        if fontSize != nextFontSize { fontSize = nextFontSize }
+        let nextFontWeight = Int(node.fontWeight)
+        if fontWeightIndex != nextFontWeight { fontWeightIndex = nextFontWeight }
+        let nextTextAlign = Int(node.textAlign)
+        if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
+        if backgroundArgb != node.backgroundArgb { backgroundArgb = node.backgroundArgb }
+        if foregroundArgb != node.foregroundArgb { foregroundArgb = node.foregroundArgb }
+        if borderColorArgb != node.borderColorArgb { borderColorArgb = node.borderColorArgb }
+        let nextCornerRadius = CGFloat(node.cornerRadius)
+        if cornerRadius != nextCornerRadius { cornerRadius = nextCornerRadius }
+        let nextBorderWidth = CGFloat(node.borderWidth)
+        if borderWidth != nextBorderWidth { borderWidth = nextBorderWidth }
+        if opacity != node.opacity { opacity = node.opacity }
+        let nextGap = CGFloat(node.gap)
+        if gap != nextGap { gap = nextGap }
+        let nextArrangement = Int(node.arrangement)
+        if arrangement != nextArrangement { arrangement = nextArrangement }
+        let nextCrossAlignment = Int(node.crossAlignment)
+        if crossAlignment != nextCrossAlignment { crossAlignment = nextCrossAlignment }
+        let nextBoxAnchor = Int(node.boxAnchor)
+        if boxAnchor != nextBoxAnchor { boxAnchor = nextBoxAnchor }
+        if grow != node.grow { grow = node.grow }
+        if enabled != node.enabled { enabled = node.enabled }
+        let nextPadding = CGFloat(node.padding)
+        if padding != nextPadding { padding = nextPadding }
+    }
+
+    // MARK: style helpers
+
+    func color(_ argb: Int64) -> Color? {
+        guard argb >= 0 else { return nil }
+        let v = UInt64(argb) & 0xFFFF_FFFF
+        return Color(
+            .sRGB,
+            red: Double((v >> 16) & 0xFF) / 255.0,
+            green: Double((v >> 8) & 0xFF) / 255.0,
+            blue: Double(v & 0xFF) / 255.0,
+            opacity: Double((v >> 24) & 0xFF) / 255.0
+        )
+    }
+
+    var foregroundColor: Color? { color(foregroundArgb) }
+    var backgroundColor: Color? { color(backgroundArgb) }
+    var borderColor: Color? { color(borderColorArgb) }
+
+    var font: Font {
+        // Birch FontWeight.ordinal → SwiftUI weights (0=Thin … 8=Black).
+        let weights: [Font.Weight] = [.thin, .ultraLight, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let w = weights.indices.contains(fontWeightIndex) ? weights[fontWeightIndex] : .regular
+        return .system(size: fontSize, weight: w)
+    }
+
+    var textAlignment: TextAlignment {
+        [.leading, .center, .trailing][min(max(textAlignIndex, 0), 2)]
+    }
+}
+
+// MARK: - Views
+
+public struct BirchNodeView: View {
+    @ObservedObject public var model: BirchNodeModel
+
+    public init(model: BirchNodeModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        content()
+            .birchPadding(model)
+            .birchPaint(model)
+    }
+
+    @ViewBuilder private func content() -> some View {
+        switch model.kind {
+        case BirchKind.root:
+            BirchStackView(model: model, vertical: true, fillsParent: true)
+        case BirchKind.column:
+            BirchStackView(model: model, vertical: true, fillsParent: false)
+        case BirchKind.row:
+            BirchStackView(model: model, vertical: false, fillsParent: false)
+        case BirchKind.scroll:
+            ScrollView {
+                BirchStackView(model: model, vertical: true, fillsParent: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case BirchKind.box:
+            BirchOverlayView(model: model)
+        case BirchKind.text:
+            BirchTextView(model: model)
+        case BirchKind.button:
+            BirchButtonView(model: model)
+        case BirchKind.spacer:
+            // Spacers do not expand on their own (parity with the other
+            // renderers); use `grow` where expansion is wanted.
+            Color.clear.frame(width: 0, height: 0)
+        default:
+            Color.clear
+        }
+    }
+}
+
+/// Observes both `child` and `stack` so `child.grow` updates arriving after
+/// top-down insertion (`didUpdate` after `didAttach`) trigger re-layout.
+private struct BirchStackChildView: View {
+    @ObservedObject var child: BirchNodeModel
+    @ObservedObject var stack: BirchNodeModel
+    let vertical: Bool
+
+    var body: some View {
+        BirchNodeView(model: child)
+            .birchChildSizing(child: child, stack: stack, vertical: vertical)
+    }
+}
+
+/// VStack/HStack with Birch arrangement packing. Children keep stable
+/// identities (model UUIDs); packing spacers use deterministic slot keys.
+public struct BirchStackView: View {
+    @ObservedObject var model: BirchNodeModel
+    let vertical: Bool
+    let fillsParent: Bool
+
+    private struct Entry: Identifiable {
+        let id: String
+        let view: AnyView
+    }
+
+    private var stackSpacing: CGFloat {
+        model.arrangement == BirchArrangement.spacedBy ? model.gap : 0
+    }
+
+    public var body: some View {
+        Group {
+            if vertical {
+                VStack(alignment: crossH, spacing: stackSpacing) { entries }
+                    .frame(maxWidth: fillsParent ? .infinity : nil, maxHeight: fillsParent ? .infinity : nil)
+            } else {
+                HStack(alignment: crossV, spacing: stackSpacing) { entries }
+                    .frame(maxWidth: fillsParent ? .infinity : nil, maxHeight: fillsParent ? .infinity : nil)
+            }
+        }
+    }
+
+    private var crossH: HorizontalAlignment {
+        switch model.crossAlignment {
+        case BirchCrossAlignment.fill, BirchCrossAlignment.start: return .leading
+        case BirchCrossAlignment.center: return .center
+        default: return .trailing
+        }
+    }
+
+    private var crossV: VerticalAlignment {
+        switch model.crossAlignment {
+        case BirchCrossAlignment.fill, BirchCrossAlignment.start: return .top
+        case BirchCrossAlignment.center: return .center
+        default: return .bottom
+        }
+    }
+
+    private var entries: some View {
+        ForEach(packedEntries()) { $0.view }
+    }
+
+    private func packedEntries() -> [Entry] {
+        var out: [Entry] = []
+        var spacerSlot = 0
+        func spacer(minLength: CGFloat = 0) {
+            let slotId = "spacer-\(spacerSlot)"
+            spacerSlot += 1
+            out.append(Entry(id: slotId, view: AnyView(Spacer(minLength: minLength))))
+        }
+        func child(_ m: BirchNodeModel) {
+            out.append(
+                Entry(
+                    id: m.id.uuidString,
+                    view: AnyView(BirchStackChildView(child: m, stack: model, vertical: vertical))
+                )
+            )
+        }
+        switch model.arrangement {
+        case BirchArrangement.end:
+            spacer()
+            model.children.forEach { child($0) }
+        case BirchArrangement.center:
+            spacer()
+            model.children.forEach { child($0) }
+            spacer()
+        case BirchArrangement.spaceBetween:
+            model.children.enumerated().forEach { i, m in
+                if i > 0 { spacer() }
+                child(m)
+            }
+        case BirchArrangement.spaceAround:
+            spacer()
+            model.children.enumerated().forEach { i, m in
+                if i > 0 { spacer() }
+                child(m)
+            }
+            spacer()
+        case BirchArrangement.spaceEvenly:
+            spacer()
+            model.children.enumerated().forEach { i, m in
+                if i > 0 { spacer() }
+                child(m)
+            }
+            spacer()
+        case BirchArrangement.spacedBy:
+            // Fixed gap is handled by VStack/HStack `spacing: stackSpacing`.
+            model.children.forEach { child($0) }
+        default: // start
+            model.children.forEach { child($0) }
+        }
+        return out
+    }
+}
+
+/// Observes `child.grow` so overlay children expand when `didUpdate` runs after `didAttach`.
+private struct BirchOverlayChildView: View {
+    @ObservedObject var child: BirchNodeModel
+
+    var body: some View {
+        if child.grow > 0 {
+            BirchNodeView(model: child)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            BirchNodeView(model: child)
+        }
+    }
+}
+
+/// Box: overlay semantics — children stack and anchor per the Box alignment;
+/// grow children fill both axes. Auto-sized Boxes hug their children unless
+/// expanded by a parent or their own `grow`.
+public struct BirchOverlayView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        ZStack(alignment: birch2DAlignment(model.boxAnchor)) {
+            ForEach(model.children) { child in
+                BirchOverlayChildView(child: child)
+            }
+        }
+    }
+}
+
+public struct BirchTextView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        Text(model.text)
+            .font(model.font)
+            .multilineTextAlignment(model.textAlignment)
+            .foregroundColor(model.foregroundColor)
+    }
+}
+
+public struct BirchButtonView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        Button(action: { model.onTap?() }) {
+            VStack(spacing: 4) {
+                ForEach(model.children) { BirchNodeView(model: $0) }
+            }
+        }
+        .buttonStyle(.plain) // Birch styles carry the look; no system tint.
+        .disabled(!model.enabled)
+        .opacity(model.enabled ? 1 : 0.5)
+    }
+}
+
+// MARK: - Helpers
+
+extension View {
+    /// Cross-axis fill + main-axis grow for a child inside a Birch stack.
+    @ViewBuilder
+    func birchChildSizing(child: BirchNodeModel, stack: BirchNodeModel, vertical: Bool) -> some View {
+        let fill = stack.crossAlignment == BirchCrossAlignment.fill
+        if child.grow > 0 {
+            if vertical {
+                self.frame(maxWidth: fill ? .infinity : nil, maxHeight: .infinity)
+                    .layoutPriority(1)
+            } else {
+                self.frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil)
+                    .layoutPriority(1)
+            }
+        } else if fill {
+            if vertical {
+                self.frame(maxWidth: .infinity)
+            } else {
+                self.frame(maxHeight: .infinity)
+            }
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func birchPadding(_ model: BirchNodeModel) -> some View {
+        if model.padding > 0 { self.padding(model.padding) } else { self }
+    }
+
+    /// Paint: background + corner radius + border + opacity. Applied AFTER
+    /// content so it covers padding, and NOT inside any transform layer.
+    @ViewBuilder
+    func birchPaint(_ model: BirchNodeModel) -> some View {
+        let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
+        let painted = self
+            .background(model.backgroundColor ?? .clear, in: shape)
+        if model.borderWidth > 0 {
+            painted.overlay(
+                RoundedRectangle(cornerRadius: model.cornerRadius)
+                    .strokeBorder(model.borderColor ?? .clear, lineWidth: model.borderWidth)
+            )
+            .opacity(model.opacity)
+        } else {
+            painted.opacity(model.opacity)
+        }
+    }
+}
+
+/// 0 = pack start, 1 = center, 2 = pack end (Birch Alignment2D.ordinal layout:
+/// TopStart, TopCenter, TopEnd, CenterStart, …).
+func birch2DAlignment(_ ordinal: Int) -> Alignment {
+    let h: HorizontalAlignment
+    switch ordinal % 3 {
+    case 0: h = .leading
+    case 1: h = .center
+    default: h = .trailing
+    }
+    let v: VerticalAlignment
+    switch ordinal / 3 {
+    case 0: v = .top
+    case 1: v = .center
+    default: v = .bottom
+    }
+    return Alignment(horizontal: h, vertical: v)
+}
+
+// MARK: - Bridge
+
+/// Swift-side implementation of the Kotlin-exported `SwiftUIBridge`.
+/// Mirrors the Kotlin node tree into `BirchNodeModel`s and hosts the SwiftUI
+/// tree in a regular `UIHostingController`.
+public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
+
+    private var models: [ObjectIdentifier: BirchNodeModel] = [:]
+    private var rootModel: BirchNodeModel?
+    private var hostController: UIViewController?
+
+    public func rootContainerView() -> UIView {
+        if hostController == nil {
+            let model = rootModel ?? BirchNodeModel(
+                kind: BirchKind.root,
+                kotlinNode: SwiftUINode(kind: Int32(BirchKind.root))
+            )
+            let controller = UIHostingController(rootView: BirchNodeView(model: model))
+            controller.view.backgroundColor = .clear
+            hostController = controller
+        }
+        return hostController!.view
+    }
+
+    public func didCreate(node: SwiftUINode) {
+        let model = BirchNodeModel(kind: Int(node.kind), kotlinNode: node)
+        model.refresh(from: node)
+        if model.kind == BirchKind.button {
+            let node = node
+            model.onTap = { node.performClick() }
+        }
+        models[ObjectIdentifier(node)] = model
+        if model.kind == BirchKind.root { rootModel = model }
+    }
+
+    public func didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int32) {
+        guard let p = models[ObjectIdentifier(parent)],
+              let c = models[ObjectIdentifier(child)] else { return }
+        p.children.insert(c, at: min(Int(index), p.children.count))
+    }
+
+    public func didRemoveChildren(parent: SwiftUINode, index: Int32, count: Int32) {
+        guard let p = models[ObjectIdentifier(parent)] else { return }
+        let lo = max(0, min(Int(index), p.children.count))
+        let hi = max(lo, min(Int(index) + Int(count), p.children.count))
+        let removed = Array(p.children[lo..<hi])
+        p.children.removeSubrange(lo..<hi)
+        removed.forEach(purge)
+    }
+
+    public func didMoveChildren(parent: SwiftUINode, from: Int32, to: Int32, count: Int32) {
+        guard let p = models[ObjectIdentifier(parent)] else { return }
+        let from_ = max(0, min(Int(from), p.children.count))
+        let hi = max(from_, min(Int(from) + Int(count), p.children.count))
+        let moving = Array(p.children[from_..<hi])
+        p.children.removeSubrange(from_..<hi)
+        let target = max(0, min(Int(to), p.children.count))
+        for (offset, m) in moving.enumerated() {
+            p.children.insert(m, at: min(target + offset, p.children.count))
+        }
+    }
+
+    public func didUpdate(node: SwiftUINode) {
+        models[ObjectIdentifier(node)]?.refresh(from: node)
+    }
+
+    /// Drops the models of a removed subtree from the identity bookkeeping.
+    private func purge(_ model: BirchNodeModel) {
+        models.removeValue(forKey: ObjectIdentifier(model.kotlinNode))
+        model.children.forEach(purge)
+    }
+}

@@ -1,0 +1,192 @@
+package birch.core.widgets
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ComposeNode
+import birch.core.BirchApplier
+import birch.core.BirchBoxNode
+import birch.core.BirchButtonNode
+import birch.core.BirchColumnNode
+import birch.core.BirchRowNode
+import birch.core.BirchScrollNode
+import birch.core.BirchSpacerNode
+import birch.core.BirchTextNode
+import birch.core.LocalWidgetFactory
+import birch.core.style.DefaultStyleKeys
+import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalBirchThemeSync
+import birch.core.style.StyleKey
+import birch.core.style.StyleSpec
+import birch.core.ui.Arrangement
+import birch.core.ui.Alignment2D
+import birch.core.ui.Alignment
+import birch.core.ui.Dp
+import birch.core.ui.Modifier
+import birch.core.ui.TextStyle
+
+/** Resolves a component's effective style: inline > theme default > empty. */
+@Composable
+internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
+    val theme = LocalBirchTheme.current
+    LocalBirchThemeSync.current?.invoke(theme)
+    return inline ?: theme.style(key) ?: StyleSpec()
+}
+
+/**
+ * Overlay container: children are stacked and anchored per [alignment];
+ * declaration order is the z-order (later children paint on top). A child with a
+ * [birch.core.ui.GrowElement] fills the grown axis instead of keeping its
+ * intrinsic size. A child that calls [BoxScope.align] anchors itself instead.
+ */
+@Composable
+public fun Box(
+    modifier: Modifier = Modifier,
+    alignment: Alignment2D = Alignment2D.TopStart,
+    style: StyleSpec? = null,
+    content: @Composable BoxScope.() -> Unit = {},
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    ComposeNode<BirchBoxNode, BirchApplier>(
+        factory = { factory.box() },
+        update = {
+            set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = { BoxScope.Instance.content() },
+    )
+}
+
+/**
+ * Vertical stack. [arrangement] places children along the main axis
+ * ([birch.core.ui.Arrangement.spacedBy] carries a fixed gap); [alignment] places
+ * them along the cross axis, defaulting to [Alignment.Fill] (stretch).
+ */
+@Composable
+public fun Column(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Fill,
+    style: StyleSpec? = null,
+    content: @Composable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    ComposeNode<BirchColumnNode, BirchApplier>(
+        factory = { factory.column() },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Vertical stack whose children scroll when they outgrow the node's own height.
+ * Parameters match [Column]; the viewport is the node's own bounds, so give it a
+ * height (a grow/size modifier or a bounded parent) for scrolling to engage.
+ */
+@Composable
+public fun ScrollableColumn(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Fill,
+    style: StyleSpec? = null,
+    content: @Composable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    ComposeNode<BirchScrollNode, BirchApplier>(
+        factory = { factory.scrollColumn() },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Horizontal stack. [arrangement] places children along the main axis
+ * ([birch.core.ui.Arrangement.spacedBy] carries a fixed gap); [alignment] places
+ * them along the cross axis, defaulting to [Alignment.Fill] (stretch).
+ */
+@Composable
+public fun Row(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Fill,
+    style: StyleSpec? = null,
+    content: @Composable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    ComposeNode<BirchRowNode, BirchApplier>(
+        factory = { factory.row() },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+@Composable
+public fun Text(
+    text: String,
+    modifier: Modifier = Modifier,
+    textStyle: TextStyle = TextStyle(),
+    style: StyleSpec? = null,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Text, style)
+    ComposeNode<BirchTextNode, BirchApplier>(
+        factory = { factory.text() },
+        update = {
+            set(text) { this.text = it }
+            set(modifier) { this.modifier = it }
+            set(textStyle) { this.textStyle = it }
+            set(effective) { this.style = it }
+        },
+    )
+}
+
+@Composable
+public fun Button(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: StyleSpec? = null,
+    content: @Composable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Button, style)
+    ComposeNode<BirchButtonNode, BirchApplier>(
+        factory = { factory.button() },
+        update = {
+            set(onClick) { this.onClick = it }
+            set(enabled) { this.enabled = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+@Composable
+public fun Spacer(modifier: Modifier = Modifier) {
+    val factory = LocalWidgetFactory.current
+    ComposeNode<BirchSpacerNode, BirchApplier>(
+        factory = { factory.spacer() },
+        update = {
+            set(modifier) { this.modifier = it }
+        },
+    )
+}

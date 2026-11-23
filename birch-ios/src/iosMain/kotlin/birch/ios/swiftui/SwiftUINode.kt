@@ -1,0 +1,71 @@
+package birch.ios.swiftui
+
+/**
+ * ObjC-visible property snapshot of one Birch node. The peer nodes fill it, and
+ * the Swift renderer (`birch-swiftui/BirchSwiftUI.swift`) reads it whenever the
+ * bridge reports a create/update.
+ *
+ * Colors are `0xAARRGGBB` in the low 32 bits; `-1` means "not set".
+ *
+ * Scaffold limitations (documented, additive later): `Modifier.size`,
+ * `Modifier.scale`, per-side padding (only a uniform inset is mapped), and
+ * `BoxScope.align` child overrides are not represented yet.
+ */
+public class SwiftUINode public constructor(public val kind: Int) {
+
+    public companion object {
+        public const val KIND_ROOT: Int = 0
+        public const val KIND_BOX: Int = 1
+        public const val KIND_COLUMN: Int = 2
+        public const val KIND_ROW: Int = 3
+        public const val KIND_SCROLL: Int = 4
+        public const val KIND_TEXT: Int = 5
+        public const val KIND_BUTTON: Int = 6
+        public const val KIND_SPACER: Int = 7
+
+        public const val ARRANGEMENT_SPACED_BY: Int = 0
+        public const val ARRANGEMENT_START: Int = 1
+        public const val ARRANGEMENT_END: Int = 2
+        public const val ARRANGEMENT_CENTER: Int = 3
+        public const val ARRANGEMENT_SPACE_BETWEEN: Int = 4
+        public const val ARRANGEMENT_SPACE_AROUND: Int = 5
+        public const val ARRANGEMENT_SPACE_EVENLY: Int = 6
+
+        public const val CROSS_FILL: Int = 0
+        public const val CROSS_START: Int = 1
+        public const val CROSS_CENTER: Int = 2
+        public const val CROSS_END: Int = 3
+
+        public const val TEXT_ALIGN_START: Int = 0
+        public const val TEXT_ALIGN_CENTER: Int = 1
+        public const val TEXT_ALIGN_END: Int = 2
+    }
+
+    public var text: String = ""
+    public var fontSize: Double = 17.0
+    public var fontWeight: Int = 3              // FontWeight.ordinal (0=Thin … 8=Black)
+    public var textAlign: Int = TEXT_ALIGN_START
+
+    public var backgroundArgb: Long = -1L
+    public var foregroundArgb: Long = -1L
+    public var borderColorArgb: Long = -1L
+    public var cornerRadius: Double = 0.0
+    public var borderWidth: Double = 0.0
+    public var opacity: Double = 1.0
+
+    public var gap: Double = 0.0
+    public var arrangement: Int = ARRANGEMENT_SPACED_BY
+    public var crossAlignment: Int = CROSS_FILL
+    public var boxAnchor: Int = 0               // Alignment2D.ordinal
+
+    public var grow: Double = 0.0
+    public var enabled: Boolean = true
+    public var padding: Double = 0.0            // uniform inset (scaffold approximation)
+
+    internal var clickHandler: (() -> Unit)? = null
+
+    /** Called by the Swift renderer when the user taps a Button node. */
+    public fun performClick() {
+        clickHandler?.invoke()
+    }
+}

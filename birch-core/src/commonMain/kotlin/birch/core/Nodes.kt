@@ -1,0 +1,118 @@
+package birch.core
+
+import androidx.compose.runtime.mutableStateOf
+import birch.core.style.StyleSpec
+import birch.core.ui.Arrangement
+import birch.core.ui.Alignment2D
+import birch.core.ui.Alignment
+import birch.core.ui.Dp
+import birch.core.ui.TextStyle
+
+/**
+ * Snapshot-backed, change-notifying property storage for widget nodes.
+ *
+ * Writes of a value equal to the current one are skipped; a real change updates the
+ * snapshot state and fires [onUpdate] exactly once.
+ */
+internal class NodeProp<T>(
+    private val owner: BirchNode,
+    initial: T,
+    private val onUpdate: () -> Unit,
+) {
+    private val state = mutableStateOf(initial)
+
+    var value: T
+        get() = state.value
+        set(value) {
+            if (value != state.value) {
+                state.value = value
+                owner.propertyUpdates++  // DevTools counter (ROADMAP D1)
+                onUpdate()
+                owner.parent?.onChildUpdated(owner)
+            }
+        }
+}
+
+/**
+ * Widget node contracts. Platform renderer modules subclass these, holding their
+ * native peer (DOM element, UIView, Android state holder, raylib scene object) and
+ * syncing it inside [BirchNode.onInserted] / [BirchNode.onChildInserted] /
+ * [BirchNode.onUpdated].
+ *
+ * Every declared property is backed by Compose snapshot state:
+ *  - reads subscribe observers automatically (mirrors that read inside composition,
+ *    like the one in birch-android, recompose on change with no extra wiring),
+ *  - writes fire [BirchNode.onUpdated], which peer-sync renderers already use.
+ *
+ * `modifier` and `style` live on [BirchNode] itself; subclasses declare only their
+ * extra properties.
+ */
+public abstract class BirchBoxNode : BirchContainerNode() {
+    private val alignmentProp = NodeProp(this, Alignment2D.TopStart) { onUpdated() }
+
+    /** How children without grow/size constraints are anchored inside the Box. */
+    public open var alignment: Alignment2D
+        get() = alignmentProp.value
+        set(value) { alignmentProp.value = value }
+}
+
+/**
+ * Shared property set of the stack-shaped containers: main-axis arrangement and
+ * cross-axis alignment. [BirchColumnNode], [BirchRowNode] and [BirchScrollNode]
+ * differ only in the axis semantics their renderer assigns to them.
+ */
+public abstract class BirchStackNode : BirchContainerNode() {
+    private val arrangementProp = NodeProp<Arrangement>(this, Arrangement.spacedBy(Dp.Zero)) { onUpdated() }
+    private val alignmentProp = NodeProp(this, Alignment.Fill) { onUpdated() }
+
+    /** Main-axis placement of children. [birch.core.ui.Arrangement.SpacedBy] carries the gap. */
+    public open var arrangement: Arrangement
+        get() = arrangementProp.value
+        set(value) { arrangementProp.value = value }
+
+    /** Cross-axis placement of children. */
+    public open var alignment: Alignment
+        get() = alignmentProp.value
+        set(value) { alignmentProp.value = value }
+}
+
+public abstract class BirchColumnNode : BirchStackNode()
+
+/**
+ * Vertical scroll container. Children stack like [BirchColumnNode] inside a
+ * viewport: content taller than the node's own height scrolls. Renderers own
+ * the scrolling mechanics (DOM overflow, Compose verticalScroll, raylib
+ * clipping + wheel); the node itself carries only the layout properties.
+ */
+public abstract class BirchScrollNode : BirchStackNode()
+
+public abstract class BirchRowNode : BirchStackNode()
+
+public abstract class BirchTextNode : BirchNode() {
+    private val textProp = NodeProp(this, "") { onUpdated() }
+    private val textStyleProp = NodeProp(this, TextStyle()) { onUpdated() }
+
+    public open var text: String
+        get() = textProp.value
+        set(value) { textProp.value = value }
+
+    public open var textStyle: TextStyle
+        get() = textStyleProp.value
+        set(value) { textStyleProp.value = value }
+}
+
+public abstract class BirchButtonNode : BirchContainerNode() {
+    private val onClickProp = NodeProp<() -> Unit>(this, {}) { onUpdated() }
+    private val enabledProp = NodeProp(this, true) { onUpdated() }
+
+    public open var onClick: () -> Unit
+        get() = onClickProp.value
+        set(value) { onClickProp.value = value }
+
+    public open var enabled: Boolean
+        get() = enabledProp.value
+        set(value) { enabledProp.value = value }
+}
+
+/** No properties of its own; sizing comes entirely from [BirchNode.modifier]. */
+public abstract class BirchSpacerNode : BirchNode()
