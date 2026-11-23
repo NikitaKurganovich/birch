@@ -13,6 +13,7 @@ import birch.core.BirchTextNode
 import birch.core.LocalWidgetFactory
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalBirchThemeSync
 import birch.core.style.StyleKey
 import birch.core.style.StyleSpec
 import birch.core.ui.Arrangement
@@ -24,8 +25,11 @@ import birch.core.ui.TextStyle
 
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
-internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec =
-    inline ?: LocalBirchTheme.current.style(key) ?: StyleSpec()
+internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
+    val theme = LocalBirchTheme.current
+    LocalBirchThemeSync.current?.invoke(theme)
+    return inline ?: theme.style(key) ?: StyleSpec()
+}
 
 /**
  * Overlay container: children are stacked and anchored per [alignment];
@@ -49,7 +53,7 @@ public fun Box(
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
-        content = { BoxScope().content() },
+        content = { BoxScope.Instance.content() },
     )
 }
 

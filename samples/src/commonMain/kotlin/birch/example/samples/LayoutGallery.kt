@@ -81,16 +81,22 @@ public fun LayoutGallery() {
         }
 
         Text("Box anchors", textStyle = titleStyle())
-        Row(arrangement = Arrangement.spacedBy(8.dp)) {
-            anchorBox(Alignment2D.TopStart)
-            anchorBox(Alignment2D.TopCenter)
-            anchorBox(Alignment2D.TopEnd)
-            anchorBox(Alignment2D.CenterStart)
-            anchorBox(Alignment2D.Center)
-            anchorBox(Alignment2D.CenterEnd)
-            anchorBox(Alignment2D.BottomStart)
-            anchorBox(Alignment2D.BottomCenter)
-            anchorBox(Alignment2D.BottomEnd)
+        Column(arrangement = Arrangement.spacedBy(8.dp)) {
+            Row(arrangement = Arrangement.spacedBy(8.dp)) {
+                anchorBox(Alignment2D.TopStart)
+                anchorBox(Alignment2D.TopCenter)
+                anchorBox(Alignment2D.TopEnd)
+            }
+            Row(arrangement = Arrangement.spacedBy(8.dp)) {
+                anchorBox(Alignment2D.CenterStart)
+                anchorBox(Alignment2D.Center)
+                anchorBox(Alignment2D.CenterEnd)
+            }
+            Row(arrangement = Arrangement.spacedBy(8.dp)) {
+                anchorBox(Alignment2D.BottomStart)
+                anchorBox(Alignment2D.BottomCenter)
+                anchorBox(Alignment2D.BottomEnd)
+            }
         }
 
         Text("Box grow child fills", textStyle = titleStyle())
@@ -141,7 +147,7 @@ private fun arrangementSection(name: String, arrangement: Arrangement, height: D
 @Composable
 private fun alignmentRow(alignment: Alignment) {
     Row(
-        modifier = Modifier.grow(1f),
+        modifier = Modifier.height(48.dp).grow(1f),
         alignment = alignment,
         style = demoExtentStyle(),
     ) {

@@ -1,5 +1,7 @@
 package birch.core.ui
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Structural tree description: size, insets, flex behavior, semantics.
  *
@@ -11,7 +13,8 @@ package birch.core.ui
  * Modeled after Compose's own design: an interface whose companion is the empty
  * modifier, so call sites read `Modifier.padding(8.dp)`.
  */
-public interface Modifier {
+@Immutable
+public sealed interface Modifier {
 
     /** Returns a modifier with [other]'s elements appended after this one's. */
     public fun then(other: Modifier): Modifier {
@@ -19,39 +22,47 @@ public interface Modifier {
         val extra = when (other) {
             is ModifierList -> other.elements
             is Element -> listOf(other)
-            else -> error("Unsupported Modifier implementation: $other")
+            is None -> emptyList()
         }
         return ModifierList(elements() + extra)
     }
 
     /** A single structural instruction. Implementations are data classes/objects. */
-    public interface Element : Modifier
+    @Immutable
+    public sealed interface Element : Modifier
 
     /** The empty modifier, doubling as the extension namespace. */
+    @Immutable
     public companion object None : Modifier {
         override fun then(other: Modifier): Modifier = other
     }
 }
 
-internal class ModifierList(internal val elements: List<Modifier.Element>) : Modifier
+@Immutable
+internal data class ModifierList(internal val elements: List<Modifier.Element>) : Modifier
 
 /** Ordered structural instructions of this modifier. */
 public fun Modifier.elements(): List<Modifier.Element> =
     when (this) {
         is ModifierList -> elements
         is Modifier.Element -> listOf(this)
-        else -> emptyList()
+        is Modifier.None -> emptyList()
     }
 
 public val Modifier.isEmpty: Boolean
     get() = elements().isEmpty()
 
+@Immutable
 public data class PaddingElement(val padding: Padding) : Modifier.Element
+
+@Immutable
 public data class SizeElement(val width: Dp, val height: Dp) : Modifier.Element
 
 /** Per-child overlay anchor ([birch.core.widgets.BoxScope.align]); overrides the Box's default anchor. */
+@Immutable
 public data class AlignElement(val alignment: Alignment2D) : Modifier.Element
 
+@Immutable
 public data class GrowElement(val weight: Float) : Modifier.Element
 
 /**
@@ -62,6 +73,7 @@ public data class GrowElement(val weight: Float) : Modifier.Element
  * chrome (raylib) it is a no-op. Apps place their root inside it:
  * `Column(modifier = Modifier.safeArea(), ...)`.
  */
+@Immutable
 public data class SafeAreaElement(
     val top: Boolean = true,
     val bottom: Boolean = true,
@@ -81,6 +93,7 @@ public fun Modifier.safeArea(top: Boolean, bottom: Boolean, start: Boolean, end:
  * Compose `graphicsLayer`, raylib matrix). Layout bounds are unchanged, so
  * surrounding siblings are not pushed away — the scaled node can overlap them.
  */
+@Immutable
 public data class ScaleElement(val scaleX: Float, val scaleY: Float) : Modifier.Element
 
 public fun Modifier.padding(all: Dp): Modifier =

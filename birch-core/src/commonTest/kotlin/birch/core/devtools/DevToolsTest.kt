@@ -38,15 +38,16 @@ class DevToolsTest {
     private val recomposer = Recomposer(scope.coroutineContext)
     private val root: BirchRootNode = factory.root()
     private val composition = Composition(BirchApplier(root), recomposer)
+    private val notifications = startGlobalSnapshotNotifications(scope)
     private val devObserver = BirchDevTools.installObserver()
 
     init {
-        startGlobalSnapshotNotifications(scope)
         scope.launch { recomposer.runRecomposeAndApplyChanges() }
     }
 
     @AfterTest
     fun tearDown() {
+        notifications.dispose()
         devObserver.dispose()
         composition.dispose()
         recomposer.cancel()

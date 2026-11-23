@@ -1,0 +1,72 @@
+# iOS SwiftUI Renderer (`birch-swiftui`)
+
+> **Status: Phase 2 scaffold.** Core layout, scrolling, arbitrary `Button` children, and `StyleSpec` paint work end-to-end; several modifiers (`size`, `scale`, per-side padding, `BoxScope.align`) are still pending and clearly listed below.
+
+The SwiftUI backend keeps Birch's single cross-platform Kotlin widget API while rendering real, diffable SwiftUI views on Apple platforms.
+
+## Architecture
+
+```text
+  Kotlin (birch-ios, package birch.ios.swiftui)       Swift (birch-swiftui/Sources/BirchSwiftUI.swift)
+  ─────────────────────────────────────────────       ────────────────────────────────────────────────
+  @Composable Column / Text / ...                     BirchNodeModel (ObservableObject, Identifiable)
+    BirchNode tree -> SwiftUINode snapshots   ─────▶    BirchNodeView renders native SwiftUI views
+  Kotlin callbacks (onClick)                  ◀─────    Button action calls node.performClick()
+```
+
+1. Kotlin owns the Compose Runtime, `BirchApplier`, `CADisplayLink` frame clock, and `TraitObservingView` (`LocalDeviceTheme`).
+2. `SwiftUIKitWidgetFactory` translates tree mutations and property updates into flat ObjC-visible `SwiftUINode` snapshots and pushes them across `SwiftUIBridge` (`didCreate`, `didAttach`, `didRemoveChildren`, `didMoveChildren`, `didUpdate`).
+3. On the Swift side, `BirchSwiftUIBridge` maintains `BirchNodeModel` (`ObservableObject`) instances with stable UUID identities inside a `UIHostingController`, so SwiftUI only re-renders nodes whose published fields changed.
+
+Note on insertion order: Compose inserts a node before running its `update` block, so `didCreate` allocates the model and `didUpdate` populates its real properties.
+
+## Xcode setup
+
+1. Build the Kotlin iOS framework as usual (for `example-ios`, the Xcode build phase runs `example-ios/build-frameworks.sh`).
+2. Add `birch-swiftui/Sources/BirchSwiftUI.swift` to your Xcode app target (plain Swift file — no SwiftPM setup required). If your framework is not named `BirchExample`, update `import BirchExample` at the top of the file.
+3. Expose a Kotlin entry point in `iosMain` calling `BirchKit.startSwiftUI`:
+
+```kotlin
+fun startSwiftUI(bridge: SwiftUIBridge): BirchKitHost =
+    BirchKit.startSwiftUI(bridge) { DemoSelection() }
+```
+
+4. Launch it from Swift:
+
+```swift
+let bridge = BirchSwiftUIBridge()
+let host = BirchExampleApp.shared.startSwiftUI(bridge: bridge)
+view.addSubview(host.view)
+```
+
+## What is mapped today
+
+| Birch | SwiftUI view |
+|---|---|
+| `Column` / `Row` | `VStack` / `HStack` with explicit packing `Spacer`s for all 7 `Arrangement` modes |
+| `Box` | `ZStack(alignment:)` with grow children filling both axes |
+| `ScrollableColumn` | Native `ScrollView` (real vertical scrolling) |
+| `Text` | `Text` with `.font(.system(size:weight:))`, `.multilineTextAlignment`, `.foregroundColor` |
+| `Button` | Native `Button` (hosts arbitrary child trees, unlike the UIKit v1 backend) |
+| `Spacer` | `Color.clear.frame(width: 0, height: 0)` (use `grow` to expand) |
+| `StyleSpec` | `.background(color, in: RoundedRectangle)`, `.overlay(strokeBorder)`, `.opacity` |
+| `Modifier.padding` | Uniform `.padding(model.padding)` |
+| `Modifier.safeArea` | Handled natively by SwiftUI safe areas |
+
+## Current scaffold limitations
+
+- `Modifier.size(...)` / `width` / `height` and `Modifier.scale(...)` are not mapped yet.
+- `Modifier.padding` averages all four sides into a uniform inset (per-side insets not yet represented on `SwiftUINode`).
+- Per-child `BoxScope.align(Alignment2D)` is not mapped yet (only the `Box`'s default `alignment` is used).
+- `TextStyle.fontFamily` and `lineHeight` are not mapped yet.
+- `Paint.Gradient` flattens to a midpoint solid color; `Paint.Glass` renders as a translucent white scrim.
+
+All of these are additive: extend `SwiftUINode` in Kotlin, copy the fields in `BirchNodeModel.refresh(from:)`, and apply them in `BirchNodeView`.
+
+## Key files & symbols
+
+- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.startSwiftUI`
+- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt` — `SwiftUIBridge`
+- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt` — `SwiftUINode`
+- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIKitRenderer.kt` — `SwiftUIKitWidgetFactory` (internal)
+- `birch-swiftui/Sources/BirchSwiftUI.swift` — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`

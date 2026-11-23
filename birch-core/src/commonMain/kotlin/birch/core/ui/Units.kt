@@ -1,5 +1,6 @@
 package birch.core.ui
 
+import androidx.compose.runtime.Immutable
 import kotlin.jvm.JvmInline
 
 /**
@@ -64,6 +65,7 @@ public enum class FontFamily { Default, Serif, Monospace }
 public enum class TextAlign { Start, Center, End }
 
 /** Text appearance. Color is resolved through [birch.core.style.StyleSpec] unless set here. */
+@Immutable
 public data class TextStyle(
     public val fontSize: Dp = Dp.Unspecified,
     public val fontWeight: FontWeight? = null,
@@ -74,6 +76,7 @@ public data class TextStyle(
 )
 
 /** Structural insets — layout, not paint; the strict counterpart of [birch.core.ui.Modifier.padding]. */
+@Immutable
 public data class Padding(
     public val left: Dp = Dp.Zero,
     public val top: Dp = Dp.Zero,

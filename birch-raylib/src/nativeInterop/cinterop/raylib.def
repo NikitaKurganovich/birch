@@ -4,7 +4,7 @@
 // Kotlin package. At build time birch-raylib/build.gradle.kts appends per-target
 // `linkerOpts` (-L, -lraylib, rpath, Windows system libraries) and writes a
 // generated copy under build/cinterop/raylib-<target>.def, because cinterop
-// ignores linkerOpts(...) passed from Gradle (see docs/native-setup.md §4).
+// ignores linkerOpts(...) passed from Gradle (see docs/getting-started/environment-setup.md).
 //
 // `package` is explicit: cinterop otherwise derives the package name from the
 // .def filename, which would make the per-target copies land in an unusable

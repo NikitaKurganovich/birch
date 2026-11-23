@@ -1,0 +1,14 @@
+# Birch
+
+> Declarative UI library for Kotlin Multiplatform powered by `androidx.compose.runtime` (without Compose UI), rendered natively on Web (DOM for `js` IR & `wasmJs`), Android (Compose UI mirror), Desktop (raylib via Kotlin/Native), and iOS (UIKit & SwiftUI bridge).
+
+## Documentation Index
+
+All project documentation is indexed with per-file summaries in:
+
+- [docs/toc.md](docs/toc.md) — Complete Table of Contents covering Getting Started, Core Concepts, Layout, Styling & Theming, Animation, Platform Renderers, Contributor Internals, and Roadmap/Plans.
+
+## Quick Pointers
+
+- [README.md](README.md) — Project overview and quick commands.
+- [PROJECT.md](PROJECT.md) — Living internal engineering status log.

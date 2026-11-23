@@ -3,8 +3,8 @@ package birch.core
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import birch.core.style.StyleSpec
-import birch.core.ui.Alignment2D
 import birch.core.ui.AlignElement
+import birch.core.ui.Alignment2D
 import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
 import birch.core.ui.elements
@@ -98,31 +98,48 @@ public abstract class BirchNode {
     }
 
     internal fun removeChildrenAt(index: Int, count: Int) {
+        if (count <= 0) return
         // Fire hooks first (on a copy — hooks may observe the tree), then remove
         // the whole range in one shot instead of count O(n) single removals.
         val removed = _children.subList(index, index + count).toList()
         for (child in removed) {
-            child.removals++
-            child.onRemoved()
+            child.parent = null
+            child.notifySubtreeRemoved()
         }
         _children.subList(index, index + count).clear()
         onChildrenRemoved(index, count)
     }
 
     internal fun moveChildren(from: Int, to: Int, count: Int) {
+        if (from == to || count <= 0) return
+        // Compose's Applier.move(from, to, count) passes `to` as a pre-removal
+        // index (matching AbstractApplier): convert to the post-removal destination.
+        val dest = if (from > to) to else to - count
         val moved = _children.subList(from, from + count).toList()
-        for (i in count - 1 downTo 0) _children.removeAt(from + i)
-        _children.addAll(to, moved)
+        _children.subList(from, from + count).clear()
+        _children.addAll(dest, moved)
         for (child in moved) child.childMoves++
-        onChildrenMoved(from, to, count)
+        onChildrenMoved(from, dest, count)
     }
 
     internal fun clearChildren() {
-        for (child in _children.toList()) {
-            child.removals++
-            child.onRemoved()
+        val count = _children.size
+        if (count == 0) return
+        val removed = _children.toList()
+        for (child in removed) {
+            child.parent = null
+            child.notifySubtreeRemoved()
         }
         _children.clear()
+        onChildrenRemoved(0, count)
+    }
+
+    private fun notifySubtreeRemoved() {
+        removals++
+        onRemoved()
+        for (descendant in _children.toList()) {
+            descendant.notifySubtreeRemoved()
+        }
     }
 }
 

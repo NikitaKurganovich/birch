@@ -11,14 +11,19 @@ import androidx.compose.runtime.snapshots.Snapshot
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * Installs the global-snapshot write observer that converts writes made outside an
@@ -49,17 +54,28 @@ public fun startGlobalSnapshotNotifications(scope: CoroutineScope): ObserverHand
  */
 public class BirchRoot internal constructor(
     public val rootNode: BirchRootNode,
+    private val composition: Composition,
     private val recomposer: Recomposer,
     private val scope: CoroutineScope,
     private val notifications: ObserverHandle,
     private val devObserver: ObserverHandle?,
+    private val onDisposeHook: (() -> Unit)? = null,
 ) {
+    private var disposed = false
+
     public fun dispose() {
+        if (disposed) return
+        disposed = true
         notifications.dispose()
         devObserver?.dispose()
-        recomposer.cancel()
-        scope.cancel()
-        rootNode.clearChildren()
+        try {
+            composition.dispose()
+        } finally {
+            recomposer.cancel()
+            scope.cancel()
+            rootNode.clearChildren()
+            onDisposeHook?.invoke()
+        }
     }
 }
 
@@ -69,31 +85,44 @@ public class BirchRoot internal constructor(
  * Waiter registration, resume-all and cancellation cleanup live here so every host
  * shares one correct implementation.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public abstract class FramePulseClock : MonotonicFrameClock {
 
-    private val waiters = mutableListOf<CompletableDeferred<Long>>()
+    private val waiters = AtomicReference<List<CancellableContinuation<Long>>>(emptyList())
+
+    /** True when at least one coroutine is suspended in [withFrameNanos]. */
+    protected val hasWaiters: Boolean
+        get() = waiters.load().isNotEmpty()
 
     /** Resumes every pending [withFrameNanos] call with [frameNanos] (monotonic, NOT a per-frame delta). */
     protected fun pulse(frameNanos: Long) {
-        val toResume = waiters.toList()
-        waiters.clear()
-        for (deferred in toResume) deferred.complete(frameNanos)
-    }
-
-    final override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-        onWaiterRegistered()
-        val deferred = CompletableDeferred<Long>()
-        waiters.add(deferred)
-        try {
-            return onFrame(deferred.await())
-        } finally {
-            // A cancelled waiter must not linger until the next pulse (no-op once
-            // pulse() has already taken and cleared the list).
-            waiters.remove(deferred)
+        val toResume = waiters.exchange(emptyList())
+        for (cont in toResume) {
+            if (cont.isActive) cont.resume(frameNanos)
         }
     }
 
-    /** Called before a waiter registers; hosts guarantee their frame source is scheduled here. */
+    final override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
+        val frameNanos = suspendCancellableCoroutine<Long> { cont ->
+            while (true) {
+                val cur = waiters.load()
+                if (waiters.compareAndSet(cur, cur + cont)) break
+            }
+            cont.invokeOnCancellation {
+                while (true) {
+                    val cur = waiters.load()
+                    if (cont !in cur) break
+                    if (waiters.compareAndSet(cur, cur - cont)) break
+                }
+            }
+            // Notify the host AFTER registering in `waiters`, so a synchronous
+            // pulse inside `onWaiterRegistered()` finds and resumes `cont`.
+            onWaiterRegistered()
+        }
+        return onFrame(frameNanos)
+    }
+
+    /** Called after a waiter registers; hosts guarantee their frame source is scheduled here. */
     protected open fun onWaiterRegistered() {}
 }
 
@@ -112,28 +141,43 @@ public fun BirchComposition(
     widgetFactory: WidgetFactory,
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
+    onDispose: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ): BirchRoot {
     val root = widgetFactory.root()
+    val errorHandler = CoroutineExceptionHandler { _, throwable ->
+        println("BirchRecomposer: uncaught exception during recomposition: ${throwable.stackTraceToString()}")
+    }
     val scope = CoroutineScope(
-        SupervisorJob() + mainDispatcher + frameClock + CoroutineName("birch-recomposer")
+        SupervisorJob() + mainDispatcher + frameClock + errorHandler + CoroutineName("birch-recomposer"),
     )
     val notifications = startGlobalSnapshotNotifications(scope)
-    // DevTools apply-pass counters (ROADMAP D1) — one observer per composition,
-    // disposed with the root so compositions don't leak observers into each other.
     val devObserver = birch.core.devtools.BirchDevTools.installObserver()
     val recomposer = Recomposer(scope.coroutineContext)
-    scope.launch { recomposer.runRecomposeAndApplyChanges() }
-    val composition = Composition(BirchApplier(root), recomposer)
-    composition.setContent {
-        CompositionLocalProvider(
-            LocalWidgetFactory provides widgetFactory,
-            LocalBirchRoot provides root,
-        ) {
-            content()
-        }
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        recomposer.runRecomposeAndApplyChanges()
     }
-    return BirchRoot(root, recomposer, scope, notifications, devObserver)
+    val composition = Composition(BirchApplier(root), recomposer)
+    try {
+        composition.setContent {
+            CompositionLocalProvider(
+                LocalWidgetFactory provides widgetFactory,
+                LocalBirchRoot provides root,
+            ) {
+                content()
+            }
+        }
+    } catch (t: Throwable) {
+        notifications.dispose()
+        devObserver.dispose()
+        runCatching { composition.dispose() }
+        recomposer.cancel()
+        scope.cancel()
+        root.clearChildren()
+        onDispose?.invoke()
+        throw t
+    }
+    return BirchRoot(root, composition, recomposer, scope, notifications, devObserver, onDispose)
 }
 
 /**
@@ -147,8 +191,9 @@ public fun BirchComposition(
     deviceTheme: State<DeviceTheme>,
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
+    onDispose: (() -> Unit)? = null,
     content: @Composable () -> Unit,
-): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock) {
+): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock, onDispose) {
     CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
         content()
     }

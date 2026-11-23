@@ -11,10 +11,8 @@ import birch.web.startBirchWeb
 
 /**
  * Browser entry point shared by js(IR) and wasmJs builds: both executable binaries
- * invoke `main` on load (see build.gradle.kts). Mounts the shared CounterApp into
- * `<div id="birch-root">` of index.html; `#layout` mounts the layout gallery
- * (Phase-B acceptance artifact), `#animation` the animation demo (Phase E).
- * DevTools overlay (Phase D) renders at the bottom.
+ * invoke `main` on load (see build.gradle.kts). Mounts the shared DemoSelection into
+ * `<div id="birch-root">` of index.html, with the DevTools overlay at the bottom.
  */
 public fun main() {
     startBirchWeb(containerId = "birch-root") {

@@ -1,5 +1,6 @@
 package birch.animation
 
+import androidx.compose.runtime.Immutable
 import birch.core.ui.Color
 import birch.core.ui.Dp
 
@@ -20,12 +21,16 @@ public class AnimationVector internal constructor(internal val values: FloatArra
 
     internal fun copy(): AnimationVector = AnimationVector(values.copyOf())
 
-    internal operator fun get(i: Int): Float = values[i]
+    public operator fun get(index: Int): Float = values[index]
 
     internal fun setFrom(other: AnimationVector) {
         other.values.copyInto(values)
     }
 }
+
+/** Creates an [AnimationVector] from the given [values] (defensively copied). */
+public fun AnimationVector(vararg values: Float): AnimationVector =
+    AnimationVector(values.copyOf())
 
 /** Bridges a Birch value type to [AnimationVector] space. */
 public interface TwoWayConverter<T> {
@@ -61,22 +66,40 @@ public val ColorToVector: TwoWayConverter<Color> = object : TwoWayConverter<Colo
  * Animation specs. Each spec is data — [Animatable] interprets it per frame.
  * Generic in `T` purely so [SpringSpec.visibilityThreshold] is strongly typed.
  */
+@Immutable
 public sealed interface AnimationSpec<T>
 
+@Immutable
 public data class TweenSpec<T>(
     public val durationMillis: Int = 300,
     public val delayMillis: Int = 0,
     public val easing: Easing = FastOutSlowInEasing,
-) : AnimationSpec<T>
+) : AnimationSpec<T> {
+    init {
+        require(durationMillis >= 0) { "TweenSpec.durationMillis must be >= 0, was $durationMillis" }
+        require(delayMillis >= 0) { "TweenSpec.delayMillis must be >= 0, was $delayMillis" }
+    }
+}
 
+@Immutable
 public data class SpringSpec<T>(
     public val dampingRatio: Float = Spring.DefaultDampingRatio,
     public val stiffness: Float = Spring.DefaultStiffness,
     /** Per-dimension displacement threshold; `null` uses [Spring.DefaultVisibilityThreshold]. */
     public val visibilityThreshold: T? = null,
-) : AnimationSpec<T>
+) : AnimationSpec<T> {
+    init {
+        require(dampingRatio > 0f) { "SpringSpec.dampingRatio must be > 0, was $dampingRatio" }
+        require(stiffness > 0f) { "SpringSpec.stiffness must be > 0, was $stiffness" }
+    }
+}
 
-public data class SnapSpec<T>(public val delayMillis: Int = 0) : AnimationSpec<T>
+@Immutable
+public data class SnapSpec<T>(public val delayMillis: Int = 0) : AnimationSpec<T> {
+    init {
+        require(delayMillis >= 0) { "SnapSpec.delayMillis must be >= 0, was $delayMillis" }
+    }
+}
 
 /** Spring tuning constants (Compose's defaults). */
 public object Spring {

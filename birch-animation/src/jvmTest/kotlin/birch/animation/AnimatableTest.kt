@@ -85,6 +85,48 @@ class AnimatableTest {
     }
 
     @Test
+    fun defaultSpringRemainsStableAcrossDroppedFrames() = runBlocking {
+        val clock = ScriptedClock()
+        val anim = Animatable(0f, FloatToVector)
+        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        val job = scope.launch {
+            anim.animateTo(100f, SpringSpec()) // stiffness = 1500f, dampingRatio = 1f
+        }
+        var t = 0L
+        // Simulate 50ms and 250ms frame spikes (well above 21.4ms Euler limit)
+        val steps = listOf(0L, 50_000_000L, 300_000_000L, 350_000_000L, 400_000_000L, 500_000_000L)
+        for (nanos in steps) {
+            clock.sendFrame(nanos)
+            assertTrue(anim.value.isFinite(), "spring diverged to ${anim.value} at t=$nanos")
+            t = nanos
+        }
+        repeat(30) {
+            t += 33_000_000L
+            clock.sendFrame(t)
+            assertTrue(anim.value.isFinite())
+        }
+        job.cancel()
+        assertEquals(100f, anim.value, 0.05f)
+    }
+
+    @Test
+    fun snapToWhileSuspendedIsNotOverwrittenOnNextFrame() = runBlocking {
+        val clock = ScriptedClock()
+        val anim = Animatable(0f, FloatToVector)
+        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        val job = scope.launch {
+            anim.animateTo(10f, TweenSpec(durationMillis = 300))
+        }
+        clock.sendFrame(0L)
+        clock.sendFrame(50_000_000L)
+        anim.snapTo(42f)
+        // Delivering the next frame must not overwrite snapTo(42f)
+        clock.sendFrame(100_000_000L)
+        job.cancel()
+        assertEquals(42f, anim.value)
+    }
+
+    @Test
     fun colorAndDpConvertersRoundTrip() {
         val c = Color(alpha = 0.5f, red = 0.25f, green = 0.5f, blue = 0.75f)
         val vec = ColorToVector.convertToVector(c)

@@ -1,5 +1,6 @@
 package birch.core.style
 
+import androidx.compose.runtime.Immutable
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.TextStyle
@@ -11,9 +12,13 @@ import birch.core.ui.TextStyle
  *  - raylib: rounded-rect fills / translucent fill for glass
  *  - Android mirror: Compose `Brush` / scrim approximation
  */
+@Immutable
 public sealed interface Paint {
+    @Immutable
     public data class Solid(public val color: Color) : Paint
+    @Immutable
     public data class Gradient(public val colors: List<Color>, public val angleDegrees: Float = 0f) : Paint
+    @Immutable
     public data object Glass : Paint
 }
 
@@ -24,6 +29,7 @@ public fun SolidColor(color: Color): Paint.Solid = Paint.Solid(color)
  * The resolved paint record a renderer consumes. Built via [style] { } or a theme's
  * `style(key) { }`; precedence is inline > theme component default > renderer fallback.
  */
+@Immutable
 public data class StyleSpec(
     public val background: Paint? = null,
     public val foreground: Color? = null,

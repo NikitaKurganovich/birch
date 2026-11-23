@@ -12,8 +12,7 @@ import birch.core.ui.TextStyle
  * Snapshot-backed, change-notifying property storage for widget nodes.
  *
  * Writes of a value equal to the current one are skipped; a real change updates the
- * snapshot state and fires [onUpdate] exactly once. [Modifier] wrappers compare by
- * identity (they are not value types), so modifier writes notify as before.
+ * snapshot state and fires [onUpdate] exactly once.
  */
 internal class NodeProp<T>(
     private val owner: BirchNode,

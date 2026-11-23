@@ -5,7 +5,6 @@ package birch.ios
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
-import birch.core.BirchContainerNode
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -18,10 +17,9 @@ import birch.core.alignOf
 import birch.core.growWeight
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
 import birch.core.ui.Arrangement
 import birch.core.ui.Color
-import birch.core.ui.Alignment2D
-import birch.core.ui.Alignment
 import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.Padding
@@ -29,7 +27,6 @@ import birch.core.ui.PaddingElement
 import birch.core.ui.SafeAreaElement
 import birch.core.ui.ScaleElement
 import birch.core.ui.SizeElement
-import birch.core.ui.GrowElement
 import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
@@ -37,17 +34,12 @@ import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.useContents
-import platform.CoreGraphics.CGAffineTransformMakeTranslation
-import platform.CoreGraphics.CGAffineTransformScale
-import platform.CoreGraphics.CGAffineTransformTranslate
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGFloat
-import platform.darwin.NSObject
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.UIButton
-import platform.UIKit.UIButtonType
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventTouchUpInside
@@ -64,18 +56,16 @@ import platform.UIKit.UIFontWeightSemibold
 import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
 import platform.UIKit.UILabel
-import platform.UIKit.UILayoutConstraintAxis
 import platform.UIKit.UILayoutConstraintAxisHorizontal
 import platform.UIKit.UILayoutConstraintAxisVertical
+import platform.UIKit.UILayoutPriorityDefaultLow
 import platform.UIKit.UIStackView
-import platform.UIKit.UIStackViewAlignment
 import platform.UIKit.UIStackViewAlignmentBottom
 import platform.UIKit.UIStackViewAlignmentCenter
 import platform.UIKit.UIStackViewAlignmentFill
 import platform.UIKit.UIStackViewAlignmentLeading
 import platform.UIKit.UIStackViewAlignmentTop
 import platform.UIKit.UIStackViewAlignmentTrailing
-import platform.UIKit.UIStackViewDistribution
 import platform.UIKit.UIStackViewDistributionEqualSpacing
 import platform.UIKit.UIStackViewDistributionFill
 import platform.UIKit.UITextAlignment
@@ -83,6 +73,7 @@ import platform.UIKit.UITextAlignmentCenter
 import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIView
+import platform.darwin.NSObject
 import platform.objc.sel_registerName
 
 // Paint / text mapping (Birch -> UIKit)
@@ -120,11 +111,42 @@ internal fun TextAlign.uiKitAlignment(): UITextAlignment = when (this) {
 
 // Structural lookups
 
-internal fun BirchNode.paddingOf(): Padding? =
-    modifier.elements().filterIsInstance<PaddingElement>().firstOrNull()?.padding
+internal fun BirchNode.paddingOf(): Padding? {
+    var left = 0f
+    var top = 0f
+    var right = 0f
+    var bottom = 0f
+    var found = false
+    for (el in modifier.elements()) {
+        if (el is PaddingElement) {
+            left += el.padding.left.value
+            top += el.padding.top.value
+            right += el.padding.right.value
+            bottom += el.padding.bottom.value
+            found = true
+        }
+    }
+    return if (found) Padding(Dp(left), Dp(top), Dp(right), Dp(bottom)) else null
+}
 
-internal fun BirchNode.sizeOf(): SizeElement? =
-    modifier.elements().filterIsInstance<SizeElement>().firstOrNull()
+internal fun BirchNode.sizeOf(): SizeElement? {
+    var width = Dp.Unspecified
+    var height = Dp.Unspecified
+    var found = false
+    for (el in modifier.elements()) {
+        if (el is SizeElement) {
+            if (el.width.isSpecified) {
+                width = el.width
+                found = true
+            }
+            if (el.height.isSpecified) {
+                height = el.height
+                found = true
+            }
+        }
+    }
+    return if (found) SizeElement(width, height) else null
+}
 
 private fun flattenGradient(colors: List<Color>): Color {
     if (colors.size <= 1) return colors.firstOrNull() ?: Color.White
@@ -144,26 +166,32 @@ internal fun applyStyle(view: UIView, spec: StyleSpec) {
         is Paint.Solid -> view.backgroundColor = paint.color.toUIColor()
         is Paint.Gradient -> view.backgroundColor = flattenGradient(paint.colors).toUIColor()
         is Paint.Glass -> view.backgroundColor = Color.White.copy(alpha = 0.35f).toUIColor()
-        null -> {}
+        null -> view.backgroundColor = UIColor.clearColor
     }
-    spec.cornerRadius?.let {
-        view.layer.cornerRadius = it.value.toDouble()
+    val radius = spec.cornerRadius
+    if (radius != null) {
+        view.layer.cornerRadius = radius.value.toDouble()
         view.clipsToBounds = true
+    } else {
+        view.layer.cornerRadius = 0.0
+        view.clipsToBounds = false
     }
-    spec.opacity?.let { view.alpha = it.toDouble() }
-    spec.borderWidth?.takeIf { it.value > 0f }?.let { width ->
-        view.layer.borderWidth = width.value.toDouble()
+    view.alpha = (spec.opacity ?: 1f).toDouble()
+    val borderWidth = spec.borderWidth?.takeIf { it.value > 0f }
+    if (borderWidth != null) {
+        view.layer.borderWidth = borderWidth.value.toDouble()
         view.layer.borderColor = (spec.borderColor ?: Color.Transparent).toUIColor().CGColor
+    } else {
+        view.layer.borderWidth = 0.0
+        view.layer.borderColor = null
     }
 }
 
 private fun BirchNode.applySizeConstraints() {
-    val size = sizeOf() ?: return
     val selfView = (this as UIKitPeer).view
-    selfView.translatesAutoresizingMaskIntoConstraints = false
     // Deactivate this view's previous width/height constraints first: Compose may
-    // remove and re-insert the same node instance (keyed moves), and Auto Layout
-    // cannot satisfy two conflicting constant constraints.
+    // update or remove Modifier.size, or re-insert the same node instance, and
+    // Auto Layout cannot satisfy two conflicting constant constraints.
     selfView.constraints.forEach { raw ->
         val c = raw as? NSLayoutConstraint ?: return@forEach
         if (c.firstItem === selfView && c.secondItem == null &&
@@ -172,6 +200,8 @@ private fun BirchNode.applySizeConstraints() {
             c.active = false
         }
     }
+    val size = sizeOf() ?: return
+    selfView.translatesAutoresizingMaskIntoConstraints = false
     size.width.takeIf { it.isSpecified }?.let {
         selfView.widthAnchor.constraintEqualToConstant(it.value.toDouble()).active = true
     }
@@ -181,37 +211,44 @@ private fun BirchNode.applySizeConstraints() {
 }
 
 /**
- * Modifier.safeArea: v1 approximation — makes the view's layout margins track
- * the safe area (`insetsLayoutMarginsFromSafeArea`) and seeds them from the
- * current `safeAreaInsets`. Margins are only correct once the view is in the
- * window and laid out; a re-sync (any property update) refreshes them.
+ * Syncs `layoutMargins` and `insetsLayoutMarginsFromSafeArea` from [PaddingElement]
+ * and [SafeAreaElement], resetting margins to zero when neither is present.
  */
-private fun BirchNode.applySafeArea(view: UIView) {
-    modifier.elements().filterIsInstance<SafeAreaElement>().firstOrNull() ?: return
-    view.insetsLayoutMarginsFromSafeArea = true
-    if (paddingOf() == null) {
-        val m = view.safeAreaInsets.useContents {
-            UIEdgeInsetsMake(top = top, left = left, bottom = bottom, right = right)
+private fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
+    val pad = paddingOf()
+    val safeElements = modifier.elements().filterIsInstance<SafeAreaElement>()
+    val hasSafe = safeElements.isNotEmpty()
+    val safeTop = safeElements.any { it.top }
+    val safeBottom = safeElements.any { it.bottom }
+    val safeLeft = safeElements.any { it.start }
+    val safeRight = safeElements.any { it.end }
+
+    view.insetsLayoutMarginsFromSafeArea = hasSafe
+    val padT = (pad?.top?.value ?: 0f).toDouble()
+    val padL = (pad?.left?.value ?: 0f).toDouble()
+    val padB = (pad?.bottom?.value ?: 0f).toDouble()
+    val padR = (pad?.right?.value ?: 0f).toDouble()
+
+    if (hasSafe) {
+        view.safeAreaInsets.useContents {
+            view.layoutMargins = UIEdgeInsetsMake(
+                top = padT + if (safeTop) top else 0.0,
+                left = padL + if (safeLeft) left else 0.0,
+                bottom = padB + if (safeBottom) bottom else 0.0,
+                right = padR + if (safeRight) right else 0.0,
+            )
         }
-        view.layoutMargins = m
+    } else {
+        view.layoutMargins = UIEdgeInsetsMake(top = padT, left = padL, bottom = padB, right = padR)
     }
 }
 
 private fun applyScale(view: UIView, node: BirchNode) {
-    val scale = node.modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
+    val scale = node.modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
     val sx = (scale?.scaleX ?: 1f).toDouble()
     val sy = (scale?.scaleY ?: 1f).toDouble()
-    // Center-pivot scale (matching web CSS `scale` / the raylib matrix):
-    // T(c) · S · T(-c). CGAffineTransformMakeScale alone pivots at the origin.
-    val cx = view.bounds.useContents { size.width / 2.0 }
-    val cy = view.bounds.useContents { size.height / 2.0 }
-    view.transform = CGAffineTransformTranslate(
-        CGAffineTransformScale(
-            CGAffineTransformMakeTranslation(cx, cy),
-            sx, sy,
-        ),
-        -cx, -cy,
-    )
+    // UIView.transform already pivots around layer.anchorPoint = (0.5, 0.5) (view center).
+    view.transform = CGAffineTransformMakeScale(sx, sy)
 }
 
 // Peer nodes
@@ -222,28 +259,21 @@ internal interface UIKitPeer {
 
 internal fun BirchNode.peerView(): UIView = (this as UIKitPeer).view
 
-private fun stackInsert(stack: UIStackView, child: BirchNode, index: Int) {
+private fun syncStackChild(child: BirchNode) {
     val childView = child.peerView()
     applyStyle(childView, child.style)
     child.applySizeConstraints()
     applyScale(childView, child)
-    // Grow = fill free space via low content hugging (v1 approximation).
-    if (child.growWeight() > 0f) {
-        childView.setContentHuggingPriority(1f, forAxis = UILayoutConstraintAxisHorizontal)
-        childView.setContentHuggingPriority(1f, forAxis = UILayoutConstraintAxisVertical)
-    }
-    stack.insertArrangedSubview(childView, index.toULong())
+    // Grow = fill free space via low content hugging (v1 approximation); restore
+    // default low hugging priority when grow is removed.
+    val priority = if (child.growWeight() > 0f) 1f else UILayoutPriorityDefaultLow
+    childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisHorizontal)
+    childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisVertical)
 }
 
-private fun BirchNode.selfSync(stack: UIStackView) {
-    paddingOf()?.let { pad ->
-        stack.layoutMargins = UIEdgeInsetsMake(
-            top = pad.top.value.toDouble(),
-            left = pad.left.value.toDouble(),
-            bottom = pad.bottom.value.toDouble(),
-            right = pad.right.value.toDouble(),
-        )
-    }
+private fun stackInsert(stack: UIStackView, child: BirchNode, index: Int) {
+    syncStackChild(child)
+    stack.insertArrangedSubview(child.peerView(), index.toULong())
 }
 
 private fun stackRemove(stack: UIStackView, index: Int, count: Int) {
@@ -272,18 +302,19 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
 
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(view, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
     override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(view, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(view, from, to, count)
 }
 
 /** Shared sync; every stack-backed container calls these from its Birch hooks. */
 private fun BirchNode.stackSync(stack: UIStackView) {
-    selfSync(stack)
+    applyMarginsAndSafeArea(stack)
     applyArrangement(this, stack)
     applyStackAlignment(this, stack)
     applyStyle(stack, style)
+    applySizeConstraints()
     applyScale(stack, this)
-    applySafeArea(stack)
 }
 
 /**
@@ -347,12 +378,10 @@ internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = true)
     override val view: UIView get() = stack
 
-    // Property overrides are unnecessary: birch-core properties are snapshot-backed
-    // and fire onUpdated() on every real change, which triggers stackSync() below.
-
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
     override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
 }
@@ -369,6 +398,7 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
     override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
 }
@@ -380,6 +410,7 @@ internal class UIKitRowNode : BirchRowNode(), UIKitPeer {
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
     override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
 }
@@ -398,8 +429,9 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
 
     private fun sync() {
         applyStyle(view, style)
+        applySizeConstraints()
         applyScale(view, this)
-        applySafeArea(view)
+        applyMarginsAndSafeArea(view)
         layoutChildren()
     }
 
@@ -415,27 +447,29 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
         childConstraints.clear()
 
         for (child in children) {
+            child.applySizeConstraints()
             val v = child.peerView()
             v.translatesAutoresizingMaskIntoConstraints = false
             val fills = child.growWeight() > 0f
             // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
             val childAnchor = child.alignOf() ?: anchor
             val cons = mutableListOf<NSLayoutConstraint>()
-            when (childAnchor.horizontalRank) {
-                0 -> cons += v.leadingAnchor.constraintEqualToAnchor(view.leadingAnchor, constant = padL)
-                1 -> cons += v.centerXAnchor.constraintEqualToAnchor(view.centerXAnchor)
-                else -> cons += v.trailingAnchor.constraintEqualToAnchor(view.trailingAnchor, constant = -padR)
-            }
-            when (childAnchor.verticalRank) {
-                0 -> cons += v.topAnchor.constraintEqualToAnchor(view.topAnchor, constant = padT)
-                1 -> cons += v.centerYAnchor.constraintEqualToAnchor(view.centerYAnchor)
-                else -> cons += v.bottomAnchor.constraintEqualToAnchor(view.bottomAnchor, constant = -padB)
-            }
             if (fills) {
                 cons += v.leadingAnchor.constraintEqualToAnchor(view.leadingAnchor, constant = padL)
                 cons += v.trailingAnchor.constraintEqualToAnchor(view.trailingAnchor, constant = -padR)
                 cons += v.topAnchor.constraintEqualToAnchor(view.topAnchor, constant = padT)
                 cons += v.bottomAnchor.constraintEqualToAnchor(view.bottomAnchor, constant = -padB)
+            } else {
+                when (childAnchor.horizontalRank) {
+                    0 -> cons += v.leadingAnchor.constraintEqualToAnchor(view.leadingAnchor, constant = padL)
+                    1 -> cons += v.centerXAnchor.constraintEqualToAnchor(view.centerXAnchor)
+                    else -> cons += v.trailingAnchor.constraintEqualToAnchor(view.trailingAnchor, constant = -padR)
+                }
+                when (childAnchor.verticalRank) {
+                    0 -> cons += v.topAnchor.constraintEqualToAnchor(view.topAnchor, constant = padT)
+                    1 -> cons += v.centerYAnchor.constraintEqualToAnchor(view.centerYAnchor)
+                    else -> cons += v.bottomAnchor.constraintEqualToAnchor(view.bottomAnchor, constant = -padB)
+                }
             }
             childConstraints[child] = cons
             cons.forEach { it.active = true }
@@ -446,6 +480,7 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         child.applySizeConstraints()
@@ -459,7 +494,14 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
         val kept = children.map { it.peerView() }.toSet()
         for (sub in view.subviews.toList()) {
             if (sub !is UIView || sub in kept) continue
-            childConstraints.entries.removeAll { it.value.firstOrNull()?.firstItem === sub }
+            childConstraints.entries.removeAll { (_, cons) ->
+                if (cons.firstOrNull()?.firstItem === sub) {
+                    cons.forEach { it.active = false }
+                    true
+                } else {
+                    false
+                }
+            }
             sub.removeFromSuperview()
         }
     }
@@ -480,12 +522,13 @@ internal class UIKitTextNode : BirchTextNode(), UIKitPeer {
         // text-specific overrides — matching the other renderers, where a Text
         // node's StyleSpec participates fully instead of only its foreground.
         applyStyle(label, style)
+        applySizeConstraints()
         label.text = text
-        label.textColor = (style.foreground ?: textStyle.color ?: Color.White).toUIColor()
+        label.textColor = (style.foreground ?: textStyle.color)?.toUIColor() ?: UIColor.labelColor
         label.font = uiFont(textStyle)
         label.textAlignment = (textStyle.textAlign ?: TextAlign.Start).uiKitAlignment()
         applyScale(label, this)
-        applySafeArea(label)
+        applyMarginsAndSafeArea(label)
     }
 
     override fun onInserted() = sync()
@@ -525,24 +568,36 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
             forState = UIControlStateNormal,
         )
         button.setTitleColor(
-            (style.foreground ?: Color.White).toUIColor(),
+            style.foreground?.toUIColor() ?: button.tintColor ?: UIColor.systemBlueColor,
             forState = UIControlStateNormal,
         )
         applyStyle(button, style)
+        applySizeConstraints()
         button.setEnabled(enabled)
         applyScale(button, this)
-        applySafeArea(button)
+        applyMarginsAndSafeArea(button)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     override fun onChildInserted(index: Int, child: BirchNode) = sync()
+    override fun onChildUpdated(child: BirchNode) = sync()
     override fun onChildrenRemoved(index: Int, count: Int) = sync()
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = sync()
 }
 
 internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
     override val view: UIView = UIView()
+
+    private fun sync() {
+        applyStyle(view, style)
+        applySizeConstraints()
+        applyScale(view, this)
+        applyMarginsAndSafeArea(view)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
 }
 
 internal class UIKitWidgetFactory : WidgetFactory {

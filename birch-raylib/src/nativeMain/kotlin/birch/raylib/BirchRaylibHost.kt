@@ -8,6 +8,7 @@ import androidx.compose.runtime.MonotonicFrameClock
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchComposition
 import birch.core.BirchContainerNode
 import birch.core.BirchNode
 import birch.core.BirchRoot
@@ -17,22 +18,21 @@ import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchStackNode
 import birch.core.BirchTextNode
-import birch.core.BirchComposition
 import birch.core.FramePulseClock
 import birch.core.alignOf
+import birch.core.devtools.FrameMonitor
 import birch.core.growWeight
 import birch.core.style.DeviceTheme
-import birch.core.devtools.FrameMonitor
 import birch.core.style.LocalDeviceTheme
-import birch.core.style.StyleSpec
 import birch.core.style.Paint
+import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
 import birch.core.ui.Color
-import birch.core.ui.Alignment2D
-import birch.core.ui.Alignment
 import birch.core.ui.Dp
-import birch.core.ui.GrowElement
 import birch.core.ui.FontWeight
+import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
 import birch.core.ui.PaddingElement
 import birch.core.ui.ScaleElement
@@ -40,16 +40,15 @@ import birch.core.ui.SizeElement
 import birch.core.ui.elements
 import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.useContents
+import kotlinx.coroutines.Dispatchers
 import raylib.*
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
 /**
@@ -89,17 +88,21 @@ public object BirchRaylib {
                 }
             }
             val started = TimeSource.Monotonic.markNow()
+            var lastFrameNanos = -1L
             while (!WindowShouldClose()) {
-                clock.tick(started.elapsedNow().inWholeNanoseconds)
+                val nowNanos = started.elapsedNow().inWholeNanoseconds
+                if (lastFrameNanos >= 0L) {
+                    FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
+                }
+                lastFrameNanos = nowNanos
+                clock.tick(nowNanos)
                 handleInput(factory.rootNode)
-                val frameStart = TimeSource.Monotonic.markNow()
                 runLayout(factory.rootNode, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())
                 BeginDrawing()
                 ClearBackground(cColor(RaylibDefaults.windowBackground(deviceTheme)))
+                scissorStack.clear()
                 drawNode(factory.rootNode, deviceTheme = deviceTheme, painter = nodePainter)
                 EndDrawing()
-                // DevTools frame stat: the layout+draw slice of the frame (ROADMAP D1).
-                FrameMonitor.recordFrame(frameStart.elapsedNow().inWholeNanoseconds)
             }
         } finally {
             // Tear the composition down *before* the window goes away: unmounting
@@ -141,10 +144,10 @@ private fun modifierSpec(modifier: Modifier): LayoutSpec {
     for (element in modifier.elements()) {
         when (element) {
             is PaddingElement -> {
-                padLeft = element.padding.left.value
-                padTop = element.padding.top.value
-                padRight = element.padding.right.value
-                padBottom = element.padding.bottom.value
+                padLeft += element.padding.left.value
+                padTop += element.padding.top.value
+                padRight += element.padding.right.value
+                padBottom += element.padding.bottom.value
             }
             is SizeElement -> {
                 if (element.width.isSpecified) width = element.width.value
@@ -166,7 +169,7 @@ private fun modifierSpec(modifier: Modifier): LayoutSpec {
 private fun textSize(text: String, fontSizePx: Float, weight: FontWeight? = null): Size = memScoped {
     val font = BirchFonts.forWeight(weight) ?: GetFontDefault()
     val measured = MeasureTextEx(font, text, fontSizePx, 1f)
-    measured.useContents { Size(x, fontSizePx * 1.25f) }
+    measured.useContents { Size(x, max(y, fontSizePx * 1.25f)) }
 }
 
 private fun fontSizeOf(node: BirchTextNode): Float =
@@ -235,13 +238,20 @@ private fun intrinsicSize(node: BirchNode): Size = when (node) {
 
 /** Outer size = intrinsic content + structural padding + explicit size overrides. */
 private fun outerSize(node: BirchNode): Size {
+    val scene = node as? RaylibSceneNode
+    scene?.measuredSize?.let { return it }
     val spec = modifierSpec(node.modifier)
     val intrinsic = intrinsicSize(node)
     var width = intrinsic.width + spec.paddingH
     var height = intrinsic.height + spec.paddingV
     spec.width?.let { width = it }
     spec.height?.let { height = it }
-    return Size(width, height)
+    return Size(width, height).also { scene?.measuredSize = it }
+}
+
+private fun clearMeasuredSizes(node: BirchNode) {
+    (node as? RaylibSceneNode)?.measuredSize = null
+    for (child in node.children) clearMeasuredSizes(child)
 }
 
 // Layout pass
@@ -298,6 +308,7 @@ private fun layoutButton(button: BirchButtonNode, bounds: Frame) {
  * Runs a full layout of [root] against a window-sized content rect.
  */
 internal fun runLayout(root: BirchRootNode, width: Float, height: Float) {
+    clearMeasuredSizes(root)
     layoutNode(root, Frame(0f, 0f, width, height))
 }
 
@@ -358,7 +369,7 @@ private fun layoutLinear(container: BirchContainerNode, bounds: Frame, vertical:
         is Arrangement.Center -> freeForArrangement / 2f to 0f
         is Arrangement.SpaceBetween ->
             if (n > 1) 0f to freeForArrangement / (n - 1) else 0f to 0f
-        is Arrangement.SpaceAround -> freeForArrangement / n to freeForArrangement / (2f * n)
+        is Arrangement.SpaceAround -> freeForArrangement / (2f * n) to freeForArrangement / n
         is Arrangement.SpaceEvenly -> freeForArrangement / (n + 1) to freeForArrangement / (n + 1)
     }
 
@@ -416,6 +427,7 @@ private fun layoutScroll(node: RaylibScrollNode, bounds: Frame) {
         cursor += size.height
     }
     node.contentHeight = (cursor - inner.y).coerceAtLeast(0f)
+    node.scrollY = node.scrollY.coerceIn(0f, max(0f, node.contentHeight - inner.height))
 }
 
 /**
@@ -457,10 +469,10 @@ private fun layoutOverlay(box: BirchBoxNode, bounds: Frame) {
 
 @OptIn(ExperimentalForeignApi::class)
 internal fun cColor(color: Color, alphaMultiplier: Float = 1f) = cValue<raylib.Color> {
-    r = (color.red * 255f).toInt().toUByte()
-    g = (color.green * 255f).toInt().toUByte()
-    b = (color.blue * 255f).toInt().toUByte()
-    a = (color.alpha * alphaMultiplier * 255f).toInt().toUByte()
+    r = (color.red * 255f).roundToInt().coerceIn(0, 255).toUByte()
+    g = (color.green * 255f).roundToInt().coerceIn(0, 255).toUByte()
+    b = (color.blue * 255f).roundToInt().coerceIn(0, 255).toUByte()
+    a = (color.alpha * alphaMultiplier * 255f).roundToInt().coerceIn(0, 255).toUByte()
 }
 
 /** Flat approximation of a gradient (v1): first→last color interpolation. */
@@ -487,6 +499,12 @@ private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
     else -> null
 }
 
+private fun roundnessOf(bounds: Frame, cornerRadius: Dp?): Float {
+    val minDim = minOf(bounds.width, bounds.height)
+    val radius = cornerRadius?.value ?: 0f
+    return if (minDim > 0f && radius > 0f) (2f * radius / minDim).coerceIn(0f, 1f) else 0f
+}
+
 @OptIn(ExperimentalForeignApi::class)
 private fun drawBackground(bounds: Frame, paint: Paint?, cornerRadius: Dp? = null, alpha: Float = 1f) {
     val base = when (paint) {
@@ -499,19 +517,62 @@ private fun drawBackground(bounds: Frame, paint: Paint?, cornerRadius: Dp? = nul
         x = bounds.x; y = bounds.y
         width = bounds.width; height = bounds.height
     }
-    val minDim = minOf(bounds.width, bounds.height)
-    val radius = cornerRadius?.value ?: 32f
-    val roundness = if (minDim > 0f) (radius / minDim).coerceIn(0f, 1f) else 0f
-    DrawRectangleRounded(rect, roundness, 8, cColor(base, alpha))
+    val roundness = roundnessOf(bounds, cornerRadius)
+    if (roundness > 0f) {
+        DrawRectangleRounded(rect, roundness, 8, cColor(base, alpha))
+    } else {
+        DrawRectangleRec(rect, cColor(base, alpha))
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private fun drawBorder(bounds: Frame, widthDp: Dp, borderColor: Color, alpha: Float = 1f) {
+private fun drawBorder(bounds: Frame, widthDp: Dp, borderColor: Color, cornerRadius: Dp? = null, alpha: Float = 1f) {
     val rect = cValue<raylib.Rectangle> {
         x = bounds.x; y = bounds.y
         width = bounds.width; height = bounds.height
     }
-    DrawRectangleLinesEx(rect, widthDp.value, cColor(borderColor, alpha))
+    val roundness = roundnessOf(bounds, cornerRadius)
+    if (roundness > 0f) {
+        DrawRectangleRoundedLinesEx(rect, roundness, 8, widthDp.value, cColor(borderColor, alpha))
+    } else {
+        DrawRectangleLinesEx(rect, widthDp.value, cColor(borderColor, alpha))
+    }
+}
+
+private val scissorStack = ArrayDeque<Frame>()
+
+@OptIn(ExperimentalForeignApi::class)
+private fun pushScissor(bounds: Frame) {
+    val next = scissorStack.lastOrNull()?.let { parent ->
+        val x1 = max(parent.x, bounds.x)
+        val y1 = max(parent.y, bounds.y)
+        val x2 = min(parent.x + parent.width, bounds.x + bounds.width)
+        val y2 = min(parent.y + parent.height, bounds.y + bounds.height)
+        Frame(x1, y1, max(0f, x2 - x1), max(0f, y2 - y1))
+    } ?: bounds
+    scissorStack.addLast(next)
+    BeginScissorMode(
+        next.x.toInt(),
+        next.y.toInt(),
+        next.width.toInt().coerceAtLeast(0),
+        next.height.toInt().coerceAtLeast(0),
+    )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun popScissor() {
+    scissorStack.removeLastOrNull()
+    val parent = scissorStack.lastOrNull()
+    if (parent == null) {
+        EndScissorMode()
+    } else {
+        BeginScissorMode(
+            parent.x.toInt(),
+            parent.y.toInt(),
+            parent.width.toInt().coerceAtLeast(0),
+            parent.height.toInt().coerceAtLeast(0),
+        )
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -527,6 +588,7 @@ private fun drawNode(
     val laid = node as RaylibSceneNode
     val bounds = Frame(laid.bounds.x, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
     val isButton = node is BirchButtonNode
+    val effectiveCornerRadius = spec?.cornerRadius ?: if (isButton) Dp(8f) else null
     // Subtree alpha (ROADMAP E3): StyleSpec.opacity multiplies down, so
     // Crossfade/AnimatedVisibility fade entire subtrees.
     val alpha = inheritedAlpha * (spec?.opacity ?: 1f)
@@ -556,11 +618,11 @@ private fun drawNode(
             drawBackground(
                 bounds,
                 spec?.background ?: Paint.Solid(RaylibDefaults.buttonBackground(deviceTheme)),
-                spec?.cornerRadius ?: Dp(8f),
+                effectiveCornerRadius,
                 alpha,
             )
         } else {
-            drawBackground(bounds, spec?.background, spec?.cornerRadius, alpha)
+            drawBackground(bounds, spec?.background, effectiveCornerRadius, alpha)
         }
     }
 
@@ -583,7 +645,7 @@ private fun drawNode(
                     node.text,
                     cValue<raylib.Vector2> {
                         x = bounds.x + padding.padLeft
-                        y = bounds.y
+                        y = bounds.y + padding.padTop
                     },
                     fontSizeOf(node),
                     1f,
@@ -593,19 +655,13 @@ private fun drawNode(
         }
         is BirchScrollNode -> {
             // Children live in content coordinates laid out below the viewport:
-            // clip to the node's own bounds and shift the pass up by scrollY.
-            // (Scissor is screen-space, so a scaled scroll node clips unscaled —
-            // acceptable for v1; Modifier.scale is visual-only.)
+            // clip to the node's own bounds (intersected with any outer scroll
+            // scissor) and shift the pass up by scrollY.
             val scroll = node as RaylibScrollNode
-            BeginScissorMode(
-                bounds.x.toInt(),
-                bounds.y.toInt(),
-                bounds.width.toInt(),
-                bounds.height.toInt(),
-            )
+            pushScissor(bounds)
             val childYOffset = yOffset - scroll.scrollY
             node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, childYOffset) }
-            EndScissorMode()
+            popScissor()
         }
         else -> {
             // Containers and spacers: only their children paint below them.
@@ -618,7 +674,7 @@ private fun drawNode(
         val borderColor = spec?.borderColor
             ?: if (isButton) RaylibDefaults.buttonBorder(deviceTheme) else null
         borderWidth?.takeIf { it.value > 0f }?.let {
-            drawBorder(bounds, it, borderColor ?: Color.Transparent, alpha)
+            drawBorder(bounds, it, borderColor ?: Color.Transparent, effectiveCornerRadius, alpha)
         }
     }
 
@@ -626,7 +682,7 @@ private fun drawNode(
 }
 
 private fun scaleOf(node: BirchNode): ScaleElement? =
-    node.modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
+    node.modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
 
 // Input
 
@@ -705,6 +761,7 @@ private data class HitTransform(val visual: Frame, val px: Float, val py: Float)
 
 private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): HitTransform {
     val scale = scaleOf(child) ?: return HitTransform(laid, lx, ly)
+    if (scale.scaleX <= 0f || scale.scaleY <= 0f) return HitTransform(laid, lx, ly)
     val cx = laid.x + laid.width / 2f
     val cy = laid.y + laid.height / 2f
     val visual = Frame(

@@ -57,7 +57,9 @@ public fun <T> animateValueAsState(
     // remembered Animatable carries the current value across recompositions.
     val anim = remember { Animatable(targetValue, converter) }
     LaunchedEffect(targetValue, spec) {
-        anim.animateTo(targetValue, spec)
+        if (anim.value != targetValue || anim.isRunning) {
+            anim.animateTo(targetValue, spec)
+        }
     }
     return anim
 }

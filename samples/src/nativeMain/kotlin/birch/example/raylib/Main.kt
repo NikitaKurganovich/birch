@@ -1,9 +1,5 @@
 package birch.example.raylib
 
-import birch.core.devtools.DevOverlay
-import birch.core.ui.Arrangement
-import birch.core.ui.dp
-import birch.core.widgets.Column
 import birch.example.samples.DemoSelection
 import birch.raylib.BirchRaylib
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -17,7 +13,6 @@ fun main(args: Array<String>) {
         title = "Birch Demo",
         width = 420,
         height = 520,
-        fps = Int.MAX_VALUE,
         content = {
             DemoSelection()
         },

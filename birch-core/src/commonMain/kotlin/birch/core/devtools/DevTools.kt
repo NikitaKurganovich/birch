@@ -3,6 +3,10 @@ package birch.core.devtools
 import androidx.compose.runtime.snapshots.ObserverHandle
 import androidx.compose.runtime.snapshots.Snapshot
 import birch.core.BirchNode
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.TimeSource
 
 /**
@@ -12,8 +16,7 @@ import kotlin.time.TimeSource
  *   always on, zero allocation, incremented by the node mutators on the
  *   composition thread. They are **property-write / structural-edit counters**,
  *   *not* Compose's scoped-recomposition counts (documented as such on purpose).
- * - **Global counters** live here, snapshot-state backed so a [DevOverlay]
- *   recomposes when they change.
+ * - **Global counters** live here, polled by [DevOverlay].
  */
 
 /** Aggregated DevTools counters for a node and its subtree. */
@@ -48,40 +51,60 @@ public fun BirchNode.devStats(): BirchNodeStats {
 }
 
 /**
- * Composition-level counters. [installObserver] registers a snapshot apply
- * observer for one composition; dispose the returned handle with the
- * composition's teardown (see `BirchRoot.dispose`).
+ * Composition-level counters. [installObserver] reference-counts a single
+ * process-global snapshot apply observer across active compositions; dispose
+ * the returned handle with the composition's teardown (see `BirchRoot.dispose`).
  *
- * These are deliberately **plain fields, not snapshot state**: writing snapshot
+ * These are deliberately **atomic fields, not snapshot state**: writing snapshot
  * state from inside an apply observer feeds the global write observer and loops
  * the apply pass forever. Observers (the DevOverlay) poll them at a low rate.
  */
+@OptIn(ExperimentalAtomicApi::class)
 public object BirchDevTools {
 
-    private var applyPassesCount = 0
-    private var changedObjectsCount = 0
+    private val applyPassesCount = AtomicInt(0)
+    private val changedObjectsCount = AtomicInt(0)
+    private val activeObservers = AtomicInt(0)
+    private val globalHandle = AtomicReference<ObserverHandle?>(null)
 
     /** Completed apply passes since process start. */
-    public val applyPasses: Int get() = applyPassesCount
+    public val applyPasses: Int get() = applyPassesCount.load()
 
     /** Total objects changed across all apply passes. */
-    public val changedObjects: Int get() = changedObjectsCount
+    public val changedObjects: Int get() = changedObjectsCount.load()
 
-    internal fun installObserver(): ObserverHandle = Snapshot.registerApplyObserver { changed, _ ->
-        applyPassesCount++
-        changedObjectsCount += changed.size
+    internal fun installObserver(): ObserverHandle {
+        if (activeObservers.fetchAndAdd(1) == 0) {
+            val handle = Snapshot.registerApplyObserver { changed, _ ->
+                if (activeObservers.load() > 0) {
+                    applyPassesCount.fetchAndAdd(1)
+                    changedObjectsCount.fetchAndAdd(changed.size)
+                }
+            }
+            if (!globalHandle.compareAndSet(null, handle)) {
+                handle.dispose()
+            }
+        }
+        val disposed = AtomicBoolean(false)
+        return ObserverHandle {
+            if (!disposed.exchange(true)) {
+                if (activeObservers.addAndFetch(-1) == 0) {
+                    globalHandle.exchange(null)?.dispose()
+                }
+            }
+        }
     }
 
     /** Test/teardown helper: zeroes the global counters. */
     internal fun reset() {
-        applyPassesCount = 0
-        changedObjectsCount = 0
+        applyPassesCount.store(0)
+        changedObjectsCount.store(0)
     }
 }
 
 /**
  * Frame timing from hosts (ROADMAP D1). Hosts call [recordFrame] once per frame:
- * web (RAF delta), raylib (layout+draw duration), iOS (CADisplayLink delta).
+ * web (RAF delta), raylib (inter-frame delta), iOS (CADisplayLink delta).
  * Android's mirror has no frame clock of its own — documented as "N/A (hosted
  * frames)". All calls must come from the host's frame thread (single-threaded
  * everywhere Birch runs, so no locking).
@@ -118,6 +141,7 @@ public object FrameMonitor {
             tickValue++
         }
     }
+
     /** Frames currently in the sliding window. */
     public fun frameCount(): Int = count
 

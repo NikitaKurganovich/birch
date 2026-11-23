@@ -33,6 +33,8 @@ private fun Paint?.backgroundSnapshot(): Long = when (this) {
 }
 
 private fun flattenGradientSnapshot(paint: Paint.Gradient): Long {
+    if (paint.colors.isEmpty()) return -1L
+    if (paint.colors.size == 1) return paint.colors[0].argbSnapshot()
     val first = paint.colors.first()
     val last = paint.colors.last()
     return Color(

@@ -1,0 +1,82 @@
+# iOS UIKit Renderer (`birch-ios`)
+
+`birch-ios` renders Birch trees using native UIKit views (`UIStackView`, `UIView`, `UILabel`, `UIButton`) driven by a `CADisplayLink` frame clock on the main run loop (`Dispatchers.Main`). It compiles to the dynamic **`BirchKit`** framework for `iosArm64`, `iosSimulatorArm64`, and `iosX64`.
+
+## Embedding Birch in an iOS app
+
+Because `@Composable` functions cannot be called directly from Objective-C/Swift, expose a small Kotlin entry point in your shared module's `iosMain` source set:
+
+```kotlin
+// samples/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt
+package birch.example.ios
+
+import birch.ios.BirchKit
+import birch.ios.BirchKitHost
+import birch.example.samples.CounterApp
+
+object BirchExampleApp {
+    fun start(): BirchKitHost = BirchKit.start { CounterApp() }
+}
+```
+
+Then embed `host.view` in your Swift `UIViewController` and keep a strong reference to `host` until teardown (call `host.dispose()` to cancel the composition and invalidate the `CADisplayLink`):
+
+```swift
+import UIKit
+import BirchExample
+
+final class ViewController: UIViewController {
+    private var birchHost: BirchKitHost?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let host = BirchExampleApp.shared.start()
+        birchHost = host
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+    }
+
+    deinit {
+        birchHost?.dispose()
+    }
+}
+```
+
+## UIKit peer mapping
+
+| Birch widget | UIKit peer | Notes |
+|---|---|---|
+| Root / `Column` / `Row` | `UIStackView` | `layoutMarginsRelativeArrangement = true`; padding maps to `layoutMargins` |
+| `Box` | `UIView` | Per-child Auto Layout `NSLayoutConstraint`s from `Alignment2D` / `BoxScope.align`; z-order via `bringSubviewToFront` |
+| `Text` | `UILabel` (`numberOfLines = 0`) | Maps `fontSize` (default `17pt`), `fontWeight`, `textAlign`, and full `StyleSpec` |
+| `Button` | `UIButton(UIButtonTypeSystem)` | Taps dispatch through an `@ObjCAction` `TapSink` |
+| `Spacer` | `UIView` | Sized by Auto Layout width/height constraints or low hugging priority |
+| `ScrollableColumn` | `UIStackView` *(v1 stub)* | Renders full stack without scrolling yet |
+
+Live OS dark mode is observed via a zero-frame hidden `TraitObservingView` subview listening to `traitCollectionDidChange`, updating `LocalDeviceTheme`.
+
+## Building & running `example-ios`
+
+1. On macOS with Xcode and JDK 21, open `example-ios/BirchExample.xcodeproj`.
+2. Select an iOS Simulator and press **Run**.
+3. The first Xcode build phase executes `example-ios/build-frameworks.sh`, which maps `SDK_NAME` / `ARCHS` / `CONFIGURATION` to `:samples:link<Config>Framework<IosTarget>`, stages `BirchExample.framework` into `example-ios/Frameworks/`, and embeds + signs it into the app bundle.
+4. Keep `ENABLE_USER_SCRIPT_SANDBOXING = NO` in the Xcode project so Gradle can write outside DerivedData.
+
+## Known v1 UIKit limitations
+
+- **`ScrollableColumn` does not scroll yet:** Renders as a plain vertical `UIStackView` (real `UIScrollView` support is planned; the SwiftUI backend already scrolls natively).
+- **`Button` accepts `Text` children only:** Non-text children inside `Button` are not displayed because `UIButton` concatenates `BirchTextNode` text into `setTitle(...)`.
+- **`UIStackView` arrangement approximations:** `SpaceAround` and `SpaceEvenly` degrade to `UIStackViewDistributionEqualSpacing`; `Start`/`End`/`Center` packing on unstretched stacks is a no-op.
+- **`Modifier.grow`:** Approximated via low `contentHuggingPriority` (`1f`) rather than proportional weights.
+- **`Paint.Glass`:** Renders as a translucent white scrim in v1 (`UIGlassEffect` is planned).
+- **`Modifier.safeArea`:** Seeds `layoutMargins` from `safeAreaInsets` (only effective once attached to a window and synced).
+
+Want real `ScrollView`, arbitrary `Button` content, and native SwiftUI views? Check out the Phase 2 scaffold in [iOS SwiftUI Renderer](ios-swiftui.md).
+
+## Key files & symbols
+
+- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit`, `BirchKit.start`, `BirchKitHost`, `DisplayLinkFrameClock` (internal)
+- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory` and `UIKit*Node` peers (internal)
+- `example-ios/build-frameworks.sh` — Xcode framework staging script
+- `samples/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp.start`

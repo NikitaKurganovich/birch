@@ -94,25 +94,36 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         self.kotlinNode = kotlinNode
     }
 
-    /// Copies the Kotlin peer's snapshot into the published properties.
+    /// Copies the Kotlin peer's snapshot into the published properties, only
+    /// publishing when a value actually changed.
     func refresh(from node: SwiftUINode) {
-        text = node.text
-        fontSize = CGFloat(node.fontSize)
-        fontWeightIndex = Int(node.fontWeight)
-        textAlignIndex = Int(node.textAlign)
-        backgroundArgb = node.backgroundArgb
-        foregroundArgb = node.foregroundArgb
-        borderColorArgb = node.borderColorArgb
-        cornerRadius = CGFloat(node.cornerRadius)
-        borderWidth = CGFloat(node.borderWidth)
-        opacity = node.opacity
-        gap = CGFloat(node.gap)
-        arrangement = Int(node.arrangement)
-        crossAlignment = Int(node.crossAlignment)
-        boxAnchor = Int(node.boxAnchor)
-        grow = node.grow
-        enabled = node.enabled
-        padding = CGFloat(node.padding)
+        if text != node.text { text = node.text }
+        let nextFontSize = CGFloat(node.fontSize)
+        if fontSize != nextFontSize { fontSize = nextFontSize }
+        let nextFontWeight = Int(node.fontWeight)
+        if fontWeightIndex != nextFontWeight { fontWeightIndex = nextFontWeight }
+        let nextTextAlign = Int(node.textAlign)
+        if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
+        if backgroundArgb != node.backgroundArgb { backgroundArgb = node.backgroundArgb }
+        if foregroundArgb != node.foregroundArgb { foregroundArgb = node.foregroundArgb }
+        if borderColorArgb != node.borderColorArgb { borderColorArgb = node.borderColorArgb }
+        let nextCornerRadius = CGFloat(node.cornerRadius)
+        if cornerRadius != nextCornerRadius { cornerRadius = nextCornerRadius }
+        let nextBorderWidth = CGFloat(node.borderWidth)
+        if borderWidth != nextBorderWidth { borderWidth = nextBorderWidth }
+        if opacity != node.opacity { opacity = node.opacity }
+        let nextGap = CGFloat(node.gap)
+        if gap != nextGap { gap = nextGap }
+        let nextArrangement = Int(node.arrangement)
+        if arrangement != nextArrangement { arrangement = nextArrangement }
+        let nextCrossAlignment = Int(node.crossAlignment)
+        if crossAlignment != nextCrossAlignment { crossAlignment = nextCrossAlignment }
+        let nextBoxAnchor = Int(node.boxAnchor)
+        if boxAnchor != nextBoxAnchor { boxAnchor = nextBoxAnchor }
+        if grow != node.grow { grow = node.grow }
+        if enabled != node.enabled { enabled = node.enabled }
+        let nextPadding = CGFloat(node.padding)
+        if padding != nextPadding { padding = nextPadding }
     }
 
     // MARK: style helpers
@@ -189,25 +200,42 @@ public struct BirchNodeView: View {
     }
 }
 
+/// Observes both `child` and `stack` so `child.grow` updates arriving after
+/// top-down insertion (`didUpdate` after `didAttach`) trigger re-layout.
+private struct BirchStackChildView: View {
+    @ObservedObject var child: BirchNodeModel
+    @ObservedObject var stack: BirchNodeModel
+    let vertical: Bool
+
+    var body: some View {
+        BirchNodeView(model: child)
+            .birchChildSizing(child: child, stack: stack, vertical: vertical)
+    }
+}
+
 /// VStack/HStack with Birch arrangement packing. Children keep stable
-/// identities (model UUIDs); packing spacers are stateless and recreated.
+/// identities (model UUIDs); packing spacers use deterministic slot keys.
 public struct BirchStackView: View {
     @ObservedObject var model: BirchNodeModel
     let vertical: Bool
     let fillsParent: Bool
 
     private struct Entry: Identifiable {
-        let id: UUID
+        let id: String
         let view: AnyView
+    }
+
+    private var stackSpacing: CGFloat {
+        model.arrangement == BirchArrangement.spacedBy ? model.gap : 0
     }
 
     public var body: some View {
         Group {
             if vertical {
-                VStack(alignment: crossH, spacing: 0) { entries(vertical: true) }
+                VStack(alignment: crossH, spacing: stackSpacing) { entries }
                     .frame(maxWidth: fillsParent ? .infinity : nil, maxHeight: fillsParent ? .infinity : nil)
             } else {
-                HStack(alignment: crossV, spacing: 0) { entries(vertical: false) }
+                HStack(alignment: crossV, spacing: stackSpacing) { entries }
                     .frame(maxWidth: fillsParent ? .infinity : nil, maxHeight: fillsParent ? .infinity : nil)
             }
         }
@@ -230,20 +258,25 @@ public struct BirchStackView: View {
     }
 
     private var entries: some View {
-        // The stack spacing is always 0: gaps come from explicit packing
-        // spacers, matching Birch's Arrangement semantics exactly.
         ForEach(packedEntries()) { $0.view }
     }
 
     private func packedEntries() -> [Entry] {
         var out: [Entry] = []
+        var spacerSlot = 0
         func spacer(minLength: CGFloat = 0) {
-            out.append(Entry(id: UUID(), view: AnyView(Spacer(minLength: minLength))))
+            let slotId = "spacer-\(spacerSlot)"
+            spacerSlot += 1
+            out.append(Entry(id: slotId, view: AnyView(Spacer(minLength: minLength))))
         }
         func child(_ m: BirchNodeModel) {
-            out.append(Entry(id: m.id, view: AnyView(BirchNodeView(model: m).birchChildSizing(stack: model, vertical: vertical))))
+            out.append(
+                Entry(
+                    id: m.id.uuidString,
+                    view: AnyView(BirchStackChildView(child: m, stack: model, vertical: vertical))
+                )
+            )
         }
-        let count = model.children.count
         switch model.arrangement {
         case BirchArrangement.end:
             spacer()
@@ -258,49 +291,55 @@ public struct BirchStackView: View {
                 child(m)
             }
         case BirchArrangement.spaceAround:
-            spacer(minLength: model.gap / 2)
+            spacer()
             model.children.enumerated().forEach { i, m in
-                if i > 0 { spacer(minLength: model.gap) }
+                if i > 0 { spacer() }
                 child(m)
             }
-            spacer(minLength: model.gap / 2)
+            spacer()
         case BirchArrangement.spaceEvenly:
-            spacer(minLength: model.gap)
+            spacer()
             model.children.enumerated().forEach { i, m in
-                if i > 0 { spacer(minLength: model.gap) }
+                if i > 0 { spacer() }
                 child(m)
             }
-            spacer(minLength: model.gap)
+            spacer()
         case BirchArrangement.spacedBy:
-            model.children.enumerated().forEach { i, m in
-                if i > 0 { spacer(minLength: model.gap) }
-                child(m)
-            }
+            // Fixed gap is handled by VStack/HStack `spacing: stackSpacing`.
+            model.children.forEach { child($0) }
         default: // start
             model.children.forEach { child($0) }
         }
-        _ = count
         return out
     }
 }
 
+/// Observes `child.grow` so overlay children expand when `didUpdate` runs after `didAttach`.
+private struct BirchOverlayChildView: View {
+    @ObservedObject var child: BirchNodeModel
+
+    var body: some View {
+        if child.grow > 0 {
+            BirchNodeView(model: child)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            BirchNodeView(model: child)
+        }
+    }
+}
+
 /// Box: overlay semantics — children stack and anchor per the Box alignment;
-/// grow children fill both axes.
+/// grow children fill both axes. Auto-sized Boxes hug their children unless
+/// expanded by a parent or their own `grow`.
 public struct BirchOverlayView: View {
     @ObservedObject var model: BirchNodeModel
 
     public var body: some View {
         ZStack(alignment: birch2DAlignment(model.boxAnchor)) {
             ForEach(model.children) { child in
-                if child.grow > 0 {
-                    BirchNodeView(model: child)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    BirchNodeView(model: child)
-                }
+                BirchOverlayChildView(child: child)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -366,7 +405,7 @@ extension View {
     @ViewBuilder
     func birchPaint(_ model: BirchNodeModel) -> some View {
         let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
-        let painted = content
+        let painted = self
             .background(model.backgroundColor ?? .clear, in: shape)
         if model.borderWidth > 0 {
             painted.overlay(
@@ -400,10 +439,10 @@ func birch2DAlignment(_ ordinal: Int) -> Alignment {
 
 // MARK: - Bridge
 
-/// Swift-side implementation of the Kotlin-exported `SwiftUIBridgeProtocol`.
+/// Swift-side implementation of the Kotlin-exported `SwiftUIBridge`.
 /// Mirrors the Kotlin node tree into `BirchNodeModel`s and hosts the SwiftUI
 /// tree in a regular `UIHostingController`.
-public final class BirchSwiftUIBridge: NSObject, SwiftUIBridgeProtocol {
+public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
 
     private var models: [ObjectIdentifier: BirchNodeModel] = [:]
     private var rootModel: BirchNodeModel?
@@ -411,7 +450,10 @@ public final class BirchSwiftUIBridge: NSObject, SwiftUIBridgeProtocol {
 
     public func rootContainerView() -> UIView {
         if hostController == nil {
-            let model = rootModel ?? BirchNodeModel(kind: BirchKind.root, kotlinNode: SwiftUINode(kind: BirchKind.root))
+            let model = rootModel ?? BirchNodeModel(
+                kind: BirchKind.root,
+                kotlinNode: SwiftUINode(kind: Int32(BirchKind.root))
+            )
             let controller = UIHostingController(rootView: BirchNodeView(model: model))
             controller.view.backgroundColor = .clear
             hostController = controller

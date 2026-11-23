@@ -16,3 +16,6 @@ example-ios/Frameworks/
 # Local git plumbing kept inside the repo root
 .worktrees/
 .remotes/
+
+# Generated MkDocs site output
+site/

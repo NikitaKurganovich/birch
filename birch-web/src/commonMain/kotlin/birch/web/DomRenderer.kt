@@ -4,8 +4,8 @@ import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
 import birch.core.BirchNode
-import birch.core.BirchRowNode
 import birch.core.BirchRootNode
+import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
@@ -14,10 +14,10 @@ import birch.core.alignOf
 import birch.core.growWeight
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
 import birch.core.ui.Color
-import birch.core.ui.Alignment2D
-import birch.core.ui.Alignment
 import birch.core.ui.FontFamily
 import birch.core.ui.FontWeight
 import birch.core.ui.GrowElement
@@ -54,7 +54,7 @@ internal class DomPeer(val el: HTMLElement) {
         el.style.removeProperty(prop)
     }
 
-    fun applyStyle(spec: StyleSpec) {
+    fun applyStyle(spec: StyleSpec, textStyleOverride: TextStyle? = null) {
         when (val bg = spec.background) {
             is Paint.Glass -> {
                 set("backdrop-filter", "blur(16px) saturate(1.4)")
@@ -67,7 +67,6 @@ internal class DomPeer(val el: HTMLElement) {
                 if (bg != null) set("background", cssPaint(bg)) else clear("background")
             }
         }
-        spec.foreground?.let { set("color", cssColor(it)) } ?: clear("color")
         spec.cornerRadius?.let { set("border-radius", "${it.value}px") } ?: clear("border-radius")
         val borderWidth = spec.borderWidth?.takeIf { it.value > 0f }
         if (borderWidth != null) {
@@ -76,11 +75,22 @@ internal class DomPeer(val el: HTMLElement) {
             clear("border")
         }
         spec.opacity?.let { set("opacity", it.toString()) } ?: clear("opacity")
-        spec.textStyle?.let { applyTextStyle(it) }
-            ?: run {
-                clear("font-size"); clear("font-weight"); clear("font-family")
-                clear("text-align"); clear("line-height")
-            }
+
+        val specTextStyle = spec.textStyle
+        val effectiveTextStyle = when {
+            specTextStyle != null && textStyleOverride != null -> specTextStyle.merge(textStyleOverride)
+            textStyleOverride != null -> textStyleOverride
+            else -> specTextStyle
+        }
+        val fg = spec.foreground ?: effectiveTextStyle?.color
+        if (fg != null) set("color", cssColor(fg)) else clear("color")
+
+        if (effectiveTextStyle != null) {
+            applyTextStyle(effectiveTextStyle)
+        } else {
+            clear("font-size"); clear("font-weight"); clear("font-family")
+            clear("text-align"); clear("line-height")
+        }
     }
 
     internal fun applyTextStyle(ts: TextStyle) {
@@ -89,30 +99,42 @@ internal class DomPeer(val el: HTMLElement) {
         ts.fontFamily?.let { set("font-family", cssFontFamily(it)) } ?: clear("font-family")
         ts.textAlign?.let { set("text-align", it.name.lowercase()) } ?: clear("text-align")
         if (ts.lineHeight.isSpecified) set("line-height", "${ts.lineHeight.value}px") else clear("line-height")
-        // ts.color participates in the same "color" slot as style.foreground
-        // (cleared/overwritten by applyStyle on the next pass).
-        ts.color?.let { set("color", cssColor(it)) }
     }
 
     fun applyModifier(modifier: Modifier) {
         var hasScale = false
         var hasGrow = false
-        var hasSize = false
+        var hasWidth = false
+        var hasHeight = false
         var hasPadding = false
+        var padTop = 0f
+        var padRight = 0f
+        var padBottom = 0f
+        var padLeft = 0f
+        var safeTop = false
+        var safeRight = false
+        var safeBottom = false
+        var safeLeft = false
+        var hasSafeArea = false
+
         for (element in modifier.elements()) {
             when (element) {
                 is PaddingElement -> {
-                    set(
-                        "padding",
-                        "${element.padding.top.value}px ${element.padding.right.value}px " +
-                            "${element.padding.bottom.value}px ${element.padding.left.value}px",
-                    )
+                    padTop += element.padding.top.value
+                    padRight += element.padding.right.value
+                    padBottom += element.padding.bottom.value
+                    padLeft += element.padding.left.value
                     hasPadding = true
                 }
                 is SizeElement -> {
-                    if (element.width.isSpecified) set("width", "${element.width.value}px")
-                    if (element.height.isSpecified) set("height", "${element.height.value}px")
-                    hasSize = true
+                    if (element.width.isSpecified) {
+                        set("width", "${element.width.value}px")
+                        hasWidth = true
+                    }
+                    if (element.height.isSpecified) {
+                        set("height", "${element.height.value}px")
+                        hasHeight = true
+                    }
                 }
                 // Flex items default to `min-width/height: auto`, which refuses to
                 // shrink below their content. A growing child must be able to take
@@ -124,9 +146,8 @@ internal class DomPeer(val el: HTMLElement) {
                     set("min-height", "0")
                     hasGrow = true
                 }
-                // Standalone `scale` (not `transform`) so it composes with the
-                // centering translate that Box overlay placement writes into
-                // `transform` on the same element.
+                // Standalone `scale` (not `transform`) so it composes with any
+                // other transform properties on the same element.
                 is ScaleElement -> {
                     set("scale", "${element.scaleX} ${element.scaleY}")
                     hasScale = true
@@ -135,14 +156,17 @@ internal class DomPeer(val el: HTMLElement) {
                 // declare `viewport-fit=cover` (injected by startBirchWeb) for the
                 // browser to actually draw under the cutout.
                 is SafeAreaElement -> {
-                    set(
-                        "padding",
-                        "env(safe-area-inset-top) env(safe-area-inset-right) " +
-                            "env(safe-area-inset-bottom) env(safe-area-inset-left)",
-                    )
-                    hasPadding = true
+                    safeTop = safeTop || element.top
+                    safeBottom = safeBottom || element.bottom
+                    safeLeft = safeLeft || element.start
+                    safeRight = safeRight || element.end
+                    hasSafeArea = safeTop || safeBottom || safeLeft || safeRight
                 }
+                else -> Unit
             }
+        }
+        if (hasWidth || hasHeight || hasPadding || hasSafeArea) {
+            set("box-sizing", "border-box")
         }
         // Clear properties a previous composition may have written.
         if (!hasScale) clear("scale")
@@ -158,21 +182,44 @@ internal class DomPeer(val el: HTMLElement) {
         } else {
             clear("flex-shrink")
         }
-        if (!hasSize) {
-            clear("width")
-            clear("height")
+        if (!hasWidth) clear("width")
+        if (!hasHeight) clear("height")
+        if (hasPadding || hasSafeArea) {
+            fun sideCss(side: String, pad: Float, safe: Boolean): String = when {
+                safe && pad != 0f -> "calc(env(safe-area-inset-$side, 0px) + ${pad}px)"
+                safe -> "env(safe-area-inset-$side, 0px)"
+                else -> "${pad}px"
+            }
+            set(
+                "padding",
+                "${sideCss("top", padTop, safeTop)} ${sideCss("right", padRight, safeRight)} " +
+                    "${sideCss("bottom", padBottom, safeBottom)} ${sideCss("left", padLeft, safeLeft)}",
+            )
+        } else {
+            clear("padding")
         }
-        if (!hasPadding) clear("padding")
     }
 }
+
+private fun TextStyle.merge(over: TextStyle): TextStyle = TextStyle(
+    fontSize = if (over.fontSize.isSpecified) over.fontSize else fontSize,
+    fontWeight = over.fontWeight ?: fontWeight,
+    fontFamily = over.fontFamily ?: fontFamily,
+    color = over.color ?: color,
+    textAlign = over.textAlign ?: textAlign,
+    lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
+)
 
 internal fun cssColor(c: Color): String =
     "rgba(${(c.red * 255).roundToInt()}, ${(c.green * 255).roundToInt()}, ${(c.blue * 255).roundToInt()}, ${c.alpha})"
 
 internal fun cssPaint(paint: Paint): String = when (paint) {
     is Paint.Solid -> cssColor(paint.color)
-    is Paint.Gradient ->
-        "linear-gradient(${paint.angleDegrees}deg, " + paint.colors.joinToString(", ") { cssColor(it) } + ")"
+    is Paint.Gradient -> when (paint.colors.size) {
+        0 -> "transparent"
+        1 -> cssColor(paint.colors[0])
+        else -> "linear-gradient(${paint.angleDegrees}deg, " + paint.colors.joinToString(", ") { cssColor(it) } + ")"
+    }
     is Paint.Glass -> "rgba(255, 255, 255, 0.22)"
 }
 
@@ -300,15 +347,14 @@ internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), Dom
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyStackPlacement(vertical = true, arrangement, alignment)
-        for (childEl in childElements(el)) resetChildPlacement(childEl)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
-        // A child previously under a Box may carry stale absolute placement.
+        // A child previously under a Box may carry stale grid/overlay placement.
         resetChildPlacement((child as DomWidgetNode).el)
-        insertChildElement(el, index, (child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -322,14 +368,13 @@ internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidget
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyStackPlacement(vertical = false, arrangement, alignment)
-        for (childEl in childElements(el)) resetChildPlacement(childEl)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
         resetChildPlacement((child as DomWidgetNode).el)
-        insertChildElement(el, index, (child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -345,15 +390,14 @@ internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), Dom
         peer.applyStackPlacement(vertical = true, arrangement, alignment)
         // The viewport scrolls when content outgrows the node's own height.
         peer.set("overflow-y", "auto")
-        for (childEl in childElements(el)) resetChildPlacement(childEl)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
-        // A child previously under a Box may carry stale absolute placement.
+        // A child previously under a Box may carry stale grid/overlay placement.
         resetChildPlacement((child as DomWidgetNode).el)
-        insertChildElement(el, index, (child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -362,6 +406,30 @@ internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), Dom
 
 internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
+
+    private fun syncChildPlacement(child: BirchNode) {
+        val ce = (child as DomWidgetNode).el
+        ce.style.setProperty("grid-area", "1 / 1")
+        // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
+        val childAnchor: Alignment2D = child.alignOf() ?: alignment
+        val fills = child.growWeight() > 0f
+        ce.style.setProperty(
+            "justify-self",
+            if (fills) "stretch" else when (childAnchor.horizontalRank) {
+                0 -> "start"
+                1 -> "center"
+                else -> "end"
+            },
+        )
+        ce.style.setProperty(
+            "align-self",
+            if (fills) "stretch" else when (childAnchor.verticalRank) {
+                0 -> "start"
+                1 -> "center"
+                else -> "end"
+            },
+        )
+    }
 
     private fun sync() {
         peer.applyStyle(style)
@@ -372,46 +440,23 @@ internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidget
         // auto-sized Box to 0x0 (Box-wrapped transitions then let the following
         // content overlap them). Per-child AlignElement / Box alignment maps to
         // justify-self / align-self; grow children stretch to fill the cell.
-        // Placement is rewritten on every sync so a child that later moves into a
-        // Row/Column is cleaned up by that container's `resetChildPlacement`.
-        el.style.setProperty("display", "grid")
-        el.style.setProperty("grid-template-columns", "minmax(0, 1fr)")
-        el.style.setProperty("grid-template-rows", "minmax(0, 1fr)")
-        val anchor = alignment
+        peer.set("display", "grid")
+        peer.set("grid-template-columns", "minmax(0, 1fr)")
+        peer.set("grid-template-rows", "minmax(0, 1fr)")
         for (child in children) {
-            val ce = (child as DomWidgetNode).el
-            ce.style.setProperty("grid-area", "1 / 1")
-            // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
-            val childAnchor = child.alignOf() ?: anchor
-            val fills = child.growWeight() > 0f
-            ce.style.setProperty(
-                "justify-self",
-                if (fills) "stretch" else when (childAnchor.horizontalRank) {
-                    0 -> "start"
-                    1 -> "center"
-                    else -> "end"
-                },
-            )
-            ce.style.setProperty(
-                "align-self",
-                if (fills) "stretch" else when (childAnchor.verticalRank) {
-                    0 -> "start"
-                    1 -> "center"
-                    else -> "end"
-                },
-            )
+            syncChildPlacement(child)
         }
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     // Child placement (anchor vs grow-stretch) depends on the child's modifier,
-    // which is written AFTER the child is inserted — re-sync on child updates.
-    override fun onChildUpdated(child: BirchNode) = sync()
+    // which is written AFTER the child is inserted — re-sync that child on updates.
+    override fun onChildUpdated(child: BirchNode) = syncChildPlacement(child)
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         insertChildElement(el, index, (child as DomWidgetNode).el)
-        sync()   // rewrites anchor placement for every child, including the new one
+        syncChildPlacement(child)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -422,10 +467,9 @@ internal class DomTextNode(private val peer: DomPeer) : BirchTextNode(), DomWidg
     override val el: HTMLElement get() = peer.el
 
     private fun sync() {
-        peer.applyStyle(style)
+        peer.applyStyle(style, textStyleOverride = textStyle)
         peer.applyModifier(modifier)
-        peer.applyTextStyle(textStyle)
-        el.textContent = text
+        if (el.textContent != text) el.textContent = text
     }
 
     override fun onInserted() = sync()

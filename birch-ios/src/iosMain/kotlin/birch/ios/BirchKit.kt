@@ -12,20 +12,19 @@ import birch.core.devtools.FrameMonitor
 import birch.core.style.DeviceTheme
 import birch.ios.swiftui.SwiftUIBridge
 import birch.ios.swiftui.SwiftUIKitWidgetFactory
-import kotlinx.coroutines.Dispatchers
 import kotlinx.cinterop.ObjCAction
-import kotlinx.cinterop.useContents
-import platform.darwin.NSObject
+import kotlinx.cinterop.cValue
+import kotlinx.coroutines.Dispatchers
+import platform.CoreGraphics.CGRect
 import platform.Foundation.NSRunLoop
 import platform.Foundation.NSRunLoopCommonModes
 import platform.QuartzCore.CADisplayLink
-import platform.UIKit.UIView
 import platform.UIKit.UITraitCollection
 import platform.UIKit.UIUserInterfaceStyle
+import platform.UIKit.UIView
+import platform.darwin.NSObject
 import platform.objc.sel_registerName
-import platform.CoreGraphics.CGRect
 import kotlin.time.TimeSource
-import kotlinx.cinterop.cValue
 
 /**
  * Birch host for UIKit apps (v1). [BirchKit.start] composes the shared UI into
@@ -51,16 +50,24 @@ public object BirchKit {
     public fun start(content: @Composable () -> Unit): BirchKitHost {
         val factory = UIKitWidgetFactory()
         val clock = DisplayLinkFrameClock()
-        clock.install()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
         factory.rootNode.view.addSubview(traitObserver)
+        traitObserver.syncCurrentTrait()
 
-        val root = BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
-            content()
+        clock.install()
+        val root: BirchRoot = try {
+            BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+                content()
+            }
+        } catch (t: Throwable) {
+            clock.invalidate()
+            traitObserver.removeFromSuperview()
+            throw t
         }
         return BirchKitHost(factory.rootNode.view) {
             root.dispose()
+            traitObserver.removeFromSuperview()
             // Stop the display link: without this it keeps firing into a dead
             // composition (and pins the clock alive) for the rest of the process.
             clock.invalidate()
@@ -73,7 +80,7 @@ public object BirchKit {
      * [bridge], and SwiftUI renders the real native views. Returns the
      * embeddable host view.
      *
-     * The Swift side implements the exported `SwiftUIBridgeProtocol` (see
+     * The Swift side implements the exported `SwiftUIBridge` (see
      * `birch-swiftui/Sources/BirchSwiftUI.swift`, class `BirchSwiftUIBridge`)
      * and passes itself in. Composables are not callable from Swift — expose a
      * Kotlin entry point that captures the content:
@@ -85,18 +92,27 @@ public object BirchKit {
     public fun startSwiftUI(bridge: SwiftUIBridge, content: @Composable () -> Unit): BirchKitHost {
         val factory = SwiftUIKitWidgetFactory(bridge)
         val clock = DisplayLinkFrameClock()
-        clock.install()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
+        val containerView = bridge.rootContainerView()
         // A zero-frame hidden subview of the hosting view still receives the
         // trait updates UIKit pushes down the whole hierarchy.
-        bridge.rootContainerView().addSubview(traitObserver)
+        containerView.addSubview(traitObserver)
+        traitObserver.syncCurrentTrait()
 
-        val root = BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
-            content()
+        clock.install()
+        val root: BirchRoot = try {
+            BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+                content()
+            }
+        } catch (t: Throwable) {
+            clock.invalidate()
+            traitObserver.removeFromSuperview()
+            throw t
         }
-        return BirchKitHost(bridge.rootContainerView()) {
+        return BirchKitHost(containerView) {
             root.dispose()
+            traitObserver.removeFromSuperview()
             clock.invalidate()
         }
     }
@@ -117,19 +133,24 @@ public class BirchKitHost(public val view: UIView, private val disposeBlock: () 
 private class TraitObservingView(
     private val state: MutableState<DeviceTheme>,
 ) : UIView(frame = cValue<CGRect> { }) {
-    override fun traitCollectionDidChange(previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    fun syncCurrentTrait() {
         state.value = when (traitCollection.userInterfaceStyle) {
             UIUserInterfaceStyle.UIUserInterfaceStyleDark -> DeviceTheme.Dark
             else -> DeviceTheme.Light
         }
+    }
+
+    override fun traitCollectionDidChange(previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        syncCurrentTrait()
     }
 }
 
 /**
  * [MonotonicFrameClock] pulse fired from a CADisplayLink on the main run loop.
  * Compose's Recomposer suspends in [withFrameNanos] between frames; [tick] resumes
- * the pending waiters.
+ * the pending waiters. Pauses the display link whenever no waiters remain so idle
+ * screens do not wake at 60/120Hz.
  */
 internal class DisplayLinkFrameClock : FramePulseClock() {
 
@@ -150,19 +171,31 @@ internal class DisplayLinkFrameClock : FramePulseClock() {
             if (lastFrameNanos >= 0) FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
             lastFrameNanos = nowNanos
             pulse(nowNanos)
+            if (!hasWaiters) {
+                displayLink?.paused = true
+                lastFrameNanos = -1L
+            }
         }
     }
 
     private val ticker = Ticker()
 
+    override fun onWaiterRegistered() {
+        displayLink?.paused = false
+    }
+
     internal fun install() {
         displayLink = CADisplayLink.displayLinkWithTarget(ticker, selector = sel_registerName("tick"))
-            ?.also { it.addToRunLoop(NSRunLoop.mainRunLoop, forMode = NSRunLoopCommonModes) }
+            ?.also {
+                it.paused = !hasWaiters
+                it.addToRunLoop(NSRunLoop.mainRunLoop, forMode = NSRunLoopCommonModes)
+            }
     }
 
     internal fun invalidate() {
         displayLink?.invalidate()
         displayLink = null
+        lastFrameNanos = -1L
     }
 
     // withFrameNanos (waiter list + cancellation cleanup) is inherited from [FramePulseClock].

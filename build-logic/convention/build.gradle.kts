@@ -2,6 +2,10 @@ plugins {
     `kotlin-dsl`
 }
 
+kotlin {
+    jvmToolchain(21)
+}
+
 dependencies {
     // Classpath workaround for gradle/gradle#15383: inside this build script the
     // `libs` catalog accessors exist natively, and `libs.javaClass.codeSource` points at
@@ -21,27 +25,27 @@ gradlePlugin {
     plugins {
         create("birchKmp") {
             id = "birch.kmp"
-            implementationClass = "birch.build.BirchKmpPlugin"
+            implementationClass = "birch.convention.BirchKmpPlugin"
         }
         create("birchCompose") {
             id = "birch.compose"
-            implementationClass = "birch.build.BirchComposePlugin"
+            implementationClass = "birch.convention.BirchComposePlugin"
         }
         create("birchAndroidLibrary") {
             id = "birch.android.library"
-            implementationClass = "birch.build.BirchAndroidLibraryPlugin"
+            implementationClass = "birch.convention.BirchAndroidLibraryPlugin"
         }
         create("birchAndroidLibraryKotlin") {
             id = "birch.android.library.kotlin"
-            implementationClass = "birch.build.BirchAndroidLibraryKotlinPlugin"
+            implementationClass = "birch.convention.BirchAndroidLibraryKotlinPlugin"
         }
         create("birchAndroidApp") {
             id = "birch.android.app"
-            implementationClass = "birch.build.BirchAndroidApplicationPlugin"
+            implementationClass = "birch.convention.BirchAndroidApplicationPlugin"
         }
         create("birchRaylib") {
             id = "birch.raylib"
-            implementationClass = "birch.build.BirchRaylibPlugin"
+            implementationClass = "birch.convention.BirchRaylibPlugin"
         }
     }
 }

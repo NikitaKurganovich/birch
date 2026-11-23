@@ -1,4 +1,4 @@
-import birch.build.raylibLinkerOpts
+import birch.convention.raylibLinkerOpts
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
@@ -44,7 +44,7 @@ kotlin {
 
     androidTarget {
         compilerOptions {
-            jvmTarget = JvmTarget.JVM_17
+            jvmTarget = JvmTarget.JVM_21
         }
     }
     js(IR) {
@@ -81,10 +81,12 @@ kotlin {
     targets.withType<KotlinNativeTarget>()
         .matching { it.targetName.startsWith("macos") }
         .configureEach {
+            val macTargetName = targetName
             binaries.framework {
                 baseName = "BirchExample"
                 isStatic = false
                 export(project(":birch-core"))
+                linkerOpts.addAll(raylibLinkerOpts(macTargetName))
             }
         }
 
@@ -93,14 +95,15 @@ kotlin {
             api(project(":birch-core"))
             api(project(":birch-animation"))
         }
-        jsMain.dependencies {
-            implementation(project(":birch-web"))
-        }
-        // The shared native source sets are created lazily by the hierarchy
-        // template above, so their dependencies are attached by name. nativeMain
-        // only exists when the raylib property is on (matching finds nothing
-        // otherwise). iosMain holds the UIKit host bridge
+        // The shared group source sets (webMain, nativeMain, iosMain) are created
+        // lazily by the hierarchy template above, so their dependencies are
+        // attached by name. iosMain holds the UIKit host bridge
         // (src/iosMain/…/BirchExampleApp.kt).
+        matching { it.name == "webMain" }.configureEach {
+            dependencies {
+                implementation(project(":birch-web"))
+            }
+        }
         matching { it.name == "nativeMain" }.configureEach {
             dependencies {
                 implementation(project(":birch-raylib"))

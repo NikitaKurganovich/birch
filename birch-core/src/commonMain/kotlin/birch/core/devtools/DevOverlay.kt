@@ -62,9 +62,9 @@ public fun DevOverlay(
                 fps = FrameMonitor.fps(),
                 frameMsP50 = FrameMonitor.frameMsPercentile(0.5),
                 frameMsP95 = FrameMonitor.frameMsPercentile(0.95),
-                applyPassesPerSec = (apply - lastApply) / sampleInterval,
-                propertyUpdatesPerSec = (now.propertyUpdates - lastStats.propertyUpdates) / sampleInterval,
-                changedObjectsPerSec = (changed - lastChanged) / sampleInterval,
+                applyPassesPerSec = (apply - lastApply).coerceAtLeast(0) / sampleInterval,
+                propertyUpdatesPerSec = (now.propertyUpdates - lastStats.propertyUpdates).coerceAtLeast(0) / sampleInterval,
+                changedObjectsPerSec = (changed - lastChanged).coerceAtLeast(0) / sampleInterval,
                 nodeCount = now.nodeCount,
             )
             lastStats = now
@@ -110,14 +110,17 @@ private fun OverlayLine(text: String) {
 }
 
 /** Common-stdlib-safe number formatting (no JVM String.format). */
-private fun Double.toDisplay(fractionDigits: Int = 0): String {
-    var pow = 1.0
-    repeat(fractionDigits) { pow *= 10 }
-    val scaled = this * pow
-    val rounded = (if (scaled < 0) scaled - 0.5 else scaled + 0.5).toLong()
-    val whole = rounded / pow
-    val frac = (if (rounded < 0) -rounded else rounded) % pow.toLong()
-    var text = whole.toLong().toString()
+internal fun Double.toDisplay(fractionDigits: Int = 0): String {
+    var pow = 1L
+    repeat(fractionDigits) { pow *= 10L }
+    val scaled = this * pow.toDouble()
+    val rounded = (if (scaled < 0.0) scaled - 0.5 else scaled + 0.5).toLong()
+    val negative = rounded < 0L
+    val absRounded = if (negative) -rounded else rounded
+    val whole = absRounded / pow
+    val frac = absRounded % pow
+    val sign = if (negative) "-" else ""
+    var text = "$sign$whole"
     if (fractionDigits > 0) {
         text += "."
         var digits = frac.toString()

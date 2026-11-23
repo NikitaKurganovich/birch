@@ -3,6 +3,7 @@ package birch.android
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,13 +23,13 @@ import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier as AndroidxModifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
@@ -49,8 +50,6 @@ import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
-import birch.core.ui.SafeAreaElement
-import birch.core.ui.ScaleElement
 import birch.core.ui.SizeElement
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
@@ -117,11 +116,13 @@ internal fun RenderNode(
 internal fun RootMirror(node: AndroidRootNode) {
     Box(modifier = AndroidxModifier.fillMaxSize()) {
         node.children.forEach { child ->
-            val placement = when {
-                child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
-                else -> child.alignOf()?.let { AndroidxModifier.align(it.toAlignment2D()) } ?: AndroidxModifier
+            key(child) {
+                val placement = when {
+                    child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
+                    else -> child.alignOf()?.let { AndroidxModifier.align(it.toAlignment2D()) } ?: AndroidxModifier
+                }
+                RenderNode(child, extraModifier = placement)
             }
-            RenderNode(child, extraModifier = placement)
         }
     }
 }
@@ -196,10 +197,12 @@ internal fun ColumnMirror(
         horizontalAlignment = alignment.toComposeHorizontalAlignment(),
     ) {
         node.children.forEach { child ->
-            RenderNode(
-                child,
-                extraModifier = childModifier(child, alignment),
-            )
+            key(child) {
+                RenderNode(
+                    child,
+                    extraModifier = childModifier(child, alignment),
+                )
+            }
         }
     }
 }
@@ -216,9 +219,9 @@ internal fun RowMirror(
     // IntrinsicSize.Min would override the height the parent assigned.
     val rowWeighted = node.growWeight() > 0f
     val needsIntrinsicBound = alignment == Alignment.Fill &&
-            !rowWeighted &&
-            !node.hasExplicitHeight() &&
-            node.children.any { !it.hasExplicitHeight() }
+        !rowWeighted &&
+        !node.hasExplicitHeight() &&
+        node.children.any { !it.hasExplicitHeight() }
 
     androidx.compose.foundation.layout.Row(
         modifier = node
@@ -231,10 +234,12 @@ internal fun RowMirror(
         verticalAlignment = alignment.toComposeVerticalAlignment(),
     ) {
         node.children.forEach { child ->
-            RenderNode(
-                child,
-                extraModifier = childModifier(child, alignment),
-            )
+            key(child) {
+                RenderNode(
+                    child,
+                    extraModifier = childModifier(child, alignment),
+                )
+            }
         }
     }
 }
@@ -246,21 +251,28 @@ internal fun ScrollColumnMirror(
 ) {
     val alignment = effectiveAlignment(node.arrangement, node.alignment)
 
+    // Sizing and parent placement (weight/fill) apply to the scroll viewport
+    // BEFORE verticalScroll; padding and safeArea insets apply AFTER
+    // verticalScroll so scrolled items pad inside the viewport and can scroll
+    // through the padded inset area without being clipped outside it.
     Column(
         modifier = node
             .visualLayer()
             .then(node.style.paintModifier())
-            .then(node.modifier.toAndroidxModifier())
+            .then(node.modifier.toAndroidxSizeModifier())
             .then(extraModifier)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .then(node.modifier.toAndroidxInsetModifier()),
         verticalArrangement = node.arrangement.toVerticalComposeArrangement(),
         horizontalAlignment = alignment.toComposeHorizontalAlignment(),
     ) {
         node.children.forEach { child ->
-            RenderNode(
-                child,
-                extraModifier = scrollChildModifier(child, alignment),
-            )
+            key(child) {
+                RenderNode(
+                    child,
+                    extraModifier = scrollChildModifier(child, alignment),
+                )
+            }
         }
     }
 }
@@ -286,26 +298,28 @@ internal fun BoxMirror(
         contentAlignment = node.alignment.toAlignment2D(),
     ) {
         node.children.forEach { child ->
-            val placement = when {
-                // A Box has no main axis, so grow is defined here as fill-parent.
-                child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
+            key(child) {
+                val placement = when {
+                    // A Box has no main axis, so grow is defined here as fill-parent.
+                    child.growWeight() > 0f -> AndroidxModifier.fillMaxSize()
 
-                else -> child.alignOf()?.let { anchor ->
-                    AndroidxModifier.align(anchor.toAlignment2D())
-                } ?: AndroidxModifier
+                    else -> child.alignOf()?.let { anchor ->
+                        AndroidxModifier.align(anchor.toAlignment2D())
+                    } ?: AndroidxModifier
+                }
+
+                RenderNode(child, extraModifier = placement)
             }
-
-            RenderNode(child, extraModifier = placement)
         }
     }
 }
 
 internal fun Alignment.toComposeHorizontalAlignment():
-        androidx.compose.ui.Alignment.Horizontal =
+    androidx.compose.ui.Alignment.Horizontal =
     when (this) {
         Alignment.Start,
         Alignment.Fill,
-            -> androidx.compose.ui.Alignment.Start
+        -> androidx.compose.ui.Alignment.Start
 
         Alignment.Center ->
             androidx.compose.ui.Alignment.CenterHorizontally
@@ -315,11 +329,11 @@ internal fun Alignment.toComposeHorizontalAlignment():
     }
 
 internal fun Alignment.toComposeVerticalAlignment():
-        androidx.compose.ui.Alignment.Vertical =
+    androidx.compose.ui.Alignment.Vertical =
     when (this) {
         Alignment.Start,
         Alignment.Fill,
-            -> androidx.compose.ui.Alignment.Top
+        -> androidx.compose.ui.Alignment.Top
 
         Alignment.Center ->
             androidx.compose.ui.Alignment.CenterVertically
@@ -342,7 +356,7 @@ internal fun Alignment2D.toAlignment2D(): androidx.compose.ui.Alignment =
     }
 
 internal fun Arrangement.toVerticalComposeArrangement():
-        androidx.compose.foundation.layout.Arrangement.Vertical =
+    androidx.compose.foundation.layout.Arrangement.Vertical =
     when (this) {
         is Arrangement.SpacedBy ->
             androidx.compose.foundation.layout.Arrangement.spacedBy(space.toCompose())
@@ -367,7 +381,7 @@ internal fun Arrangement.toVerticalComposeArrangement():
     }
 
 internal fun Arrangement.toHorizontalComposeArrangement():
-        androidx.compose.foundation.layout.Arrangement.Horizontal =
+    androidx.compose.foundation.layout.Arrangement.Horizontal =
     when (this) {
         is Arrangement.SpacedBy ->
             androidx.compose.foundation.layout.Arrangement.spacedBy(space.toCompose())
@@ -398,6 +412,11 @@ internal fun ButtonMirror(
 ) {
     val spec = node.style
     val background = backgroundBrush(spec)
+    val buttonShape = spec.cornerRadius?.let {
+        RoundedCornerShape(it.toCompose())
+    } ?: ButtonDefaults.shape
+    val customPadding = node.modifier.contentPaddingOrNull()
+    val isBrushBackground = background != null && background !is SolidColor
 
     androidx.compose.material3.Button(
         onClick = {
@@ -405,11 +424,11 @@ internal fun ButtonMirror(
         },
         enabled = node.enabled,
         modifier = node.visualLayer()
-            .then(node.modifier.toAndroidxModifier())
+            .then(if (isBrushBackground) AndroidxModifier.background(background!!, buttonShape) else AndroidxModifier)
+            .then(node.modifier.toAndroidxModifier(includePadding = false))
             .then(extraModifier),
-        shape = spec.cornerRadius?.let {
-            RoundedCornerShape(it.toCompose())
-        } ?: ButtonDefaults.shape,
+        shape = buttonShape,
+        contentPadding = customPadding ?: ButtonDefaults.ContentPadding,
         border = spec.borderWidth
             ?.takeIf { it.value > 0f }
             ?.let {
@@ -419,15 +438,20 @@ internal fun ButtonMirror(
                 )
             },
         colors = ButtonDefaults.buttonColors(
-            containerColor = (background as? SolidColor)?.value
-                ?: MaterialTheme.colorScheme.primary,
+            containerColor = when {
+                isBrushBackground -> Color.Transparent
+                background is SolidColor -> background.value
+                else -> MaterialTheme.colorScheme.primary
+            },
             contentColor = spec.foreground?.toCompose()
                 ?: MaterialTheme.colorScheme.onPrimary,
         ),
     ) {
         node.children.forEach { child ->
-            // Material Button controls the layout of its content.
-            RenderNode(child)
+            key(child) {
+                // Material Button controls the layout of its content.
+                RenderNode(child)
+            }
         }
     }
 }

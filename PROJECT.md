@@ -42,8 +42,7 @@ platform, plus the three design docs (`ARCHITECTURE.md`, `THEMING.md`, `native-s
 
 ## Done
 
-- Root scaffold: `settings.gradle.kts`, `gradle/libs.versions.toml`, wrapper,
-  conditional includes (`birch.android.enabled`, `birch.raylib.enabled`).
+- Root scaffold: `settings.gradle.kts`, `gradle/libs.versions.toml`, wrapper.
 - `build-logic` convention plugins (KMP, Compose, Android library, Android app) + `Libs.kt`.
 - `birch-core` complete: Units, Modifier, Style DSL, Theme, BirchNode/BirchApplier,
   WidgetFactory, widgets, BirchComposition. **Tests green (9/9).**
@@ -262,5 +261,5 @@ platform, plus the three design docs (`ARCHITECTURE.md`, `THEMING.md`, `native-s
   (mise JDK 27 breaks Kotlin compilation).
 - Android SDK at `~/Android/Sdk` (recorded in `local.properties`).
 - raylib: found automatically via Homebrew (`/home/linuxbrew/.linuxbrew`); override
-  with `-Dbirch.raylib.root=...` or `-Dbirch.raylib.include=... -Dbirch.raylib.lib=...`.
+  with `-Pbirch.raylib.root=...` or `-Pbirch.raylib.include=... -Pbirch.raylib.lib=...`.
   The linked binary carries an rpath, so no `LD_LIBRARY_PATH` is needed.

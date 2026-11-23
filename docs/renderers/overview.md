@@ -1,0 +1,44 @@
+# Renderers Overview
+
+Birch currently ships **five render backends** across four platform families. All five consume the exact same `birch-core` widget tree, while adapting layout, paint, input, and frame clocks to each platform's native toolkit.
+
+## Backend comparison
+
+| Platform | Module | Rendering engine | Architecture | Status |
+|---|---|---|---|---|
+| **Web (`js` IR + `wasmJs`)** | `birch-web` | Browser DOM (`org.w3c.dom` via `kotlinx-browser`) | Peer-sync | Complete (v1.1) |
+| **Android** | `birch-android` | Jetpack Compose UI (`foundation` + `material3`) | Mirror composition | Complete (v1.1) |
+| **Desktop (Linux / macOS / Windows)** | `birch-raylib` | raylib + rlgl (Kotlin/Native cinterop) | Immediate-mode walk | Complete (v1.1) |
+| **iOS (UIKit)** | `birch-ios` | `UIView` / `UIStackView` / `UILabel` / `UIButton` | Peer-sync | Complete (v1.1, with noted v1 limits) |
+| **iOS (SwiftUI)** | `birch-ios` + `birch-swiftui` | SwiftUI `VStack` / `HStack` / `ZStack` / `ScrollView` | Cross-language observable mirror | Phase 2 scaffold |
+
+## Feature support matrix
+
+| Feature | Web | Android | Desktop (raylib) | iOS UIKit | iOS SwiftUI (scaffold) |
+|---|---|---|---|---|---|
+| `Column` / `Row` (`Arrangement` + `Alignment`) | Full | Full | Full | `SpaceAround`/`Evenly` → `equalSpacing`; packing approximate | Full (spacer-emulated free space) |
+| `Box` overlay + `Alignment2D` | Full (CSS Grid) | Full | Full | Full (Auto Layout) | Default anchor only (`BoxScope.align` pending) |
+| `ScrollableColumn` | Full (`overflow-y`) | Full (`verticalScroll`) | Full (scissor + wheel) | Stub (renders full stack; no scroll yet) | Full (`ScrollView`) |
+| `Button` arbitrary children | Full | Full | Text-focused layout | `Text` children joined into title only | Full |
+| `Modifier.padding` / `size` / `grow` | Full | Full | Full | `grow` = low hugging priority | `padding` uniform; `size` pending |
+| `Modifier.safeArea` | CSS `env(safe-area-inset-*)` | `systemBars ∪ displayCutout` | No-op | `insetsLayoutMarginsFromSafeArea` | Native SwiftUI safe area |
+| `Modifier.scale` | CSS `scale` | `graphicsLayer` | `rlScalef` + hit-test unmapping | `CGAffineTransform` | Pending |
+| `Paint.Gradient` | Full (`linear-gradient` + angle) | Linear gradient (angle ignored) | Flat midpoint blend | Flat midpoint blend | Flat midpoint blend |
+| `Paint.Glass` | `backdrop-filter` blur + scrim | Translucent scrim | Translucent scrim | Translucent scrim (`UIGlassEffect` planned) | Translucent scrim |
+| Live OS `LocalDeviceTheme` | `matchMedia` | `LocalConfiguration` | Manual parameter | `traitCollectionDidChange` | `traitCollectionDidChange` |
+| `FrameMonitor` FPS stats | `rAF` deltas | N/A (hosted) | Layout+draw slice | `CADisplayLink` deltas | `CADisplayLink` deltas |
+
+## Choose a renderer guide
+
+- [Web Renderer (`birch-web`)](web.md)
+- [Android Renderer (`birch-android`)](android.md)
+- [Desktop Renderer (`birch-raylib`)](desktop-raylib.md)
+- [iOS UIKit Renderer (`birch-ios`)](ios-uikit.md)
+- [iOS SwiftUI Renderer (`birch-swiftui`)](ios-swiftui.md)
+
+## Key files & symbols
+
+- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`
+- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `setBirchContent`
+- `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow`
+- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.startSwiftUI`

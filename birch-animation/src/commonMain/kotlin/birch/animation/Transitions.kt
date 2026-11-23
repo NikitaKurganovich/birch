@@ -1,17 +1,20 @@
 package birch.animation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.style.StyleSpec
 import birch.core.style.style
 import birch.core.ui.Modifier
 import birch.core.widgets.Box
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Fade-only transitions (ROADMAP E3). All are pure composition — every renderer
@@ -21,22 +24,24 @@ import birch.core.widgets.Box
  */
 
 /** Enter transition: fades composed content in from its current alpha to 1. */
-public class FadeIn(public val spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150))
+@Immutable
+public data class FadeIn(public val spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150))
 
 /** Exit transition: fades composed content out, then removes it from composition. */
-public class FadeOut(public val spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150))
+@Immutable
+public data class FadeOut(public val spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150))
 
 public fun fadeIn(spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150)): FadeIn = FadeIn(spec)
 public fun fadeOut(spec: AnimationSpec<Float> = TweenSpec(durationMillis = 150)): FadeOut = FadeOut(spec)
 
 /** One currently-composed state in a [Crossfade]. */
-private class CrossfadeEntry<T>(val state: T) {
-    val alpha = Animatable(0f, FloatToVector)
+private class CrossfadeEntry<T>(val state: T, initialAlpha: Float = 0f) {
+    val alpha = Animatable(initialAlpha, FloatToVector)
 }
 
 /**
  * Crossfades between content for different [targetState]s: the outgoing content
- * stays composed at full alpha while the incoming content fades in over it
+ * fades out concurrently while the incoming content fades in over it
  * (inside a stacked `Box`), then is removed.
  */
 @Composable
@@ -46,27 +51,41 @@ public fun <T> Crossfade(
     animationSpec: AnimationSpec<Float> = TweenSpec(durationMillis = 300),
     content: @Composable (T) -> Unit,
 ) {
-    val entries = remember { mutableStateListOf<CrossfadeEntry<T>>() }
+    val entries = remember {
+        mutableStateListOf(CrossfadeEntry(targetState, initialAlpha = 1f))
+    }
 
     LaunchedEffect(targetState, animationSpec) {
         val entry = entries.firstOrNull { it.state == targetState }
-            ?: CrossfadeEntry(targetState).also { entries.add(it) }
-        // Fade every other entry out, then remove it. Doing this HERE (not only
-        // after the fade-in completes) means a superseded effect can never strand
-        // old entries at partial alpha: the newest effect always re-runs this
-        // cleanup loop for whatever is left over.
-        for (e in entries.toList()) {
-            if (e === entry) continue
-            e.alpha.animateTo(0f, animationSpec)
-            entries.remove(e)
+            ?: CrossfadeEntry(targetState, initialAlpha = 0f).also { entries.add(it) }
+        val outgoing = entries.filter { it !== entry }
+        if (outgoing.isEmpty() && entry.alpha.value == 1f && !entry.alpha.isRunning) {
+            return@LaunchedEffect
         }
-        entry.alpha.animateTo(1f, animationSpec)
+        // Fade every outgoing entry out concurrently with the incoming fade-in.
+        // Running cleanup for all non-target entries here guarantees a superseded
+        // effect never strands old entries at partial alpha.
+        coroutineScope {
+            for (e in outgoing) {
+                launch {
+                    e.alpha.animateTo(0f, animationSpec)
+                    entries.remove(e)
+                }
+            }
+            if (entry.alpha.value != 1f || entry.alpha.isRunning) {
+                launch {
+                    entry.alpha.animateTo(1f, animationSpec)
+                }
+            }
+        }
     }
 
     Box(modifier = modifier) {
         for (entry in entries) {
-            Box(style = style { opacity = entry.alpha.value }) {
-                content(entry.state)
+            key(entry.state) {
+                Box(style = style { opacity = entry.alpha.value }) {
+                    content(entry.state)
+                }
             }
         }
     }
@@ -87,12 +106,16 @@ public fun AnimatedVisibility(
     var isShown by remember { mutableStateOf(visible) }
     val alpha = remember { Animatable(if (visible) 1f else 0f, FloatToVector) }
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, enter, exit) {
         if (visible) {
             isShown = true
-            alpha.animateTo(1f, enter.spec)
+            if (alpha.value != 1f || alpha.isRunning) {
+                alpha.animateTo(1f, enter.spec)
+            }
         } else {
-            alpha.animateTo(0f, exit.spec)
+            if (alpha.value != 0f || alpha.isRunning) {
+                alpha.animateTo(0f, exit.spec)
+            }
             isShown = false
         }
     }

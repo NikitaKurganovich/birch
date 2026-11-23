@@ -1,25 +1,30 @@
 package birch.android
 
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier as AndroidxModifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.Modifier as AndroidxModifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import birch.core.BirchNode
+import birch.core.style.Paint
+import birch.core.style.StyleSpec
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.FontFamily
@@ -33,8 +38,6 @@ import birch.core.ui.SizeElement
 import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
-import birch.core.style.Paint
-import birch.core.style.StyleSpec
 
 /** Birch [Dp] -> Compose Dp. */
 internal fun Dp.toCompose(): androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(value)
@@ -111,9 +114,8 @@ internal fun StyleSpec.paintModifier(): AndroidxModifier {
  * transform the background: modifiers earlier in the chain draw outside the
  * layer.
  */
-@Composable
 internal fun BirchNode.visualLayer(): AndroidxModifier {
-    val scale = modifier.elements().filterIsInstance<ScaleElement>().firstOrNull()
+    val scale = modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
     val alpha = style.opacity
     if (scale == null && (alpha == null || alpha >= 1f)) return AndroidxModifier
     return AndroidxModifier.graphicsLayer {
@@ -125,9 +127,56 @@ internal fun BirchNode.visualLayer(): AndroidxModifier {
     }
 }
 
+/** Extracts summed [PaddingElement]s as [PaddingValues] for widgets (like Material Button) that take contentPadding. */
+internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
+    var left = 0f
+    var top = 0f
+    var right = 0f
+    var bottom = 0f
+    var hasPadding = false
+    for (element in elements()) {
+        if (element is PaddingElement) {
+            left += element.padding.left.value
+            top += element.padding.top.value
+            right += element.padding.right.value
+            bottom += element.padding.bottom.value
+            hasPadding = true
+        }
+    }
+    return if (hasPadding) {
+        PaddingValues(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp)
+    } else {
+        null
+    }
+}
+
+/** Only the consolidated width/height [SizeElement]s (used before `verticalScroll`). */
+internal fun BirchModifier.toAndroidxSizeModifier(): AndroidxModifier {
+    var width: androidx.compose.ui.unit.Dp? = null
+    var height: androidx.compose.ui.unit.Dp? = null
+    for (element in elements()) {
+        if (element is SizeElement) {
+            if (element.width.isSpecified) width = element.width.toCompose()
+            if (element.height.isSpecified) height = element.height.toCompose()
+        }
+    }
+    var m: AndroidxModifier = AndroidxModifier
+    width?.let { m = m.width(it) }
+    height?.let { m = m.height(it) }
+    return m
+}
+
+/** Only the [PaddingElement] and [SafeAreaElement] insets (used after `verticalScroll`). */
+@Composable
+internal fun BirchModifier.toAndroidxInsetModifier(): AndroidxModifier =
+    toAndroidxModifier(includeSize = false, includePadding = true)
+
 /** Birch structural [BirchModifier] -> Compose [AndroidxModifier]. */
 @Composable
-internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
+internal fun BirchModifier.toAndroidxModifier(
+    includeSize: Boolean = true,
+    includePadding: Boolean = true,
+): AndroidxModifier {
     var m: AndroidxModifier = AndroidxModifier
     // SizeElements are consolidated and applied once: `BirchModifier.width(w).height(h)`
     // produces two Birch SizeElements, and rebuilding two chained fixed-size
@@ -136,8 +185,10 @@ internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
     var width: androidx.compose.ui.unit.Dp? = null
     var height: androidx.compose.ui.unit.Dp? = null
     fun applySize() {
-        width?.let { m = m.width(it) }
-        height?.let { m = m.height(it) }
+        if (includeSize) {
+            width?.let { m = m.width(it) }
+            height?.let { m = m.height(it) }
+        }
         width = null
         height = null
     }
@@ -145,12 +196,14 @@ internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
         when (element) {
             is PaddingElement -> {
                 applySize()
-                m = m.padding(
-                    start = element.padding.left.toCompose(),
-                    top = element.padding.top.toCompose(),
-                    end = element.padding.right.toCompose(),
-                    bottom = element.padding.bottom.toCompose(),
-                )
+                if (includePadding) {
+                    m = m.padding(
+                        start = element.padding.left.toCompose(),
+                        top = element.padding.top.toCompose(),
+                        end = element.padding.right.toCompose(),
+                        bottom = element.padding.bottom.toCompose(),
+                    )
+                }
             }
             is SizeElement -> {
                 // Later elements win per axis (same as the other renderers).
@@ -163,14 +216,15 @@ internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
             // System safe areas (status bar / cutout / nav bar) via Compose's
             // native inset padding, restricted to the opted-in sides.
             is SafeAreaElement -> {
-                var sides: androidx.compose.foundation.layout.WindowInsetsSides? = null
-                fun include(s: androidx.compose.foundation.layout.WindowInsetsSides) {
+                applySize()
+                var sides: WindowInsetsSides? = null
+                fun include(s: WindowInsetsSides) {
                     sides = sides?.plus(s) ?: s
                 }
-                if (element.top) include(androidx.compose.foundation.layout.WindowInsetsSides.Top)
-                if (element.bottom) include(androidx.compose.foundation.layout.WindowInsetsSides.Bottom)
-                if (element.start) include(androidx.compose.foundation.layout.WindowInsetsSides.Left)
-                if (element.end) include(androidx.compose.foundation.layout.WindowInsetsSides.Right)
+                if (element.top) include(WindowInsetsSides.Top)
+                if (element.bottom) include(WindowInsetsSides.Bottom)
+                if (element.start) include(WindowInsetsSides.Start)
+                if (element.end) include(WindowInsetsSides.End)
                 sides?.let {
                     // systemBars + displayCutout, deliberately NOT safeDrawing:
                     // the keyboard (IME) is transient and shouldn't reserve layout
@@ -179,8 +233,9 @@ internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
                     m = m.windowInsetsPadding(insets.only(it))
                 }
             }
-            // Weight requires layout scope; Android containers handle GrowElement inline.
+            // Weight and Box align require layout scope; Android containers handle them inline.
             is GrowElement -> Unit
+            else -> Unit
         }
     }
     applySize()
@@ -191,7 +246,11 @@ internal fun BirchModifier.toAndroidxModifier(): AndroidxModifier {
 internal fun backgroundBrush(spec: StyleSpec): Brush? = when (val p = spec.background) {
     is Paint.Solid -> SolidColor(p.color.toCompose())
     // v1: gradient angle is not expressed; Compose's linearGradient is axis-based.
-    is Paint.Gradient -> Brush.linearGradient(p.colors.map { it.toCompose() })
+    is Paint.Gradient -> when (p.colors.size) {
+        0 -> null
+        1 -> SolidColor(p.colors[0].toCompose())
+        else -> Brush.linearGradient(p.colors.map { it.toCompose() })
+    }
     is Paint.Glass -> SolidColor(androidx.compose.ui.graphics.Color(1f, 1f, 1f, 0.22f))
     null -> null
 }

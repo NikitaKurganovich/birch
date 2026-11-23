@@ -39,22 +39,27 @@ internal data class Size(val width: Float, val height: Float)
  */
 internal interface RaylibSceneNode {
     var bounds: Frame
+    var measuredSize: Size?
 }
 
 internal class RaylibRootNode : BirchRootNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibBoxNode : BirchBoxNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibColumnNode : BirchColumnNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 /**
@@ -64,6 +69,7 @@ internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
  */
 internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 
     /** Total content height measured by the layout pass (viewport-agnostic). */
     internal var contentHeight: Float = 0f
@@ -74,14 +80,17 @@ internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
 
 internal class RaylibTextNode : BirchTextNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+    override var measuredSize: Size? = null
 }
 
 internal class RaylibWidgetFactory : WidgetFactory {
