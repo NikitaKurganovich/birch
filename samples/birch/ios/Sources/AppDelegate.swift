@@ -1,7 +1,7 @@
 // The iOS shell for Birch's shared CounterApp.
 //
-// Open `example-ios/BirchExample.xcodeproj`. Its first build phase runs
-// `build-frameworks.sh`, which asks Gradle for the `BirchExample` framework (built from the `samples` module)
+// Open `samples/birch/ios/BirchExample.xcodeproj`. Its first build phase runs
+// `build-frameworks.sh`, which asks Gradle for the `BirchExample` framework (built from the `:samples:birch:app` module)
 // (the shared UI plus the UIKit renderer) for the SDK Xcode is targeting.
 
 import UIKit

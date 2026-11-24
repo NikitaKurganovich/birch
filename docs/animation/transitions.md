@@ -85,4 +85,4 @@ Box(
 ## Key files & symbols
 
 - `birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt` — `Crossfade`, `AnimatedVisibility`, `Fade`, `FadeIn`, `FadeOut`, `fadeIn`, `fadeOut`
-- `samples/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`

@@ -81,4 +81,4 @@ See [Layout Deep Dive](layout-deep-dive.md) for platform approximations (such as
 
 - `birch-core/src/commonMain/kotlin/birch/core/ui/Layout.kt` — `Arrangement`, `Arrangement.SpacedBy`, `Arrangement.spacedBy`, `Alignment`, `Alignment2D`, `horizontalRank`, `verticalRank`
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope.align`
-- `samples/src/commonMain/kotlin/birch/example/samples/LayoutGallery.kt` — `LayoutGallery`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/LayoutGallery.kt` — `LayoutGallery`

@@ -22,7 +22,7 @@ Note on insertion order: Compose inserts a node before running its `update` bloc
 
 ## Xcode setup
 
-1. Build the Kotlin iOS framework as usual (for `example-ios`, the Xcode build phase runs `example-ios/build-frameworks.sh`).
+1. Build the Kotlin iOS framework as usual (for `samples/birch/ios`, the Xcode build phase runs `samples/birch/ios/build-frameworks.sh`).
 2. Add `birch-swiftui/Sources/BirchSwiftUI.swift` to your Xcode app target (plain Swift file — no SwiftPM setup required). If your framework is not named `BirchExample`, update `import BirchExample` at the top of the file.
 3. Expose a Kotlin entry point in `iosMain` calling `BirchKit.startSwiftUI`:
 

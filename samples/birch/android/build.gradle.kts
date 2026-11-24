@@ -6,7 +6,7 @@ plugins {
 dependencies {
     implementation(project(":birch-core"))
     implementation(project(":birch-android"))
-    implementation(project(":samples"))
+    implementation(project(":samples:birch:app"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.activity)

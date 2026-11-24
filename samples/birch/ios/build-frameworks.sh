@@ -10,7 +10,7 @@
 set -euo pipefail
 
 SRCROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$SRCROOT/.." && pwd)"
+ROOT="$(cd "$SRCROOT/../../.." && pwd)"
 
 # Xcode launched from Finder does not see the user's shell environment.
 if [[ -z "${JAVA_HOME:-}" && -x /usr/libexec/java_home ]]; then
@@ -85,11 +85,11 @@ if [[ "$UNIVERSAL_SIM" == true ]]; then
   echo "Birch: building universal $BUILD_TYPE simulator framework (iosSimulatorArm64 + iosX64)"
   "$ROOT/gradlew" -p "$ROOT" \
     --console=plain \
-    ":samples:link${BUILD_TYPE}FrameworkIosSimulatorArm64" \
-    ":samples:link${BUILD_TYPE}FrameworkIosX64"
+    ":samples:birch:app:link${BUILD_TYPE}FrameworkIosSimulatorArm64" \
+    ":samples:birch:app:link${BUILD_TYPE}FrameworkIosX64"
 
-  ARM_FRAMEWORK="$ROOT/samples/build/bin/iosSimulatorArm64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
-  X64_FRAMEWORK="$ROOT/samples/build/bin/iosX64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
+  ARM_FRAMEWORK="$ROOT/samples/birch/app/build/bin/iosSimulatorArm64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
+  X64_FRAMEWORK="$ROOT/samples/birch/app/build/bin/iosX64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
 
   if [[ ! -d "$ARM_FRAMEWORK" || ! -d "$X64_FRAMEWORK" ]]; then
     echo "error: expected frameworks at $ARM_FRAMEWORK and $X64_FRAMEWORK" >&2
@@ -106,11 +106,11 @@ if [[ "$UNIVERSAL_SIM" == true ]]; then
       "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework/Modules/$FRAMEWORK_NAME.swiftmodule/" 2>/dev/null || true
   fi
 else
-  BUILT_FRAMEWORK="$ROOT/samples/build/bin/$KMP_TARGET/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
+  BUILT_FRAMEWORK="$ROOT/samples/birch/app/build/bin/$KMP_TARGET/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
   echo "Birch: building $BUILD_TYPE framework for $KMP_TARGET"
   "$ROOT/gradlew" -p "$ROOT" \
     --console=plain \
-    ":samples:link${BUILD_TYPE}Framework${TASK_TARGET}"
+    ":samples:birch:app:link${BUILD_TYPE}Framework${TASK_TARGET}"
 
   if [[ ! -d "$BUILT_FRAMEWORK" ]]; then
     echo "error: expected framework at $BUILT_FRAMEWORK" >&2

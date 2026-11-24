@@ -76,4 +76,4 @@ Because every `BirchNode` property in `birch-core` is backed by Compose `mutable
 - `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent`, `RenderNode` (internal)
 - `birch-android/src/main/kotlin/birch/android/Mapping.kt` — `paintModifier`, `visualLayer`, `toAndroidxModifier`, `backgroundBrush` (all internal)
 - `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
-- `example-android/src/main/kotlin/birch/example/android/MainActivity.kt` — Sample Android Activity
+- `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — Sample Android Activity

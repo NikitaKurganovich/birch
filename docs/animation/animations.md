@@ -70,4 +70,4 @@ Every Birch host installs a `MonotonicFrameClock` in its composition coroutine c
 ## Key files & symbols
 
 - `birch-animation/src/commonMain/kotlin/birch/animation/AnimateAsState.kt` — `animateFloatAsState`, `animateDpAsState`, `animateColorAsState`, `animateValueAsState`, `tween`, `spring`, `snap`
-- `samples/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`

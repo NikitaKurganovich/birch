@@ -8,11 +8,11 @@ plugins {
     id("birch.android.library")
 }
 
-// The single samples module: every Birch demo screen lives here, with entry
+// The shared Birch samples module: every Birch demo screen lives here, with entry
 // points for web (js+wasmJs), desktop (raylib) and Android. The mobile shells
-// stay separate modules but consume this one:
-//   - example-android depends on samples' androidTarget.
-//   - example-ios links samples' BirchExample framework (see build-frameworks.sh).
+// stay separate modules under samples/birch/ and consume this one:
+//   - :samples:birch:android depends on :samples:birch:app's androidTarget.
+//   - samples/birch/ios links :samples:birch:app's BirchExample framework (see build-frameworks.sh).
 
 kotlin {
     // Custom hierarchy template — defining one REPLACES the default, whose
@@ -58,7 +58,7 @@ kotlin {
             binaries.executable()
         }
     }
-    // iOS targets are unconditional: the example-ios Xcode shell links the
+    // iOS targets are unconditional: the samples/birch/ios Xcode shell links the
     // BirchExample framework built from this module on every machine.
     iosArm64()
     iosX64()
@@ -116,7 +116,7 @@ kotlin {
         }
     }
 
-    // Frameworks consumed by the example-ios Xcode shell. The iOS binary links
+    // Frameworks consumed by the samples/birch/ios Xcode shell. The iOS binary links
     // the BirchKit klib into itself, so the Swift app only imports `BirchExample`.
     targets.withType<KotlinNativeTarget>()
         .matching { it.targetName.startsWith("ios") }

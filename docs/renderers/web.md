@@ -55,4 +55,4 @@ For custom CSS overrides, class contracts, and `--birch-*` token variable naming
 
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `RafFrameClock` (internal), `ThemeCssSync` (internal)
 - `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSpacerNode`
-- `samples/src/webMain/kotlin/birch/example/web/main.kt` — Sample web entry point
+- `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Sample web entry point

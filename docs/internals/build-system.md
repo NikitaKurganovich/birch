@@ -14,9 +14,14 @@ birch/
 ├── birch-raylib/         KMP native desktop renderer (linuxX64, macosArm64, macosX64, mingwX64) + Noto Sans fonts
 ├── birch-ios/            KMP Apple renderer (iosArm64, iosSimulatorArm64, iosX64) -> BirchKit framework
 ├── birch-swiftui/        Swift source companion (`Sources/BirchSwiftUI.swift`) for the SwiftUI backend
-├── samples/              Consolidated demo screens + web/desktop/iOS entry points (exports BirchExample.framework)
-├── example-android/      Thin Android application shell consuming `:samples` + `:birch-android`
-├── example-ios/          Thin Xcode project shell linking `:samples`'s `BirchExample.framework`
+├── samples/
+│   ├── birch/app/        Consolidated Birch demo screens + web/desktop/iOS entry points (exports BirchExample.framework)
+│   ├── birch/android/    Thin Android application shell consuming `:samples:birch:app` + `:birch-android`
+│   ├── birch/ios/        Thin Xcode project shell linking `:samples:birch:app`'s `BirchExample.framework`
+│   ├── native/desktop/   Native C11 + raylib sample
+│   ├── native/web/       Native vanilla HTML/CSS/JS sample
+│   ├── native/android/   Native pure Jetpack Compose Android sample
+│   └── COMPARISON.md     Native vs. Birch executable size, build time, RAM, and performance report
 └── docs/                 Modular documentation indexed by docs/toc.md
 ```
 
@@ -30,7 +35,7 @@ birch/
 | `birch.compose` | `BirchComposePlugin` | Applies the Kotlin Compose compiler plugin |
 | `birch.android.library` | `BirchAndroidLibraryPlugin` | Configures Android library target inside KMP modules (`compileSdk`/`minSdk`) |
 | `birch.android.library.kotlin` | `BirchAndroidLibraryKotlinPlugin` | Configures pure Android Kotlin library modules (`birch-android`) |
-| `birch.android.app` | `BirchAndroidApplicationPlugin` | Configures Android application modules (`example-android`) |
+| `birch.android.app` | `BirchAndroidApplicationPlugin` | Configures Android application modules (`:samples:birch:android`, `:samples:native:android`) |
 | `birch.raylib` | `BirchRaylibPlugin` | Applies `birch.kmp`, wires `generateFonts` (Base64-embeds `fonts/*.ttf` into `BirchFontsData.kt`), and configures the `raylib` cinterop per native target |
 
 ### Type-safe `libs` catalog inside `build-logic`
@@ -47,8 +52,8 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 
 - **Repository mode (`PREFER_PROJECT`):** `settings.gradle.kts` intentionally avoids `FAIL_ON_PROJECT_REPOS` because the Kotlin/JS plugin injects its Node.js distribution repository into the root project during webpack tasks.
 - **Cross-OS native targets:** `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties` lets Linux, macOS, and Windows hosts build their supported native targets without failing on unavailable toolchains.
-- **Cinterop commonization & `RaylibLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `raylib.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `RaylibLocator.kt` shares discovery and `raylibLinkerOpts(targetName)` between `BirchRaylibPlugin` and `samples/build.gradle.kts`.
-- **Custom KMP hierarchy in `:samples`:** `samples/build.gradle.kts` defines a custom `applyHierarchyTemplate` splitting native targets into two separate groups — `native` (Linux/macOS/Windows desktop for `birch-raylib`) and `ios` (`iosArm64`/`iosX64`/`iosSimulatorArm64` for `birch-ios`) — so `nativeMain` can import `birch-raylib` without leaking desktop cinterop code into iOS builds.
+- **Cinterop commonization & `RaylibLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `raylib.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `RaylibLocator.kt` shares discovery and `raylibLinkerOpts(targetName)` between `BirchRaylibPlugin` and `samples/birch/app/build.gradle.kts`.
+- **Custom KMP hierarchy in `:samples:birch:app`:** `samples/birch/app/build.gradle.kts` defines a custom `applyHierarchyTemplate` splitting native targets into two separate groups — `native` (Linux/macOS/Windows desktop for `birch-raylib`) and `ios` (`iosArm64`/`iosX64`/`iosSimulatorArm64` for `birch-ios`) — so `nativeMain` can import `birch-raylib` without leaking desktop cinterop code into iOS builds.
 
 ## Key files & symbols
 
@@ -57,4 +62,4 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 - `gradle.properties` — JVM args, parallel sync, cinterop commonization
 - `build-logic/convention/build.gradle.kts` — Plugin registrations
 - `build-logic/convention/src/main/kotlin/birch/convention/` — Convention plugins, `Libs.kt`, `RaylibLocator.kt`
-- `samples/build.gradle.kts` — Custom KMP hierarchy template & framework/executable setup
+- `samples/birch/app/build.gradle.kts` — Custom KMP hierarchy template & framework/executable setup
