@@ -110,7 +110,7 @@ Then mount `host.view` in your `UIViewController` (see [iOS UIKit Renderer](../r
 
 ## Key files & symbols
 
-- `samples/src/commonMain/kotlin/birch/example/samples/CounterApp.kt` — `CounterApp`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/CounterApp.kt` — `CounterApp`
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`
 - `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent`
 - `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow`

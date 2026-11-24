@@ -7,7 +7,7 @@
 Because `@Composable` functions cannot be called directly from Objective-C/Swift, expose a small Kotlin entry point in your shared module's `iosMain` source set:
 
 ```kotlin
-// samples/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt
+// samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt
 package birch.example.ios
 
 import birch.ios.BirchKit
@@ -56,11 +56,11 @@ final class ViewController: UIViewController {
 
 Live OS dark mode is observed via a zero-frame hidden `TraitObservingView` subview listening to `traitCollectionDidChange`, updating `LocalDeviceTheme`.
 
-## Building & running `example-ios`
+## Building & running `samples/birch/ios`
 
-1. On macOS with Xcode and JDK 21, open `example-ios/BirchExample.xcodeproj`.
+1. On macOS with Xcode and JDK 21, open `samples/birch/ios/BirchExample.xcodeproj`.
 2. Select an iOS Simulator and press **Run**.
-3. The first Xcode build phase executes `example-ios/build-frameworks.sh`, which maps `SDK_NAME` / `ARCHS` / `CONFIGURATION` to `:samples:link<Config>Framework<IosTarget>`, stages `BirchExample.framework` into `example-ios/Frameworks/`, and embeds + signs it into the app bundle.
+3. The first Xcode build phase executes `samples/birch/ios/build-frameworks.sh`, which maps `SDK_NAME` / `ARCHS` / `CONFIGURATION` to `:samples:birch:app:link<Config>Framework<IosTarget>`, stages `BirchExample.framework` into `samples/birch/ios/Frameworks/`, and embeds + signs it into the app bundle.
 4. Keep `ENABLE_USER_SCRIPT_SANDBOXING = NO` in the Xcode project so Gradle can write outside DerivedData.
 
 ## Known v1 UIKit limitations
@@ -78,5 +78,5 @@ Want real `ScrollView`, arbitrary `Button` content, and native SwiftUI views? Ch
 
 - `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit`, `BirchKit.start`, `BirchKitHost`, `DisplayLinkFrameClock` (internal)
 - `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory` and `UIKit*Node` peers (internal)
-- `example-ios/build-frameworks.sh` — Xcode framework staging script
-- `samples/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp.start`
+- `samples/birch/ios/build-frameworks.sh` — Xcode framework staging script
+- `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp.start`

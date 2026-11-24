@@ -83,5 +83,5 @@ Place `Modifier.safeArea()` on your root screen container so notches, status bar
 
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `ScrollableColumn`, `Box`
 - `birch-core/src/commonMain/kotlin/birch/core/ui/Modifier.kt` — `Modifier.safeArea`, `SafeAreaElement`
-- `samples/src/commonMain/kotlin/birch/example/samples/ScrollDemo.kt` — `ScrollDemo`
-- `samples/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/ScrollDemo.kt` — `ScrollDemo`
+- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`

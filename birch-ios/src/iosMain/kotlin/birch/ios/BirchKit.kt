@@ -32,7 +32,7 @@ import kotlin.time.TimeSource
  * from Swift through the exported BirchKit framework:
  *
  * ```swift
- * let birch = BirchKit.Start(rootView: window?.rootView)  // see example-ios
+ * let birch = BirchKit.Start(rootView: window?.rootView)  // see samples/birch/ios
  * window.addSubview(...)
  * ```
  */
