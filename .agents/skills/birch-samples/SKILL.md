@@ -40,7 +40,7 @@ samples/
     export PATH="$JAVA_HOME/bin:$PATH"
     ```
 - **Android SDK**:
-  - Platform tools: `/home/babananick/Android/Sdk/platform-tools/adb`
+  - Platform tools: `~/Android/Sdk/platform-tools/adb`
   - Build tools (`aapt2`, `apksigner`, `zipalign`): `~/Android/Sdk/build-tools/<latest>`
 
 ---
@@ -126,9 +126,9 @@ systemctl --user reset-failed birch-samples-server.service 2>/dev/null || true
 systemd-run --user \
   --unit=birch-samples-server \
   --description="Birch Samples Tailscale HTTP Server" \
-  --working-directory=/home/babananick/Projects/birch/.worktrees/main \
-  --setenv=BIRCH_WORKSPACE_DIR=/home/babananick/Projects/birch/.worktrees/main \
-  /usr/bin/python3 /home/babananick/.gemini/config/skills/birch-samples/scripts/serve_samples.py
+  --working-directory="$PWD" \
+  --setenv="BIRCH_WORKSPACE_DIR=$PWD" \
+  /usr/bin/python3 "$PWD/.agents/skills/birch-samples/scripts/serve_samples.py"
 ```
 
 Check status, inspect logs, or stop the server:
@@ -139,7 +139,7 @@ systemctl --user stop birch-samples-server.service
 ```
 
 ### Sharing Links in Chat
-- When sharing Tailscale URLs (`http://<tailscale-ip>:8080/`, etc.) with the user in chat or tables, **always format them as clickable Markdown links** (`[http://100.127.80.124:8080/](http://100.127.80.124:8080/)`) rather than backtick inline code spans so mobile/desktop users can tap them directly without copy-pasting.
+- When sharing Tailscale URLs (`http://<tailscale-ip>:8080/`, etc.) with the user in chat or tables, **always format them as clickable Markdown links** (`[http://<tailscale-ip>:8080/](http://<tailscale-ip>:8080/)`) rather than backtick inline code spans so mobile/desktop users can tap them directly without copy-pasting.
 
 ---
 
@@ -153,24 +153,3 @@ curl -sf "http://${TAILSCALE_IP}:8080/health"
 curl -sI "http://${TAILSCALE_IP}:8080/apks/birch-sample-debug.apk"
 curl -si -H "Range: bytes=0-63" "http://${TAILSCALE_IP}:8080/apks/birch-sample-debug.apk" | head -12
 ```
-
----
-
-## 6. Telegram APK Delivery Workflow
-
-On Linux (Hyprland / Omarchy), send APKs directly to the user's Telegram Saved Messages:
-
-1. **Open Telegram to Saved Messages**:
-   The user's username is `@babananick`. Resolving this username in Telegram Desktop opens the self-chat ("Saved Messages"):
-   ```bash
-   Telegram "tg://resolve?domain=babananick"
-   ```
-2. **Copy APKs to Wayland Clipboard**:
-   Using `wl-copy` with the `text/uri-list` MIME type allows instant pasting in Telegram as file attachments:
-   ```bash
-   printf "file://%s\r\nfile://%s\r\n" \
-     "$PWD/build/apks/birch-sample-debug.apk" \
-     "$PWD/build/apks/native-sample-debug.apk" | \
-     WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/1000 wl-copy -t text/uri-list
-   ```
-3. Switching to Telegram and pressing `Ctrl + V` will prompt to send both files.

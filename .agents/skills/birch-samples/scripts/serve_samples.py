@@ -6,6 +6,7 @@ import mimetypes
 import os
 import re
 import socketserver
+import subprocess
 import threading
 import urllib.parse
 
@@ -15,7 +16,32 @@ NATIVE_WEB_DIR = os.path.join(WORKSPACE_DIR, "samples/native/web")
 BIRCH_JS_DIR = os.path.join(WORKSPACE_DIR, "samples/birch/app/build/dist/js/productionExecutable")
 BIRCH_WASM_DIR = os.path.join(WORKSPACE_DIR, "samples/birch/app/build/dist/wasmJs/productionExecutable")
 APKS_DIR = os.path.join(WORKSPACE_DIR, "build/apks")
-DEFAULT_TAILSCALE_HOST = os.environ.get("BIRCH_TAILSCALE_HOST", "100.127.80.124")
+
+
+def detect_tailscale_host():
+    """Resolve this host's IPv4 Tailscale address via the tailscale CLI, with env fallback."""
+    try:
+        res = subprocess.run(
+            ["tailscale", "ip", "-4"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode == 0:
+            for line in res.stdout.splitlines():
+                ip = line.strip()
+                if ip:
+                    return ip
+    except (OSError, subprocess.SubprocessError):
+        pass
+    env_host = os.environ.get("BIRCH_TAILSCALE_HOST", "").strip()
+    if env_host:
+        return env_host
+    return "127.0.0.1"
+
+
+DEFAULT_TAILSCALE_HOST = detect_tailscale_host()
 
 mimetypes.init()
 mimetypes.add_type("application/wasm", ".wasm")
