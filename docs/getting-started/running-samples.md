@@ -50,7 +50,7 @@ Stop one dev server before starting the other (both bind port `8080`). For produ
 ```bash
 ./gradlew :samples:birch:android:assembleDebug
 ./gradlew :samples:birch:android:installDebug
-adb shell am start -n birch.example.android/.MainActivity
+adb shell am start -n birch.sample.birchandroid/.MainActivity
 ```
 
 ### Desktop (raylib)

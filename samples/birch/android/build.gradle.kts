@@ -3,6 +3,14 @@ plugins {
     id("birch.compose")
 }
 
+android {
+    namespace = "birch.sample.birchandroid"
+
+    defaultConfig {
+        applicationId = "birch.sample.birchandroid"
+    }
+}
+
 dependencies {
     implementation(project(":birch-core"))
     implementation(project(":birch-android"))

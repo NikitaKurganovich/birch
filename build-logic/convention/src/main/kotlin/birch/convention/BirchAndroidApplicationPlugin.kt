@@ -18,14 +18,19 @@ class BirchAndroidApplicationPlugin : Plugin<Project> {
             }
         }
         extensions.configure(ApplicationExtension::class.java) {
-            namespace = "birch.example.android"
             compileSdk = libs.versions.compileSdk.get().toInt()
             defaultConfig {
-                applicationId = "birch.example.android"
                 minSdk = libs.versions.minSdk.get().toInt()
                 targetSdk = libs.versions.compileSdk.get().toInt()
-                versionCode = 1
-                versionName = "0.1.0"
+                versionCode = 2
+                versionName = "0.1.1"
+            }
+            signingConfigs {
+                getByName("debug") {
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
+                }
             }
             compileOptions {
                 sourceCompatibility = JavaVersion.VERSION_21

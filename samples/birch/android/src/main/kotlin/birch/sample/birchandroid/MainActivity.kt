@@ -1,4 +1,4 @@
-package birch.example.android
+package birch.sample.birchandroid
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity

@@ -44,6 +44,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [Web Renderer (`birch-web`)](renderers/web.md) — Unified `js(IR)` + `wasmJs` DOM renderer, `startBirchWeb`, Flexbox/Grid mapping, and safe areas.
 - [Android Renderer (`birch-android`)](renderers/android.md) — Compose UI mirror renderer, `BirchView`, `setBirchContent`, and edge-to-edge integration.
 - [Desktop Renderer (`birch-raylib`)](renderers/desktop-raylib.md) — Immediate-mode native desktop renderer, `BirchRaylib.runWindow`, `NodePainter` paint SPI, and bundled Noto Sans fonts.
+- [Desktop Raylib CPU & Memory Profiling](renderers/desktop-raylib-profiling.md) — Deep-dive native CPU, memory, ELF, and per-frame allocation comparison of Birch vs. Native C11 raylib.
 - [iOS UIKit Renderer (`birch-ios`)](renderers/ios-uikit.md) — `BirchKit.start`, UIKit view peers, `samples/birch/ios` Xcode build flow, and v1 limitations.
 - [iOS SwiftUI Renderer (`birch-swiftui`)](renderers/ios-swiftui.md) — Phase 2 SwiftUI bridge scaffold, `BirchKit.startSwiftUI`, Xcode integration, and current scaffold limits.
 

@@ -74,6 +74,7 @@ To evaluate UI frameworks meaningfully, track these metrics instead:
 > **Notes:**
 > - Roughly `~60–75 MiB` of baseline RSS in both processes comes from shared/file-backed OpenGL/Mesa/Wayland/X11 driver mappings and `libraylib.so`. Subtracting that driver baseline highlights the actual app footprint: **`RssAnon` is `30.25 MiB` for Birch vs `17.48 MiB` for Native C**.
 > - In release mode at idle, per-frame CPU is dominated in both apps by raylib's immediate-mode frame loop and OpenGL buffer swap (~`0.8–1.0 ms/frame`), whereas unoptimized Kotlin/Native debug binaries spend noticeably more CPU per frame (`13.11%` vs `6.27%`).
+> - For the full symbol-, `smaps`-, and `SIGPROF`-level breakdown (why both apps spend `~747 µs/frame` in `WaitTime()` busy-spinning, plus Birch's `+2.19 MiB` UTF-16 Base64 font constants, `128 KiB` Kotlin/Native GC slabs, and `154.4/frame` `posix_memalign` cinterop churn), see [Desktop Raylib CPU & Memory Profiling](../docs/renderers/desktop-raylib-profiling.md).
 
 ---
 
@@ -123,7 +124,7 @@ Asset breakdown (raw / `gzip -9`):
 
 ## 5. Android Comparison (Birch Android vs. Native Jetpack Compose)
 
-- **Birch:** `:samples:birch:android` (`birch.example.android`, uses `:birch-android` mirror renderer + `:samples:birch:app` + Compose Runtime)
+- **Birch:** `:samples:birch:android` (`birch.sample.birchandroid`, uses `:birch-android` mirror renderer + `:samples:birch:app` + Compose Runtime)
 - **Native:** `:samples:native:android` (`birch.sample.nativeandroid`, pure Jetpack Compose UI + Material 3)
 
 ### APK Size & Build Time
@@ -190,17 +191,17 @@ python3 -m http.server 8083 -d samples/birch/app/build/dist/wasmJs/productionExe
 ./gradlew :samples:birch:android:installDebug :samples:native:android:installDebug
 
 # Cold start latency
-adb shell am force-stop birch.example.android && adb shell am start -W -n birch.example.android/.MainActivity
+adb shell am force-stop birch.sample.birchandroid && adb shell am start -W -n birch.sample.birchandroid/.MainActivity
 adb shell am force-stop birch.sample.nativeandroid && adb shell am start -W -n birch.sample.nativeandroid/.MainActivity
 
 # Memory footprint (Total PSS & Private Dirty)
-adb shell dumpsys meminfo birch.example.android
+adb shell dumpsys meminfo birch.sample.birchandroid
 adb shell dumpsys meminfo birch.sample.nativeandroid
 
 # Frame timing & jank % after interacting with Animation / Scroll screens
-adb shell dumpsys gfxinfo birch.example.android reset
+adb shell dumpsys gfxinfo birch.sample.birchandroid reset
 # ...interact on Animation / Scroll...
-adb shell dumpsys gfxinfo birch.example.android framestats
+adb shell dumpsys gfxinfo birch.sample.birchandroid framestats
 
 adb shell dumpsys gfxinfo birch.sample.nativeandroid reset
 # ...interact on Animation / Scroll...
