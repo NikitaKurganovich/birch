@@ -207,3 +207,33 @@ adb shell dumpsys gfxinfo birch.sample.nativeandroid reset
 # ...interact on Animation / Scroll...
 adb shell dumpsys gfxinfo birch.sample.nativeandroid framestats
 ```
+
+---
+
+## 8. Desktop Raylib Optimization ROI: What Is (and Isn't) Worth Optimizing
+
+Based on the detailed profiles in [Desktop Raylib CPU & Memory Profiling](../docs/renderers/desktop-raylib-profiling.md), only a small set of optimizations meaningfully pay off in practice.
+
+### Worth Optimizing (High Impact, Reasonable Effort)
+
+1. **Idle CPU (`-66%` to `-95%`) — Highest ROI**
+   - Dropping the redundant `SetTargetFPS(60)` call when `FLAG_VSYNC_HINT` is active in [`BirchRaylibHost.kt`](../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt#L77-L79) (and [`main.c`](native/desktop/src/main.c#L807-L809)) is a one-line fix that removes the `~747 µs/frame` `WaitTime()` busy-spin (`~66–72%` of total idle CPU).
+   - Switching to **render-on-dirty** (redrawing only when Compose commits, an animation ticks, or input arrives) drops idle CPU from `~6–7%` down to near `0%`, directly improving laptop battery life and thermals.
+
+2. **Dirty-Flag Layout + Caching `Modifier` / UTF-8 `cinterop` Buffers — Worth It for Scaling**
+   - On the small `Counter` demo, Birch's app-side CPU is only `226 µs/frame` (`90 µs` layout + `136 µs` draw), so frame budgets feel effortless today.
+   - However, clearing all measurements on every tick (`clearMeasuredSizes`), allocating `~1.29 MiB/s` of Kotlin GC objects (`growWeight()`, `modifierSpec()`, `cColor()`), and executing `154` `posix_memalign`/`free` calls per frame (`drawNode`, `textSize`) scale linearly with node count. Caching parsed modifier specs, dirty-flagging layout, and reusing persistent scratch C buffers / UTF-8 `CPointer`s keeps frame times flat on dense trees or 120 Hz displays and cuts Debug app-side CPU (`958 µs` → `<200 µs`).
+
+3. **Raw Binary Font Embedding Instead of UTF-16 Base64 (`-2.2 MiB` Binary & RAM) — Clean Win**
+   - Replacing `BirchFontsData.kt`'s Base64 UTF-16 string literals in [`BirchFonts.kt`](../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchFonts.kt#L44-L56) with raw binary embedding (C byte array / `.incbin` or external `.ttf` files) shrinks the `5.41 MiB` Release binary by **~40%**, saves **`2.19 MiB`** of permanently mapped `.data.rel.ro` RAM, and eliminates the **`~1.9 MiB`** startup decode allocation spike.
+
+### Not Worth Chasing
+
+- **The `~73.7 MiB` OpenGL/NVIDIA + `glibc [heap]` + raylib baseline:** Even the `37.6 KiB` C11 sample takes `75.3 MiB` RSS here. Driver/GL mappings cannot be shrunk meaningfully from Birch code; if ultra-low desktop memory is a primary goal, use a native toolkit backend (such as the planned `birch-gtk` renderer) rather than OpenGL + raylib.
+- **The `~5–8 MiB` Kotlin/Native GC + `1.6 MiB` Compose Runtime `.text` baseline:** This is the fixed footprint of running Compose Runtime + Coroutines on Kotlin/Native. Running `strip` removes `~923 KiB` of disk-only `.symtab`/`.strtab` tables, but saves `0 B` of runtime RAM.
+- **Mirroring every `NodeProp` out of Compose Snapshot state (premature):** On Release builds of typical trees, `snapshots.readable` costs only a few microseconds per frame. Only revisit snapshot mirroring *after* dirty-flag layout and `cinterop` caching if profiles of large animated screens show snapshot reads remaining hot.
+
+### Bottom Line
+
+- **For a lightweight cross-platform dev/demo desktop host:** Fix **#1 (VSync busy-spin / dirty redraw)** and **#3 (raw font embedding)** — minimal code for maximum CPU and binary/RAM savings.
+- **For dense, production desktop apps on `birch-raylib`:** Also implement **#2 (dirty layout + `cinterop`/UTF-8 caching)** so frame time and GC allocation rate stay constant as UI complexity grows.
