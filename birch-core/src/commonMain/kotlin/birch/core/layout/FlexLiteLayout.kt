@@ -1,0 +1,480 @@
+package birch.core.layout
+
+import birch.core.BirchBoxNode
+import birch.core.BirchButtonNode
+import birch.core.BirchColumnNode
+import birch.core.BirchContainerNode
+import birch.core.BirchNode
+import birch.core.BirchRootNode
+import birch.core.BirchRowNode
+import birch.core.BirchScrollNode
+import birch.core.BirchStackNode
+import birch.core.BirchTextNode
+import birch.core.alignOf
+import birch.core.growWeight
+import birch.core.ui.Alignment
+import birch.core.ui.Arrangement
+import birch.core.ui.GrowElement
+import birch.core.ui.Modifier
+import birch.core.ui.PaddingElement
+import birch.core.ui.ScaleElement
+import birch.core.ui.SizeElement
+import birch.core.ui.elements
+import birch.core.ui.horizontalRank
+import birch.core.ui.verticalRank
+import kotlin.math.max
+
+/**
+ * Axis-aligned layout rectangle in logical pixels (renderer-agnostic).
+ */
+public data class LayoutRect(
+    public val x: Float,
+    public val y: Float,
+    public val width: Float,
+    public val height: Float,
+) {
+    public fun contains(px: Float, py: Float): Boolean =
+        px >= x && px < x + width && py >= y && py < y + height
+
+    public companion object {
+        public val Zero: LayoutRect = LayoutRect(0f, 0f, 0f, 0f)
+    }
+}
+
+/**
+ * Two-dimensional layout extent in logical pixels.
+ */
+public data class LayoutSize(
+    public val width: Float,
+    public val height: Float,
+) {
+    public companion object {
+        public val Zero: LayoutSize = LayoutSize(0f, 0f)
+    }
+}
+
+/**
+ * Resolved structural insets extracted from [PaddingElement] modifiers.
+ */
+public data class LayoutInsets(
+    public val left: Float = 0f,
+    public val top: Float = 0f,
+    public val right: Float = 0f,
+    public val bottom: Float = 0f,
+) {
+    public val horizontal: Float get() = left + right
+    public val vertical: Float get() = top + bottom
+}
+
+/**
+ * Summary of structural layout directives carried on a [Modifier].
+ */
+public data class ModifierLayoutSpec(
+    public val padding: LayoutInsets,
+    public val width: Float?,
+    public val height: Float?,
+    public val grow: Float,
+)
+
+/**
+ * Extracts cumulative padding, explicit size overrides, and grow weight from [Modifier].
+ */
+public fun Modifier.toLayoutSpec(): ModifierLayoutSpec {
+    var padLeft = 0f
+    var padTop = 0f
+    var padRight = 0f
+    var padBottom = 0f
+    var width: Float? = null
+    var height: Float? = null
+    var grow = 0f
+    for (element in elements()) {
+        when (element) {
+            is PaddingElement -> {
+                padLeft += element.padding.left.value
+                padTop += element.padding.top.value
+                padRight += element.padding.right.value
+                padBottom += element.padding.bottom.value
+            }
+            is SizeElement -> {
+                if (element.width.isSpecified) width = element.width.value
+                if (element.height.isSpecified) height = element.height.value
+            }
+            is GrowElement -> grow = element.weight
+            else -> Unit
+        }
+    }
+    return ModifierLayoutSpec(
+        padding = LayoutInsets(padLeft, padTop, padRight, padBottom),
+        width = width,
+        height = height,
+        grow = grow,
+    )
+}
+
+/**
+ * Returns the effective visual [ScaleElement] on a [BirchNode], or `null` if unscaled.
+ */
+public fun BirchNode.scaleElement(): ScaleElement? =
+    modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
+
+/**
+ * Platform measurement adapter consumed by [FlexLiteLayoutEngine].
+ */
+public interface LayoutMeasurer {
+    /** Measures a [BirchTextNode]'s intrinsic content size (without modifier padding). */
+    public fun measureText(node: BirchTextNode): LayoutSize
+
+    /**
+     * Optional outer-size override for native-managed widgets (for example GTK's
+     * `GtkLabel` and `GtkButton`) whose CSS padding/border/chrome are measured
+     * directly by the toolkit. Explicit `Modifier.width`/`height` still win over
+     * the returned dimensions. Returning `null` uses [FlexLiteLayoutEngine]'s
+     * built-in intrinsic measurement + modifier padding.
+     */
+    public fun measureNativeOuter(node: BirchNode): LayoutSize? = null
+}
+
+/**
+ * Output of a [FlexLiteLayoutEngine] pass.
+ */
+public data class LayoutResult(
+    public val bounds: Map<BirchNode, LayoutRect>,
+    public val scrollContentHeights: Map<BirchScrollNode, Float>,
+) {
+    public fun rectOf(node: BirchNode): LayoutRect = bounds[node] ?: LayoutRect.Zero
+
+    public fun contentHeightOf(node: BirchScrollNode): Float = scrollContentHeights[node] ?: 0f
+}
+
+/**
+ * Shared two-phase flex-lite layout engine used by desktop renderers (`birch-raylib`,
+ * `birch-gtk`) and preview tooling.
+ *
+ * Phase 1 computes memoized outer sizes bottom-up via [LayoutMeasurer].
+ * Phase 2 places children top-down along stacks (`Column`, `Row`), overlays (`Box`),
+ * unbounded scroll viewports (`ScrollableColumn`), and native/custom buttons.
+ */
+public class FlexLiteLayoutEngine(
+    private val buttonPaddingH: Float = 16f,
+    private val buttonPaddingV: Float = 10f,
+    private val emptyButtonWidth: Float = 96f,
+    private val emptyButtonHeight: Float = 36f,
+) {
+    /**
+     * Runs a full layout pass of [root] inside `(0, 0, width, height)`.
+     */
+    public fun layout(
+        root: BirchNode,
+        width: Float,
+        height: Float,
+        measurer: LayoutMeasurer,
+    ): LayoutResult = layoutSubtree(
+        node = root,
+        bounds = LayoutRect(0f, 0f, width.coerceAtLeast(0f), height.coerceAtLeast(0f)),
+        measurer = measurer,
+    )
+
+    /**
+     * Runs a layout pass for [node] within [bounds].
+     */
+    public fun layoutSubtree(
+        node: BirchNode,
+        bounds: LayoutRect,
+        measurer: LayoutMeasurer,
+    ): LayoutResult {
+        val pass = Pass(measurer)
+        pass.layoutNode(node, bounds)
+        return LayoutResult(pass.bounds, pass.scrollContentHeights)
+    }
+
+    /**
+     * Measures [node]'s preferred outer size (including padding and explicit size modifiers).
+     */
+    public fun measureOuterSize(node: BirchNode, measurer: LayoutMeasurer): LayoutSize =
+        Pass(measurer).outerSize(node)
+
+    private inner class Pass(private val measurer: LayoutMeasurer) {
+        private val measuredSizes = HashMap<BirchNode, LayoutSize>()
+        val bounds = HashMap<BirchNode, LayoutRect>()
+        val scrollContentHeights = HashMap<BirchScrollNode, Float>()
+
+        fun outerSize(node: BirchNode): LayoutSize {
+            measuredSizes[node]?.let { return it }
+            val spec = node.modifier.toLayoutSpec()
+            val nativeSize = measurer.measureNativeOuter(node)
+            val resolved = if (nativeSize != null) {
+                LayoutSize(
+                    width = spec.width ?: nativeSize.width,
+                    height = spec.height ?: nativeSize.height,
+                )
+            } else {
+                val intrinsic = intrinsicSize(node)
+                LayoutSize(
+                    width = spec.width ?: (intrinsic.width + spec.padding.horizontal),
+                    height = spec.height ?: (intrinsic.height + spec.padding.vertical),
+                )
+            }
+            measuredSizes[node] = resolved
+            return resolved
+        }
+
+        private fun intrinsicSize(node: BirchNode): LayoutSize = when (node) {
+            is BirchTextNode -> measurer.measureText(node)
+            is BirchButtonNode -> measureButtonIntrinsic(node)
+            is BirchColumnNode, is BirchScrollNode -> measureStackIntrinsic(
+                children = node.children,
+                gap = gapOf((node as BirchStackNode).arrangement),
+                vertical = true,
+            )
+            is BirchRowNode -> measureStackIntrinsic(
+                children = node.children,
+                gap = gapOf(node.arrangement),
+                vertical = false,
+            )
+            is BirchBoxNode -> {
+                var w = 0f
+                var h = 0f
+                for (child in node.children) {
+                    val m = outerSize(child)
+                    if (m.width > w) w = m.width
+                    if (m.height > h) h = m.height
+                }
+                LayoutSize(w, h)
+            }
+            else -> LayoutSize.Zero
+        }
+
+        private fun measureButtonIntrinsic(button: BirchButtonNode): LayoutSize {
+            if (button.children.isEmpty()) {
+                return LayoutSize(emptyButtonWidth, emptyButtonHeight)
+            }
+            var w = 0f
+            var h = 0f
+            for (child in button.children) {
+                val m = outerSize(child)
+                w += m.width
+                if (m.height > h) h = m.height
+            }
+            return LayoutSize(w + buttonPaddingH * 2f, h + buttonPaddingV * 2f)
+        }
+
+        private fun measureStackIntrinsic(
+            children: List<BirchNode>,
+            gap: Float,
+            vertical: Boolean,
+        ): LayoutSize {
+            var w = 0f
+            var h = 0f
+            var first = true
+            for (child in children) {
+                val m = outerSize(child)
+                if (vertical) {
+                    if (m.width > w) w = m.width
+                    if (!first) h += gap
+                    h += m.height
+                } else {
+                    if (!first) w += gap
+                    w += m.width
+                    if (m.height > h) h = m.height
+                }
+                first = false
+            }
+            return LayoutSize(w, h)
+        }
+
+        fun layoutNode(node: BirchNode, rect: LayoutRect) {
+            bounds[node] = rect
+            when (node) {
+                is BirchColumnNode -> layoutLinear(node, rect, vertical = true)
+                is BirchRowNode -> layoutLinear(node, rect, vertical = false)
+                is BirchRootNode -> layoutLinear(node, rect, vertical = true)
+                is BirchScrollNode -> layoutScroll(node, rect)
+                is BirchBoxNode -> layoutOverlay(node, rect)
+                is BirchButtonNode -> {
+                    // When a native widget owns button layout (e.g., GtkButton), skip placing children.
+                    if (measurer.measureNativeOuter(node) == null) {
+                        layoutButton(node, rect)
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        private fun layoutButton(button: BirchButtonNode, rect: LayoutRect) {
+            val pad = button.modifier.toLayoutSpec().padding
+            val inner = LayoutRect(
+                x = rect.x + pad.left + buttonPaddingH,
+                y = rect.y + pad.top + buttonPaddingV,
+                width = (rect.width - pad.horizontal - buttonPaddingH * 2f).coerceAtLeast(0f),
+                height = (rect.height - pad.vertical - buttonPaddingV * 2f).coerceAtLeast(0f),
+            )
+            if (button.children.isEmpty()) return
+            if (button.children.size == 1) {
+                val child = button.children[0]
+                val size = outerSize(child)
+                val w = minOf(size.width, inner.width)
+                val h = minOf(size.height, inner.height)
+                layoutNode(
+                    child,
+                    LayoutRect(
+                        x = inner.x + (inner.width - w) / 2f,
+                        y = inner.y + (inner.height - h) / 2f,
+                        width = w,
+                        height = h,
+                    ),
+                )
+                return
+            }
+            val sizes = button.children.map { outerSize(it) }
+            val totalWidth = sizes.sumOf { it.width.toDouble() }.toFloat()
+            var cursor = inner.x + ((inner.width - totalWidth) / 2f).coerceAtLeast(0f)
+            button.children.forEachIndexed { index, child ->
+                val size = sizes[index]
+                val w = minOf(size.width, (inner.x + inner.width - cursor).coerceAtLeast(0f))
+                val h = minOf(size.height, inner.height)
+                layoutNode(
+                    child,
+                    LayoutRect(
+                        x = cursor,
+                        y = inner.y + (inner.height - h) / 2f,
+                        width = w,
+                        height = h,
+                    ),
+                )
+                cursor += w
+            }
+        }
+
+        private fun layoutLinear(container: BirchContainerNode, rect: LayoutRect, vertical: Boolean) {
+            val pad = container.modifier.toLayoutSpec().padding
+            val inner = LayoutRect(
+                x = rect.x + pad.left,
+                y = rect.y + pad.top,
+                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
+                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+            )
+            val children = container.children
+            if (children.isEmpty()) return
+
+            val arrangement = (container as? BirchStackNode)?.arrangement ?: Arrangement.Start
+            val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment
+                ?: (container as? BirchStackNode)?.alignment
+                ?: Alignment.Fill
+            val sizes = children.map { outerSize(it) }
+            val mainAxis = if (vertical) inner.height else inner.width
+            val crossAxis = if (vertical) inner.width else inner.height
+
+            val grown: List<LayoutSize> = run {
+                val totalGrow = children.sumOf { it.growWeight().toDouble() }.toFloat()
+                if (totalGrow <= 0f) return@run sizes
+                val gap = gapOf(arrangement)
+                val fixedExtent = children.mapIndexed { index, child -> child to sizes[index] }
+                    .filter { (child, _) -> child.growWeight() <= 0f }
+                    .sumOf { (_, size) -> (if (vertical) size.height else size.width).toDouble() }
+                    .toFloat() + gap * (children.size - 1)
+                val remaining = (mainAxis - fixedExtent).coerceAtLeast(0f)
+                children.mapIndexed { index, child ->
+                    val grow = child.growWeight()
+                    if (grow > 0f) {
+                        val share = remaining * (grow / totalGrow)
+                        if (vertical) sizes[index].copy(height = share)
+                        else sizes[index].copy(width = share)
+                    } else sizes[index]
+                }
+            }
+
+            val usedTotal = grown.sumOf { (if (vertical) it.height else it.width).toDouble() }.toFloat()
+            val freeForArrangement = (mainAxis - usedTotal).coerceAtLeast(0f)
+            val n = children.size
+            val (offset, gap) = when (arrangement) {
+                is Arrangement.SpacedBy -> 0f to arrangement.space.value
+                is Arrangement.Start -> 0f to 0f
+                is Arrangement.End -> freeForArrangement to 0f
+                is Arrangement.Center -> freeForArrangement / 2f to 0f
+                is Arrangement.SpaceBetween ->
+                    if (n > 1) 0f to freeForArrangement / (n - 1) else 0f to 0f
+                is Arrangement.SpaceAround -> freeForArrangement / (2f * n) to freeForArrangement / n
+                is Arrangement.SpaceEvenly -> freeForArrangement / (n + 1) to freeForArrangement / (n + 1)
+            }
+
+            var cursor = (if (vertical) inner.y else inner.x) + offset
+            children.forEachIndexed { index, child ->
+                val main = if (vertical) grown[index].height else grown[index].width
+                val cross = if (vertical) grown[index].width else grown[index].height
+                val crossSize = if (alignment == Alignment.Fill) crossAxis else cross
+                val crossOffset = when (alignment) {
+                    Alignment.Fill, Alignment.Start -> 0f
+                    Alignment.Center -> (crossAxis - cross) / 2f
+                    Alignment.End -> crossAxis - cross
+                }
+                val childRect = if (vertical) {
+                    LayoutRect(inner.x + crossOffset, cursor, crossSize, main)
+                } else {
+                    LayoutRect(cursor, inner.y + crossOffset, main, crossSize)
+                }
+                layoutNode(child, childRect)
+                cursor += main + gap
+            }
+        }
+
+        private fun layoutScroll(node: BirchScrollNode, rect: LayoutRect) {
+            val pad = node.modifier.toLayoutSpec().padding
+            val inner = LayoutRect(
+                x = rect.x + pad.left,
+                y = rect.y + pad.top,
+                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
+                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+            )
+            val alignment = (node.arrangement as? Arrangement.SpacedBy)?.alignment ?: node.alignment
+            val gap = gapOf(node.arrangement)
+            var cursor = inner.y
+            var first = true
+            for (child in node.children) {
+                val size = outerSize(child)
+                if (!first) cursor += gap
+                first = false
+                val crossSize = if (alignment == Alignment.Fill) inner.width else size.width
+                val crossOffset = when (alignment) {
+                    Alignment.Fill, Alignment.Start -> 0f
+                    Alignment.Center -> (inner.width - size.width) / 2f
+                    Alignment.End -> inner.width - size.width
+                }
+                layoutNode(child, LayoutRect(inner.x + crossOffset, cursor, crossSize, size.height))
+                cursor += size.height
+            }
+            scrollContentHeights[node] = (cursor - inner.y).coerceAtLeast(0f)
+        }
+
+        private fun layoutOverlay(box: BirchBoxNode, rect: LayoutRect) {
+            val pad = box.modifier.toLayoutSpec().padding
+            val inner = LayoutRect(
+                x = rect.x + pad.left,
+                y = rect.y + pad.top,
+                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
+                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+            )
+            val anchor = box.alignment
+            for (child in box.children) {
+                val fills = child.growWeight() > 0f
+                val size = outerSize(child)
+                val width = if (fills) inner.width else size.width
+                val height = if (fills) inner.height else size.height
+                val childAnchor = child.alignOf() ?: anchor
+                val x = when (childAnchor.horizontalRank) {
+                    0 -> inner.x
+                    1 -> inner.x + (inner.width - width) / 2f
+                    else -> inner.x + (inner.width - width)
+                }
+                val y = when (childAnchor.verticalRank) {
+                    0 -> inner.y
+                    1 -> inner.y + (inner.height - height) / 2f
+                    else -> inner.y + (inner.height - height)
+                }
+                layoutNode(child, LayoutRect(x, y, width, height))
+            }
+        }
+    }
+
+    private fun gapOf(arrangement: Arrangement): Float =
+        (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
+}
