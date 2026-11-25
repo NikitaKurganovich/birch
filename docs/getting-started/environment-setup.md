@@ -64,9 +64,19 @@ On Linux and macOS, linked desktop binaries embed an `rpath` to the raylib libra
 
 ### IDE navigation for `raylib.*`
 
-`gradle.properties` enables `kotlin.mpp.enableCInteropCommonization=true` so IntelliJ IDEA and Android Studio resolve `raylib.*` symbols inside shared native source sets (`nativeMain`). Re-sync Gradle in your IDE after modifying `gradle.properties`.
+`gradle.properties` enables `kotlin.mpp.enableCInteropCommonization=true` so IntelliJ IDEA and Android Studio resolve `raylib.*` and `birch.gtk.cinterop.*` symbols inside shared native source sets (`nativeMain`). Re-sync Gradle in your IDE after modifying `gradle.properties`.
 
-## 5. iOS (`birch-ios` & `samples/birch/ios`)
+## 5. Desktop (`birch-gtk`)
+
+`birch-gtk` uses **GTK4** (`>= 4.10` recommended) discovered via `pkg-config --cflags --libs gtk4`:
+
+- **Linux (Arch / Ubuntu / Fedora):** install GTK4 development headers (`gtk4` on Arch, `libgtk-4-dev` on Ubuntu/Debian, `gtk4-devel` on Fedora) plus `pkg-config`.
+- **macOS (Homebrew):** `brew install gtk4 pkg-config`
+- **Windows (MSYS2):** `pacman -S mingw-w64-x86_64-gtk4 mingw-w64-x86_64-pkgconf`
+
+To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."` (or set `BIRCH_GTK_CFLAGS` / `BIRCH_GTK_LIBS`).
+
+## 6. iOS (`birch-ios` & `samples/birch/ios`)
 
 - Requires **macOS** with **Xcode** (16+ / 26+) and **JDK 21**.
 - Non-macOS hosts skip Apple targets automatically via `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties`.

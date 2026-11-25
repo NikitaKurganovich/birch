@@ -47,5 +47,9 @@ gradlePlugin {
             id = "birch.raylib"
             implementationClass = "birch.convention.BirchRaylibPlugin"
         }
+        create("birchGtk") {
+            id = "birch.gtk"
+            implementationClass = "birch.convention.BirchGtkPlugin"
+        }
     }
 }

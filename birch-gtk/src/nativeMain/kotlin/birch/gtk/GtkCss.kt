@@ -1,0 +1,395 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package birch.gtk
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import birch.core.layout.toLayoutSpec
+import birch.core.style.BirchTheme
+import birch.core.style.DeviceTheme
+import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalBirchThemeSync
+import birch.core.style.Paint
+import birch.core.style.StyleSpec
+import birch.core.ui.Color
+import birch.core.ui.FontFamily
+import birch.core.ui.FontWeight
+import birch.core.ui.Modifier
+import birch.core.ui.TextStyle
+import birch.gtk.cinterop.GdkDisplay
+import birch.gtk.cinterop.GtkCssProvider
+import birch.gtk.cinterop.birch_gtk_css_provider_load_path
+import birch.gtk.cinterop.birch_gtk_css_provider_load_string
+import birch.gtk.cinterop.birch_gtk_css_provider_new
+import birch.gtk.cinterop.birch_gtk_display_add_css_provider
+import birch.gtk.cinterop.birch_gtk_display_remove_css_provider
+import birch.gtk.cinterop.birch_gtk_object_unref
+import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlin.math.roundToInt
+
+private const val PRIORITY_BASE = 600u       // GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
+private const val PRIORITY_THEME_TOKENS = 601u
+private const val PRIORITY_USER_CSS = 602u
+private const val PRIORITY_NODE_INLINE = 603u
+
+internal fun gtkColor(c: Color): String {
+    val r = (c.red * 255f).roundToInt().coerceIn(0, 255)
+    val g = (c.green * 255f).roundToInt().coerceIn(0, 255)
+    val b = (c.blue * 255f).roundToInt().coerceIn(0, 255)
+    val a = (c.alpha * 1000f).roundToInt().coerceIn(0, 1000) / 1000.0
+    return "rgba($r, $g, $b, $a)"
+}
+
+internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
+    is Paint.Solid -> listOf(
+        "background-image: none;",
+        "background-color: ${gtkColor(paint.color)};",
+    )
+    is Paint.Gradient -> when (paint.colors.size) {
+        0 -> listOf(
+            "background-image: none;",
+            "background-color: transparent;",
+        )
+        1 -> listOf(
+            "background-image: none;",
+            "background-color: ${gtkColor(paint.colors[0])};",
+        )
+        else -> listOf(
+            "background-color: transparent;",
+            "background-image: linear-gradient(${paint.angleDegrees}deg, ${paint.colors.joinToString(", ") { gtkColor(it) }});",
+        )
+    }
+    is Paint.Glass -> listOf(
+        "background-image: none;",
+        "background-color: rgba(255, 255, 255, 0.22);",
+    )
+}
+
+internal fun gtkFontWeight(weight: FontWeight): Int = when (weight) {
+    FontWeight.Thin -> 100
+    FontWeight.ExtraLight -> 200
+    FontWeight.Light -> 300
+    FontWeight.Normal -> 400
+    FontWeight.Medium -> 500
+    FontWeight.SemiBold -> 600
+    FontWeight.Bold -> 700
+    FontWeight.ExtraBold -> 800
+    FontWeight.Black -> 900
+}
+
+/**
+ * Normalizes a [birch.core.style.TokenKey] name for GTK `@define-color`:
+ * splits camelCase boundaries before lowercasing so both `tokenKey("onSurface")`
+ * and `tokenKey("on-surface")` map to `@define-color birch_on_surface ...`.
+ */
+internal fun gtkTokenName(name: String): String =
+    name.replace(Regex("([a-z0-9])([A-Z])"), "$1_$2")
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), "_")
+        .trim('_')
+
+internal fun buildBaseStylesheet(deviceTheme: DeviceTheme): String {
+    val (surface, onSurface, accent, onAccent) = when (deviceTheme) {
+        DeviceTheme.Light -> listOf("#ffffff", "#1b1b1f", "#3d5afe", "#ffffff")
+        DeviceTheme.Dark -> listOf("#1b1d22", "#e5e9f0", "#7c93ff", "#10131a")
+    }
+    return """
+        @define-color birch_surface $surface;
+        @define-color birch_on_surface $onSurface;
+        @define-color birch_accent $accent;
+        @define-color birch_on_accent $onAccent;
+
+        window.birch-window {
+            background-color: @birch_surface;
+            color: @birch_on_surface;
+        }
+        .birch-root {
+            background-color: @birch_surface;
+            color: @birch_on_surface;
+        }
+        .birch-box, .birch-column, .birch-row, .birch-spacer {
+            background-color: transparent;
+            background-image: none;
+        }
+        .birch-scroll {
+            background-color: transparent;
+            background-image: none;
+        }
+        .birch-text {
+            color: inherit;
+        }
+        button.birch-button {
+            background-image: none;
+            box-shadow: none;
+            border-style: none;
+            border-width: 0px;
+            min-width: 0px;
+            min-height: 0px;
+            background-color: @birch_accent;
+            color: @birch_on_accent;
+            border-radius: 10px;
+            padding: 8px 16px;
+            font-weight: 500;
+            transition: opacity 120ms ease, box-shadow 120ms ease;
+        }
+        button.birch-button:hover:not(:disabled) {
+            box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.10);
+        }
+        button.birch-button:active:not(:disabled) {
+            box-shadow: inset 0 0 0 999px rgba(0, 0, 0, 0.14);
+        }
+        button.birch-button:disabled {
+            opacity: 0.5;
+        }
+        button.birch-button .birch-text {
+            color: inherit;
+        }
+    """.trimIndent()
+}
+
+internal fun buildThemeTokensCss(theme: BirchTheme): String {
+    if (theme === BirchTheme.Empty || theme.tokenValues.isEmpty()) return ""
+    return buildString {
+        for ((name, value) in theme.tokenValues) {
+            val tokenId = gtkTokenName(name)
+            if (tokenId.isEmpty()) continue
+            when (value) {
+                is Color -> appendLine("@define-color birch_$tokenId ${gtkColor(value)};")
+                else -> Unit // GTK @define-color supports colors only; Dp tokens are skipped cleanly.
+            }
+        }
+    }.trim()
+}
+
+private fun TextStyle.merge(over: TextStyle): TextStyle = TextStyle(
+    fontSize = if (over.fontSize.isSpecified) over.fontSize else fontSize,
+    fontWeight = over.fontWeight ?: fontWeight,
+    fontFamily = over.fontFamily ?: fontFamily,
+    color = over.color ?: color,
+    textAlign = over.textAlign ?: textAlign,
+    lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
+)
+
+/**
+ * Generates an inline CSS rule `#birch-n<nodeId> { ... }` for a single node, or
+ * `null` when the node has no CSS declarations (letting base/user CSS apply).
+ *
+ * `StyleSpec.opacity` is applied via `gtk_widget_set_opacity` rather than CSS so
+ * per-frame fades never re-parse the stylesheet.
+ */
+internal fun buildNodeRuleCss(
+    nodeId: Long,
+    style: StyleSpec,
+    nodeTextStyle: TextStyle? = null,
+    modifier: Modifier = Modifier,
+    emitModifierPadding: Boolean = false,
+): String? {
+    val decls = mutableListOf<String>()
+
+    style.background?.let { decls.addAll(gtkPaintCss(it)) }
+    style.foreground?.let { decls.add("color: ${gtkColor(it)};") }
+    style.cornerRadius?.takeIf { it.isSpecified }?.let {
+        decls.add("border-radius: ${it.value}px;")
+    }
+    style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.let { width ->
+        val borderColor = style.borderColor ?: Color.Transparent
+        decls.add("border-style: solid;")
+        decls.add("border-width: ${width.value}px;")
+        decls.add("border-color: ${gtkColor(borderColor)};")
+    }
+
+    val effectiveText = when {
+        style.textStyle != null && nodeTextStyle != null -> style.textStyle!!.merge(nodeTextStyle)
+        nodeTextStyle != null -> nodeTextStyle
+        else -> style.textStyle
+    }
+    if (effectiveText != null) {
+        if (effectiveText.fontSize.isSpecified) {
+            decls.add("font-size: ${effectiveText.fontSize.value}px;")
+        }
+        effectiveText.fontWeight?.let {
+            decls.add("font-weight: ${gtkFontWeight(it)};")
+        }
+        effectiveText.fontFamily?.let { family ->
+            when (family) {
+                FontFamily.Serif -> decls.add("font-family: serif;")
+                FontFamily.Monospace -> decls.add("font-family: monospace;")
+                FontFamily.Default -> Unit
+            }
+        }
+        // StyleSpec.foreground wins over TextStyle.color (matches birch-web & KDoc).
+        if (style.foreground == null && effectiveText.color != null) {
+            decls.add("color: ${gtkColor(effectiveText.color!!)};")
+        }
+        if (effectiveText.lineHeight.isSpecified) {
+            decls.add("line-height: ${effectiveText.lineHeight.value}px;")
+        }
+    }
+
+    if (emitModifierPadding) {
+        val pad = modifier.toLayoutSpec().padding
+        if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
+            decls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
+        }
+    }
+
+    if (decls.isEmpty()) return null
+    return "#birch-n$nodeId { ${decls.joinToString(" ")} }"
+}
+
+/**
+ * Owns the GTK4 `GtkCssProvider` stack for a single `BirchGtk` window/host and
+ * coalesces per-node inline rule updates into one stylesheet parse per frame.
+ */
+internal class GtkStyleSheetManager(
+    private val display: CPointer<GdkDisplay>?,
+    private val defaultStyles: Boolean,
+    initialDeviceTheme: DeviceTheme,
+    userCss: String? = null,
+    userCssPath: String? = null,
+) {
+    private var baseProvider: CPointer<GtkCssProvider>? = null
+    private var tokenProvider: CPointer<GtkCssProvider>? = null
+    private var userStringProvider: CPointer<GtkCssProvider>? = null
+    private var userFileProvider: CPointer<GtkCssProvider>? = null
+    private var nodeProvider: CPointer<GtkCssProvider>? = null
+
+    private var currentDeviceTheme: DeviceTheme = initialDeviceTheme
+    private var lastTokensCss: String = ""
+    private val nodeRules = LinkedHashMap<Long, String>()
+    private var nodeRulesDirty: Boolean = false
+    private var disposed: Boolean = false
+
+    init {
+        if (display != null) {
+            if (defaultStyles) {
+                baseProvider = birch_gtk_css_provider_new()?.also { p ->
+                    birch_gtk_css_provider_load_string(p, buildBaseStylesheet(initialDeviceTheme))
+                    birch_gtk_display_add_css_provider(display, p, PRIORITY_BASE)
+                }
+                tokenProvider = birch_gtk_css_provider_new()?.also { p ->
+                    birch_gtk_display_add_css_provider(display, p, PRIORITY_THEME_TOKENS)
+                }
+            }
+            if (!userCss.isNullOrBlank()) {
+                userStringProvider = birch_gtk_css_provider_new()?.also { p ->
+                    birch_gtk_css_provider_load_string(p, userCss)
+                    birch_gtk_display_add_css_provider(display, p, PRIORITY_USER_CSS)
+                }
+            }
+            if (!userCssPath.isNullOrBlank()) {
+                val p = birch_gtk_css_provider_new()
+                if (p != null) {
+                    if (birch_gtk_css_provider_load_path(p, userCssPath) != 0) {
+                        birch_gtk_display_add_css_provider(display, p, PRIORITY_USER_CSS)
+                        userFileProvider = p
+                    } else {
+                        birch_gtk_object_unref(p)
+                    }
+                }
+            }
+            nodeProvider = birch_gtk_css_provider_new()?.also { p ->
+                birch_gtk_display_add_css_provider(display, p, PRIORITY_NODE_INLINE)
+            }
+        }
+    }
+
+    fun updateDeviceTheme(deviceTheme: DeviceTheme) {
+        if (disposed || !defaultStyles || currentDeviceTheme == deviceTheme) return
+        currentDeviceTheme = deviceTheme
+        baseProvider?.let { p ->
+            birch_gtk_css_provider_load_string(p, buildBaseStylesheet(deviceTheme))
+        }
+    }
+
+    fun updateThemeTokens(theme: BirchTheme) {
+        if (disposed || !defaultStyles) return
+        val css = buildThemeTokensCss(theme)
+        if (css == lastTokensCss) return
+        lastTokensCss = css
+        tokenProvider?.let { p ->
+            birch_gtk_css_provider_load_string(p, css)
+        }
+    }
+
+    fun setNodeRule(nodeId: Long, rule: String?) {
+        if (disposed) return
+        val changed = if (rule == null) {
+            nodeRules.remove(nodeId) != null
+        } else {
+            val prev = nodeRules[nodeId]
+            if (prev == rule) false else {
+                nodeRules[nodeId] = rule
+                true
+            }
+        }
+        if (changed) nodeRulesDirty = true
+    }
+
+    fun flush(): Boolean {
+        if (disposed || !nodeRulesDirty) return false
+        nodeRulesDirty = false
+        val css = nodeRules.values.joinToString("\n")
+        nodeProvider?.let { p ->
+            birch_gtk_css_provider_load_string(p, css)
+        }
+        return true
+    }
+
+    fun dispose() {
+        if (disposed) return
+        disposed = true
+        nodeRules.clear()
+        listOf(baseProvider, tokenProvider, userStringProvider, userFileProvider, nodeProvider).forEach { p ->
+            if (p != null) {
+                if (display != null) birch_gtk_display_remove_css_provider(display, p)
+                birch_gtk_object_unref(p)
+            }
+        }
+        baseProvider = null
+        tokenProvider = null
+        userStringProvider = null
+        userFileProvider = null
+        nodeProvider = null
+    }
+}
+
+/**
+ * Observes `LocalBirchTheme` inside composition (including inner overrides via
+ * [LocalBirchThemeSync]) and publishes `Color` tokens as `@define-color birch_*`.
+ */
+@Composable
+internal fun ThemeGtkCssSync(
+    styleManager: GtkStyleSheetManager,
+    content: @Composable () -> Unit,
+) {
+    val outerTheme = LocalBirchTheme.current
+    val latestThemeHolder = remember { arrayOf(outerTheme) }
+    latestThemeHolder[0] = outerTheme
+
+    val onThemeResolved = remember {
+        { resolved: BirchTheme ->
+            if (resolved !== BirchTheme.Empty || latestThemeHolder[0] === BirchTheme.Empty) {
+                latestThemeHolder[0] = resolved
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalBirchThemeSync provides onThemeResolved) {
+        content()
+    }
+
+    SideEffect {
+        styleManager.updateThemeTokens(latestThemeHolder[0])
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            styleManager.updateThemeTokens(BirchTheme.Empty)
+        }
+    }
+}

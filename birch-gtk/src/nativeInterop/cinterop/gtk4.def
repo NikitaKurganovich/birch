@@ -1,0 +1,5 @@
+package = birch.gtk.cinterop
+headers = birch_gtk_bridge.h
+headerFilter = birch_gtk_bridge.h
+---
+#include "birch_gtk_bridge_impl.h"

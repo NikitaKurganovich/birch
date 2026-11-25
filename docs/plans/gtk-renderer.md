@@ -1,6 +1,6 @@
 # GTK Desktop Renderer Plan (`birch-gtk`)
 
-> **Status: Planned** (parallel track; not yet started).
+> **Status: Implemented on Linux (`linuxX64`)** — see the [GTK4 Desktop Renderer guide](../renderers/desktop-gtk.md) for current usage, CSS contracts, and runtime details. macOS and Windows GTK4 verification remain queued.
 
 `birch-gtk` is a planned native desktop backend targeting **GTK4** (Linux first-class; macOS via Quartz and Windows via MSYS2 as best-effort tiers). Its goal is a native-looking Linux desktop renderer that brings real accessibility, IME/keyboard handling, and a **GTK CSS override story** matching `birch-web`.
 
@@ -50,6 +50,8 @@ Open decisions to finalize before G0: minimum GTK version (recommended `>= 4.10`
 
 ## Key files & symbols
 
-- `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — Current flex-lite layout engine to be extracted
+- `docs/renderers/desktop-gtk.md` — Shipped `birch-gtk` architecture and CSS override guide
+- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Extracted `FlexLiteLayoutEngine` shared with `birch-raylib` and `birch-gtk`
+- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`
 - `docs/plans/roadmap.md` — Overall roadmap context
 - `docs/plans/previews.md` — Also consumes the extracted layout engine

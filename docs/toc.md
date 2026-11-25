@@ -40,11 +40,12 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Platform Renderers
 
-- [Renderers Overview](renderers/overview.md) — Feature support matrix and tradeoffs across Web, Android, Desktop (raylib), iOS UIKit, and iOS SwiftUI.
+- [Renderers Overview](renderers/overview.md) — Feature support matrix and tradeoffs across Web, Android, Desktop (raylib & GTK4), iOS UIKit, and iOS SwiftUI.
 - [Web Renderer (`birch-web`)](renderers/web.md) — Unified `js(IR)` + `wasmJs` DOM renderer, `startBirchWeb`, Flexbox/Grid mapping, and safe areas.
 - [Android Renderer (`birch-android`)](renderers/android.md) — Compose UI mirror renderer, `BirchView`, `setBirchContent`, and edge-to-edge integration.
 - [Desktop Renderer (`birch-raylib`)](renderers/desktop-raylib.md) — Immediate-mode native desktop renderer, `BirchRaylib.runWindow`, `NodePainter` paint SPI, and bundled Noto Sans fonts.
 - [Desktop Raylib CPU & Memory Profiling](renderers/desktop-raylib-profiling.md) — Deep-dive native CPU, memory, ELF, and per-frame allocation comparison of Birch vs. Native C11 raylib.
+- [Desktop Renderer (`birch-gtk`)](renderers/desktop-gtk.md) — Native GTK4 desktop renderer, `BirchGtk.runWindow`, hybrid `BirchGtkContainer` + native leaves, and GTK4 CSS overrides.
 - [iOS UIKit Renderer (`birch-ios`)](renderers/ios-uikit.md) — `BirchKit.start`, UIKit view peers, `samples/birch/ios` Xcode build flow, and v1 limitations.
 - [iOS SwiftUI Renderer (`birch-swiftui`)](renderers/ios-swiftui.md) — Phase 2 SwiftUI bridge scaffold, `BirchKit.startSwiftUI`, Xcode integration, and current scaffold limits.
 

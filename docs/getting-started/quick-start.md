@@ -72,13 +72,25 @@ class MainActivity : ComponentActivity() {
 
 You can also embed `BirchView { CounterApp() }` inside an existing Jetpack Compose UI hierarchy.
 
-### Desktop (`birch-raylib` — Linux / macOS / Windows)
+### Desktop (`birch-raylib` & `birch-gtk` — Linux / macOS / Windows)
 
 ```kotlin
 import birch.raylib.BirchRaylib
 
 fun main() {
     BirchRaylib.runWindow(title = "Birch Counter", width = 420, height = 520) {
+        CounterApp()
+    }
+}
+```
+
+Or using native **GTK4** (`birch-gtk`):
+
+```kotlin
+import birch.gtk.BirchGtk
+
+fun main() {
+    BirchGtk.runWindow(title = "Birch Counter", width = 420, height = 520) {
         CounterApp()
     }
 }
@@ -114,4 +126,5 @@ Then mount `host.view` in your `UIViewController` (see [iOS UIKit Renderer](../r
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`
 - `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent`
 - `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow`
+- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`
 - `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.startSwiftUI`, `BirchKitHost`
