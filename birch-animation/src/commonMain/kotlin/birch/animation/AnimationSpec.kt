@@ -7,11 +7,11 @@ import birch.core.ui.Dp
 /**
  * The 1-D vector math the animation engine needs. Birch deliberately does not
  * depend on `androidx.compose.animation:animation-core` and hand-rolls this
- * instead (ROADMAP E1): at the current dependency line, AndroidX publishes only
- * IDE stubs for animation-core on JVM, and JetBrains' desktop artifact dropped
- * linux/mingw — no single coordinate covers Birch's 12 targets. Revisit if/when
- * the whole Compose stack is bumped to a line with full multiplatform
- * animation-core (1.12+).
+ * instead (ROADMAP E1): Google's `animation-core` only publishes `android`,
+ * `jvmStubs`, and `linuxx64Stubs` (whose stubs throw `NotImplementedError`),
+ * while JetBrains' fork omits `linuxX64`/`mingwX64` and pulls in Compose UI +
+ * Skiko across Birch's 11 targets. Revisit only if a UI/Skiko-free
+ * multiplatform `animation-core` is published for all targets.
  */
 public class AnimationVector internal constructor(internal val values: FloatArray) {
     public val size: Int get() = values.size

@@ -12,7 +12,7 @@ The embedding architecture is widget-agnostic, but shipping real-world shared sc
 - **Renderer parity items already queued:**
   - Real `UIScrollView` backing for `ScrollableColumn` and container-backed `UIButton` in `birch-ios` (UIKit).
   - Remaining scaffold modifiers (`Modifier.size`, `Modifier.scale`, per-side padding, `BoxScope.align`) in `birch-swiftui`.
-  - Landing the GTK4 desktop renderer (`birch-gtk`; see [GTK Desktop Renderer Plan](gtk-renderer.md)).
+  - macOS/Windows verification for `birch-gtk` if targeting non-Linux GTK4 hosts (Linux `linuxX64` is already shipped; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)).
 
 ## Architecture Overview
 
@@ -671,14 +671,14 @@ struct UserAreaTab: View {
 
 ### 3. Desktop — GTK4 (`birch-gtk`)
 
-Linux desktop applications in C, C++, Rust (`gtk4-rs`), Python (PyGObject), and Vala share one GLib `GMainLoop` + `GtkWidget*` C ABI. Building on the planned/in-flight `birch-gtk` architecture ([GTK Desktop Renderer Plan](gtk-renderer.md)), embedded GTK4 hosting requires:
+Linux desktop applications in C, C++, Rust (`gtk4-rs`), Python (PyGObject), and Vala share one GLib `GMainLoop` + `GtkWidget*` C ABI. `birch-gtk` is already shipped on Linux (`linuxX64`; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)), and its [`BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt) already separates `startWindowSession(...)` (which produces `session.factory.rootNode.widget: CPointer<GtkWidget>`) from `BirchGtk.runWindow(...)`, while [`GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt) (`GlibMainDispatcher`) schedules onto GLib's default `GMainContext` and [`GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt) (`GtkFrameClock`) drives frames via `gtk_widget_add_tick_callback`. Embedded GTK4 hosting builds on that foundation with three additions:
 
-1. **Expose `BirchGtk.mountWidget(...)`:** Return `BirchGtkHost<Props>(val widget: CPointer<GtkWidget>, ...)` alongside `runWindow(...)`, reusing `GlibMainDispatcher` on the host's default `GMainContext` and attaching `GtkFrameClock` to `rootNode.widget` gated on GTK `map`/`unmap` signals (so hidden tabs stop ticking).
+1. **Expose `BirchGtk.mountWidget(...)`:** Return `BirchGtkHost<Props>(val widget: CPointer<GtkWidget>, ...)` alongside `runWindow(...)`, attaching `GtkFrameClock` to `rootNode.widget` gated on GTK `map`/`unmap` signals (so hidden tabs stop ticking).
 2. **Fix multi-mount CSS & node ID collisions:**
-   - Replace per-session `nextId` (`#birch-n1`) with a process-global `AtomicLong` (or `#birch-s<session>-n<id>`) so multiple embedded widgets on one `GdkDisplay` never overwrite each other's priority-603 inline rules.
-   - Ref-count one shared base `GtkCssProvider` per `GdkDisplay` (skipping `window.birch-window` in embedded mode) and scope per-mount theme tokens under `.birch-s<id>` instead of overwriting display-global `@define-color` definitions.
+   - Replace per-session [`GtkHostContext.nextId`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt) (`private var nextId: Long = 1L` → `#birch-n$nodeId`) with a process-global `AtomicLong` (or `#birch-s<session>-n<id>`) so multiple embedded widgets on one `GdkDisplay` never overwrite each other's priority-603 inline rules.
+   - Refactor [`GtkStyleSheetManager`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt) (`PRIORITY_BASE` `600` / `PRIORITY_THEME_TOKENS` `601` / `PRIORITY_NODE_INLINE` `603` currently installed display-globally, including `window.birch-window` and `@define-color birch_*`) to ref-count one shared base `GtkCssProvider` per `GdkDisplay` (skipping `window.birch-window` in embedded mode) and scope per-mount theme tokens under `.birch-s<id>`.
    - Share one `BirchGtkRuntime` across all active widgets.
-3. **Compile as `binaries.sharedLib` with `@CName` C ABI & native `GtkSlotNode`:** Measure host-supplied `GtkWidget*` slots natively via `gtk_widget_measure` so `AdwPreferencesGroup` or `GtkCalendar` sizes accurately inside Birch's shared `FlexLiteLayoutEngine`.
+3. **Compile as `binaries.sharedLib` with `@CName` C ABI & native `GtkSlotNode`:** Measure host-supplied `GtkWidget*` slots natively via `birch_gtk_widget_measure` using the shipped [`LayoutMeasurer.measureNativeOuter`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt) hook (already used by `GtkHostContext.measurer` in [`GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt)) so `AdwPreferencesGroup` or `GtkCalendar` sizes accurately inside Birch's shared `FlexLiteLayoutEngine`.
 
 ```c
 /* Generated C ABI header for C, C++, Rust FFI, Vala, and Python ctypes/cffi */
@@ -724,10 +724,10 @@ public class BirchRaylibSurface<Props : Any> internal constructor(...) : BirchSc
 ```
 
 Required changes in `birch-raylib`:
-1. **Viewport-relative layout & clipping:** Parameterize `runLayout` with `viewport: Frame(x, y, width, height)` instead of hardcoding `Frame(0f, 0f, width, height)`, and move file-global `scissorStack` onto each surface context.
+1. **Viewport-relative layout & clipping:** `BirchRaylibHost.kt` now delegates layout to `birch-core`'s shared [`FlexLiteLayoutEngine`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt). `BirchRaylibHost.runLayout` currently invokes `layoutEngine.layout(root, width, height, raylibMeasurer)` (anchored at `(0, 0)`); switching it to the already-available `layoutEngine.layoutSubtree(root, LayoutRect(viewport.x, viewport.y, viewport.width, viewport.height), raylibMeasurer)` enables arbitrary panel rects `(x, y, w, h)` immediately. Move file-global `scissorStack` onto each surface context.
 2. **Input consumption & hit-guarding:** Guard `handleInput` (and `firstScrollable` wheel fallback) with `viewport.contains(mx, my)` and return `Boolean` (`consumed`) so the host game ignores clicks/scrolls handled by the Birch overlay.
 3. **Reference-counted fonts:** Ref-count `BirchFonts` instead of calling `BirchFonts.discard()` unconditionally on a single surface's disposal.
-4. **Reverse interop (`RaylibSlotNode`):** Expose its laid-out `Frame` and invoke a host `onDraw(x, y, w, h)` callback (e.g., to embed a 3D `RenderTexture2D` preview inside a Birch layout).
+4. **Reverse interop (`RaylibSlotNode`):** Expose its laid-out `Frame` and invoke a host `onDraw(x, y, w, h)` callback (e.g., to embed a 3D `RenderTexture2D` preview inside a Birch layout); host-reported slot dimensions integrate cleanly with `FlexLiteLayoutEngine` via [`LayoutMeasurer.measureNativeOuter`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt).
 
 > **Critical Native Linking Hazard (`libraylib.a`):** Today `samples/birch/app/build.gradle.kts` links static `libraylib.a`. If a C/C++ raylib host *also* links static `libraylib.a` alongside a `libshared_ui.so`, raylib's global `CORE` state is duplicated across binaries and corrupts OpenGL/GLFW state. Embedded raylib hosts must either link one shared `libraylib.so/.dylib/.dll` across both binaries, or link Birch as a `binaries.staticLib` that omits `libraylib.a` so the final host executable links `libraylib` once.
 
@@ -797,6 +797,7 @@ To keep adoption incremental without blocking teams on compiler tooling:
 
 - [`birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt`](../../birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt) — Current per-root `BirchComposition` plumbing to split into `BirchRuntime`
 - [`birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt`](../../birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt) — Widget node factory contract (target for `BirchSlotNode`)
+- [`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt) — Shared `FlexLiteLayoutEngine` (`layoutSubtree` for viewport-offset placement and `LayoutMeasurer.measureNativeOuter` for native slots)
 - [`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt) — `@JvmInline value class` types (`Dp`, `Color`) motivating the FFI boundary subset
 - [`birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt`](../../birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt) — `BirchTheme` and `TokenKey<T>`
 - [`birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt`](../../birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt) — `startBirchWeb`, `injectBaseStyles`, `ThemeCssSync`
@@ -807,7 +808,13 @@ To keep adoption incremental without blocking teams on compiler tooling:
 - [`birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt) — `SwiftUIBridge` cross-language contract
 - [`birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt) — `SwiftUINode` property snapshot
 - [`birch-swiftui/Sources/BirchSwiftUI.swift`](../../birch-swiftui/Sources/BirchSwiftUI.swift) — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`
+- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt) — `BirchGtk.runWindow`, `startWindowSession`
+- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt) — `GtkHostContext`, `GtkWidgetFactory`, `measureNativeOuter`
+- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt) — `GtkStyleSheetManager`, `ThemeGtkCssSync`, `buildNodeRuleCss`
+- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt) — `GtkFrameClock`
+- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt) — `GlibMainDispatcher`
 - [`birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt`](../../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt) — `BirchRaylib.runWindow`, `runLayout`, `handleInput`, `scissorStack`
+- [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — Shipped GTK4 desktop renderer guide
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap context
-- [`docs/plans/gtk-renderer.md`](gtk-renderer.md) — Planned GTK4 desktop backend
+- [`docs/plans/gtk-renderer.md`](gtk-renderer.md) — GTK4 desktop renderer plan (Linux shipped)
 - [`docs/plans/previews.md`](previews.md) — Planned preview tooling

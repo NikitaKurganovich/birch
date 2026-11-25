@@ -6,17 +6,19 @@ Birch is a multi-module Gradle build with all shared configuration centralized i
 
 ```text
 birch/
-├── build-logic/          Included Gradle build: convention plugins + RaylibLocator
-├── birch-core/           KMP core (12 targets): nodes, applier, widgets, layout, style, theme, devtools
+├── build-logic/          Included Gradle build: convention plugins + RaylibLocator + GtkLocator
+├── birch-core/           KMP core (12 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools
 ├── birch-animation/      KMP animation engine (12 targets): Animatable, specs, easing, transitions
 ├── birch-web/            KMP web renderer (js IR + wasmJs, single commonMain implementation)
 ├── birch-android/        Android library: Jetpack Compose UI mirror renderer + BirchView
 ├── birch-raylib/         KMP native desktop renderer (linuxX64, macosArm64, macosX64, mingwX64) + Noto Sans fonts
+├── birch-gtk/            KMP native GTK4 desktop renderer (linuxX64, macosArm64, macosX64, mingwX64)
 ├── birch-ios/            KMP Apple renderer (iosArm64, iosSimulatorArm64, iosX64) -> BirchKit framework
 ├── birch-swiftui/        Swift source companion (`Sources/BirchSwiftUI.swift`) for the SwiftUI backend
 ├── samples/
 │   ├── birch/app/        Consolidated Birch demo screens + web/desktop/iOS entry points (exports BirchExample.framework)
 │   ├── birch/android/    Thin Android application shell consuming `:samples:birch:app` + `:birch-android`
+│   ├── birch/gtk/        Thin GTK4 desktop application shell consuming `:samples:birch:app` + `:birch-gtk`
 │   ├── birch/ios/        Thin Xcode project shell linking `:samples:birch:app`'s `BirchExample.framework`
 │   ├── native/desktop/   Native C11 + raylib sample
 │   ├── native/web/       Native vanilla HTML/CSS/JS sample
@@ -27,7 +29,7 @@ birch/
 
 ## Convention plugins (`build-logic`)
 
-`settings.gradle.kts` includes `build-logic` via `includeBuild("build-logic")`. Six plugins are registered in `build-logic/convention/build.gradle.kts`:
+`settings.gradle.kts` includes `build-logic` via `includeBuild("build-logic")`. Seven plugins are registered in `build-logic/convention/build.gradle.kts`:
 
 | Plugin ID | Class | Purpose |
 |---|---|---|
@@ -37,6 +39,7 @@ birch/
 | `birch.android.library.kotlin` | `BirchAndroidLibraryKotlinPlugin` | Configures pure Android Kotlin library modules (`birch-android`) |
 | `birch.android.app` | `BirchAndroidApplicationPlugin` | Configures Android application modules (`:samples:birch:android`, `:samples:native:android`) |
 | `birch.raylib` | `BirchRaylibPlugin` | Applies `birch.kmp`, wires `generateFonts` (Base64-embeds `fonts/*.ttf` into `BirchFontsData.kt`), and configures the `raylib` cinterop per native target |
+| `birch.gtk` | `BirchGtkPlugin` | Applies `birch.kmp` and configures the `gtk4` cinterop (`GtkLocator` + `birch_gtk_bridge.h`) per native target |
 
 ### Type-safe `libs` catalog inside `build-logic`
 

@@ -8,7 +8,8 @@ Birch runs on the **Compose Runtime only** (`androidx.compose.runtime` — no Co
 |---|---|---|
 | **Web (`js` IR + `wasmJs`)** | Native DOM via `kotlinx-browser` | `birch-web` |
 | **Android** | Jetpack Compose UI mirror renderer | `birch-android` |
-| **Desktop (Linux / macOS / Windows)** | raylib immediate-mode renderer (Kotlin/Native) | `birch-raylib` |
+| **Desktop (raylib)** | raylib immediate-mode renderer (Kotlin/Native) | `birch-raylib` |
+| **Desktop (GTK4)** | Native GTK4 widgets + `GtkCssProvider` (Kotlin/Native) | `birch-gtk` |
 | **iOS** | UIKit peers (`BirchKit`) + SwiftUI bridge (Phase 2 scaffold) | `birch-ios`, `birch-swiftui` |
 
 One shared composable renders natively on every target:
@@ -48,7 +49,8 @@ Requires **JDK 21**:
 ./gradlew :birch-core:jvmTest :birch-animation:jvmTest   # unit tests
 ./gradlew :samples:birch:app:jsBrowserDevelopmentRun     # Birch web sample (http://localhost:8080)
 ./gradlew :samples:birch:android:assembleDebug           # Birch Android APK
-./gradlew :samples:birch:app:runDebugExecutableLinuxX64  # Birch desktop sample (Linux; needs raylib)
+./gradlew :samples:birch:app:runDebugExecutableLinuxX64  # Birch raylib desktop sample (Linux; needs raylib)
+./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64  # Birch GTK4 desktop sample (Linux; needs GTK4)
 open samples/birch/ios/BirchExample.xcodeproj            # Birch iOS sample (macOS + Xcode)
 
 make -C samples/native/desktop run                       # Native C + raylib desktop sample

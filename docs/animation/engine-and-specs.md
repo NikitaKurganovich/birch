@@ -4,7 +4,7 @@ This deep dive explains how `:birch-animation` works internally — `Animatable<
 
 ## Why Birch implements its own vector engine
 
-`androidx.compose.animation:animation-core` hard-depends on Compose UI / incomplete multiplatform targets across Birch's 12 targets (especially Linux/Windows Native). `:birch-animation` instead implements compact 1-D vector interpolation (`AnimationVector`) directly on top of `androidx.compose.runtime.MonotonicFrameClock`.
+`androidx.compose.animation:animation-core` hard-depends on Compose UI (`MotionDurationScale`, `InfiniteAnimationPolicy`, `ui-graphics`, `ui-util`) and only publishes `android`, `jvmStubs`, and `linuxx64Stubs` (whose stubs throw `NotImplementedError`), while JetBrains' `org.jetbrains.compose.animation:animation-core` omits Linux/Windows Native (`linuxX64`, `mingwX64`) and pulls in Compose UI + Skiko across Birch's 11 targets. `:birch-animation` instead implements compact 1-D vector interpolation (`AnimationVector`) directly on top of `androidx.compose.runtime.MonotonicFrameClock`.
 
 ## `Animatable<T>`
 
@@ -36,7 +36,7 @@ Key properties and methods:
 | Spec | Parameters | Execution model |
 |---|---|---|
 | `TweenSpec<T>` | `durationMillis = 300`, `delayMillis = 0`, `easing = FastOutSlowInEasing` | Anchors `startNanos` on the first frame tick, computes clamped fraction in `0f..1f`, transforms via `easing`, and linearly interpolates vectors |
-| `SpringSpec<T>` | `dampingRatio = 1f`, `stiffness = 1500f`, `visibilityThreshold: T? = null` | Semi-implicit Euler integration per vector component (`damping = 2 * dampingRatio * sqrt(stiffness)`). Settles only when **both** displacement and velocity fall within threshold (`Spring.DefaultVisibilityThreshold = 0.01f`), then snaps cleanly to `target` |
+| `SpringSpec<T>` | `dampingRatio = 1f`, `stiffness = 1500f`, `visibilityThreshold: T? = null` | Exact closed-form analytical damped harmonic oscillator per vector component (`stepAnalyticalSpring` in `Animatable.kt`, handling underdamped, critically damped, and overdamped regimes — unconditionally stable for any frame step `dt >= 0`). Settles only when **both** displacement and velocity fall within threshold (`Spring.DefaultVisibilityThreshold = 0.01f`), then snaps cleanly to `target` |
 | `SnapSpec<T>` | `delayMillis = 0` | Optional `kotlinx.coroutines.delay`, then assigns `target` immediately |
 
 ## `Easing` & `CubicBezierEasing`
@@ -50,7 +50,7 @@ Key properties and methods:
 
 ## Custom `TwoWayConverter<T>`
 
-Built-in converters are `FloatToVector`, `DpToVector`, and `ColorToVector` (4-component linear sRGB ARGB). You can animate custom types by implementing `TwoWayConverter<T>` — note that `AnimationVector`'s constructor is `internal`, so custom converters are currently an internal extension point unless built on existing converters or extended inside `birch-animation`.
+Built-in converters are `FloatToVector`, `DpToVector`, and `ColorToVector` (4-component linear sRGB ARGB). You can animate custom types by implementing `TwoWayConverter<T>` and constructing vectors with the public `AnimationVector(vararg values: Float)` factory.
 
 ## Key files & symbols
 
