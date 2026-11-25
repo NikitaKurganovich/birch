@@ -19,7 +19,16 @@ import birch.core.layout.LayoutResult
 import birch.core.layout.LayoutSize
 import birch.core.layout.scaleElement
 import birch.core.layout.toLayoutSpec
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.BirchLazySlotNode
+import birch.core.lazy.LazyItemSlot
+import birch.core.lazy.LazyListState
+import birch.core.lazy.LazyScrollDriver
+import birch.core.lazy.LazyViewportWindow
 import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
+import birch.core.ui.Arrangement
+import birch.core.ui.Orientation
 import birch.core.ui.TextAlign
 import birch.gtk.cinterop.GtkWidget
 import birch.gtk.cinterop.birch_gtk_box_insert_after
@@ -37,14 +46,27 @@ import birch.gtk.cinterop.birch_gtk_label_set_text
 import birch.gtk.cinterop.birch_gtk_label_set_wrap
 import birch.gtk.cinterop.birch_gtk_object_ref_sink
 import birch.gtk.cinterop.birch_gtk_object_unref
+import birch.gtk.cinterop.birch_gtk_scrolled_window_disconnect_hscroll
+import birch.gtk.cinterop.birch_gtk_scrolled_window_disconnect_vscroll
+import birch.gtk.cinterop.birch_gtk_scrolled_window_get_hscroll
+import birch.gtk.cinterop.birch_gtk_scrolled_window_get_vscroll
 import birch.gtk.cinterop.birch_gtk_scrolled_window_new
+import birch.gtk.cinterop.birch_gtk_scrolled_window_on_hscroll_changed
+import birch.gtk.cinterop.birch_gtk_scrolled_window_on_vscroll_changed
 import birch.gtk.cinterop.birch_gtk_scrolled_window_set_child
+import birch.gtk.cinterop.birch_gtk_scrolled_window_set_hscroll
+import birch.gtk.cinterop.birch_gtk_scrolled_window_set_policy
+import birch.gtk.cinterop.birch_gtk_scrolled_window_set_vscroll
 import birch.gtk.cinterop.birch_gtk_signal_disconnect
 import birch.gtk.cinterop.birch_gtk_widget_add_css_class
 import birch.gtk.cinterop.birch_gtk_widget_allocate_child
+import birch.gtk.cinterop.birch_gtk_widget_get_height
+import birch.gtk.cinterop.birch_gtk_widget_get_parent
+import birch.gtk.cinterop.birch_gtk_widget_get_width
 import birch.gtk.cinterop.birch_gtk_widget_measure
 import birch.gtk.cinterop.birch_gtk_widget_queue_allocate
 import birch.gtk.cinterop.birch_gtk_widget_queue_resize
+import birch.gtk.cinterop.birch_gtk_widget_remove_css_class
 import birch.gtk.cinterop.birch_gtk_widget_set_align
 import birch.gtk.cinterop.birch_gtk_widget_set_name
 import birch.gtk.cinterop.birch_gtk_widget_set_opacity
@@ -64,8 +86,13 @@ import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.value
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+
+private const val MAX_GTK_CANVAS_EXTENT = 4_000_000
+private const val GTK_POLICY_NEVER = 0
+private const val GTK_POLICY_AUTOMATIC = 1
 
 private val gtkMeasureCallback = staticCFunction {
     _: CPointer<GtkWidget>?,
@@ -107,6 +134,16 @@ private val gtkButtonClickedCallback = staticCFunction { ptr: COpaquePointer? ->
     }
 }
 
+private val gtkLazyVScrollChangedCallback = staticCFunction { ptr: COpaquePointer? ->
+    ptr?.asStableRef<GtkLazyListNode>()?.get()?.onNativeScrollChanged(isVerticalSignal = true)
+    Unit
+}
+
+private val gtkLazyHScrollChangedCallback = staticCFunction { ptr: COpaquePointer? ->
+    ptr?.asStableRef<GtkLazyListNode>()?.get()?.onNativeScrollChanged(isVerticalSignal = false)
+    Unit
+}
+
 private interface GtkLayoutDelegate {
     fun onMeasure(orientation: Int, forSize: Int, minOut: CPointer<IntVar>?, natOut: CPointer<IntVar>?)
     fun onAllocate(width: Int, height: Int)
@@ -129,6 +166,7 @@ internal class GtkHostContext(
     private var layoutDirty: Boolean = false
     private var rootWidget: CPointer<GtkWidget>? = null
     private val scrollPanes = LinkedHashSet<CPointer<GtkWidget>>()
+    private val lazyLists = LinkedHashSet<GtkLazyListNode>()
 
     val measurer: LayoutMeasurer = object : LayoutMeasurer {
         override fun measureText(node: BirchTextNode): LayoutSize {
@@ -161,6 +199,14 @@ internal class GtkHostContext(
         scrollPanes.remove(pane)
     }
 
+    fun registerLazyList(node: GtkLazyListNode) {
+        lazyLists.add(node)
+    }
+
+    fun unregisterLazyList(node: GtkLazyListNode) {
+        lazyLists.remove(node)
+    }
+
     fun nextNodeId(): Long = nextId++
 
     fun markDirty(needsLayout: Boolean = true) {
@@ -169,6 +215,10 @@ internal class GtkHostContext(
     }
 
     fun flushPendingUpdates(): Boolean {
+        var lazySynced = false
+        for (lazy in lazyLists.toList()) {
+            if (lazy.syncIfDirty()) lazySynced = true
+        }
         val cssChanged = styleSheets.flush()
         val hadLayoutDirty = layoutDirty
         layoutDirty = false
@@ -181,7 +231,7 @@ internal class GtkHostContext(
                 else birch_gtk_widget_queue_allocate(root)
             }
         }
-        return cssChanged || hadLayoutDirty
+        return lazySynced || cssChanged || hadLayoutDirty
     }
 
     private fun measureGtkWidget(widget: CPointer<GtkWidget>, explicitForWidth: Int): LayoutSize = memScoped {
@@ -569,6 +619,495 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
     }
 }
 
+internal class GtkLazySlotNode(
+    private val ctx: GtkHostContext,
+    private val onContentChanged: () -> Unit,
+) : BirchLazySlotNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-lazy-item")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+
+    override fun onUpdated() {
+        syncContainerPeer(this, nodeId, widget, style, ctx)
+        onContentChanged()
+    }
+
+    override fun onSlotContentChanged() = onContentChanged()
+
+    override fun onChildUpdated(child: BirchNode) {
+        ctx.markDirty()
+        super.onChildUpdated(child)
+    }
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        helper.onChildInserted(index, child)
+        super.onChildInserted(index, child)
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        helper.onChildrenRemoved(index, count)
+        super.onChildrenRemoved(index, count)
+    }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        helper.onChildrenMoved(from, to, count)
+        super.onChildrenMoved(from, to, count)
+    }
+
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
+internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val paneNodeId: Long = ctx.nextNodeId()
+    override val widget: CPointer<GtkWidget> = sinkWidget(
+        birch_gtk_scrolled_window_new(),
+        nodeId,
+        "birch-lazy-list",
+        "birch-lazy-vertical",
+        "birch-column",
+    )
+
+    internal val viewport: LazyViewportWindow = LazyViewportWindow()
+    private var scrollDriver: LazyScrollDriver? = null
+    private var attachedState: LazyListState? = null
+    private var vscrollHandlerId: ULong = 0uL
+    private var hscrollHandlerId: ULong = 0uL
+    private var applyingProgrammaticScroll: Boolean = false
+    private var pendingNativeScroll: Float? = null
+    private var isSyncingSlots: Boolean = false
+    private var slotsNeedSync: Boolean = true
+    private var committed: Boolean = false
+    private var lastViewportWidth: Float = 0f
+    private var lastViewportHeight: Float = 0f
+    private var lastReportedContentMain: Float = -1f
+    private var appliedOrientation: Orientation = Orientation.Vertical
+    private var disposed: Boolean = false
+    override val isDisposed: Boolean get() = disposed
+
+    private val paneDelegate = object : GtkLayoutDelegate {
+        override fun onMeasure(
+            orientation: Int,
+            forSize: Int,
+            minOut: CPointer<IntVar>?,
+            natOut: CPointer<IntVar>?,
+        ) {
+            val pad = modifier.toLayoutSpec().padding
+            val isVertical = this@GtkLazyListNode.orientation == Orientation.Vertical
+            val measuringMainAxis = (orientation == 1 && isVertical) || (orientation == 0 && !isVertical)
+            if (measuringMainAxis) {
+                val mainPad = if (isVertical) pad.vertical else pad.horizontal
+                val totalMain = ceil(viewport.totalContentSize() + mainPad)
+                    .toInt()
+                    .coerceIn(0, MAX_GTK_CANVAS_EXTENT)
+                if (minOut != null) minOut.pointed.value = totalMain
+                if (natOut != null) natOut.pointed.value = totalMain
+            } else {
+                val vp = resolveViewportOuterSize()
+                val crossVp = if (isVertical) {
+                    if (forSize >= 0) forSize.toFloat() else vp.width
+                } else {
+                    if (forSize >= 0) forSize.toFloat() else vp.height
+                }
+                val natCross = ceil(crossVp).toInt().coerceAtLeast(0)
+                if (minOut != null) minOut.pointed.value = 0
+                if (natOut != null) natOut.pointed.value = natCross
+            }
+        }
+
+        override fun onAllocate(width: Int, height: Int) {
+            if (disposed) return
+            val isVertical = this@GtkLazyListNode.orientation == Orientation.Vertical
+            if (isVertical) {
+                if (width > 0) lastViewportWidth = width.toFloat()
+            } else {
+                if (height > 0) lastViewportHeight = height.toFloat()
+            }
+
+            val pad = modifier.toLayoutSpec().padding
+            val vpOuter = resolveViewportOuterSize()
+            val innerWidth = (vpOuter.width - pad.horizontal).coerceAtLeast(0f)
+            val innerHeight = (vpOuter.height - pad.vertical).coerceAtLeast(0f)
+            val innerMain = if (isVertical) innerHeight else innerWidth
+            val innerCross = if (isVertical) innerWidth else innerHeight
+
+            if (width > 0 && height > 0) {
+                pendingNativeScroll?.let { target ->
+                    pendingNativeScroll = null
+                    tryApplyNativeScroll(target)
+                }
+            }
+
+            if (innerMain > 0f && abs(innerMain - viewport.viewportSize) >= 1f) {
+                slotsNeedSync = true
+                ctx.markDirty()
+            }
+
+            val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment ?: this@GtkLazyListNode.alignment
+            for (slot in activeSlotsInOrder()) {
+                val slotNode = slot.root as? GtkLazySlotNode ?: continue
+                if (slotNode.isDisposed) continue
+                if (birch_gtk_widget_get_parent(slotNode.widget) != contentPane) continue
+                val size = ctx.layoutEngine.measureOuterSize(slotNode, ctx.measurer)
+                val mainOffset = viewport.offsetOf(slot.index)
+                val mainSize = if (isVertical) size.height else size.width
+                val crossChild = if (isVertical) size.width else size.height
+                val crossSize = if (alignment == Alignment.Fill) innerCross else crossChild
+                val crossOffset = when (alignment) {
+                    Alignment.Fill, Alignment.Start -> 0f
+                    Alignment.Center -> (innerCross - crossChild) / 2f
+                    Alignment.End -> innerCross - crossChild
+                }
+                val scale = slotNode.scaleElement()
+                if (isVertical) {
+                    birch_gtk_widget_allocate_child(
+                        slotNode.widget,
+                        pad.left + crossOffset,
+                        pad.top + mainOffset,
+                        crossSize,
+                        mainSize,
+                        scale?.scaleX ?: 1f,
+                        scale?.scaleY ?: 1f,
+                    )
+                } else {
+                    birch_gtk_widget_allocate_child(
+                        slotNode.widget,
+                        pad.left + mainOffset,
+                        pad.top + crossOffset,
+                        mainSize,
+                        crossSize,
+                        scale?.scaleX ?: 1f,
+                        scale?.scaleY ?: 1f,
+                    )
+                }
+            }
+        }
+    }
+
+    private var paneRef: StableRef<GtkLayoutDelegate>? = StableRef.create(paneDelegate)
+    internal val contentPane: CPointer<GtkWidget> = sinkWidget(
+        birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, paneRef!!.asCPointer()),
+        paneNodeId,
+        "birch-lazy-canvas",
+    )
+
+    init {
+        ctx.registerScrollPane(contentPane)
+        ctx.registerLazyList(this)
+        birch_gtk_scrolled_window_set_child(widget, contentPane)
+        val vRef = StableRef.create(this)
+        vscrollHandlerId = birch_gtk_scrolled_window_on_vscroll_changed(
+            widget,
+            gtkLazyVScrollChangedCallback,
+            vRef.asCPointer(),
+            gtkVoidDisposeCallback,
+        )
+        val hRef = StableRef.create(this)
+        hscrollHandlerId = birch_gtk_scrolled_window_on_hscroll_changed(
+            widget,
+            gtkLazyHScrollChangedCallback,
+            hRef.asCPointer(),
+            gtkVoidDisposeCallback,
+        )
+    }
+
+    private fun resolveViewportOuterSize(): LayoutSize {
+        val spec = modifier.toLayoutSpec()
+        val laid = ctx.layoutResult.bounds[this]
+        val swW = birch_gtk_widget_get_width(widget).toFloat()
+        val swH = birch_gtk_widget_get_height(widget).toFloat()
+        val w = when {
+            swW > 0f -> swW
+            laid != null && laid.width > 0f -> laid.width
+            lastViewportWidth > 0f -> lastViewportWidth
+            spec.width != null -> spec.width!!
+            else -> viewport.fallbackViewportSize
+        }
+        val h = when {
+            swH > 0f -> swH
+            laid != null && laid.height > 0f -> laid.height
+            lastViewportHeight > 0f -> lastViewportHeight
+            spec.height != null -> spec.height!!
+            else -> viewport.fallbackViewportSize
+        }
+        return LayoutSize(w, h)
+    }
+
+    private fun syncOrientationClassesAndPolicy() {
+        if (disposed) return
+        val next = orientation
+        if (next == appliedOrientation) return
+        appliedOrientation = next
+        if (next == Orientation.Vertical) {
+            birch_gtk_widget_remove_css_class(widget, "birch-lazy-horizontal")
+            birch_gtk_widget_remove_css_class(widget, "birch-row")
+            birch_gtk_widget_add_css_class(widget, "birch-lazy-vertical")
+            birch_gtk_widget_add_css_class(widget, "birch-column")
+            birch_gtk_scrolled_window_set_policy(widget, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
+        } else {
+            birch_gtk_widget_remove_css_class(widget, "birch-lazy-vertical")
+            birch_gtk_widget_remove_css_class(widget, "birch-column")
+            birch_gtk_widget_add_css_class(widget, "birch-lazy-horizontal")
+            birch_gtk_widget_add_css_class(widget, "birch-row")
+            birch_gtk_scrolled_window_set_policy(widget, GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER)
+        }
+    }
+
+    override fun createSlotNode(): BirchLazySlotNode = GtkLazySlotNode(ctx) {
+        if (!disposed && !isSyncingSlots) {
+            slotsNeedSync = true
+            ctx.markDirty()
+        }
+    }
+
+    override fun onSlotAttached(slot: LazyItemSlot) {
+        if (disposed) return
+        val slotNode = slot.root as? GtkLazySlotNode ?: return
+        if (slotNode.isDisposed) return
+        if (birch_gtk_widget_get_parent(slotNode.widget) != null) {
+            birch_gtk_widget_unparent(slotNode.widget)
+        }
+        birch_gtk_widget_insert_after(slotNode.widget, contentPane, null)
+        ctx.markDirty()
+    }
+
+    override fun onSlotDetached(slot: LazyItemSlot) {
+        val slotNode = slot.root as? GtkLazySlotNode ?: return
+        if (!slotNode.isDisposed) {
+            // Keep strong ref alive inside the recycling pool; only unparent from contentPane.
+            birch_gtk_widget_unparent(slotNode.widget)
+        }
+    }
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        (slot.root as? GtkLazySlotNode)?.disposePeer()
+    }
+
+    override fun onInserted() {
+        syncOrientationClassesAndPolicy()
+        syncContainerPeer(this, nodeId, widget, style, ctx)
+        slotsNeedSync = true
+    }
+
+    override fun onUpdated() {
+        syncOrientationClassesAndPolicy()
+        syncContainerPeer(this, nodeId, widget, style, ctx)
+        slotsNeedSync = true
+    }
+
+    override fun onCommitted() {
+        if (disposed) return
+        committed = true
+        syncOrientationClassesAndPolicy()
+        slotsNeedSync = true
+        syncViewportAndSlots(flushCssNow = true)
+    }
+
+    internal fun syncIfDirty(): Boolean {
+        if (disposed || !committed || !slotsNeedSync) return false
+        syncViewportAndSlots(flushCssNow = false)
+        return true
+    }
+
+    private fun syncViewportAndSlots(flushCssNow: Boolean) {
+        if (disposed || isSyncingSlots || !committed) return
+        isSyncingSlots = true
+        try {
+            syncOrientationClassesAndPolicy()
+            val pad = modifier.toLayoutSpec().padding
+            val isVertical = orientation == Orientation.Vertical
+            val vpOuter = resolveViewportOuterSize()
+            val innerMain = if (isVertical) {
+                (vpOuter.height - pad.vertical).coerceAtLeast(0f)
+            } else {
+                (vpOuter.width - pad.horizontal).coerceAtLeast(0f)
+            }
+            val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
+            val estimate = if (estimatedItemSize.isSpecified && estimatedItemSize.value > 0f) {
+                estimatedItemSize.value
+            } else {
+                48f
+            }
+
+            viewport.configure(
+                itemCount = itemProvider.itemCount,
+                gap = gap,
+                overscan = overscan,
+                estimatedItemSize = estimate,
+                orientation = orientation,
+                viewportSize = innerMain,
+                provider = itemProvider,
+            )
+            ensureDriverBound()
+
+            var anchorDelta = 0f
+            fun measureActiveSlots() {
+                for (slot in activeSlotsInOrder()) {
+                    val slotNode = slot.root as? GtkLazySlotNode ?: continue
+                    val measured = ctx.layoutEngine.measureOuterSize(slotNode, ctx.measurer)
+                    val mainSize = if (isVertical) measured.height else measured.width
+                    anchorDelta += viewport.recordMeasurementAndAnchor(slot.index, mainSize)
+                }
+            }
+
+            val range1 = viewport.computeActiveRange()
+            bindWindow(range1)
+            ctx.styleSheets.flush()
+            measureActiveSlots()
+
+            val range2 = viewport.computeActiveRange()
+            if (range2 != range1) {
+                bindWindow(range2)
+                ctx.styleSheets.flush()
+                measureActiveSlots()
+            }
+
+            val active = activeSlotsInOrder()
+            viewport.updateTrackedKeys(active)
+
+            if (pendingNativeScroll != null || abs(anchorDelta) >= 0.5f) {
+                applyOrDeferNativeScroll(viewport.scrollOffset)
+            }
+
+            val snapshot = viewport.computeLayoutInfo(itemProvider)
+            state?.updateLayoutInfo(
+                firstVisibleItemIndex = snapshot.firstVisibleIndex,
+                firstVisibleItemScrollOffset = snapshot.firstVisibleScrollOffset,
+                layoutInfo = snapshot.layoutInfo,
+                canScrollBackward = snapshot.canScrollBackward,
+                canScrollForward = snapshot.canScrollForward,
+            )
+
+            val totalContentMain = viewport.totalContentSize()
+            val sizeChanged = abs(totalContentMain - lastReportedContentMain) >= 0.5f
+            lastReportedContentMain = totalContentMain
+            slotsNeedSync = false
+            if (sizeChanged) {
+                birch_gtk_widget_queue_resize(contentPane)
+            } else {
+                birch_gtk_widget_queue_allocate(contentPane)
+            }
+        } finally {
+            isSyncingSlots = false
+        }
+        if (flushCssNow) {
+            ctx.styleSheets.flush()
+        }
+    }
+
+    internal fun onNativeScrollChanged(isVerticalSignal: Boolean) {
+        if (disposed || applyingProgrammaticScroll || isSyncingSlots || pendingNativeScroll != null) return
+        if (isVerticalSignal != (orientation == Orientation.Vertical)) return
+        val offset = readNativeScrollOffset()
+        if (abs(offset - viewport.scrollOffset) < 0.5f) return
+        viewport.setScrollOffset(offset)
+        slotsNeedSync = true
+        syncViewportAndSlots(flushCssNow = true)
+    }
+
+    private fun readNativeScrollOffset(): Float =
+        if (orientation == Orientation.Vertical) {
+            birch_gtk_scrolled_window_get_vscroll(widget).toFloat()
+        } else {
+            birch_gtk_scrolled_window_get_hscroll(widget).toFloat()
+        }
+
+    private fun writeNativeScrollOffset(offset: Float) {
+        val clamped = offset.coerceAtLeast(0f).toDouble()
+        applyingProgrammaticScroll = true
+        try {
+            if (orientation == Orientation.Vertical) {
+                birch_gtk_scrolled_window_set_vscroll(widget, clamped)
+            } else {
+                birch_gtk_scrolled_window_set_hscroll(widget, clamped)
+            }
+        } finally {
+            applyingProgrammaticScroll = false
+        }
+    }
+
+    private fun tryApplyNativeScroll(target: Float): Boolean {
+        writeNativeScrollOffset(target)
+        val actual = readNativeScrollOffset()
+        return abs(actual - target) <= 2f
+    }
+
+    private fun applyOrDeferNativeScroll(offset: Float) {
+        pendingNativeScroll = if (tryApplyNativeScroll(offset)) null else offset
+    }
+
+    private fun ensureDriverBound() {
+        val targetState = state
+        if (attachedState === targetState) return
+        detachDriver()
+        if (targetState != null) {
+            val driver = viewport.createScrollDriver { applied ->
+                if (!disposed) {
+                    pendingNativeScroll = applied
+                    slotsNeedSync = true
+                    syncViewportAndSlots(flushCssNow = true)
+                }
+            }
+            scrollDriver = driver
+            attachedState = targetState
+            targetState.attachDriver(driver)
+        }
+    }
+
+    private fun detachDriver() {
+        attachedState?.let { prev -> scrollDriver?.let { prev.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+    }
+
+    override fun onStateUnbound(previous: LazyListState) {
+        if (attachedState === previous) {
+            scrollDriver?.let { previous.detachDriver(it) }
+            attachedState = null
+            scrollDriver = null
+        }
+    }
+
+    override fun onRelease() {
+        disposePeer()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+
+    override fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        if (vscrollHandlerId != 0uL) {
+            birch_gtk_scrolled_window_disconnect_vscroll(widget, vscrollHandlerId)
+            vscrollHandlerId = 0uL
+        }
+        if (hscrollHandlerId != 0uL) {
+            birch_gtk_scrolled_window_disconnect_hscroll(widget, hscrollHandlerId)
+            hscrollHandlerId = 0uL
+        }
+        ctx.unregisterLazyList(this)
+        ctx.unregisterScrollPane(contentPane)
+        ctx.styleSheets.setNodeRule(nodeId, null)
+        detachDriver()
+        slotManager.disposeAll()
+        birch_gtk_container_clear_callbacks(contentPane)
+        birch_gtk_scrolled_window_set_child(widget, null)
+        paneRef?.dispose()
+        paneRef = null
+        birch_gtk_object_unref(contentPane)
+        birch_gtk_widget_unparent(widget)
+        birch_gtk_object_unref(widget)
+    }
+}
+
 internal class GtkTextNode(private val ctx: GtkHostContext) : BirchTextNode(), GtkWidgetNode {
     override val nodeId: Long = ctx.nextNodeId()
     override val widget: CPointer<GtkWidget> = sinkWidget(
@@ -834,6 +1373,7 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun column(): BirchColumnNode = GtkColumnNode(ctx)
     override fun row(): BirchRowNode = GtkRowNode(ctx)
     override fun scrollColumn(): BirchScrollNode = GtkScrollNode(ctx)
+    override fun lazyList(): BirchLazyListNode = GtkLazyListNode(ctx)
     override fun text(): BirchTextNode = GtkTextNode(ctx)
     override fun button(): BirchButtonNode = GtkButtonNode(ctx)
     override fun spacer(): BirchSpacerNode = GtkSpacerNode(ctx)

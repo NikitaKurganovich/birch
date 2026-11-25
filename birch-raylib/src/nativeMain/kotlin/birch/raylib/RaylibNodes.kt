@@ -9,6 +9,11 @@ import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.BirchLazySlotNode
+import birch.core.lazy.LazyListState
+import birch.core.lazy.LazyScrollDriver
+import birch.core.lazy.LazyViewportWindow
 
 /**
  * Axis-aligned rect in window pixels, shared by the layout and draw passes, and
@@ -69,6 +74,56 @@ internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
     internal var scrollY: Float = 0f
 }
 
+internal class RaylibLazySlotNode : BirchLazySlotNode(), RaylibSceneNode {
+    override var bounds: Frame = Frame.Zero
+}
+
+internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
+    override var bounds: Frame = Frame.Zero
+
+    internal val viewport = LazyViewportWindow()
+    private var scrollDriver: LazyScrollDriver? = null
+    private var attachedState: LazyListState? = null
+    internal var needsRebind: Boolean = true
+
+    override fun createSlotNode(): BirchLazySlotNode = RaylibLazySlotNode()
+
+    override fun onCommitted() {
+        needsRebind = true
+    }
+
+    internal fun ensureDriverBound() {
+        val targetState = state
+        if (attachedState === targetState) return
+        attachedState?.let { prev -> scrollDriver?.let { prev.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        if (targetState != null) {
+            val driver = viewport.createScrollDriver {
+                needsRebind = true
+            }
+            scrollDriver = driver
+            attachedState = targetState
+            targetState.attachDriver(driver)
+        }
+    }
+
+    override fun onStateUnbound(previous: LazyListState) {
+        if (attachedState === previous) {
+            scrollDriver?.let { previous.detachDriver(it) }
+            attachedState = null
+            scrollDriver = null
+        }
+    }
+
+    override fun onRemoved() {
+        attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        super.onRemoved()
+    }
+}
+
 internal class RaylibTextNode : BirchTextNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
 }
@@ -89,6 +144,7 @@ internal class RaylibWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = RaylibColumnNode()
     override fun row(): BirchRowNode = RaylibRowNode()
     override fun scrollColumn(): BirchScrollNode = RaylibScrollNode()
+    override fun lazyList(): BirchLazyListNode = RaylibLazyListNode()
     override fun text(): BirchTextNode = RaylibTextNode()
     override fun button(): BirchButtonNode = RaylibButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()

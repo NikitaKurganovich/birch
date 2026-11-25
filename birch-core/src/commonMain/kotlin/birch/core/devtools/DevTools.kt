@@ -44,7 +44,7 @@ public fun BirchNode.devStats(): BirchNodeStats {
         ins += n.insertions
         rem += n.removals
         moves += n.childMoves
-        n.children.forEach(::visit)
+        n.visitStatsChildren(::visit)
     }
     visit(this)
     return BirchNodeStats(nodes, props, ins, rem, moves)

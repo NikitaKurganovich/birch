@@ -12,6 +12,7 @@ import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.alignOf
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
@@ -529,6 +530,7 @@ internal class DomWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = DomColumnNode(peer("div", "birch-column"))
     override fun row(): BirchRowNode = DomRowNode(peer("div", "birch-row"))
     override fun scrollColumn(): BirchScrollNode = DomScrollNode(peer("div", "birch-scroll", "birch-column"))
+    override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
     override fun spacer(): BirchSpacerNode = DomSpacerNode(peer("div", "birch-spacer"))

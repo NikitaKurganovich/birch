@@ -22,6 +22,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [Modifiers](layout/modifiers.md) — Structural layout modifiers: `padding`, `size`/`width`/`height`, `grow`, `safeArea`, and `scale`.
 - [Arrangement & Alignment](layout/arrangement-and-alignment.md) — Main-axis `Arrangement`, cross-axis `Alignment`, and 2D `Box` anchoring via `Alignment2D` and `BoxScope.align`.
 - [Scrolling & Overlays](layout/scrolling-and-overlays.md) — Viewport sizing rules for `ScrollableColumn`, z-order in `Box`, and safe-area tips.
+- [Lazy Lists](layout/lazy-lists.md) — Virtualized `LazyColumn` & `LazyRow`, `LazyListState`, recycling, and programmatic scroll.
 - [Layout Deep Dive](layout/layout-deep-dive.md) — Detailed cross-renderer rules for grow/shrink weights, intrinsic sizing, `scale` vs. layout bounds, and platform nuances.
 
 ## Styling & Theming

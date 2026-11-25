@@ -36,6 +36,7 @@ fun main() {
 ```
 
 - **Shared flex-lite layout:** `Column`, `Row`, `Box`, and `ScrollableColumn` resolve their layout rects via `birch.core.layout.FlexLiteLayoutEngine`, querying native GTK4 widget dimensions (`gtk_widget_measure` / Pango) for `GtkLabel` and `GtkButton` so CSS padding and font metrics participate automatically.
+- **Virtualized lazy lists:** `LazyColumn` and `LazyRow` pair a native `GtkScrolledWindow` and custom `BirchGtkContainer` virtual canvas with `birch-core`'s shared `LazyViewportWindow` and `LazySlotManager`, mounting only visible + overscan `GtkLazySlotNode` peers and recycling off-screen GTK4 widget subtrees across `contentType` pools.
 - **Visual transforms & opacity:** `Modifier.scale` translates into center-pivoted `GskTransform` allocations inside `gtk_widget_allocate`, and `StyleSpec.opacity` maps directly to `gtk_widget_set_opacity` without reparsing CSS.
 - **On-demand frame clock:** `GtkFrameClock` installs a GTK tick callback only while `withFrameNanos` waiters or pending node updates are active, removing itself when idle (`G_SOURCE_REMOVE`).
 - **Clean lifecycle & GObject refcounting:** All peers sink floating GTK references on creation, unparent cleanly when removed, disconnect signal handlers, remove display CSS providers, and unref on `BirchRoot.dispose()`.
@@ -51,6 +52,7 @@ fun main() {
 | `Column` | `BirchGtkContainer` (`birch-node`) | `.birch-column` |
 | `Row` | `BirchGtkContainer` (`birch-node`) | `.birch-row` |
 | `ScrollableColumn` | `GtkScrolledWindow` | `.birch-scroll .birch-column` |
+| `LazyColumn` / `LazyRow` | `GtkScrolledWindow` | `.birch-lazy-list` + `.birch-lazy-vertical` / `.birch-lazy-horizontal` (`.birch-lazy-canvas`, `.birch-lazy-item`) |
 | `Text` | `GtkLabel` | `.birch-text` |
 | `Button` | `GtkButton` | `.birch-button` |
 | `Spacer` | `BirchGtkContainer` (`birch-node`) | `.birch-spacer` |

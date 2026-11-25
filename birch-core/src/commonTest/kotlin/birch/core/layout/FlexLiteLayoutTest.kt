@@ -10,11 +10,14 @@ import birch.core.TestRowNode
 import birch.core.TestScrollNode
 import birch.core.TestSpacerNode
 import birch.core.TestTextNode
+import birch.core.TestLazyListNode
+import birch.core.lazy.BirchLazySlotNode
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
 import birch.core.ui.AlignElement
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
+import birch.core.ui.Orientation
 import birch.core.ui.dp
 import birch.core.ui.grow
 import birch.core.ui.height
@@ -211,5 +214,50 @@ class FlexLiteLayoutTest {
         assertEquals(LayoutSize(64f, 28f), engine.measureOuterSize(label, nativeMeasurer))
         assertEquals(LayoutSize(120f, 44f), engine.measureOuterSize(explicitLabel, nativeMeasurer))
         assertEquals(LayoutSize(88f, 40f), engine.measureOuterSize(button, nativeMeasurer))
+    }
+
+    @Test
+    fun lazyListHasZeroIntrinsicSizeAndRespectsGrowAndExplicitSize() {
+        val emptyLazy = TestLazyListNode()
+        assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeMeasurer))
+
+        val explicitLazy = TestLazyListNode().apply {
+            modifier = Modifier.size(320.dp, 240.dp)
+        }
+        assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeMeasurer))
+
+        val root = TestRootNode()
+        val col = TestColumnNode().apply { modifier = Modifier.grow(1f) }
+        val header = spacer(100f, 40f)
+        val grownLazy = TestLazyListNode().apply { modifier = Modifier.grow(1f) }
+        val footer = spacer(100f, 60f)
+        attach(col, header, grownLazy, footer)
+        attach(root, col)
+
+        val result = engine.layout(root, 400f, 300f, fakeMeasurer)
+        assertEquals(LayoutRect(0f, 40f, 400f, 200f), result.rectOf(grownLazy))
+    }
+
+    @Test
+    fun lazySlotMeasuresAndLaysOutInBothOrientations() {
+        val vSlot = BirchLazySlotNode().apply { orientation = Orientation.Vertical }
+        val va = spacer(30f, 20f)
+        val vb = spacer(50f, 25f)
+        attach(vSlot, va, vb)
+
+        assertEquals(LayoutSize(50f, 45f), engine.measureOuterSize(vSlot, fakeMeasurer))
+        val vRes = engine.layoutSubtree(vSlot, LayoutRect(10f, 20f, 100f, 45f), fakeMeasurer)
+        assertEquals(LayoutRect(10f, 20f, 100f, 20f), vRes.rectOf(va))
+        assertEquals(LayoutRect(10f, 40f, 100f, 25f), vRes.rectOf(vb))
+
+        val hSlot = BirchLazySlotNode().apply { orientation = Orientation.Horizontal }
+        val ha = spacer(30f, 20f)
+        val hb = spacer(50f, 40f)
+        attach(hSlot, ha, hb)
+
+        assertEquals(LayoutSize(80f, 40f), engine.measureOuterSize(hSlot, fakeMeasurer))
+        val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeMeasurer)
+        assertEquals(LayoutRect(5f, 10f, 30f, 60f), hRes.rectOf(ha))
+        assertEquals(LayoutRect(35f, 10f, 50f, 60f), hRes.rectOf(hb))
     }
 }

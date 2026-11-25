@@ -43,16 +43,20 @@ public fun DemoSelection(){
             Button(onClick = { currentType = Types.SCROLL }) {
                 Text("Scroll")
             }
+            Button(onClick = { currentType = Types.LAZY }) {
+                Text("Lazy")
+            }
         }
         when (currentType) {
             Types.COUNTER -> CounterApp()
             Types.ANIMATION -> AnimationDemo()
             Types.LAYOUT -> LayoutGallery()
             Types.SCROLL -> ScrollDemo()
+            Types.LAZY -> LazyDemo()
         }
     }
 }
 
 private enum class Types {
-    COUNTER, ANIMATION, LAYOUT, SCROLL
+    COUNTER, ANIMATION, LAYOUT, SCROLL, LAZY
 }

@@ -123,8 +123,26 @@ void birch_gtk_box_reorder_after(GtkWidget *box, GtkWidget *child, GtkWidget *pr
 
 GtkWidget *birch_gtk_scrolled_window_new(void);
 void birch_gtk_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child);
+/* Scrollbar policy: 0 = NEVER, 1 = AUTOMATIC, 2 = ALWAYS */
+void birch_gtk_scrolled_window_set_policy(GtkWidget *sw, int h_policy, int v_policy);
 double birch_gtk_scrolled_window_get_vscroll(GtkWidget *sw);
 void birch_gtk_scrolled_window_set_vscroll(GtkWidget *sw, double value);
+double birch_gtk_scrolled_window_get_hscroll(GtkWidget *sw);
+void birch_gtk_scrolled_window_set_hscroll(GtkWidget *sw, double value);
+uint64_t birch_gtk_scrolled_window_on_vscroll_changed(
+    GtkWidget *sw,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_scrolled_window_disconnect_vscroll(GtkWidget *sw, uint64_t handler_id);
+uint64_t birch_gtk_scrolled_window_on_hscroll_changed(
+    GtkWidget *sw,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_scrolled_window_disconnect_hscroll(GtkWidget *sw, uint64_t handler_id);
 
 /* CSS providers */
 GdkDisplay *birch_gtk_widget_get_display(GtkWidget *widget);

@@ -22,6 +22,11 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_TEXT: Int = 5
         public const val KIND_BUTTON: Int = 6
         public const val KIND_SPACER: Int = 7
+        public const val KIND_LAZY_LIST: Int = 8
+        public const val KIND_LAZY_SLOT: Int = 9
+
+        public const val ORIENTATION_VERTICAL: Int = 0
+        public const val ORIENTATION_HORIZONTAL: Int = 1
 
         public const val ARRANGEMENT_SPACED_BY: Int = 0
         public const val ARRANGEMENT_START: Int = 1
@@ -62,10 +67,30 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var enabled: Boolean = true
     public var padding: Double = 0.0            // uniform inset (scaffold approximation)
 
+    public var orientation: Int = ORIENTATION_VERTICAL
+    public var lazyItemCount: Int = 0
+    public var lazyVersion: Int = 0
+    public var scrollToTargetIndex: Int = -1
+    public var scrollToVersion: Int = 0
+
     internal var clickHandler: (() -> Unit)? = null
+    internal var lazyKeyProvider: ((Int) -> String)? = null
+    internal var lazyAcquireHandler: ((Int) -> SwiftUINode?)? = null
+    internal var lazyReleaseHandler: ((String) -> Unit)? = null
 
     /** Called by the Swift renderer when the user taps a Button node. */
     public fun performClick() {
         clickHandler?.invoke()
+    }
+
+    /** Returns a stable string identifier for lazy item [index]. */
+    public fun lazyItemKey(index: Int): String = lazyKeyProvider?.invoke(index) ?: index.toString()
+
+    /** Acquires or updates the composed slot node for lazy item [index]. */
+    public fun lazyAcquireSlot(index: Int): SwiftUINode? = lazyAcquireHandler?.invoke(index)
+
+    /** Releases a previously acquired slot node identified by [key]. */
+    public fun lazyReleaseSlot(key: String) {
+        lazyReleaseHandler?.invoke(key)
     }
 }

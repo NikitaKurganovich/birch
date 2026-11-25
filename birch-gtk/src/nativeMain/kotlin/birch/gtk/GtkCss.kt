@@ -115,7 +115,7 @@ internal fun buildBaseStylesheet(deviceTheme: DeviceTheme): String {
             background-color: transparent;
             background-image: none;
         }
-        .birch-scroll {
+        .birch-scroll, .birch-lazy-list, .birch-lazy-canvas, .birch-lazy-item {
             background-color: transparent;
             background-image: none;
         }

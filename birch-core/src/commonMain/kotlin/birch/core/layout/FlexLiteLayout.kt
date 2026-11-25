@@ -12,10 +12,13 @@ import birch.core.BirchStackNode
 import birch.core.BirchTextNode
 import birch.core.alignOf
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.BirchLazySlotNode
 import birch.core.ui.Alignment
 import birch.core.ui.Arrangement
 import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
+import birch.core.ui.Orientation
 import birch.core.ui.PaddingElement
 import birch.core.ui.ScaleElement
 import birch.core.ui.SizeElement
@@ -240,6 +243,12 @@ public class FlexLiteLayoutEngine(
                 }
                 LayoutSize(w, h)
             }
+            is BirchLazyListNode -> LayoutSize.Zero
+            is BirchLazySlotNode -> measureStackIntrinsic(
+                children = node.children,
+                gap = 0f,
+                vertical = node.orientation == Orientation.Vertical,
+            )
             else -> LayoutSize.Zero
         }
 
@@ -286,6 +295,8 @@ public class FlexLiteLayoutEngine(
             when (node) {
                 is BirchColumnNode -> layoutLinear(node, rect, vertical = true)
                 is BirchRowNode -> layoutLinear(node, rect, vertical = false)
+                is BirchLazySlotNode -> layoutLinear(node, rect, vertical = node.orientation == Orientation.Vertical)
+                is BirchLazyListNode -> Unit // Renderer lays out virtualized active slots inside bounds[node].
                 is BirchRootNode -> layoutLinear(node, rect, vertical = true)
                 is BirchScrollNode -> layoutScroll(node, rect)
                 is BirchBoxNode -> layoutOverlay(node, rect)

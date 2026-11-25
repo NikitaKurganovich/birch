@@ -141,6 +141,12 @@ static void birch_on_clicked_trampoline(GtkButton *button, gpointer user_data) {
     if (c && c->void_fn) c->void_fn(c->user_data);
 }
 
+static void birch_on_adjustment_changed_trampoline(GtkAdjustment *adj, gpointer user_data) {
+    (void)adj;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->void_fn) c->void_fn(c->user_data);
+}
+
 static void birch_on_notify_trampoline(GObject *obj, GParamSpec *pspec, gpointer user_data) {
     (void)obj;
     (void)pspec;
@@ -565,6 +571,91 @@ void birch_gtk_scrolled_window_set_vscroll(GtkWidget *sw, double value) {
     if (!sw) return;
     GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
     if (adj) gtk_adjustment_set_value(adj, value);
+}
+
+static GtkPolicyType birch_to_gtk_policy(int policy) {
+    switch (policy) {
+        case 0: return GTK_POLICY_NEVER;
+        case 2: return GTK_POLICY_ALWAYS;
+        default: return GTK_POLICY_AUTOMATIC;
+    }
+}
+
+void birch_gtk_scrolled_window_set_policy(GtkWidget *sw, int h_policy, int v_policy) {
+    if (!sw) return;
+    gtk_scrolled_window_set_policy(
+        GTK_SCROLLED_WINDOW(sw),
+        birch_to_gtk_policy(h_policy),
+        birch_to_gtk_policy(v_policy)
+    );
+}
+
+double birch_gtk_scrolled_window_get_hscroll(GtkWidget *sw) {
+    if (!sw) return 0.0;
+    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+    return adj ? gtk_adjustment_get_value(adj) : 0.0;
+}
+
+void birch_gtk_scrolled_window_set_hscroll(GtkWidget *sw, double value) {
+    if (!sw) return;
+    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+    if (adj) gtk_adjustment_set_value(adj, value);
+}
+
+static uint64_t birch_connect_adjustment_changed(
+    GtkAdjustment *adj,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!adj) {
+        if (destroy) destroy(user_data);
+        return 0;
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->void_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    return (uint64_t)g_signal_connect_data(
+        adj,
+        "value-changed",
+        G_CALLBACK(birch_on_adjustment_changed_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+}
+
+uint64_t birch_gtk_scrolled_window_on_vscroll_changed(
+    GtkWidget *sw,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    GtkAdjustment *adj = sw ? gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw)) : NULL;
+    return birch_connect_adjustment_changed(adj, cb, user_data, destroy);
+}
+
+void birch_gtk_scrolled_window_disconnect_vscroll(GtkWidget *sw, uint64_t handler_id) {
+    if (!sw || handler_id == 0) return;
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
+    birch_gtk_signal_disconnect(adj, handler_id);
+}
+
+uint64_t birch_gtk_scrolled_window_on_hscroll_changed(
+    GtkWidget *sw,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    GtkAdjustment *adj = sw ? gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw)) : NULL;
+    return birch_connect_adjustment_changed(adj, cb, user_data, destroy);
+}
+
+void birch_gtk_scrolled_window_disconnect_hscroll(GtkWidget *sw, uint64_t handler_id) {
+    if (!sw || handler_id == 0) return;
+    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+    birch_gtk_signal_disconnect(adj, handler_id);
 }
 
 /* -------------------------------------------------------------------------

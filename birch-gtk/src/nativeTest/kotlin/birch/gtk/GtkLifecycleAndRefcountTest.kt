@@ -89,6 +89,7 @@ class GtkLifecycleAndRefcountTest {
         val col = factory.column() as GtkColumnNode
         val row = factory.row() as GtkRowNode
         val scroll = factory.scrollColumn() as GtkScrollNode
+        val lazy = factory.lazyList() as GtkLazyListNode
         val text = factory.text() as GtkTextNode
         val button = factory.button() as GtkButtonNode
         val spacer = factory.spacer() as GtkSpacerNode
@@ -98,6 +99,7 @@ class GtkLifecycleAndRefcountTest {
         assertEquals(1u, birch_gtk_object_ref_count(col.widget))
         assertEquals(1u, birch_gtk_object_ref_count(row.widget))
         assertEquals(1u, birch_gtk_object_ref_count(scroll.widget))
+        assertEquals(1u, birch_gtk_object_ref_count(lazy.widget))
         assertEquals(1u, birch_gtk_object_ref_count(text.widget))
         assertEquals(1u, birch_gtk_object_ref_count(button.widget))
         assertEquals(1u, birch_gtk_object_ref_count(spacer.widget))
@@ -108,11 +110,13 @@ class GtkLifecycleAndRefcountTest {
         assertEquals(1, birch_gtk_widget_has_css_class(row.widget, "birch-row"))
         assertEquals(1, birch_gtk_widget_has_css_class(scroll.widget, "birch-scroll"))
         assertEquals(1, birch_gtk_widget_has_css_class(scroll.widget, "birch-column"))
+        assertEquals(1, birch_gtk_widget_has_css_class(lazy.widget, "birch-lazy-list"))
+        assertEquals(1, birch_gtk_widget_has_css_class(lazy.widget, "birch-lazy-vertical"))
         assertEquals(1, birch_gtk_widget_has_css_class(text.widget, "birch-text"))
         assertEquals(1, birch_gtk_widget_has_css_class(button.widget, "birch-button"))
         assertEquals(1, birch_gtk_widget_has_css_class(spacer.widget, "birch-spacer"))
 
-        listOf(spacer, button, text, scroll, row, col, box, root).forEach { it.disposePeer() }
+        listOf(spacer, button, text, lazy, scroll, row, col, box, root).forEach { it.disposePeer() }
         manager.dispose()
     }
 

@@ -20,6 +20,7 @@ Birch currently ships **six render backends** across four platform families. All
 | `Column` / `Row` (`Arrangement` + `Alignment`) | Full | Full | Full | Full | `SpaceAround`/`Evenly` → `equalSpacing`; packing approximate | Full (spacer-emulated free space) |
 | `Box` overlay + `Alignment2D` | Full (CSS Grid) | Full | Full | Full (`BirchGtkContainer`) | Full (Auto Layout) | Default anchor only (`BoxScope.align` pending) |
 | `ScrollableColumn` | Full (`overflow-y`) | Full (`verticalScroll`) | Full (scissor + wheel) | Full (`GtkScrolledWindow`) | Stub (renders full stack; no scroll yet) | Full (`ScrollView`) |
+| `LazyColumn` / `LazyRow` | Full (`LazyViewportWindow` + DOM transforms) | Full (Compose `LazyColumn` / `LazyRow`) | Full (`LazyViewportWindow` + scissor + wheel) | Full (`GtkScrolledWindow` + `LazyViewportWindow`) | Full (`UIScrollView` + `LazyViewportWindow`) | Full (`LazyVStack` / `LazyHStack`) |
 | `Button` arbitrary children | Full | Full | Text-focused layout | Full (`GtkButton` + `GtkBox` fallback) | `Text` children joined into title only | Full |
 | `Modifier.padding` / `size` / `grow` | Full | Full | Full | Full | `grow` = low hugging priority | `padding` uniform; `size` pending |
 | `Modifier.safeArea` | CSS `env(safe-area-inset-*)` | `systemBars ∪ displayCutout` | No-op | No-op | `insetsLayoutMarginsFromSafeArea` | Native SwiftUI safe area |

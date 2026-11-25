@@ -35,6 +35,9 @@ public sealed interface Arrangement {
     }
 }
 
+/** Main-axis layout direction for scroll and lazy containers. */
+public enum class Orientation { Vertical, Horizontal }
+
 /**
  * Placement along a container's cross axis (vertical for a Row, horizontal for a
  * Column). [Fill] stretches children across the cross axis — the previous Birch

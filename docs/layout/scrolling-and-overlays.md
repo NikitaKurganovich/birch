@@ -1,6 +1,6 @@
 # Scrolling & Overlays
 
-`ScrollableColumn` and `Box` solve the two layout problems linear stacks cannot: vertical content taller than the screen, and layered UI where widgets overlap in z-order.
+`ScrollableColumn` and `Box` solve the two layout problems linear stacks cannot: vertical content taller than the screen, and layered UI where widgets overlap in z-order. For large or dynamic datasets, prefer [`LazyColumn` and `LazyRow`](lazy-lists.md) so off-screen items are virtualized rather than composed eagerly.
 
 ## Vertical scrolling with `ScrollableColumn`
 

@@ -15,6 +15,12 @@ import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.alignOf
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.BirchLazySlotNode
+import birch.core.lazy.LazyItemSlot
+import birch.core.lazy.LazyListState
+import birch.core.lazy.LazyScrollDriver
+import birch.core.lazy.LazyViewportWindow
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
@@ -22,6 +28,7 @@ import birch.core.ui.Arrangement
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.FontWeight
+import birch.core.ui.Orientation
 import birch.core.ui.Padding
 import birch.core.ui.PaddingElement
 import birch.core.ui.SafeAreaElement
@@ -36,6 +43,10 @@ import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGFloat
+import platform.CoreGraphics.CGPointMake
+import platform.CoreGraphics.CGRect
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
@@ -59,6 +70,8 @@ import platform.UIKit.UILabel
 import platform.UIKit.UILayoutConstraintAxisHorizontal
 import platform.UIKit.UILayoutConstraintAxisVertical
 import platform.UIKit.UILayoutPriorityDefaultLow
+import platform.UIKit.UIScrollView
+import platform.UIKit.UIScrollViewDelegateProtocol
 import platform.UIKit.UIStackView
 import platform.UIKit.UIStackViewAlignmentBottom
 import platform.UIKit.UIStackViewAlignmentCenter
@@ -403,6 +416,277 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
 }
 
+internal class UIKitLazySlotNode(
+    private val onContentChanged: () -> Unit,
+) : BirchLazySlotNode(), UIKitPeer {
+    internal val stack: UIStackView = stackOf(vertical = true).apply {
+        layoutMarginsRelativeArrangement = false
+        translatesAutoresizingMaskIntoConstraints = true
+    }
+    override val view: UIView get() = stack
+
+    override fun onSlotContentChanged() = onContentChanged()
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        stackInsert(stack, child, index)
+        super.onChildInserted(index, child)
+    }
+
+    override fun onChildUpdated(child: BirchNode) {
+        syncStackChild(child)
+        super.onChildUpdated(child)
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        stackRemove(stack, index, count)
+        super.onChildrenRemoved(index, count)
+    }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        stackMove(stack, from, to, count)
+        super.onChildrenMoved(from, to, count)
+    }
+}
+
+internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
+    private val contentView = UIView()
+    private val scrollView = object : UIScrollView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
+        override fun layoutSubviews() {
+            super.layoutSubviews()
+            onViewportLayoutChanged()
+        }
+    }
+
+    @Suppress("CONFLICTING_OVERLOADS")
+    private inner class ScrollDelegate : NSObject(), UIScrollViewDelegateProtocol {
+        override fun scrollViewDidScroll(scrollView: UIScrollView) {
+            if (!disposed && !applyingProgrammaticScroll) {
+                val raw = scrollView.contentOffset.useContents {
+                    if (orientation == Orientation.Vertical) y.toFloat() else x.toFloat()
+                }
+                viewport.setScrollOffset(raw)
+                bindAndLayout()
+            }
+        }
+    }
+
+    private val scrollDelegate = ScrollDelegate()
+    internal val viewport = LazyViewportWindow()
+    private var scrollDriver: LazyScrollDriver? = null
+    private var attachedState: LazyListState? = null
+    private var disposed = false
+    private var applyingProgrammaticScroll = false
+    private var lastViewportW = -1.0
+    private var lastViewportH = -1.0
+
+    override val view: UIView get() = scrollView
+
+    init {
+        scrollView.addSubview(contentView)
+        scrollView.delegate = scrollDelegate
+    }
+
+    override fun createSlotNode(): BirchLazySlotNode = UIKitLazySlotNode {
+        if (!disposed) {
+            bindAndLayout()
+        }
+    }
+
+    override fun onSlotAttached(slot: LazyItemSlot) {
+        val slotView = (slot.root as UIKitLazySlotNode).view
+        if (slotView.superview !== contentView) {
+            contentView.addSubview(slotView)
+        }
+    }
+
+    override fun onSlotDetached(slot: LazyItemSlot) {
+        (slot.root as UIKitLazySlotNode).view.removeFromSuperview()
+    }
+
+    override fun onInserted() = syncContainer()
+    override fun onUpdated() = syncContainer()
+
+    override fun onCommitted() {
+        if (disposed) return
+        syncContainer()
+        configureViewport()
+        ensureDriverBound()
+        bindAndLayout()
+    }
+
+    override fun onStateUnbound(previous: LazyListState) {
+        if (attachedState === previous) {
+            scrollDriver?.let { previous.detachDriver(it) }
+            attachedState = null
+            scrollDriver = null
+        }
+    }
+
+    override fun onRemoved() {
+        disposed = true
+        scrollView.delegate = null
+        attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        super.onRemoved()
+    }
+
+    private fun onViewportLayoutChanged() {
+        if (disposed) return
+        val (w, h) = scrollView.bounds.useContents { size.width to size.height }
+        if (w != lastViewportW || h != lastViewportH) {
+            lastViewportW = w
+            lastViewportH = h
+            configureViewport()
+            bindAndLayout()
+        }
+    }
+
+    private fun syncContainer() {
+        applyStyle(scrollView, style)
+        applySizeConstraints()
+        applyScale(scrollView, this)
+        applyMarginsAndSafeArea(scrollView)
+        scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
+        scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
+    }
+
+    private fun ensureDriverBound() {
+        val targetState = state
+        if (attachedState === targetState) return
+        attachedState?.let { prev -> scrollDriver?.let { prev.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        if (targetState != null) {
+            val driver = viewport.createScrollDriver { appliedOffset ->
+                applyScrollViewOffset(appliedOffset)
+                bindAndLayout()
+            }
+            scrollDriver = driver
+            attachedState = targetState
+            targetState.attachDriver(driver)
+        }
+    }
+
+    private fun configureViewport() {
+        val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
+        val vpMain = if (orientation == Orientation.Vertical) vh else vw
+        val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
+        val estimate = if (estimatedItemSize.isSpecified && estimatedItemSize.value > 0f) {
+            estimatedItemSize.value
+        } else {
+            48f
+        }
+        viewport.configure(
+            itemCount = itemProvider.itemCount,
+            gap = gap,
+            overscan = overscan,
+            estimatedItemSize = estimate,
+            orientation = orientation,
+            viewportSize = vpMain,
+            provider = itemProvider,
+        )
+    }
+
+    private fun bindAndLayout() {
+        if (disposed) return
+        val isVertical = orientation == Orientation.Vertical
+        val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
+        val crossVp = (if (isVertical) vw else vh).coerceAtLeast(1f)
+        val effAlign = (arrangement as? Arrangement.SpacedBy)?.alignment ?: alignment
+
+        val range1 = viewport.computeActiveRange()
+        bindWindow(range1)
+
+        var scrollDelta = 0f
+        fun measureSlots() {
+            for (slot in activeSlotsInOrder()) {
+                val slotNode = slot.root as UIKitLazySlotNode
+                slotNode.stack.axis = if (isVertical) {
+                    UILayoutConstraintAxisVertical
+                } else {
+                    UILayoutConstraintAxisHorizontal
+                }
+                val target = if (isVertical) CGSizeMake(crossVp.toDouble(), 0.0) else CGSizeMake(0.0, crossVp.toDouble())
+                val hPrio = if (isVertical) 1000f else 50f
+                val vPrio = if (isVertical) 50f else 1000f
+                val measured = slotNode.stack.systemLayoutSizeFittingSize(
+                    targetSize = target,
+                    withHorizontalFittingPriority = hPrio,
+                    verticalFittingPriority = vPrio,
+                ).useContents {
+                    if (isVertical) height.toFloat() else width.toFloat()
+                }
+                if (measured > 0f) {
+                    scrollDelta += viewport.recordMeasurementAndAnchor(slot.index, measured)
+                }
+            }
+        }
+
+        measureSlots()
+        val range2 = viewport.computeActiveRange()
+        if (range2 != range1) {
+            bindWindow(range2)
+            measureSlots()
+        }
+
+        if (kotlin.math.abs(scrollDelta) >= 0.5f) {
+            applyScrollViewOffset(viewport.scrollOffset)
+        }
+
+        val active = activeSlotsInOrder()
+        viewport.updateTrackedKeys(active)
+
+        val totalMain = viewport.totalContentSize().toDouble()
+        val contentW = if (isVertical) crossVp.toDouble() else totalMain
+        val contentH = if (isVertical) totalMain else crossVp.toDouble()
+        contentView.setFrame(CGRectMake(0.0, 0.0, contentW, contentH))
+        scrollView.contentSize = CGSizeMake(contentW, contentH)
+
+        for (slot in active) {
+            val slotNode = slot.root as UIKitLazySlotNode
+            val mainOffset = viewport.offsetOf(slot.index).toDouble()
+            val mainSize = viewport.sizeOf(slot.index).toDouble()
+            slotNode.stack.alignment = when (effAlign) {
+                Alignment.Fill -> UIStackViewAlignmentFill
+                Alignment.Start -> if (isVertical) UIStackViewAlignmentLeading else UIStackViewAlignmentTop
+                Alignment.Center -> UIStackViewAlignmentCenter
+                Alignment.End -> if (isVertical) UIStackViewAlignmentTrailing else UIStackViewAlignmentBottom
+            }
+            val frame = if (isVertical) {
+                CGRectMake(0.0, mainOffset, crossVp.toDouble(), mainSize)
+            } else {
+                CGRectMake(mainOffset, 0.0, mainSize, crossVp.toDouble())
+            }
+            slotNode.stack.setFrame(frame)
+            slotNode.stack.layoutIfNeeded()
+        }
+
+        val snapshot = viewport.computeLayoutInfo(itemProvider)
+        state?.updateLayoutInfo(
+            firstVisibleItemIndex = snapshot.firstVisibleIndex,
+            firstVisibleItemScrollOffset = snapshot.firstVisibleScrollOffset,
+            layoutInfo = snapshot.layoutInfo,
+            canScrollBackward = snapshot.canScrollBackward,
+            canScrollForward = snapshot.canScrollForward,
+        )
+    }
+
+    private fun applyScrollViewOffset(offset: Float) {
+        applyingProgrammaticScroll = true
+        try {
+            val point = if (orientation == Orientation.Vertical) {
+                CGPointMake(0.0, offset.toDouble())
+            } else {
+                CGPointMake(offset.toDouble(), 0.0)
+            }
+            scrollView.setContentOffset(point, animated = false)
+        } finally {
+            applyingProgrammaticScroll = false
+        }
+    }
+}
+
 internal class UIKitRowNode : BirchRowNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = false)
     override val view: UIView get() = stack
@@ -608,6 +892,7 @@ internal class UIKitWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = UIKitColumnNode()
     override fun row(): BirchRowNode = UIKitRowNode()
     override fun scrollColumn(): BirchScrollNode = UIKitScrollNode()
+    override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
     override fun text(): BirchTextNode = UIKitTextNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
     override fun spacer(): BirchSpacerNode = UIKitSpacerNode()
