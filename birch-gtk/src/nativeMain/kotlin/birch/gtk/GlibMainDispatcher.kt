@@ -22,6 +22,8 @@ import kotlinx.coroutines.Runnable
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 
+private const val G_SOURCE_REMOVE = 0
+
 private val disposeStableRefCallback = staticCFunction { ptr: COpaquePointer? ->
     ptr?.asStableRef<Any>()?.dispose()
     Unit
@@ -30,7 +32,7 @@ private val disposeStableRefCallback = staticCFunction { ptr: COpaquePointer? ->
 private val runRunnableIdleCallback = staticCFunction { ptr: COpaquePointer? ->
     val runnable = ptr?.asStableRef<Runnable>()?.get()
     runnable?.run()
-    0 // G_SOURCE_REMOVE
+    G_SOURCE_REMOVE
 }
 
 private class ResumeDelayState(val continuation: CancellableContinuation<Unit>) {
@@ -46,7 +48,7 @@ private val runResumeDelayCallback = staticCFunction { ptr: COpaquePointer? ->
             state.continuation.resume(Unit)
         }
     }
-    0 // G_SOURCE_REMOVE
+    G_SOURCE_REMOVE
 }
 
 private class TimeoutRunnableState(val block: Runnable) {
@@ -60,7 +62,7 @@ private val runTimeoutRunnableCallback = staticCFunction { ptr: COpaquePointer? 
         state.completed = true
         state.block.run()
     }
-    0 // G_SOURCE_REMOVE
+    G_SOURCE_REMOVE
 }
 
 /**

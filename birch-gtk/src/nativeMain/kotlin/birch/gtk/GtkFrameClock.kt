@@ -20,6 +20,9 @@ import kotlinx.cinterop.staticCFunction
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
+private const val G_SOURCE_REMOVE = 0
+private const val G_SOURCE_CONTINUE = 1
+
 private val tickDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
     ptr?.asStableRef<Any>()?.dispose()
     Unit
@@ -30,14 +33,14 @@ private val frameTickCallback = staticCFunction {
     frameClock: CPointer<GdkFrameClock>?,
     userData: COpaquePointer?,
     ->
-    val clock = userData?.asStableRef<GtkFrameClock>()?.get() ?: return@staticCFunction 0
-    if (clock.onTick(frameClock)) 1 else 0
+    val clock = userData?.asStableRef<GtkFrameClock>()?.get() ?: return@staticCFunction G_SOURCE_REMOVE
+    if (clock.onTick(frameClock)) G_SOURCE_CONTINUE else G_SOURCE_REMOVE
 }
 
 private val ensureTickIdleCallback = staticCFunction { ptr: COpaquePointer? ->
     val clock = ptr?.asStableRef<GtkFrameClock>()?.get()
     clock?.ensureTickScheduledOnMain()
-    0 // G_SOURCE_REMOVE
+    G_SOURCE_REMOVE
 }
 
 /**
