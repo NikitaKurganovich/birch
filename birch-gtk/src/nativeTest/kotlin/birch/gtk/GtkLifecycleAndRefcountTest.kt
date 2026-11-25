@@ -35,7 +35,9 @@ import birch.gtk.cinterop.birch_gtk_widget_get_parent
 import birch.gtk.cinterop.birch_gtk_widget_has_css_class
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.toKString
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -210,5 +212,29 @@ class GtkLifecycleAndRefcountTest {
         } finally {
             session?.birchRoot?.dispose()
         }
+    }
+
+    @Test
+    fun missingUserCssPathAndCancelledDispatcherTimeoutCleanupCleanly() {
+        if (birch_gtk_init_check() == 0) return
+
+        val manager = GtkStyleSheetManager(
+            display = birch_gtk_display_get_default(),
+            defaultStyles = true,
+            initialDeviceTheme = DeviceTheme.Light,
+            userCssPath = "/nonexistent/birch-gtk-missing.css",
+        )
+        manager.dispose()
+
+        val dispatcher = GlibMainDispatcher()
+        var ran = false
+        val handle = dispatcher.invokeOnTimeout(
+            timeMillis = 5_000L,
+            block = Runnable { ran = true },
+            context = EmptyCoroutineContext,
+        )
+        handle.dispose()
+        drainMainLoop()
+        assertEquals(false, ran)
     }
 }

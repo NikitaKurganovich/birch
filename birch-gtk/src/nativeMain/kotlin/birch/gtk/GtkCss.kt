@@ -15,7 +15,6 @@ import birch.core.style.LocalBirchThemeSync
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Color
-import birch.core.ui.Dp
 import birch.core.ui.FontFamily
 import birch.core.ui.FontWeight
 import birch.core.ui.Modifier
@@ -283,12 +282,13 @@ internal class GtkStyleSheetManager(
                 }
             }
             if (!userCssPath.isNullOrBlank()) {
-                userFileProvider = birch_gtk_css_provider_new()?.also { p ->
+                val p = birch_gtk_css_provider_new()
+                if (p != null) {
                     if (birch_gtk_css_provider_load_path(p, userCssPath) != 0) {
                         birch_gtk_display_add_css_provider(display, p, PRIORITY_USER_CSS)
+                        userFileProvider = p
                     } else {
                         birch_gtk_object_unref(p)
-                        userFileProvider = null
                     }
                 }
             }

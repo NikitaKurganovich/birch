@@ -128,6 +128,7 @@ internal class GtkHostContext(
     var layoutResult: LayoutResult = LayoutResult(emptyMap(), emptyMap())
     private var layoutDirty: Boolean = false
     private var rootWidget: CPointer<GtkWidget>? = null
+    private val scrollPanes = LinkedHashSet<CPointer<GtkWidget>>()
 
     val measurer: LayoutMeasurer = object : LayoutMeasurer {
         override fun measureText(node: BirchTextNode): LayoutSize {
@@ -152,6 +153,14 @@ internal class GtkHostContext(
         rootWidget = widget
     }
 
+    fun registerScrollPane(pane: CPointer<GtkWidget>) {
+        scrollPanes.add(pane)
+    }
+
+    fun unregisterScrollPane(pane: CPointer<GtkWidget>) {
+        scrollPanes.remove(pane)
+    }
+
     fun nextNodeId(): Long = nextId++
 
     fun markDirty(needsLayout: Boolean = true) {
@@ -164,6 +173,9 @@ internal class GtkHostContext(
         val hadLayoutDirty = layoutDirty
         layoutDirty = false
         if (cssChanged || hadLayoutDirty) {
+            for (pane in scrollPanes) {
+                birch_gtk_widget_queue_resize(pane)
+            }
             rootWidget?.let { root ->
                 if (cssChanged) birch_gtk_widget_queue_resize(root)
                 else birch_gtk_widget_queue_allocate(root)
@@ -491,6 +503,7 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
     override val isDisposed: Boolean get() = disposed
 
     init {
+        ctx.registerScrollPane(contentPane)
         birch_gtk_scrolled_window_set_child(widget, contentPane)
     }
 
@@ -539,6 +552,7 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
         if (disposed) return
         disposed = true
         ctx.styleSheets.setNodeRule(nodeId, null)
+        ctx.unregisterScrollPane(contentPane)
         birch_gtk_container_clear_callbacks(contentPane)
         for (child in attachedChildren) {
             if (!child.isDisposed) {
@@ -688,7 +702,10 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
-    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildUpdated(child: BirchNode) {
+        if (!disposed) birch_gtk_widget_queue_resize(widget)
+        ctx.markDirty()
+    }
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         if (disposed) return

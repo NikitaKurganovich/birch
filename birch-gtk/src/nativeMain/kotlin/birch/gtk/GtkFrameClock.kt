@@ -56,24 +56,25 @@ internal class GtkFrameClock(
 
     private var tickId: UInt = 0u
     private var lastFrameNanos: Long = -1L
-    private var stopped: Boolean = false
+    private val stopped = AtomicBoolean(false)
+    private val tickActive = AtomicBoolean(false)
     private val dirtyRequested = AtomicBoolean(false)
     private val idleScheduled = AtomicBoolean(false)
 
     /** Requests a frame update (used when CSS/layout changes outside a waiter). */
     fun requestUpdate() {
-        if (stopped) return
+        if (stopped.load()) return
         dirtyRequested.store(true)
         scheduleEnsureOnMain()
     }
 
     override fun onWaiterRegistered() {
-        if (stopped) return
+        if (stopped.load()) return
         scheduleEnsureOnMain()
     }
 
     private fun scheduleEnsureOnMain() {
-        if (stopped || tickId != 0u) return
+        if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
         val ref = StableRef.create(this)
         birch_gtk_idle_add(ensureTickIdleCallback, ref.asCPointer(), tickDisposeCallback)
@@ -81,20 +82,26 @@ internal class GtkFrameClock(
 
     internal fun ensureTickScheduledOnMain() {
         idleScheduled.store(false)
-        if (stopped || tickId != 0u) return
+        if (stopped.load() || tickId != 0u) return
         if (!hasWaiters && !dirtyRequested.load()) return
+        tickActive.store(true)
         val ref = StableRef.create(this)
-        tickId = birch_gtk_widget_add_tick_callback(
+        val id = birch_gtk_widget_add_tick_callback(
             widget,
             frameTickCallback,
             ref.asCPointer(),
             tickDisposeCallback,
         )
+        tickId = id
+        if (id == 0u) {
+            tickActive.store(false)
+        }
     }
 
     internal fun onTick(frameClock: CPointer<GdkFrameClock>?): Boolean {
-        if (stopped) {
+        if (stopped.load()) {
             tickId = 0u
+            tickActive.store(false)
             return false
         }
         val nowNanos = if (frameClock != null) {
@@ -111,17 +118,22 @@ internal class GtkFrameClock(
         pulse(nowNanos)
         onAfterPulse()
 
-        val keepGoing = !stopped && (hasWaiters || dirtyRequested.load())
+        val keepGoing = !stopped.load() && (hasWaiters || dirtyRequested.load())
         if (!keepGoing) {
             tickId = 0u
             lastFrameNanos = -1L
+            tickActive.store(false)
+            if (!stopped.load() && (hasWaiters || dirtyRequested.load())) {
+                scheduleEnsureOnMain()
+            }
         }
         return keepGoing
     }
 
     fun stop() {
-        stopped = true
+        stopped.store(true)
         dirtyRequested.store(false)
+        tickActive.store(false)
         if (tickId != 0u) {
             val id = tickId
             tickId = 0u

@@ -1,6 +1,7 @@
 @file:OptIn(
     kotlinx.cinterop.ExperimentalForeignApi::class,
     kotlinx.coroutines.InternalCoroutinesApi::class,
+    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
 )
 
 package birch.gtk
@@ -19,6 +20,9 @@ import kotlinx.coroutines.Delay
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Runnable
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 
@@ -36,14 +40,13 @@ private val runRunnableIdleCallback = staticCFunction { ptr: COpaquePointer? ->
 }
 
 private class ResumeDelayState(val continuation: CancellableContinuation<Unit>) {
-    var sourceId: UInt = 0u
-    var completed: Boolean = false
+    val sourceId = AtomicInt(0)
+    val completed = AtomicBoolean(false)
 }
 
 private val runResumeDelayCallback = staticCFunction { ptr: COpaquePointer? ->
     val state = ptr?.asStableRef<ResumeDelayState>()?.get()
-    if (state != null && !state.completed) {
-        state.completed = true
+    if (state != null && state.completed.compareAndSet(expectedValue = false, newValue = true)) {
         if (state.continuation.isActive) {
             state.continuation.resume(Unit)
         }
@@ -52,14 +55,13 @@ private val runResumeDelayCallback = staticCFunction { ptr: COpaquePointer? ->
 }
 
 private class TimeoutRunnableState(val block: Runnable) {
-    var sourceId: UInt = 0u
-    var completed: Boolean = false
+    val sourceId = AtomicInt(0)
+    val completed = AtomicBoolean(false)
 }
 
 private val runTimeoutRunnableCallback = staticCFunction { ptr: COpaquePointer? ->
     val state = ptr?.asStableRef<TimeoutRunnableState>()?.get()
-    if (state != null && !state.completed) {
-        state.completed = true
+    if (state != null && state.completed.compareAndSet(expectedValue = false, newValue = true)) {
         state.block.run()
     }
     G_SOURCE_REMOVE
@@ -89,12 +91,12 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
             val clamped = timeMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toUInt()
             birch_gtk_timeout_add(clamped, runResumeDelayCallback, ref.asCPointer(), disposeStableRefCallback)
         }
-        state.sourceId = sourceId
+        state.sourceId.store(sourceId.toInt())
         continuation.invokeOnCancellation {
-            if (!state.completed) {
-                state.completed = true
-                if (state.sourceId != 0u) {
-                    birch_gtk_source_remove(state.sourceId)
+            if (state.completed.compareAndSet(expectedValue = false, newValue = true)) {
+                val id = state.sourceId.load().toUInt()
+                if (id != 0u) {
+                    birch_gtk_source_remove(id)
                 }
             }
         }
@@ -113,12 +115,12 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
             val clamped = timeMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toUInt()
             birch_gtk_timeout_add(clamped, runTimeoutRunnableCallback, ref.asCPointer(), disposeStableRefCallback)
         }
-        state.sourceId = sourceId
+        state.sourceId.store(sourceId.toInt())
         return DisposableHandle {
-            if (!state.completed) {
-                state.completed = true
-                if (state.sourceId != 0u) {
-                    birch_gtk_source_remove(state.sourceId)
+            if (state.completed.compareAndSet(expectedValue = false, newValue = true)) {
+                val id = state.sourceId.load().toUInt()
+                if (id != 0u) {
+                    birch_gtk_source_remove(id)
                 }
             }
         }

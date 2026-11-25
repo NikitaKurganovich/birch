@@ -75,9 +75,15 @@ public object BirchGtk {
             ?: error("Failed to create GtkApplication")
 
         var birchRoot: BirchRoot? = null
+        var activeWindow: CPointer<GtkWidget>? = null
 
-        val onActivate: () -> Unit = {
+        val onActivate: () -> Unit = onActivate@{
+            activeWindow?.let { existing ->
+                birch_gtk_window_present(existing)
+                return@onActivate
+            }
             val window = birch_gtk_application_window_new_checked(app)
+            activeWindow = window
             birch_gtk_widget_add_css_class(window, "birch-window")
             birch_gtk_window_set_title(window, title)
             birch_gtk_window_set_default_size(window, width, height)
@@ -100,6 +106,7 @@ public object BirchGtk {
             val onCloseRef = StableRef.create<() -> Boolean>({
                 birchRoot?.dispose()
                 birchRoot = null
+                activeWindow = null
                 false // allow GTK to close and destroy window
             })
             birch_gtk_window_on_close_request(
@@ -125,6 +132,7 @@ public object BirchGtk {
         } finally {
             birchRoot?.dispose()
             birchRoot = null
+            activeWindow = null
             birch_gtk_signal_disconnect(app, activateHandlerId)
             birch_gtk_object_unref(app)
         }

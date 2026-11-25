@@ -22,7 +22,6 @@ import birch.core.ui.SizeElement
 import birch.core.ui.elements
 import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
-import kotlin.math.max
 
 /**
  * Axis-aligned layout rectangle in logical pixels (renderer-agnostic).
