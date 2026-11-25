@@ -139,7 +139,7 @@ platform, plus the three design docs (`ARCHITECTURE.md`, `THEMING.md`, `native-s
    - **Phase E (done):** new `birch-animation` module (depends only on
      birch-core + compose-runtime). `Animatable<T>` with cancellation-based
      interruption driven by each host's `MonotonicFrameClock`;
-     `TweenSpec`/`SpringSpec` (semi-implicit Euler physics)/`SnapSpec`;
+     `TweenSpec`/`SpringSpec` (closed-form analytical spring physics)/`SnapSpec`;
      `Easing` incl. a numeric cubic-bezier solver (`FastOutSlowIn`, `EaseOut`,
      arbitrary curves); local 1-D vector converters for `Float`/`Color`/`Dp`
      (compose-animation is off-limits — it hard-depends on compose-ui);
