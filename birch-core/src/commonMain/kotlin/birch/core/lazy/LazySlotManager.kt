@@ -6,9 +6,13 @@ import androidx.compose.runtime.ReusableComposition
 import birch.core.BirchApplier
 import birch.core.BirchNode
 import birch.core.BirchRootNode
+import birch.core.ui.Orientation
 
 /** Root container of a single composed lazy item slot. */
 public open class BirchLazySlotNode : BirchRootNode() {
+    /** Main-axis orientation inherited from the owning [BirchLazyListNode]. */
+    public var orientation: Orientation = Orientation.Vertical
+
     /** Called whenever child structure or properties inside this slot change. */
     protected open fun onSlotContentChanged() {}
 
@@ -144,6 +148,7 @@ public class LazySlotManager(
                 existing.index = index
                 existing.contentType = contentType
                 existing.active = true
+                existing.root.orientation = host.orientation
                 if (needsUpdate) {
                     existing.boundProviderVersion = providerVersion
                     existing.composition.setContent(slotContent(provider, index))
@@ -158,6 +163,7 @@ public class LazySlotManager(
                 prefetched.index = index
                 prefetched.contentType = contentType
                 prefetched.active = true
+                prefetched.root.orientation = host.orientation
                 if (needsUpdate) {
                     prefetched.boundProviderVersion = providerVersion
                     prefetched.composition.setContent(slotContent(provider, index))
@@ -191,6 +197,7 @@ public class LazySlotManager(
             existing.index = index
             existing.contentType = contentType
             existing.active = true
+            existing.root.orientation = host.orientation
             if (needsUpdate) {
                 existing.boundProviderVersion = providerVersion
                 existing.composition.setContent(slotContent(provider, index))
@@ -203,6 +210,7 @@ public class LazySlotManager(
             prefetched.index = index
             prefetched.contentType = contentType
             prefetched.active = true
+            prefetched.root.orientation = host.orientation
             if (needsUpdate) {
                 prefetched.boundProviderVersion = providerVersion
                 prefetched.composition.setContent(slotContent(provider, index))
@@ -331,13 +339,16 @@ public class LazySlotManager(
             pooled.key = key
             pooled.contentType = contentType
             pooled.active = true
+            pooled.root.orientation = host.orientation
             pooled.boundProviderVersion = providerVersion
             reusedSlotsCount++
             pooled.composition.setContentWithReuse(slotContent(provider, index))
             return pooled
         }
 
-        val slotRoot = host.createSlotNode()
+        val slotRoot = host.createSlotNode().apply {
+            orientation = host.orientation
+        }
         val composition = ReusableComposition(BirchApplier(slotRoot), parentContext)
         val slot = LazyItemSlot(
             root = slotRoot,

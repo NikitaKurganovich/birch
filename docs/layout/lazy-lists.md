@@ -74,7 +74,7 @@ Birch uses a hybrid virtualization model centered in `birch-core`:
 
 1. **`LazyIntervalContent` + `LazySlotManager` (`birch-core`):** Stores `item`/`items`/`itemsIndexed` declarations in an interval tree with `O(log K)` lookup and manages per-item `ReusableComposition` slots.
 2. **Native-pull backends (`birch-android`, `birch-swiftui`):** Jetpack Compose `LazyColumn`/`LazyRow` and SwiftUI `LazyVStack`/`LazyHStack` drive native fling physics and prefetching while pulling slots from `LazySlotManager`.
-3. **Viewport-driven backends (`birch-web`, `birch-raylib`, `birch-ios` UIKit):** Share `LazyViewportWindow`, which uses a dual Fenwick-tree `ItemExtentStore` (`O(log N)` prefix offsets + dynamic running-average estimates for unmeasured items) and automatic scroll anchoring when measured item sizes change above the viewport.
+3. **Viewport-driven backends (`birch-web`, `birch-raylib`, `birch-gtk`, `birch-ios` UIKit):** Share `LazyViewportWindow`, which uses a dual Fenwick-tree `ItemExtentStore` (`O(log N)` prefix offsets + dynamic running-average estimates for unmeasured items) and automatic scroll anchoring when measured item sizes change above the viewport. On GTK4 (`birch-gtk`), `GtkLazyListNode` backs this with a native `GtkScrolledWindow`, `BirchGtkContainer` virtual canvas, adjustment `"value-changed"` listeners, and recycled `GtkLazySlotNode` peers.
 
 ## Key files & symbols
 

@@ -9,39 +9,34 @@ import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposition
-import birch.core.BirchContainerNode
 import birch.core.BirchNode
 import birch.core.BirchRoot
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
-import birch.core.BirchStackNode
 import birch.core.BirchTextNode
 import birch.core.FramePulseClock
-import birch.core.alignOf
 import birch.core.devtools.FrameMonitor
-import birch.core.growWeight
+import birch.core.layout.FlexLiteLayoutEngine
+import birch.core.layout.LayoutMeasurer
+import birch.core.layout.LayoutRect
+import birch.core.layout.LayoutResult
+import birch.core.layout.LayoutSize
+import birch.core.layout.scaleElement
+import birch.core.layout.toLayoutSpec
 import birch.core.lazy.BirchLazyListNode
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
-import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.FontWeight
-import birch.core.ui.GrowElement
-import birch.core.ui.Modifier
 import birch.core.ui.Orientation
-import birch.core.ui.PaddingElement
 import birch.core.ui.ScaleElement
-import birch.core.ui.SizeElement
-import birch.core.ui.elements
-import birch.core.ui.horizontalRank
-import birch.core.ui.verticalRank
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
@@ -136,341 +131,74 @@ internal class RaylibFrameClock : FramePulseClock() {
     }
 }
 
-// Modifier summary + measurement
-
-private fun modifierSpec(modifier: Modifier): LayoutSpec {
-    var padLeft = 0f; var padTop = 0f; var padRight = 0f; var padBottom = 0f
-    var width: Float? = null
-    var height: Float? = null
-    var grow = 0f
-    for (element in modifier.elements()) {
-        when (element) {
-            is PaddingElement -> {
-                padLeft += element.padding.left.value
-                padTop += element.padding.top.value
-                padRight += element.padding.right.value
-                padBottom += element.padding.bottom.value
-            }
-            is SizeElement -> {
-                if (element.width.isSpecified) width = element.width.value
-                if (element.height.isSpecified) height = element.height.value
-            }
-            is GrowElement -> grow = element.weight
-            else -> Unit
-        }
-    }
-    return LayoutSpec(
-        paddingH = padLeft + padRight,
-        paddingV = padTop + padBottom,
-        padLeft = padLeft, padTop = padTop, padRight = padRight, padBottom = padBottom,
-        width = width, height = height, grow = grow,
-    )
-}
+// Layout pass (shared FlexLiteLayoutEngine in birch-core)
 
 @OptIn(ExperimentalForeignApi::class)
-private fun textSize(text: String, fontSizePx: Float, weight: FontWeight? = null): Size = memScoped {
+private fun textSize(text: String, fontSizePx: Float, weight: FontWeight? = null): LayoutSize = memScoped {
     val font = BirchFonts.forWeight(weight) ?: GetFontDefault()
     val measured = MeasureTextEx(font, text, fontSizePx, 1f)
-    measured.useContents { Size(x, max(y, fontSizePx * 1.25f)) }
+    measured.useContents { LayoutSize(x, max(y, fontSizePx * 1.25f)) }
 }
 
 private fun fontSizeOf(node: BirchTextNode): Float =
     if (node.textStyle.fontSize.isSpecified) node.textStyle.fontSize.value else 16f
 
-/** Intrinsic gap of an arrangement: only SpacedBy contributes a fixed gap. */
-private fun gapOf(arrangement: Arrangement): Float =
-    (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
+private val layoutEngine = FlexLiteLayoutEngine(
+    buttonPaddingH = 16f,
+    buttonPaddingV = 10f,
+    emptyButtonWidth = 128f,
+    emptyButtonHeight = 56f,
+)
 
-/** Renderer button chrome padding: a bare Button has no style and still needs a
- *  visible hitbox; color fallbacks live in [RaylibDefaults]. */
-private const val BUTTON_PADDING_H = 16f
-private const val BUTTON_PADDING_V = 10f
-
-/** Intrinsic (content) size, before padding/size modifiers. Grow is decided by parents. */
-private fun intrinsicSize(node: BirchNode): Size = when (node) {
-    is BirchTextNode -> textSize(node.text, fontSizeOf(node), node.textStyle.fontWeight)
-    is BirchButtonNode -> run {
-        // v1: the label is the concatenated Text children; bare buttons get fixed chrome.
-        val labels = node.children.filterIsInstance<BirchTextNode>()
-        val label = labels.joinToString("") { it.text }
-        val fontSize = labels.maxOfOrNull { fontSizeOf(it) } ?: 16f
-        // Heaviest label wins for measurement (all draw at their own weight).
-        val weight = labels.maxByOrNull { it.textStyle.fontWeight?.ordinal ?: -1 }?.textStyle?.fontWeight
-        val content = if (label.isNotEmpty()) textSize(label, fontSize, weight) else Size(96f, 36f)
-        Size(content.width + BUTTON_PADDING_H * 2f, content.height + BUTTON_PADDING_V * 2f)
-    }
-    // Column and Scroll stack children identically on the main axis: intrinsic
-    // main-axis size packs them with a fixed gap if the arrangement is SpacedBy;
-    // free-space modes contribute no intrinsic size.
-    is BirchColumnNode, is BirchScrollNode -> run {
-        var w = 0f; var h = 0f; var first = true
-        for (child in node.children) {
-            val m = outerSize(child)
-            if (m.width > w) w = m.width
-            if (!first) h += gapOf(node.arrangement)
-            h += m.height
-            first = false
-        }
-        Size(w, h)
-    }
-    is BirchRowNode -> run {
-        var w = 0f; var h = 0f; var first = true
-        for (child in node.children) {
-            val m = outerSize(child)
-            if (!first) w += gapOf(node.arrangement)
-            w += m.width
-            if (m.height > h) h = m.height
-            first = false
-        }
-        Size(w, h)
-    }
-    is BirchBoxNode -> run {
-        // Overlay: content size is the largest child on each axis, not the sum.
-        var w = 0f; var h = 0f
-        for (child in node.children) {
-            val m = outerSize(child)
-            if (m.width > w) w = m.width
-            if (m.height > h) h = m.height
-        }
-        Size(w, h)
-    }
-    is RaylibLazySlotNode -> run {
-        var w = 0f; var h = 0f
-        val vertical = node.orientation == Orientation.Vertical
-        for (child in node.children) {
-            val m = outerSize(child)
-            if (vertical) {
-                if (m.width > w) w = m.width
-                h += m.height
-            } else {
-                w += m.width
-                if (m.height > h) h = m.height
-            }
-        }
-        Size(w, h)
-    }
-    // Root and LazyList: content decides nothing on its own (bounded by parent / explicit size).
-    else -> Size(0f, 0f)
-}
-
-/** Outer size = intrinsic content + structural padding + explicit size overrides. */
-private fun outerSize(node: BirchNode): Size {
-    val scene = node as? RaylibSceneNode
-    scene?.measuredSize?.let { return it }
-    val spec = modifierSpec(node.modifier)
-    val intrinsic = intrinsicSize(node)
-    var width = intrinsic.width + spec.paddingH
-    var height = intrinsic.height + spec.paddingV
-    spec.width?.let { width = it }
-    spec.height?.let { height = it }
-    return Size(width, height).also { scene?.measuredSize = it }
-}
-
-private fun clearMeasuredSizes(node: BirchNode) {
-    (node as? RaylibSceneNode)?.measuredSize = null
-    for (child in node.children) clearMeasuredSizes(child)
-    if (node is BirchLazyListNode) {
-        for (slot in node.activeSlotsInOrder()) {
-            clearMeasuredSizes(slot.root)
-        }
-    }
-}
-
-// Layout pass
-
-/** Two-phase flex-lite: measure children, then place them along the main axis. */
-private fun layoutNode(node: BirchNode, bounds: Frame) {
-    (node as RaylibSceneNode).bounds = bounds
-    when (node) {
-        is BirchColumnNode -> layoutLinear(node, bounds, vertical = true)
-        is BirchRowNode -> layoutLinear(node, bounds, vertical = false)
-        is RaylibLazySlotNode -> layoutLinear(node, bounds, vertical = node.orientation == Orientation.Vertical)
-        is RaylibLazyListNode -> layoutLazyList(node, bounds)
-        // Root stays a fill-everything vertical stack; Box is a real overlay now.
-        is BirchRootNode -> layoutLinear(node, bounds, vertical = true)
-        is RaylibScrollNode -> layoutScroll(node, bounds)
-        is BirchBoxNode -> layoutOverlay(node, bounds)
-        // Buttons center their content in the chrome, matching the web renderer's
-        // `align-items/justify-content: center`.
-        is BirchButtonNode -> layoutButton(node, bounds)
-        else -> Unit
-    }
+private val raylibMeasurer = object : LayoutMeasurer {
+    override fun measureText(node: BirchTextNode): LayoutSize =
+        textSize(node.text, fontSizeOf(node), node.textStyle.fontWeight)
 }
 
 /**
- * Places a button's children inside its own frame: modifier padding, then the
- * renderer's button padding, with each child centered on both axes.
- *
- * Without this, button labels kept their zero default bounds and painted at the
- * window origin (the "button appears above the text" bug).
- */
-private fun layoutButton(button: BirchButtonNode, bounds: Frame) {
-    val padding = modifierSpec(button.modifier)
-    val inner = Frame(
-        x = bounds.x + padding.padLeft + BUTTON_PADDING_H,
-        y = bounds.y + padding.padTop + BUTTON_PADDING_V,
-        width = (bounds.width - padding.paddingH - BUTTON_PADDING_H * 2f).coerceAtLeast(0f),
-        height = (bounds.height - padding.paddingV - BUTTON_PADDING_V * 2f).coerceAtLeast(0f),
-    )
-    for (child in button.children) {
-        val size = outerSize(child)
-        val width = minOf(size.width, inner.width)
-        val height = minOf(size.height, inner.height)
-        layoutNode(
-            child,
-            Frame(
-                x = inner.x + (inner.width - width) / 2f,
-                y = inner.y + (inner.height - height) / 2f,
-                width = width,
-                height = height,
-            ),
-        )
-    }
-}
-
-/**
- * Runs a full layout of [root] against a window-sized content rect.
+ * Runs a full layout of [root] against a window-sized content rect via [FlexLiteLayoutEngine].
  */
 internal fun runLayout(root: BirchRootNode, width: Float, height: Float) {
-    clearMeasuredSizes(root)
-    layoutNode(root, Frame(0f, 0f, width, height))
+    applyLayoutResult(layoutEngine.layout(root, width, height, raylibMeasurer))
 }
 
-private fun layoutLinear(container: BirchContainerNode, bounds: Frame, vertical: Boolean) {
-    val padding = modifierSpec(container.modifier)
-    val inner = Frame(
-        x = bounds.x + padding.padLeft,
-        y = bounds.y + padding.padTop,
-        width = (bounds.width - padding.paddingH).coerceAtLeast(0f),
-        height = (bounds.height - padding.paddingV).coerceAtLeast(0f),
-    )
-    val children = container.children
-    if (children.isEmpty()) return
-
-    val arrangement = (container as? BirchStackNode)?.arrangement ?: Arrangement.Start
-    // SpacedBy can carry a cross-axis alignment override; the container's own
-    // alignment wins otherwise.
-    val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment
-        ?: (container as? BirchStackNode)?.alignment
-        ?: Alignment.Fill
-    val sizes = children.map { outerSize(it) }
-    val mainAxis = if (vertical) inner.height else inner.width
-    val crossAxis = if (vertical) inner.width else inner.height
-
-    // Growing children share whatever main-axis space remains after
-    // non-growing siblings take their intrinsic size (plus gaps) — even when
-    // that share is negative, i.e. they shrink to fit. Without this a scroll
-    // viewport could never be shorter than its content, which makes scrolling
-    // a no-op. Matches Compose: weighted children are sized by weight, not
-    // intrinsic + leftover.
-    val grown: List<Size> = run {
-        val totalGrow = children.sumOf { it.growWeight().toDouble() }.toFloat()
-        if (totalGrow <= 0f) return@run sizes
-        val gap = gapOf(arrangement)
-        val fixedExtent = children.mapIndexed { index, child -> child to sizes[index] }
-            .filter { (child, _) -> child.growWeight() <= 0f }
-            .sumOf { (_, size) -> (if (vertical) size.height else size.width).toDouble() }
-            .toFloat() + gap * (children.size - 1)
-        val remaining = (mainAxis - fixedExtent).coerceAtLeast(0f)
-        children.mapIndexed { index, child ->
-            val grow = child.growWeight()
-            if (grow > 0f) {
-                val share = remaining * (grow / totalGrow)
-                if (vertical) sizes[index].copy(height = share)
-                else sizes[index].copy(width = share)
-            } else sizes[index]
+private fun applyLayoutResult(result: LayoutResult) {
+    val lazyLists = mutableListOf<Pair<RaylibLazyListNode, LayoutRect>>()
+    for ((node, rect) in result.bounds) {
+        (node as? RaylibSceneNode)?.bounds = Frame(rect.x, rect.y, rect.width, rect.height)
+        if (node is RaylibLazyListNode) {
+            lazyLists += node to rect
         }
     }
-
-    // Free-space distribution for the arrangement itself.
-    val usedTotal = grown.sumOf { (if (vertical) it.height else it.width).toDouble() }.toFloat()
-    val freeForArrangement = (mainAxis - usedTotal).coerceAtLeast(0f)
-    val n = children.size
-    val (offset, gap) = when (arrangement) {
-        is Arrangement.SpacedBy -> 0f to arrangement.space.value
-        is Arrangement.Start -> 0f to 0f
-        is Arrangement.End -> freeForArrangement to 0f
-        is Arrangement.Center -> freeForArrangement / 2f to 0f
-        is Arrangement.SpaceBetween ->
-            if (n > 1) 0f to freeForArrangement / (n - 1) else 0f to 0f
-        is Arrangement.SpaceAround -> freeForArrangement / (2f * n) to freeForArrangement / n
-        is Arrangement.SpaceEvenly -> freeForArrangement / (n + 1) to freeForArrangement / (n + 1)
+    for ((scrollNode, contentHeight) in result.scrollContentHeights) {
+        val raylibScroll = scrollNode as? RaylibScrollNode ?: continue
+        raylibScroll.contentHeight = contentHeight
+        val padV = raylibScroll.modifier.toLayoutSpec().padding.vertical
+        val innerHeight = (raylibScroll.bounds.height - padV).coerceAtLeast(0f)
+        raylibScroll.scrollY = raylibScroll.scrollY.coerceIn(0f, max(0f, contentHeight - innerHeight))
     }
-
-    var cursor = (if (vertical) inner.y else inner.x) + offset
-    children.forEachIndexed { index, child ->
-        val main = if (vertical) grown[index].height else grown[index].width
-        val cross = if (vertical) grown[index].width else grown[index].height
-        val crossSize = if (alignment == Alignment.Fill) crossAxis else cross
-        val crossOffset = when (alignment) {
-            Alignment.Fill, Alignment.Start -> 0f
-            Alignment.Center -> (crossAxis - cross) / 2f
-            Alignment.End -> crossAxis - cross
-        }
-        val frame = if (vertical) {
-            Frame(inner.x + crossOffset, cursor, crossSize, main)
-        } else {
-            Frame(cursor, inner.y + crossOffset, main, crossSize)
-        }
-        layoutNode(child, frame)
-        cursor += main + gap
+    for ((lazyNode, rect) in lazyLists) {
+        layoutLazyList(lazyNode, rect)
     }
 }
 
 /**
- * Scroll layout: children stack from the top like a vertical column at full
- * available width, but with UNBOUNDED height — no grow distribution, no
- * arrangement free-space modes (packing modes would need a viewport constraint).
- * Records the total content height on the node for clipping and wheel scrolling.
- */
-private fun layoutScroll(node: RaylibScrollNode, bounds: Frame) {
-    val padding = modifierSpec(node.modifier)
-    val inner = Frame(
-        x = bounds.x + padding.padLeft,
-        y = bounds.y + padding.padTop,
-        width = (bounds.width - padding.paddingH).coerceAtLeast(0f),
-        height = (bounds.height - padding.paddingV).coerceAtLeast(0f),
-    )
-    // SpacedBy can carry a cross-axis alignment override; the container's own
-    // alignment wins otherwise.
-    val alignment = (node.arrangement as? Arrangement.SpacedBy)?.alignment ?: node.alignment
-    val gap = gapOf(node.arrangement)
-    var cursor = inner.y
-    var first = true
-    for (child in node.children) {
-        val size = outerSize(child)
-        if (!first) cursor += gap
-        first = false
-        val crossSize = if (alignment == Alignment.Fill) inner.width else size.width
-        val crossOffset = when (alignment) {
-            Alignment.Fill, Alignment.Start -> 0f
-            Alignment.Center -> (inner.width - size.width) / 2f
-            Alignment.End -> inner.width - size.width
-        }
-        layoutNode(child, Frame(inner.x + crossOffset, cursor, crossSize, size.height))
-        cursor += size.height
-    }
-    node.contentHeight = (cursor - inner.y).coerceAtLeast(0f)
-    node.scrollY = node.scrollY.coerceIn(0f, max(0f, node.contentHeight - inner.height))
-}
-
-/**
- * Virtualized lazy layout: configures the shared [LazyViewportWindow], composes
+ * Virtualized lazy layout: configures the shared [birch.core.lazy.LazyViewportWindow], composes
  * only the active window + overscan slots, measures active slots synchronously
- * (with scroll anchoring), and lays out only the active slot subtrees.
+ * (with scroll anchoring), and lays out only the active slot subtrees via [layoutEngine].
  */
-private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
-    val padding = modifierSpec(node.modifier)
-    val inner = Frame(
-        x = bounds.x + padding.padLeft,
-        y = bounds.y + padding.padTop,
-        width = (bounds.width - padding.paddingH).coerceAtLeast(0f),
-        height = (bounds.height - padding.paddingV).coerceAtLeast(0f),
+private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
+    val pad = node.modifier.toLayoutSpec().padding
+    val inner = LayoutRect(
+        x = bounds.x + pad.left,
+        y = bounds.y + pad.top,
+        width = (bounds.width - pad.horizontal).coerceAtLeast(0f),
+        height = (bounds.height - pad.vertical).coerceAtLeast(0f),
     )
     val isVertical = node.orientation == Orientation.Vertical
     val innerMain = if (isVertical) inner.height else inner.width
     val innerCross = if (isVertical) inner.width else inner.height
-    val gap = gapOf(node.arrangement)
+    val gap = (node.arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
     val estimate = if (node.estimatedItemSize.isSpecified && node.estimatedItemSize.value > 0f) {
         node.estimatedItemSize.value
     } else {
@@ -493,10 +221,7 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
 
     fun measureActiveSlots() {
         for (slot in node.activeSlotsInOrder()) {
-            val slotRoot = slot.root as RaylibLazySlotNode
-            slotRoot.orientation = node.orientation
-            slotRoot.measuredSize = null
-            val measured = outerSize(slotRoot)
+            val measured = layoutEngine.measureOuterSize(slot.root, raylibMeasurer)
             val mainSize = if (isVertical) measured.height else measured.width
             node.viewport.recordMeasurementAndAnchor(slot.index, mainSize)
         }
@@ -514,8 +239,7 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
     node.viewport.updateTrackedKeys(active)
 
     for (slot in active) {
-        val slotRoot = slot.root as RaylibLazySlotNode
-        val size = outerSize(slotRoot)
+        val size = layoutEngine.measureOuterSize(slot.root, raylibMeasurer)
         val mainOffset = node.viewport.offsetOf(slot.index)
         val mainSize = if (isVertical) size.height else size.width
         val crossChild = if (isVertical) size.width else size.height
@@ -525,12 +249,12 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
             Alignment.Center -> (innerCross - crossChild) / 2f
             Alignment.End -> innerCross - crossChild
         }
-        val frame = if (isVertical) {
-            Frame(inner.x + crossOffset, inner.y + mainOffset, crossSize, mainSize)
+        val slotRect = if (isVertical) {
+            LayoutRect(inner.x + crossOffset, inner.y + mainOffset, crossSize, mainSize)
         } else {
-            Frame(inner.x + mainOffset, inner.y + crossOffset, mainSize, crossSize)
+            LayoutRect(inner.x + mainOffset, inner.y + crossOffset, mainSize, crossSize)
         }
-        layoutNode(slotRoot, frame)
+        applyLayoutResult(layoutEngine.layoutSubtree(slot.root, slotRect, raylibMeasurer))
     }
 
     node.needsRebind = false
@@ -542,41 +266,6 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
         canScrollBackward = snapshot.canScrollBackward,
         canScrollForward = snapshot.canScrollForward,
     )
-}
-
-/**
- * Overlay placement for Box: each child is measured at its own size (explicit size
- * modifiers win) and anchored per [BirchBoxNode.alignment]; a child with a
- * positive [GrowElement] fills both axes instead.
- */
-private fun layoutOverlay(box: BirchBoxNode, bounds: Frame) {
-    val padding = modifierSpec(box.modifier)
-    val inner = Frame(
-        x = bounds.x + padding.padLeft,
-        y = bounds.y + padding.padTop,
-        width = (bounds.width - padding.paddingH).coerceAtLeast(0f),
-        height = (bounds.height - padding.paddingV).coerceAtLeast(0f),
-    )
-    val anchor = box.alignment
-    for (child in box.children) {
-        val fills = child.growWeight() > 0f
-        val size = outerSize(child)
-        val width = if (fills) inner.width else size.width
-        val height = if (fills) inner.height else size.height
-        // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
-        val childAnchor = child.alignOf() ?: anchor
-        val x = when (childAnchor.horizontalRank) {
-            0 -> inner.x
-            1 -> inner.x + (inner.width - width) / 2f
-            else -> inner.x + (inner.width - width)
-        }
-        val y = when (childAnchor.verticalRank) {
-            0 -> inner.y
-            1 -> inner.y + (inner.height - height) / 2f
-            else -> inner.y + (inner.height - height)
-        }
-        layoutNode(child, Frame(x, y, width, height))
-    }
 }
 
 // Drawing
@@ -606,6 +295,7 @@ private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
     is BirchBoxNode -> node.style
     is BirchColumnNode -> node.style
     is BirchScrollNode -> node.style
+    is BirchLazyListNode -> node.style
     is BirchRowNode -> node.style
     is BirchButtonNode -> node.style
     is BirchTextNode -> node.style
@@ -712,7 +402,7 @@ private fun drawNode(
     // The pivot uses the DRAWN bounds (they include the scroll yOffset, which
     // is what the paint calls below actually use). Children recurse inside the
     // matrix, so a scaled container scales its subtree — matching web/Compose.
-    val scale = scaleOf(node)
+    val scale = node.scaleElement()
     if (scale != null) {
         val cx = bounds.x + bounds.width / 2f
         val cy = bounds.y + bounds.height / 2f
@@ -754,13 +444,13 @@ private fun drawNode(
                     ?: inheritedForeground
                     ?: RaylibDefaults.textColor(deviceTheme)
                 val font = BirchFonts.forWeight(node.textStyle.fontWeight) ?: GetFontDefault()
-                val padding = modifierSpec(node.modifier)
+                val pad = node.modifier.toLayoutSpec().padding
                 DrawTextEx(
                     font,
                     node.text,
                     cValue<raylib.Vector2> {
-                        x = bounds.x + padding.padLeft
-                        y = bounds.y + padding.padTop
+                        x = bounds.x + pad.left
+                        y = bounds.y + pad.top
                     },
                     fontSizeOf(node),
                     1f,
@@ -815,9 +505,6 @@ private fun drawNode(
     if (scale != null) rlPopMatrix()
 }
 
-private fun scaleOf(node: BirchNode): ScaleElement? =
-    node.modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
-
 // Input
 
 @OptIn(ExperimentalForeignApi::class)
@@ -863,8 +550,11 @@ private fun firstScrollable(node: BirchNode): BirchNode? {
 private fun applyWheel(node: BirchNode, wx: Float, wy: Float) {
     when (node) {
         is RaylibScrollNode -> {
+            // Wheel-up scrolls toward the top (raylib reports +1), matching natural
+            // scroll direction; max scroll is the content extent beyond the padded
+            // content area, not the outer bounds.
             val delta = if (wy != 0f) wy else wx
-            val viewport = (node.bounds.height - modifierSpec(node.modifier).paddingV).coerceAtLeast(0f)
+            val viewport = (node.bounds.height - node.modifier.toLayoutSpec().padding.vertical).coerceAtLeast(0f)
             node.scrollY = (node.scrollY - delta * 48f)
                 .coerceIn(0f, max(0f, node.contentHeight - viewport))
         }
@@ -935,7 +625,7 @@ private fun dispatchScroll(
 private data class HitTransform(val visual: Frame, val px: Float, val py: Float)
 
 private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): HitTransform {
-    val scale = scaleOf(child) ?: return HitTransform(laid, lx, ly)
+    val scale = child.scaleElement() ?: return HitTransform(laid, lx, ly)
     if (scale.scaleX <= 0f || scale.scaleY <= 0f) return HitTransform(laid, lx, ly)
     val cx = laid.x + laid.width / 2f
     val cy = laid.y + laid.height / 2f

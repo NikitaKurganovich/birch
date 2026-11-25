@@ -3,7 +3,6 @@ package birch.raylib
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
-import birch.core.BirchNode
 import birch.core.BirchRowNode
 import birch.core.BirchRootNode
 import birch.core.BirchScrollNode
@@ -15,8 +14,6 @@ import birch.core.lazy.BirchLazySlotNode
 import birch.core.lazy.LazyListState
 import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
-import birch.core.ui.Arrangement
-import birch.core.ui.Orientation
 
 /**
  * Axis-aligned rect in window pixels, shared by the layout and draw passes, and
@@ -36,37 +33,30 @@ public class Frame(
     }
 }
 
-internal data class Size(val width: Float, val height: Float)
-
 /**
  * Marker shared by all raylib-backed widget nodes. raylib is immediate mode, so nodes
- * hold no platform peer: the retainedBirch tree is walked every frame by the renderer,
+ * hold no platform peer: the retained Birch tree is walked every frame by the renderer,
  * and a fresh layout pass fills each node's [bounds] before painting. Everything runs
  * on the window thread (see [BirchRaylib.runWindow]).
  */
 internal interface RaylibSceneNode {
     var bounds: Frame
-    var measuredSize: Size?
 }
 
 internal class RaylibRootNode : BirchRootNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibBoxNode : BirchBoxNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibColumnNode : BirchColumnNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 /**
@@ -76,7 +66,6 @@ internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
  */
 internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 
     /** Total content height measured by the layout pass (viewport-agnostic). */
     internal var contentHeight: Float = 0f
@@ -87,13 +76,10 @@ internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
 
 internal class RaylibLazySlotNode : BirchLazySlotNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
-    internal var orientation: Orientation = Orientation.Vertical
 }
 
 internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 
     internal val viewport = LazyViewportWindow()
     private var scrollDriver: LazyScrollDriver? = null
@@ -140,17 +126,14 @@ internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
 
 internal class RaylibTextNode : BirchTextNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
-    override var measuredSize: Size? = null
 }
 
 internal class RaylibWidgetFactory : WidgetFactory {
@@ -166,16 +149,3 @@ internal class RaylibWidgetFactory : WidgetFactory {
     override fun button(): BirchButtonNode = RaylibButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()
 }
-
-/** Summary of the structural [birch.core.ui.Modifier] a node carries. */
-internal class LayoutSpec(
-    val paddingH: Float,
-    val paddingV: Float,
-    val padLeft: Float,
-    val padTop: Float,
-    val padRight: Float,
-    val padBottom: Float,
-    val width: Float?,
-    val height: Float?,
-    val grow: Float,
-)

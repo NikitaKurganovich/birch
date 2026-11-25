@@ -34,9 +34,9 @@ These tradeoffs were explicitly decided to keep Birch small, honest, and multipl
 - **Layout & animation expansions:**
   - Horizontal / bidirectional scrolling (`ScrollableRow` or axis option).
   - `Modifier.offset` to unlock slide/expand transitions in `AnimatedVisibility`.
-  - Shared flex-lite layout engine extracted from `birch-raylib` into `birch-core` (reused by GTK and previews).
-- **New backends & tooling (dedicated plans):**
-  - Native Linux desktop backend — see [GTK Desktop Renderer Plan](gtk-renderer.md).
+  - Shared flex-lite layout engine extracted from `birch-raylib` into `birch-core` (`FlexLiteLayoutEngine` — shipped for `birch-raylib` and `birch-gtk`).
+- **New backends & tooling:**
+  - Native GTK4 desktop backend (`birch-gtk`) — shipped on Linux (`linuxX64`); see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) and [GTK Desktop Renderer Plan](gtk-renderer.md).
   - Headless JVM preview renderer & IDE plugin — see [Preview Tooling Plan](previews.md).
 
 ## Key files & symbols

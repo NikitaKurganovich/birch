@@ -69,6 +69,15 @@ To link without launching (output lands in `samples/birch/app/build/bin/<target>
 ./samples/birch/app/build/bin/linuxX64/debugExecutable/app.kexe
 ```
 
+### Desktop (GTK4)
+
+```bash
+./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64     # Linux
+./gradlew :samples:birch:gtk:linkDebugExecutableLinuxX64    # link only -> samples/birch/gtk/build/bin/linuxX64/debugExecutable/gtk.kexe
+```
+
+Optional CLI flags for `:samples:birch:gtk`: `--css <path>` (load a GTK4 CSS override file) and `--devtools` (mount `DevOverlay()`).
+
 ### iOS (macOS + Xcode)
 
 ```bash
@@ -98,18 +107,20 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 
 ## Running tests
 
-Unit tests run on plain JVM (no Android SDK, browser, or raylib required):
+Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus native GTK4 tests on Linux:
 
 ```bash
-./gradlew :birch-core:jvmTest        # 15 tests: Applier, TreeComposition, Modifier.scale, DevTools
-./gradlew :birch-animation:jvmTest   # 5 tests: Animatable, tween, spring, interruption, converters
+./gradlew :birch-core:jvmTest        # 20 tests: Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout
+./gradlew :birch-animation:jvmTest   # 7 tests: Animatable, tween, spring, interruption, converters
+./gradlew :birch-gtk:linuxX64Test    # 6 tests: GTK4 CSS contract, node lifecycle, refcounting
 ```
 
 ## Key files & symbols
 
 - `samples/birch/app/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`
 - `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Web entry point (`main`)
-- `samples/birch/app/src/nativeMain/kotlin/birch/example/raylib/Main.kt` — Desktop entry point (`main`)
+- `samples/birch/app/src/nativeMain/kotlin/birch/example/raylib/Main.kt` — Desktop (raylib) entry point (`main`)
+- `samples/birch/gtk/src/nativeMain/kotlin/birch/example/gtk/Main.kt` — Desktop (GTK4) entry point (`main`)
 - `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp`
 - `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — `MainActivity`
 - `samples/native/desktop/src/main.c` — Native C + raylib desktop sample
