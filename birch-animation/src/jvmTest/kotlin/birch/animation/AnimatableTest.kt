@@ -4,13 +4,13 @@ import androidx.compose.runtime.MonotonicFrameClock
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AnimatableTest {
@@ -29,8 +29,7 @@ class AnimatableTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
         val done = CompletableDeferred<Unit>()
-        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        val job = scope.launch {
+        val job = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(1f, TweenSpec(durationMillis = 100))
             done.complete(Unit)
         }
@@ -39,7 +38,8 @@ class AnimatableTest {
             clock.sendFrame(t)
             t += 16_000_000L
         }
-        job.cancel()
+        job.join()
+        assertFalse(anim.isRunning)
         assertEquals(1f, anim.value, 0.0001f)
         assertEquals(1f, anim.targetValue)
     }
@@ -48,22 +48,38 @@ class AnimatableTest {
     fun interruptionAnimatesFromCurrentValueToNewTarget() = runBlocking {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
-        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        val job = scope.launch {
-            scope.launch { anim.animateTo(10f, TweenSpec(durationMillis = 1_000)) }
-            // Tick the first animation a bit, then retarget mid-flight.
-            clock.sendFrame(0L)
-            clock.sendFrame(16_000_000L)
-            val mid = anim.value
-            assertTrue(mid > 0f && mid < 10f, "mid=$mid")
+
+        val first = launch(Dispatchers.Unconfined + clock) {
+            anim.animateTo(10f, TweenSpec(durationMillis = 1_000))
+        }
+        // Anchor startNanos, then advance 200ms into the 1s tween.
+        clock.sendFrame(0L)
+        clock.sendFrame(200_000_000L)
+        val mid = anim.value
+        assertTrue(mid > 1f && mid < 9f, "expected mid-flight value in (1, 9), got mid=$mid")
+        assertEquals(10f, anim.targetValue)
+
+        // Supersede the active animation mid-flight from `mid` toward 0f.
+        val second = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(0f, TweenSpec(durationMillis = 100))
         }
-        var t = 0L
-        repeat(60) {
+        assertTrue(first.isCancelled)
+        assertEquals(0f, anim.targetValue)
+
+        var t = 216_000_000L
+        var sawIntermediate = false
+        var ticks = 0
+        while (!second.isCompleted && ticks < 60) {
             clock.sendFrame(t)
+            if (anim.value > 0f && anim.value < mid) {
+                sawIntermediate = true
+            }
             t += 16_000_000L
+            ticks++
         }
-        job.cancel()
+        second.join()
+        assertTrue(sawIntermediate, "expected smooth intermediate value in (0, $mid)")
+        assertFalse(anim.isRunning)
         assertEquals(0f, anim.value, 0.0001f)
     }
 
@@ -71,8 +87,7 @@ class AnimatableTest {
     fun springSettlesAtTarget() = runBlocking {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
-        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        val job = scope.launch {
+        val job = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(5f, SpringSpec(stiffness = 300f))
         }
         var t = 0L
@@ -88,8 +103,7 @@ class AnimatableTest {
     fun defaultSpringRemainsStableAcrossDroppedFrames() = runBlocking {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
-        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        val job = scope.launch {
+        val job = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(100f, SpringSpec()) // stiffness = 1500f, dampingRatio = 1f
         }
         var t = 0L
@@ -113,8 +127,7 @@ class AnimatableTest {
     fun snapToWhileSuspendedIsNotOverwrittenOnNextFrame() = runBlocking {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
-        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-        val job = scope.launch {
+        val job = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(10f, TweenSpec(durationMillis = 300))
         }
         clock.sendFrame(0L)
