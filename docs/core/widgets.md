@@ -10,6 +10,7 @@
 | `Column` | `BirchColumnNode` | `DefaultStyleKeys.Surface` | Vertical stack |
 | `Row` | `BirchRowNode` | `DefaultStyleKeys.Surface` | Horizontal stack |
 | `ScrollableColumn` | `BirchScrollNode` | `DefaultStyleKeys.Surface` | Vertically scrolling stack |
+| `LazyColumn` / `LazyRow` | `BirchLazyListNode` | `DefaultStyleKeys.Surface` | Virtualized lazy scrolling lists |
 | `Text` | `BirchTextNode` | `DefaultStyleKeys.Text` | Styled text display |
 | `Button` | `BirchButtonNode` | `DefaultStyleKeys.Button` | Clickable container with enabled state |
 | `Spacer` | `BirchSpacerNode` | *(none)* | Empty space sized by `Modifier` |
@@ -55,7 +56,7 @@ ScrollableColumn(
 }
 ```
 
-A `ScrollableColumn` needs a bounded height (such as `Modifier.grow(1f)` inside a bounded parent or `Modifier.height(...)`) for scrolling to engage. See [Scrolling & Overlays](../layout/scrolling-and-overlays.md).
+A `ScrollableColumn` needs a bounded height (such as `Modifier.grow(1f)` inside a bounded parent or `Modifier.height(...)`) for scrolling to engage. See [Scrolling & Overlays](../layout/scrolling-and-overlays.md), or use [`LazyColumn` / `LazyRow`](../layout/lazy-lists.md) for large dynamic datasets.
 
 ### `Box`
 

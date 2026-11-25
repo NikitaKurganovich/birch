@@ -45,6 +45,7 @@ import birch.core.LocalWidgetFactory
 import birch.core.WidgetFactory
 import birch.core.alignOf
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
 import birch.core.style.LocalDeviceTheme
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
@@ -100,6 +101,7 @@ internal fun RenderNode(
         is AndroidRowNode -> RowMirror(node, extraModifier)
         is AndroidBoxNode -> BoxMirror(node, extraModifier)
         is AndroidScrollNode -> ScrollColumnMirror(node, extraModifier)
+        is AndroidLazyListNode -> LazyListMirror(node, extraModifier)
         is AndroidButtonNode -> ButtonMirror(node, extraModifier)
         is AndroidTextNode -> TextMirror(node, extraModifier)
         is AndroidSpacerNode -> SpacerMirror(node, extraModifier)
@@ -510,6 +512,7 @@ internal class AndroidWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = AndroidColumnNode()
     override fun row(): BirchRowNode = AndroidRowNode()
     override fun scrollColumn(): BirchScrollNode = AndroidScrollNode()
+    override fun lazyList(): BirchLazyListNode = AndroidLazyListNode()
     override fun text(): BirchTextNode = AndroidTextNode()
     override fun button(): BirchButtonNode = AndroidButtonNode()
     override fun spacer(): BirchSpacerNode = AndroidSpacerNode()

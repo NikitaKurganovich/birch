@@ -1,5 +1,6 @@
 package birch.core
 
+import androidx.compose.runtime.ComposeNodeLifecycleCallback
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import birch.core.style.StyleSpec
@@ -23,7 +24,7 @@ import birch.core.ui.elements
  * scoped recompositions (documented in the plan; honest naming). Read them through
  * `birch.core.devtools` (`BirchNodeStats`).
  */
-public abstract class BirchNode {
+public abstract class BirchNode : ComposeNodeLifecycleCallback {
     internal var parent: BirchNode? = null
 
     internal val _children: SnapshotStateList<BirchNode> = mutableStateListOf()
@@ -80,6 +81,23 @@ public abstract class BirchNode {
 
     /** Hook fired after any declared property changes (props are defined as `var`s). */
     public open fun onUpdated() {}
+
+    /** Compose reuse hook when a node is revived from a deactivated slot. */
+    public override fun onReuse() {}
+
+    /** Compose lifecycle hook when a node's slot is deactivated into a reuse pool. */
+    public override fun onDeactivate() {}
+
+    /** Compose lifecycle hook when a deactivated node is permanently released. */
+    public override fun onRelease() {}
+
+    /**
+     * Traverses children that count toward live DevTools tree stats. Containers
+     * owning external slot subtrees (e.g. `BirchLazyListNode`) override this.
+     */
+    internal open fun visitStatsChildren(visit: (BirchNode) -> Unit) {
+        _children.forEach(visit)
+    }
 
     /**
      * Hook fired after a child's property changed. Containers whose placement

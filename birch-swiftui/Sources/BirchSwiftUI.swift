@@ -39,6 +39,13 @@ public enum BirchKind {
     public static let text = 5
     public static let button = 6
     public static let spacer = 7
+    public static let lazyList = 8
+    public static let lazySlot = 9
+}
+
+public enum BirchOrientation {
+    public static let vertical = 0
+    public static let horizontal = 1
 }
 
 public enum BirchArrangement {
@@ -85,8 +92,14 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var grow: Double = 0
     @Published public var enabled = true
     @Published public var padding: CGFloat = 0
+    @Published public var orientation = BirchOrientation.vertical
+    @Published public var lazyItemCount = 0
+    @Published public var lazyVersion = 0
+    @Published public var scrollToTargetIndex = -1
+    @Published public var scrollToVersion = 0
     @Published public var children: [BirchNodeModel] = []
 
+    weak var bridge: BirchSwiftUIBridge?
     var onTap: (() -> Void)?
 
     init(kind: Int, kotlinNode: SwiftUINode) {
@@ -124,6 +137,16 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if enabled != node.enabled { enabled = node.enabled }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
+        let nextOrientation = Int(node.orientation)
+        if orientation != nextOrientation { orientation = nextOrientation }
+        let nextLazyCount = Int(node.lazyItemCount)
+        if lazyItemCount != nextLazyCount { lazyItemCount = nextLazyCount }
+        let nextLazyVersion = Int(node.lazyVersion)
+        if lazyVersion != nextLazyVersion { lazyVersion = nextLazyVersion }
+        let nextScrollTarget = Int(node.scrollToTargetIndex)
+        if scrollToTargetIndex != nextScrollTarget { scrollToTargetIndex = nextScrollTarget }
+        let nextScrollVersion = Int(node.scrollToVersion)
+        if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
     }
 
     // MARK: style helpers
@@ -184,6 +207,8 @@ public struct BirchNodeView: View {
                 BirchStackView(model: model, vertical: true, fillsParent: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        case BirchKind.lazyList:
+            BirchLazyListView(model: model)
         case BirchKind.box:
             BirchOverlayView(model: model)
         case BirchKind.text:
@@ -343,6 +368,136 @@ public struct BirchOverlayView: View {
     }
 }
 
+public struct BirchLazyListView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    private var spacing: CGFloat {
+        model.arrangement == BirchArrangement.spacedBy ? model.gap : 0
+    }
+
+    private var vertical: Bool {
+        model.orientation == BirchOrientation.vertical
+    }
+
+    private var crossH: HorizontalAlignment {
+        switch model.crossAlignment {
+        case BirchCrossAlignment.fill, BirchCrossAlignment.start: return .leading
+        case BirchCrossAlignment.center: return .center
+        default: return .trailing
+        }
+    }
+
+    private var crossV: VerticalAlignment {
+        switch model.crossAlignment {
+        case BirchCrossAlignment.fill, BirchCrossAlignment.start: return .top
+        case BirchCrossAlignment.center: return .center
+        default: return .bottom
+        }
+    }
+
+    public var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(vertical ? .vertical : .horizontal) {
+                if vertical {
+                    LazyVStack(alignment: crossH, spacing: spacing) {
+                        lazyItems
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    LazyHStack(alignment: crossV, spacing: spacing) {
+                        lazyItems
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
+                }
+            }
+            .onChange(of: model.scrollToVersion) { _ in
+                if model.scrollToTargetIndex >= 0 && model.scrollToTargetIndex < model.lazyItemCount {
+                    proxy.scrollTo(model.scrollToTargetIndex, anchor: vertical ? .top : .leading)
+                }
+            }
+        }
+    }
+
+    private var lazyItems: some View {
+        ForEach(0..<max(model.lazyItemCount, 0), id: \.self) { index in
+            BirchLazySlotHostView(listModel: model, index: index)
+                .id(index)
+        }
+    }
+}
+
+private struct BirchLazySlotHostView: View {
+    @ObservedObject var listModel: BirchNodeModel
+    let index: Int
+
+    @State private var slotModel: BirchNodeModel?
+    @State private var acquiredToken: String?
+
+    var body: some View {
+        Group {
+            if let sm = slotModel {
+                BirchLazySlotView(
+                    model: sm,
+                    vertical: listModel.orientation == BirchOrientation.vertical,
+                    fillCross: listModel.crossAlignment == BirchCrossAlignment.fill
+                )
+            } else {
+                Color.clear.frame(
+                    width: listModel.orientation == BirchOrientation.vertical ? nil : 48,
+                    height: listModel.orientation == BirchOrientation.vertical ? 48 : nil
+                )
+            }
+        }
+        .onAppear { acquire() }
+        .onChange(of: listModel.lazyVersion) { _ in
+            if slotModel != nil { acquire() }
+        }
+        .onDisappear { release() }
+    }
+
+    private func acquire() {
+        let idx32 = Int32(index)
+        guard let slotKotlin = listModel.kotlinNode.lazyAcquireSlot(index: idx32),
+              let resolved = listModel.bridge?.model(for: slotKotlin) else { return }
+        acquiredToken = listModel.kotlinNode.lazyItemKey(index: idx32)
+        slotModel = resolved
+    }
+
+    private func release() {
+        if let token = acquiredToken {
+            listModel.kotlinNode.lazyReleaseSlot(key: token)
+            acquiredToken = nil
+        }
+        slotModel = nil
+    }
+}
+
+private struct BirchLazySlotView: View {
+    @ObservedObject var model: BirchNodeModel
+    let vertical: Bool
+    let fillCross: Bool
+
+    var body: some View {
+        Group {
+            if vertical {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(model.children) { child in
+                        BirchNodeView(model: child)
+                            .frame(maxWidth: fillCross ? .infinity : nil, alignment: .leading)
+                    }
+                }
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(model.children) { child in
+                        BirchNodeView(model: child)
+                            .frame(maxHeight: fillCross ? .infinity : nil, alignment: .top)
+                    }
+                }
+            }
+        }
+    }
+}
+
 public struct BirchTextView: View {
     @ObservedObject var model: BirchNodeModel
 
@@ -463,6 +618,7 @@ public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
 
     public func didCreate(node: SwiftUINode) {
         let model = BirchNodeModel(kind: Int(node.kind), kotlinNode: node)
+        model.bridge = self
         model.refresh(from: node)
         if model.kind == BirchKind.button {
             let node = node
@@ -470,6 +626,10 @@ public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
         }
         models[ObjectIdentifier(node)] = model
         if model.kind == BirchKind.root { rootModel = model }
+    }
+
+    func model(for node: SwiftUINode) -> BirchNodeModel? {
+        models[ObjectIdentifier(node)]
     }
 
     public func didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int32) {

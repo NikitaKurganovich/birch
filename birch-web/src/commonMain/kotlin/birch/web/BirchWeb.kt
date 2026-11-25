@@ -93,6 +93,9 @@ private fun injectBaseStyles() {
         .birch-column { display: flex; flex-direction: column; }
         .birch-row { display: flex; flex-direction: row; }
         .birch-scroll { overflow-y: auto; }
+        .birch-lazy-list { position: relative; }
+        .birch-lazy-canvas { position: relative; flex-shrink: 0; }
+        .birch-lazy-item { position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; }
         /* Overlay children are placed by the Box sync (single-cell grid). */
         .birch-text { display: block; }
         .birch-button {

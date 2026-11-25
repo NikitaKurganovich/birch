@@ -11,11 +11,17 @@ import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.BirchLazySlotNode
+import birch.core.lazy.LazyItemSlot
+import birch.core.lazy.LazyListState
+import birch.core.lazy.LazyScrollDriver
 import birch.core.style.Paint
 import birch.core.ui.Arrangement
 import birch.core.ui.Alignment
 import birch.core.ui.Color
 import birch.core.ui.FontWeight
+import birch.core.ui.Orientation
 import birch.core.ui.PaddingElement
 import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
@@ -278,6 +284,151 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
 }
 
+internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_SLOT)
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        super.onChildInserted(index, child)
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        bridge.didRemoveChildren(swift, index, count)
+        super.onChildrenRemoved(index, count)
+    }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        bridge.didMoveChildren(swift, from, to, count)
+        super.onChildrenMoved(from, to, count)
+    }
+}
+
+internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLazyListNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_LIST)
+    private val slotKeyMapping = mutableMapOf<String, Any>()
+    private var attachedState: LazyListState? = null
+    private var scrollDriver: LazyScrollDriver? = null
+    private var scrollTriggerCounter = 0
+
+    init {
+        swift.lazyKeyProvider = { index ->
+            if (index in 0 until itemProvider.itemCount) {
+                itemProvider.key(index).toString()
+            } else {
+                index.toString()
+            }
+        }
+        swift.lazyAcquireHandler = { index ->
+            if (index in 0 until itemProvider.itemCount) {
+                val slot = acquireSlot(index)
+                val token = "slot:${slot.key}:${slot.key.hashCode()}"
+                slotKeyMapping[token] = slot.key
+                (slot.root as SwiftUILazySlotPeer).swift
+            } else {
+                null
+            }
+        }
+        swift.lazyReleaseHandler = { token ->
+            slotKeyMapping.remove(token)?.let { key ->
+                releaseSlot(key)
+            }
+        }
+    }
+
+    override fun createSlotNode(): BirchLazySlotNode {
+        val node = SwiftUILazySlotPeer(bridge)
+        bridge.didCreate(node.swift)
+        return node
+    }
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        val entries = slotKeyMapping.entries.iterator()
+        while (entries.hasNext()) {
+            if (entries.next().value == slot.key) entries.remove()
+        }
+    }
+
+    private fun fill() {
+        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
+        swift.arrangement = kind
+        swift.gap = gap
+        swift.crossAlignment = cross
+        swift.orientation = if (orientation == Orientation.Vertical) {
+            SwiftUINode.ORIENTATION_VERTICAL
+        } else {
+            SwiftUINode.ORIENTATION_HORIZONTAL
+        }
+        swift.lazyItemCount = itemProvider.itemCount
+        swift.lazyVersion = providerVersion
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun onCommitted() {
+        ensureDriverBound()
+        fill()
+        bridge.didUpdate(swift)
+    }
+
+    private fun ensureDriverBound() {
+        val targetState = state
+        if (attachedState === targetState) return
+        attachedState?.let { prev -> scrollDriver?.let { prev.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        if (targetState != null) {
+            val driver = object : LazyScrollDriver {
+                override val currentScrollOffset: Float = 0f
+
+                override fun scrollToItem(index: Int, scrollOffset: Float) {
+                    if (itemProvider.itemCount <= 0) return
+                    swift.scrollToTargetIndex = index.coerceIn(0, itemProvider.itemCount - 1)
+                    swift.scrollToVersion = ++scrollTriggerCounter
+                    bridge.didUpdate(swift)
+                }
+
+                override fun targetScrollOffsetFor(index: Int, scrollOffset: Float): Float =
+                    index.coerceAtLeast(0) * estimatedItemSize.value + scrollOffset
+
+                override fun scrollToAbsoluteOffset(offset: Float) {
+                    val est = if (estimatedItemSize.isSpecified && estimatedItemSize.value > 0f) {
+                        estimatedItemSize.value
+                    } else {
+                        48f
+                    }
+                    val approxIdx = (offset / est).toInt().coerceAtLeast(0)
+                    scrollToItem(approxIdx, 0f)
+                }
+
+                override fun maxScrollOffset(): Float =
+                    (itemProvider.itemCount * estimatedItemSize.value).coerceAtLeast(0f)
+            }
+            scrollDriver = driver
+            attachedState = targetState
+            targetState.attachDriver(driver)
+        }
+    }
+
+    override fun onStateUnbound(previous: LazyListState) {
+        if (attachedState === previous) {
+            scrollDriver?.let { previous.detachDriver(it) }
+            attachedState = null
+            scrollDriver = null
+        }
+    }
+
+    override fun onRemoved() {
+        attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
+        attachedState = null
+        scrollDriver = null
+        super.onRemoved()
+    }
+}
+
 // Factory
 
 /**
@@ -300,6 +451,7 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun column(): BirchColumnNode = SwiftUIColumnPeer(bridge)
     override fun row(): BirchRowNode = SwiftUIRowPeer(bridge)
     override fun scrollColumn(): BirchScrollNode = SwiftUIScrollPeer(bridge)
+    override fun lazyList(): BirchLazyListNode = SwiftUILazyListPeer(bridge)
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
     override fun spacer(): BirchSpacerNode = SwiftUISpacerPeer(bridge)

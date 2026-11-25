@@ -2,6 +2,7 @@ package birch.core
 
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import birch.core.lazy.BirchLazyListNode
 
 /**
  * Produces the platform widget nodes for a renderer. Each renderer module ships one
@@ -14,6 +15,7 @@ public interface WidgetFactory {
     public fun column(): BirchColumnNode
     public fun row(): BirchRowNode
     public fun scrollColumn(): BirchScrollNode
+    public fun lazyList(): BirchLazyListNode
     public fun text(): BirchTextNode
     public fun button(): BirchButtonNode
     public fun spacer(): BirchSpacerNode

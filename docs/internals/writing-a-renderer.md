@@ -12,7 +12,7 @@ Every Birch backend plugs into `birch-core` through one interface (`WidgetFactor
 
 ## 2. Implement `WidgetFactory`
 
-A renderer must construct all eight node contracts:
+A renderer must construct all nine node contracts:
 
 ```kotlin
 internal class MyWidgetFactory : WidgetFactory {
@@ -21,6 +21,7 @@ internal class MyWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = MyColumnNode()
     override fun row(): BirchRowNode = MyRowNode()
     override fun scrollColumn(): BirchScrollNode = MyScrollNode()
+    override fun lazyList(): BirchLazyListNode = MyLazyListNode()
     override fun text(): BirchTextNode = MyTextNode()
     override fun button(): BirchButtonNode = MyButtonNode()
     override fun spacer(): BirchSpacerNode = MySpacerNode()

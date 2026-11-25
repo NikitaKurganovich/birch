@@ -187,7 +187,7 @@ public class Animatable<T>(initialValue: T, private val converter: TwoWayConvert
  * Closed-form solution for $x'' + 2 \zeta \omega_0 x' + \omega_0^2 x = 0$
  * over step [dt] from initial displacement [x0] and velocity [v0].
  */
-private fun stepAnalyticalSpring(
+internal fun stepAnalyticalSpring(
     x0: Double,
     v0: Double,
     dt: Double,

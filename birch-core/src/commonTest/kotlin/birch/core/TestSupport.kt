@@ -1,6 +1,8 @@
 package birch.core
 
 import androidx.compose.runtime.MonotonicFrameClock
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.LazyItemSlot
 import kotlinx.coroutines.channels.Channel
 
 /** Deterministic frame clock for tests: recomposition resumes on [sendFrame]. */
@@ -19,6 +21,23 @@ public class TestBoxNode : BirchBoxNode()
 public class TestColumnNode : BirchColumnNode()
 public class TestRowNode : BirchRowNode()
 public class TestScrollNode : BirchScrollNode()
+public class TestLazyListNode : BirchLazyListNode() {
+    public val attachedKeys: MutableList<Any> = mutableListOf()
+    public val detachedKeys: MutableList<Any> = mutableListOf()
+    public val disposedKeys: MutableList<Any> = mutableListOf()
+
+    override fun onSlotAttached(slot: LazyItemSlot) {
+        attachedKeys += slot.key
+    }
+
+    override fun onSlotDetached(slot: LazyItemSlot) {
+        detachedKeys += slot.key
+    }
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        disposedKeys += slot.key
+    }
+}
 public class TestTextNode : BirchTextNode()
 public class TestButtonNode : BirchButtonNode()
 public class TestSpacerNode : BirchSpacerNode()
@@ -29,6 +48,7 @@ public class TestWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = TestColumnNode()
     override fun row(): BirchRowNode = TestRowNode()
     override fun scrollColumn(): BirchScrollNode = TestScrollNode()
+    override fun lazyList(): BirchLazyListNode = TestLazyListNode()
     override fun text(): BirchTextNode = TestTextNode()
     override fun button(): BirchButtonNode = TestButtonNode()
     override fun spacer(): BirchSpacerNode = TestSpacerNode()

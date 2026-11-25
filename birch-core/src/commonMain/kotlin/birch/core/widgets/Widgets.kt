@@ -1,7 +1,7 @@
 package birch.core.widgets
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ComposeNode
+import androidx.compose.runtime.ReusableComposeNode
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
@@ -46,7 +46,7 @@ public fun Box(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    ComposeNode<BirchBoxNode, BirchApplier>(
+    ReusableComposeNode<BirchBoxNode, BirchApplier>(
         factory = { factory.box() },
         update = {
             set(alignment) { this.alignment = it }
@@ -72,7 +72,7 @@ public fun Column(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    ComposeNode<BirchColumnNode, BirchApplier>(
+    ReusableComposeNode<BirchColumnNode, BirchApplier>(
         factory = { factory.column() },
         update = {
             set(arrangement) { this.arrangement = it }
@@ -99,7 +99,7 @@ public fun ScrollableColumn(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    ComposeNode<BirchScrollNode, BirchApplier>(
+    ReusableComposeNode<BirchScrollNode, BirchApplier>(
         factory = { factory.scrollColumn() },
         update = {
             set(arrangement) { this.arrangement = it }
@@ -126,7 +126,7 @@ public fun Row(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    ComposeNode<BirchRowNode, BirchApplier>(
+    ReusableComposeNode<BirchRowNode, BirchApplier>(
         factory = { factory.row() },
         update = {
             set(arrangement) { this.arrangement = it }
@@ -147,7 +147,7 @@ public fun Text(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Text, style)
-    ComposeNode<BirchTextNode, BirchApplier>(
+    ReusableComposeNode<BirchTextNode, BirchApplier>(
         factory = { factory.text() },
         update = {
             set(text) { this.text = it }
@@ -168,7 +168,7 @@ public fun Button(
 ) {
     val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Button, style)
-    ComposeNode<BirchButtonNode, BirchApplier>(
+    ReusableComposeNode<BirchButtonNode, BirchApplier>(
         factory = { factory.button() },
         update = {
             set(onClick) { this.onClick = it }
@@ -183,7 +183,7 @@ public fun Button(
 @Composable
 public fun Spacer(modifier: Modifier = Modifier) {
     val factory = LocalWidgetFactory.current
-    ComposeNode<BirchSpacerNode, BirchApplier>(
+    ReusableComposeNode<BirchSpacerNode, BirchApplier>(
         factory = { factory.spacer() },
         update = {
             set(modifier) { this.modifier = it }

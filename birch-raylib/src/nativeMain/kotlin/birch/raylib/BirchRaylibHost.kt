@@ -22,6 +22,7 @@ import birch.core.FramePulseClock
 import birch.core.alignOf
 import birch.core.devtools.FrameMonitor
 import birch.core.growWeight
+import birch.core.lazy.BirchLazyListNode
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.style.Paint
@@ -34,6 +35,7 @@ import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
+import birch.core.ui.Orientation
 import birch.core.ui.PaddingElement
 import birch.core.ui.ScaleElement
 import birch.core.ui.SizeElement
@@ -232,7 +234,22 @@ private fun intrinsicSize(node: BirchNode): Size = when (node) {
         }
         Size(w, h)
     }
-    // Root: content decides nothing on its own.
+    is RaylibLazySlotNode -> run {
+        var w = 0f; var h = 0f
+        val vertical = node.orientation == Orientation.Vertical
+        for (child in node.children) {
+            val m = outerSize(child)
+            if (vertical) {
+                if (m.width > w) w = m.width
+                h += m.height
+            } else {
+                w += m.width
+                if (m.height > h) h = m.height
+            }
+        }
+        Size(w, h)
+    }
+    // Root and LazyList: content decides nothing on its own (bounded by parent / explicit size).
     else -> Size(0f, 0f)
 }
 
@@ -252,6 +269,11 @@ private fun outerSize(node: BirchNode): Size {
 private fun clearMeasuredSizes(node: BirchNode) {
     (node as? RaylibSceneNode)?.measuredSize = null
     for (child in node.children) clearMeasuredSizes(child)
+    if (node is BirchLazyListNode) {
+        for (slot in node.activeSlotsInOrder()) {
+            clearMeasuredSizes(slot.root)
+        }
+    }
 }
 
 // Layout pass
@@ -262,6 +284,8 @@ private fun layoutNode(node: BirchNode, bounds: Frame) {
     when (node) {
         is BirchColumnNode -> layoutLinear(node, bounds, vertical = true)
         is BirchRowNode -> layoutLinear(node, bounds, vertical = false)
+        is RaylibLazySlotNode -> layoutLinear(node, bounds, vertical = node.orientation == Orientation.Vertical)
+        is RaylibLazyListNode -> layoutLazyList(node, bounds)
         // Root stays a fill-everything vertical stack; Box is a real overlay now.
         is BirchRootNode -> layoutLinear(node, bounds, vertical = true)
         is RaylibScrollNode -> layoutScroll(node, bounds)
@@ -431,6 +455,96 @@ private fun layoutScroll(node: RaylibScrollNode, bounds: Frame) {
 }
 
 /**
+ * Virtualized lazy layout: configures the shared [LazyViewportWindow], composes
+ * only the active window + overscan slots, measures active slots synchronously
+ * (with scroll anchoring), and lays out only the active slot subtrees.
+ */
+private fun layoutLazyList(node: RaylibLazyListNode, bounds: Frame) {
+    val padding = modifierSpec(node.modifier)
+    val inner = Frame(
+        x = bounds.x + padding.padLeft,
+        y = bounds.y + padding.padTop,
+        width = (bounds.width - padding.paddingH).coerceAtLeast(0f),
+        height = (bounds.height - padding.paddingV).coerceAtLeast(0f),
+    )
+    val isVertical = node.orientation == Orientation.Vertical
+    val innerMain = if (isVertical) inner.height else inner.width
+    val innerCross = if (isVertical) inner.width else inner.height
+    val gap = gapOf(node.arrangement)
+    val estimate = if (node.estimatedItemSize.isSpecified && node.estimatedItemSize.value > 0f) {
+        node.estimatedItemSize.value
+    } else {
+        48f
+    }
+
+    node.viewport.configure(
+        itemCount = node.itemProvider.itemCount,
+        gap = gap,
+        overscan = node.overscan,
+        estimatedItemSize = estimate,
+        orientation = node.orientation,
+        viewportSize = innerMain,
+        provider = node.itemProvider,
+    )
+    node.ensureDriverBound()
+
+    val range1 = node.viewport.computeActiveRange()
+    node.bindWindow(range1)
+
+    fun measureActiveSlots() {
+        for (slot in node.activeSlotsInOrder()) {
+            val slotRoot = slot.root as RaylibLazySlotNode
+            slotRoot.orientation = node.orientation
+            slotRoot.measuredSize = null
+            val measured = outerSize(slotRoot)
+            val mainSize = if (isVertical) measured.height else measured.width
+            node.viewport.recordMeasurementAndAnchor(slot.index, mainSize)
+        }
+    }
+
+    measureActiveSlots()
+    val range2 = node.viewport.computeActiveRange()
+    if (range2 != range1) {
+        node.bindWindow(range2)
+        measureActiveSlots()
+    }
+
+    val alignment = (node.arrangement as? Arrangement.SpacedBy)?.alignment ?: node.alignment
+    val active = node.activeSlotsInOrder()
+    node.viewport.updateTrackedKeys(active)
+
+    for (slot in active) {
+        val slotRoot = slot.root as RaylibLazySlotNode
+        val size = outerSize(slotRoot)
+        val mainOffset = node.viewport.offsetOf(slot.index)
+        val mainSize = if (isVertical) size.height else size.width
+        val crossChild = if (isVertical) size.width else size.height
+        val crossSize = if (alignment == Alignment.Fill) innerCross else crossChild
+        val crossOffset = when (alignment) {
+            Alignment.Fill, Alignment.Start -> 0f
+            Alignment.Center -> (innerCross - crossChild) / 2f
+            Alignment.End -> innerCross - crossChild
+        }
+        val frame = if (isVertical) {
+            Frame(inner.x + crossOffset, inner.y + mainOffset, crossSize, mainSize)
+        } else {
+            Frame(inner.x + mainOffset, inner.y + crossOffset, mainSize, crossSize)
+        }
+        layoutNode(slotRoot, frame)
+    }
+
+    node.needsRebind = false
+    val snapshot = node.viewport.computeLayoutInfo(node.itemProvider)
+    node.state?.updateLayoutInfo(
+        firstVisibleItemIndex = snapshot.firstVisibleIndex,
+        firstVisibleItemScrollOffset = snapshot.firstVisibleScrollOffset,
+        layoutInfo = snapshot.layoutInfo,
+        canScrollBackward = snapshot.canScrollBackward,
+        canScrollForward = snapshot.canScrollForward,
+    )
+}
+
+/**
  * Overlay placement for Box: each child is measured at its own size (explicit size
  * modifiers win) and anchored per [BirchBoxNode.alignment]; a child with a
  * positive [GrowElement] fills both axes instead.
@@ -583,10 +697,11 @@ private fun drawNode(
     deviceTheme: DeviceTheme = DeviceTheme.Light,
     painter: NodePainter? = null,
     yOffset: Float = 0f,
+    xOffset: Float = 0f,
 ) {
     val spec = styleOf(node)
     val laid = node as RaylibSceneNode
-    val bounds = Frame(laid.bounds.x, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
+    val bounds = Frame(laid.bounds.x + xOffset, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
     val isButton = node is BirchButtonNode
     val effectiveCornerRadius = spec?.cornerRadius ?: if (isButton) Dp(8f) else null
     // Subtree alpha (ROADMAP E3): StyleSpec.opacity multiplies down, so
@@ -630,7 +745,7 @@ private fun drawNode(
         is BirchButtonNode -> {
             // Label color precedence matches text: own style > inherited > fallback.
             val labelColor = spec?.foreground ?: RaylibDefaults.buttonText(deviceTheme)
-            node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset) }
+            node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset, xOffset) }
         }
         is BirchTextNode -> {
             if (!painted) {
@@ -660,12 +775,31 @@ private fun drawNode(
             val scroll = node as RaylibScrollNode
             pushScissor(bounds)
             val childYOffset = yOffset - scroll.scrollY
-            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, childYOffset) }
+            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, childYOffset, xOffset) }
+            popScissor()
+        }
+        is RaylibLazyListNode -> {
+            pushScissor(bounds)
+            val isVertical = node.orientation == Orientation.Vertical
+            val childXOffset = if (isVertical) xOffset else xOffset - node.viewport.scrollOffset
+            val childYOffset = if (isVertical) yOffset - node.viewport.scrollOffset else yOffset
+            for (slot in node.activeSlotsInOrder()) {
+                val sb = (slot.root as RaylibSceneNode).bounds
+                val drawnX = sb.x + childXOffset
+                val drawnY = sb.y + childYOffset
+                val intersects = drawnX + sb.width > bounds.x &&
+                    drawnX < bounds.x + bounds.width &&
+                    drawnY + sb.height > bounds.y &&
+                    drawnY < bounds.y + bounds.height
+                if (intersects) {
+                    drawNode(slot.root, inheritedForeground, alpha, deviceTheme, painter, childYOffset, childXOffset)
+                }
+            }
             popScissor()
         }
         else -> {
             // Containers and spacers: only their children paint below them.
-            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, yOffset) }
+            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, yOffset, xOffset) }
         }
     }
 
@@ -688,15 +822,13 @@ private fun scaleOf(node: BirchNode): ScaleElement? =
 
 @OptIn(ExperimentalForeignApi::class)
 private fun handleInput(root: BirchNode) {
-    val wheel = GetMouseWheelMove()
-    if (wheel != 0f) {
+    val (wx, wy) = GetMouseWheelMoveV().useContents { x to y }
+    if (wx != 0f || wy != 0f) {
         val (mx, my) = GetMousePosition().useContents { x to y }
         // Prefer the scroll container under the cursor; otherwise fall back to
-        // the first scrollable in the tree (page-style scrolling). Touchpads
-        // emit no pointer motion, so a cursor resting in padding/outside the
-        // viewport must still scroll — otherwise it feels dead.
-        if (!dispatchScroll(root, mx, my, wheel)) {
-            firstScrollable(root)?.let { applyWheel(it, wheel) }
+        // the first vertical scrollable in the tree (page-style scrolling).
+        if (!dispatchScroll(root, mx, my, wx, wy)) {
+            firstScrollable(root)?.let { applyWheel(it, wx, wy) }
         }
     }
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT.toInt())) {
@@ -705,47 +837,90 @@ private fun handleInput(root: BirchNode) {
     }
 }
 
-/** Depth-first search for the first scroll container (the page-scroll fallback). */
-private fun firstScrollable(node: BirchNode): RaylibScrollNode? {
-    if (node is RaylibScrollNode) return node
-    for (child in node.children) firstScrollable(child)?.let { return it }
-    return null
+/** Depth-first search for a scroll container fallback, preferring vertical lists. */
+private fun firstScrollable(node: BirchNode): BirchNode? {
+    var fallback: BirchNode? = null
+    fun visit(n: BirchNode): BirchNode? {
+        if (n is RaylibScrollNode) return n
+        if (n is RaylibLazyListNode) {
+            if (n.orientation == Orientation.Vertical) return n
+            if (fallback == null) fallback = n
+        }
+        for (child in n.children) {
+            visit(child)?.let { return it }
+        }
+        if (n is RaylibLazyListNode) {
+            for (slot in n.activeSlotsInOrder()) {
+                visit(slot.root)?.let { return it }
+            }
+        }
+        return null
+    }
+    return visit(node) ?: fallback
 }
 
 /** Applies one wheel step to [node], clamped to the content extent. */
-private fun applyWheel(node: RaylibScrollNode, wheel: Float) {
-    // Wheel-up scrolls toward the top (raylib reports +1), matching natural
-    // scroll direction; max scroll is the content extent beyond the padded
-    // content area, not the outer bounds.
-    val viewport = (node.bounds.height - modifierSpec(node.modifier).paddingV).coerceAtLeast(0f)
-    node.scrollY = (node.scrollY - wheel * 48f)
-        .coerceIn(0f, max(0f, node.contentHeight - viewport))
+private fun applyWheel(node: BirchNode, wx: Float, wy: Float) {
+    when (node) {
+        is RaylibScrollNode -> {
+            val delta = if (wy != 0f) wy else wx
+            val viewport = (node.bounds.height - modifierSpec(node.modifier).paddingV).coerceAtLeast(0f)
+            node.scrollY = (node.scrollY - delta * 48f)
+                .coerceIn(0f, max(0f, node.contentHeight - viewport))
+        }
+        is RaylibLazyListNode -> {
+            val delta = if (node.orientation == Orientation.Horizontal) {
+                if (wx != 0f) wx else wy
+            } else {
+                wy
+            }
+            if (delta != 0f) {
+                node.viewport.setScrollOffset(node.viewport.scrollOffset - delta * 48f)
+                node.needsRebind = true
+            }
+        }
+    }
+}
+
+private fun unscrollPoint(node: BirchNode, x: Float, y: Float): Pair<Float, Float> = when (node) {
+    is RaylibScrollNode -> x to (y + node.scrollY)
+    is RaylibLazyListNode -> if (node.orientation == Orientation.Vertical) {
+        x to (y + node.viewport.scrollOffset)
+    } else {
+        (x + node.viewport.scrollOffset) to y
+    }
+    else -> x to y
 }
 
 /**
  * Applies the mouse wheel to the deepest scroll node under the cursor (the
  * top-most hit wins). Callers pass the point in the node's own laid space;
  * ancestors' scroll shifts and scales are undone on the way down, so hit
- * testing matches the positions [drawNode] used to paint. [scrollY] is clamped
- * to the laid-out content extent inside the viewport.
+ * testing matches the positions [drawNode] used to paint.
  */
 private fun dispatchScroll(
     node: BirchNode,
     x: Float,
     y: Float,
-    wheel: Float,
+    wx: Float,
+    wy: Float,
 ): Boolean {
-    // Children of a scroll node are drawn shifted up by its scroll offset: a
-    // point at laid-space y hits content at y + scrollY.
-    val lx = x
-    val ly = if (node is RaylibScrollNode) y + node.scrollY else y
+    val (lx, ly) = unscrollPoint(node, x, y)
+    if (node is RaylibLazyListNode) {
+        for (slot in node.activeSlotsInOrder().asReversed()) {
+            val child = slot.root
+            val laid = (child as? RaylibSceneNode)?.bounds ?: continue
+            val hit = untransform(child, laid, lx, ly)
+            if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wx, wy)) return true
+        }
+    }
     for (child in node.children.asReversed()) {
         val laid = (child as? RaylibSceneNode)?.bounds ?: continue
         val hit = untransform(child, laid, lx, ly)
-        if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wheel)) return true
+        if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wx, wy)) return true
     }
-    if (node is RaylibScrollNode) {
-        applyWheel(node, wheel)
+    if (node is RaylibScrollNode || node is RaylibLazyListNode) {
+        applyWheel(node, wx, wy)
         return true
     }
     return false
@@ -784,10 +959,15 @@ private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): Hi
  * [drawNode] used to paint.
  */
 private fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
-    // Children of a scroll node are drawn shifted up by its scroll offset: a
-    // point at laid-space y hits content at y + scrollY.
-    val lx = x
-    val ly = if (node is RaylibScrollNode) y + node.scrollY else y
+    val (lx, ly) = unscrollPoint(node, x, y)
+    if (node is RaylibLazyListNode) {
+        for (slot in node.activeSlotsInOrder().asReversed()) {
+            val child = slot.root
+            val laid = (child as? RaylibSceneNode)?.bounds ?: continue
+            val hit = untransform(child, laid, lx, ly)
+            if (hit.visual.contains(lx, ly) && dispatchClick(child, hit.px, hit.py)) return true
+        }
+    }
     for (child in node.children.asReversed()) {
         val laid = (child as? RaylibSceneNode)?.bounds ?: continue
         val hit = untransform(child, laid, lx, ly)

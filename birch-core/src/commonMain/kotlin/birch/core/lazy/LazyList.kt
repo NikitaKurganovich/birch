@@ -1,0 +1,121 @@
+package birch.core.lazy
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
+import birch.core.BirchApplier
+import birch.core.LocalWidgetFactory
+import birch.core.style.DefaultStyleKeys
+import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
+import birch.core.ui.Arrangement
+import birch.core.ui.Dp
+import birch.core.ui.Modifier
+import birch.core.ui.Orientation
+import birch.core.ui.dp
+import birch.core.widgets.componentStyle
+
+/**
+ * Vertically scrolling lazy list that composes and renders only the items currently
+ * inside the viewport (plus [overscan] items on each side).
+ */
+@Composable
+public fun LazyColumn(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Fill,
+    overscan: Int = 2,
+    estimatedItemSize: Dp = 48.dp,
+    style: StyleSpec? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyList(
+        orientation = Orientation.Vertical,
+        modifier = modifier,
+        state = state,
+        arrangement = arrangement,
+        alignment = alignment,
+        overscan = overscan,
+        estimatedItemSize = estimatedItemSize,
+        style = style,
+        content = content,
+    )
+}
+
+/**
+ * Horizontally scrolling lazy list that composes and renders only the items
+ * currently inside the viewport (plus [overscan] items on each side).
+ */
+@Composable
+public fun LazyRow(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Fill,
+    overscan: Int = 2,
+    estimatedItemSize: Dp = 48.dp,
+    style: StyleSpec? = null,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyList(
+        orientation = Orientation.Horizontal,
+        modifier = modifier,
+        state = state,
+        arrangement = arrangement,
+        alignment = alignment,
+        overscan = overscan,
+        estimatedItemSize = estimatedItemSize,
+        style = style,
+        content = content,
+    )
+}
+
+@Composable
+internal fun LazyList(
+    orientation: Orientation,
+    modifier: Modifier,
+    state: LazyListState,
+    arrangement: Arrangement,
+    alignment: Alignment,
+    overscan: Int,
+    estimatedItemSize: Dp,
+    style: StyleSpec?,
+    content: LazyListScope.() -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val provider = LazyListScopeImpl().apply(content).build()
+    val parentContext = rememberCompositionContext()
+    val versionRef = remember { IntArray(1) }
+    val version = ++versionRef[0]
+    val nodeRef = remember { arrayOfNulls<BirchLazyListNode>(1) }
+
+    ReusableComposeNode<BirchLazyListNode, BirchApplier>(
+        factory = { factory.lazyList() },
+        update = {
+            set(orientation) { this.orientation = it }
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(overscan.coerceAtLeast(0)) { this.overscan = it }
+            set(estimatedItemSize) { this.estimatedItemSize = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+            set(state) { this.state = it }
+            set(parentContext) { this.parentCompositionContext = it }
+            // Always update provider + version after composition context and state
+            // so the deferred SideEffect sees a consistent snapshot.
+            set(version) {
+                this.itemProvider = provider
+                this.providerVersion = it
+                nodeRef[0] = this
+            }
+        },
+    )
+
+    SideEffect {
+        nodeRef[0]?.onCommitted()
+    }
+}
