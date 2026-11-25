@@ -38,9 +38,11 @@ These tradeoffs were explicitly decided to keep Birch small, honest, and multipl
 - **New backends & tooling:**
   - Native GTK4 desktop backend (`birch-gtk`) — shipped on Linux (`linuxX64`); see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) and [GTK Desktop Renderer Plan](gtk-renderer.md).
   - Headless JVM preview renderer & IDE plugin — see [Preview Tooling Plan](previews.md).
+  - Brownfield native interoperability (Web/Angular, Android Compose, iOS UIKit/SwiftUI, Desktop GTK4/raylib) — see [Native Interoperability Plan](native-interop.md).
 
 ## Key files & symbols
 
 - `PROJECT.md` — Living engineering status log and change history
 - `docs/plans/gtk-renderer.md` — Detailed GTK4 renderer plan
 - `docs/plans/previews.md` — Detailed preview tooling plan
+- `docs/plans/native-interop.md` — Detailed cross-platform native interoperability architecture & API plan

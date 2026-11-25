@@ -60,3 +60,4 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [Roadmap & Design Decisions](plans/roadmap.md) — Completed v1.1 milestones, locked architectural decisions, and upcoming v1.2/v2 work.
 - [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — Planned native Linux desktop backend (`birch-gtk`) using hybrid `GtkFixed` + GTK CSS.
 - [Preview Tooling Plan](plans/previews.md) — Planned headless JVM renderer (`birch-preview`), `@BirchPreview` PNG generation, and IntelliJ/Android Studio plugin.
+- [Native Interoperability Plan](plans/native-interop.md) — Planned brownfield screen embedding (`birch-interop`), sole-DOM Web/Angular integration, Android Compose hosting, and cross-platform iOS/Desktop interop.
