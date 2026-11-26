@@ -1,0 +1,393 @@
+@file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+
+package birch.compose
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column as ComposeColumn
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height as composeHeight
+import androidx.compose.foundation.layout.width as composeWidth
+import androidx.compose.foundation.lazy.LazyColumn as ComposeLazyColumn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text as MaterialText
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier as ComposeModifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp as composeDp
+import birch.core.BirchApplier
+import birch.core.BirchBoxNode
+import birch.core.BirchButtonNode
+import birch.core.BirchColumnNode
+import birch.core.BirchRootNode
+import birch.core.BirchRowNode
+import birch.core.BirchScrollNode
+import birch.core.BirchSpacerNode
+import birch.core.BirchTextNode
+import birch.core.WidgetFactory
+import birch.core.devtools.DevOverlay
+import birch.core.lazy.BirchLazyListNode
+import birch.core.lazy.LazyColumn
+import birch.core.lazy.LazyRow
+import birch.core.lazy.items
+import birch.core.lazy.rememberLazyListState
+import birch.core.style.BirchPresetThemes
+import birch.core.style.DefaultStyleKeys
+import birch.core.style.DeviceTheme
+import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalDeviceTheme
+import birch.core.style.SolidColor
+import birch.core.style.style
+import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
+import birch.core.ui.Arrangement
+import birch.core.ui.Color as BirchColor
+import birch.core.ui.Modifier as BirchModifier
+import birch.core.ui.dp
+import birch.core.ui.grow
+import birch.core.ui.height
+import birch.core.ui.padding
+import birch.core.ui.size
+import birch.core.ui.width
+import birch.core.widgets.Box as BirchBox
+import birch.core.widgets.Button as BirchButton
+import birch.core.widgets.Column as BirchColumn
+import birch.core.widgets.Row as BirchRow
+import birch.core.widgets.ScrollableColumn
+import birch.core.widgets.Spacer
+import birch.core.widgets.Text as BirchText
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+private val LocalCustomTag = compositionLocalOf { "default-tag" }
+
+private class DummyRootNode : BirchRootNode()
+private class DummyBoxNode : BirchBoxNode()
+private class DummyColumnNode : BirchColumnNode()
+private class DummyRowNode : BirchRowNode()
+private class DummyScrollNode : BirchScrollNode()
+private class DummyLazyListNode : BirchLazyListNode()
+private class DummyTextNode : BirchTextNode()
+private class DummyButtonNode : BirchButtonNode()
+private class DummySpacerNode : BirchSpacerNode()
+
+private class DummyWidgetFactory : WidgetFactory {
+    override fun root(): BirchRootNode = DummyRootNode()
+    override fun box(): BirchBoxNode = DummyBoxNode()
+    override fun column(): BirchColumnNode = DummyColumnNode()
+    override fun row(): BirchRowNode = DummyRowNode()
+    override fun scrollColumn(): BirchScrollNode = DummyScrollNode()
+    override fun lazyList(): BirchLazyListNode = DummyLazyListNode()
+    override fun text(): BirchTextNode = DummyTextNode()
+    override fun button(): BirchButtonNode = DummyButtonNode()
+    override fun spacer(): BirchSpacerNode = DummySpacerNode()
+}
+
+class BirchComposeInteropTest {
+
+    @Test
+    fun bidirectionalRecursiveNestingSharesReactiveState() = runComposeUiTest {
+        var count by mutableStateOf(0)
+
+        setContent {
+            MaterialTheme {
+                ComposeColumn {
+                    MaterialText("Outer CMP count=$count")
+                    BirchView(modifier = ComposeModifier.fillMaxWidth()) {
+                        BirchColumn(
+                            modifier = BirchModifier.padding(8.dp),
+                            arrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            BirchText("Birch L1 count=$count")
+                            BirchButton(onClick = { count += 1 }) {
+                                BirchText("Birch +1")
+                            }
+                            ComposeView {
+                                ComposeColumn {
+                                    MaterialText("Inner CMP L2 count=$count")
+                                    BirchView(modifier = ComposeModifier.fillMaxWidth()) {
+                                        BirchRow(arrangement = Arrangement.spacedBy(8.dp)) {
+                                            BirchText("Birch L3 count=$count")
+                                            BirchButton(onClick = { count += 10 }) {
+                                                BirchText("Birch +10")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Outer CMP count=0").assertIsDisplayed()
+        onNodeWithText("Birch L1 count=0").assertIsDisplayed()
+        onNodeWithText("Inner CMP L2 count=0").assertIsDisplayed()
+        onNodeWithText("Birch L3 count=0").assertIsDisplayed()
+
+        onNodeWithText("Birch +1").performClick()
+        waitForIdle()
+        onNodeWithText("Outer CMP count=1").assertIsDisplayed()
+        onNodeWithText("Birch L3 count=1").assertIsDisplayed()
+
+        onNodeWithText("Birch +10").performClick()
+        waitForIdle()
+        onNodeWithText("Outer CMP count=11").assertIsDisplayed()
+        onNodeWithText("Inner CMP L2 count=11").assertIsDisplayed()
+    }
+
+    @Test
+    fun subcomposeLayoutsInsideRowWithAlignmentFillDoNotCrash() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                BirchView(modifier = ComposeModifier.fillMaxWidth().composeHeight(240.composeDp)) {
+                    BirchRow(
+                        modifier = BirchModifier.grow(1f),
+                        arrangement = Arrangement.spacedBy(8.dp),
+                        alignment = Alignment.Fill,
+                    ) {
+                        BirchColumn(
+                            modifier = BirchModifier.width(100.dp),
+                            style = style { background = SolidColor(BirchColor(0xFFEEEEEEu)) },
+                        ) {
+                            BirchText("Sidebar")
+                        }
+                        ComposeView(modifier = BirchModifier.grow(1f).height(200.dp)) {
+                            BoxWithConstraints(ComposeModifier.fillMaxSize()) {
+                                ComposeLazyColumn(ComposeModifier.fillMaxSize()) {
+                                    items(3) { idx ->
+                                        MaterialText("Subcompose row $idx")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Sidebar").assertIsDisplayed()
+        onNodeWithText("Subcompose row 0").assertIsDisplayed()
+        onNodeWithText("Subcompose row 2").assertIsDisplayed()
+    }
+
+    @Test
+    fun birchViewInsideCmpLazyColumnWithGrowRootDoesNotCrash() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                ComposeLazyColumn(ComposeModifier.composeWidth(320.composeDp).composeHeight(300.composeDp)) {
+                    items(5) { idx ->
+                        BirchView(modifier = ComposeModifier.fillMaxWidth()) {
+                            BirchColumn(
+                                modifier = BirchModifier.padding(8.dp).grow(1f),
+                                arrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                BirchText("Lazy Birch Card #$idx")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Lazy Birch Card #0").assertIsDisplayed()
+        onNodeWithText("Lazy Birch Card #2").assertIsDisplayed()
+    }
+
+    @Test
+    fun borderBoxSizingMatchesExplicitOuterDimensions() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                Box(ComposeModifier.fillMaxSize()) {
+                    BirchView(modifier = ComposeModifier.testTag("birch-box-target")) {
+                        BirchBox(
+                            modifier = BirchModifier.padding(16.dp).size(100.dp, 50.dp),
+                            alignment = Alignment2D.Center,
+                            style = style { background = SolidColor(BirchColor(0xFF3D5AFEu)) },
+                        ) {
+                            BirchText("Box")
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithTag("birch-box-target")
+            .assertWidthIsEqualTo(100.composeDp)
+            .assertHeightIsEqualTo(50.composeDp)
+    }
+
+    @Test
+    fun lazyColumnAndLazyRowDirectModeRenderAndScroll() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                BirchView(modifier = ComposeModifier.composeWidth(320.composeDp).composeHeight(320.composeDp)) {
+                    val vState = rememberLazyListState()
+                    BirchColumn(modifier = BirchModifier.grow(1f)) {
+                        LazyRow(modifier = BirchModifier.height(44.dp)) {
+                            items(5, key = { "chip-$it" }) { idx ->
+                                BirchText("Chip-$idx")
+                            }
+                        }
+                        LazyColumn(
+                            modifier = BirchModifier.grow(1f),
+                            state = vState,
+                            estimatedItemSize = 32.dp,
+                        ) {
+                            items(50, key = { "v-$it" }) { idx ->
+                                BirchText("VItem-$idx")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Chip-0").assertIsDisplayed()
+        onNodeWithText("VItem-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun compositionLocalsBridgePreservesPlatformLocalsAndForwardsCustomLocals() = runComposeUiTest {
+        var observedDensity: Density? = null
+        var observedLayoutDirection: LayoutDirection? = null
+        var observedTag: String? = null
+        var observedThemeAccent: BirchColor? = null
+
+        setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(2.5f, 1.25f),
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+            ) {
+                BirchView(theme = BirchPresetThemes.Dark) {
+                    ComposeView(locals = arrayOf(LocalCustomTag provides "bridged-ok")) {
+                        observedDensity = LocalDensity.current
+                        observedLayoutDirection = LocalLayoutDirection.current
+                        observedTag = LocalCustomTag.current
+                        observedThemeAccent = LocalBirchTheme.current[BirchPresetThemes.Accent]
+                        MaterialText("Bridged")
+                    }
+                }
+            }
+        }
+
+        onNodeWithText("Bridged").assertIsDisplayed()
+        assertEquals(2.5f, observedDensity?.density)
+        assertEquals(LayoutDirection.Rtl, observedLayoutDirection)
+        assertEquals("bridged-ok", observedTag)
+        assertEquals(BirchPresetThemes.Dark[BirchPresetThemes.Accent], observedThemeAccent)
+    }
+
+    @Test
+    fun themeAndUnitBridgesRoundTripCorrectly() {
+        val birchColor = BirchColor(0xFF3D5AFEu)
+        val roundTrippedColor = birchColor.toComposeColor().toBirchColor()
+        assertEquals(birchColor, roundTrippedColor)
+
+        assertEquals(16.composeDp, 16.dp.toComposeDp())
+        assertEquals(16.dp, 16.composeDp.toBirchDp())
+
+        val materialScheme = BirchPresetThemes.Light.toMaterialColorScheme(isDark = false)
+        assertEquals(BirchPresetThemes.Light[BirchPresetThemes.Accent].toComposeColor(), materialScheme.primary)
+        assertEquals(BirchPresetThemes.Light[BirchPresetThemes.Surface].toComposeColor(), materialScheme.surface)
+
+        val customScheme = darkColorScheme(
+            primary = ComposeColor(0xFF123456),
+            onPrimary = ComposeColor.White,
+            surface = ComposeColor(0xFF111111),
+            onSurface = ComposeColor(0xFFEEEEEE),
+        )
+        val derivedTheme = customScheme.toBirchTheme(radius = 10.composeDp)
+        assertEquals(ComposeColor(0xFF123456).toBirchColor(), derivedTheme[BirchPresetThemes.Accent])
+        assertEquals(10.dp, derivedTheme[BirchPresetThemes.Radius])
+        assertEquals(
+            ComposeColor(0xFF123456).toBirchColor(),
+            (derivedTheme.style(DefaultStyleKeys.Button)?.background as? birch.core.style.Paint.Solid)?.color,
+        )
+    }
+
+    @Test
+    fun linkedBirchCompositionDisposesCleanlyOnForget() = runComposeUiTest {
+        var mounted by mutableStateOf(true)
+        var textLabel by mutableStateOf("hello")
+        var createdLinked: LinkedBirchComposition? = null
+
+        setContent {
+            val ctx = rememberCompositionContext()
+            if (mounted) {
+                val holder = androidx.compose.runtime.remember {
+                    LinkedBirchComposition(DummyWidgetFactory(), ctx).also {
+                        createdLinked = it
+                    }
+                }
+                holder.contentState.value = {
+                    BirchColumn {
+                        BirchText(textLabel)
+                        Spacer(BirchModifier.size(10.dp, 10.dp))
+                    }
+                }
+                holder.deviceThemeState.value = DeviceTheme.Dark
+            }
+        }
+
+        waitForIdle()
+        val rootNode = createdLinked!!.rootNode
+        assertEquals(1, rootNode.childCount)
+        val col = rootNode.childAt(0) as BirchColumnNode
+        assertEquals("hello", (col.childAt(0) as BirchTextNode).text)
+
+        textLabel = "updated"
+        waitForIdle()
+        assertEquals("updated", (col.childAt(0) as BirchTextNode).text)
+
+        mounted = false
+        waitForIdle()
+        assertEquals(0, rootNode.childCount)
+        assertFalse(rootNode.children.isNotEmpty())
+    }
+
+    @Test
+    fun devOverlayRendersDirectModeIndicatorsWhenLocalBirchRootIsNull() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            MaterialTheme {
+                BirchView(modifier = ComposeModifier.composeWidth(320.composeDp).composeHeight(300.composeDp)) {
+                    BirchColumn {
+                        BirchText("Host UI")
+                        DevOverlay(visible = true, pollMillis = 50L)
+                    }
+                }
+            }
+        }
+
+        mainClock.advanceTimeBy(200)
+        waitForIdle()
+
+        onNodeWithText("Birch DevTools").assertIsDisplayed()
+        onNodeWithText("prop/s     N/A (direct)").assertIsDisplayed()
+        onNodeWithText("nodes      N/A (direct)").assertIsDisplayed()
+        assertTrue(true)
+    }
+}

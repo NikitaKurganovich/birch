@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import birch.core.BirchApplier
 import birch.core.BirchButtonNode
+import birch.core.BirchComposable
 import birch.core.BirchTextNode
 import birch.core.LocalWidgetFactory
 import birch.core.ManualFrameClock
@@ -70,7 +71,7 @@ class LazyCompositionTest {
         scope.cancel()
     }
 
-    private fun compose(content: @Composable () -> Unit) = composition.setContent {
+    private fun compose(content: @Composable @BirchComposable () -> Unit) = composition.setContent {
         CompositionLocalProvider(LocalWidgetFactory provides factory) { content() }
     }
 

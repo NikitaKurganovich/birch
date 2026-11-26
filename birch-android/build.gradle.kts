@@ -5,12 +5,11 @@ plugins {
 
 dependencies {
     api(project(":birch-core"))
+    api(project(":birch-compose"))
 
     implementation(platform(libs.compose.bom))
     // api: setBirchContent is an extension on ComponentActivity, so hosts need
     // activity-compose on their compile classpath.
     api(libs.compose.activity)
-    implementation(libs.compose.ui)
-    implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
 }

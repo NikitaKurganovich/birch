@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import birch.core.BirchComposable
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
 import birch.core.ui.dp
@@ -17,6 +18,7 @@ import birch.core.widgets.Row
 import birch.core.widgets.Text
 
 @Composable
+@BirchComposable
 public fun DemoSelection(){
     var currentType by remember { mutableStateOf(Types.COUNTER) }
 
@@ -36,15 +38,19 @@ public fun DemoSelection(){
             Button(onClick = { currentType = Types.ANIMATION }) {
                 Text("Animation")
             }
-
             Button(onClick = { currentType = Types.LAYOUT }) {
                 Text("Layout")
             }
+        }
+        Row(arrangement = Arrangement.SpaceAround) {
             Button(onClick = { currentType = Types.SCROLL }) {
                 Text("Scroll")
             }
             Button(onClick = { currentType = Types.LAZY }) {
                 Text("Lazy")
+            }
+            Button(onClick = { currentType = Types.INTEROP }) {
+                Text("Interop")
             }
         }
         when (currentType) {
@@ -53,10 +59,11 @@ public fun DemoSelection(){
             Types.LAYOUT -> LayoutGallery()
             Types.SCROLL -> ScrollDemo()
             Types.LAZY -> LazyDemo()
+            Types.INTEROP -> InteropDemo()
         }
     }
 }
 
 private enum class Types {
-    COUNTER, ANIMATION, LAYOUT, SCROLL, LAZY
+    COUNTER, ANIMATION, LAYOUT, SCROLL, LAZY, INTEROP
 }

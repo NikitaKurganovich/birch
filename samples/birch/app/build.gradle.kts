@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("birch.cmp")
     id("birch.android.library")
 }
 
@@ -26,18 +27,20 @@ kotlin {
     applyHierarchyTemplate {
         common {
             withCompilations { true }
-            group("web") {
-                withJs()
-                withWasmJs()
+            group("cmp") {
+                withAndroidTarget()
+                group("web") {
+                    withJs()
+                    withWasmJs()
+                }
+                group("ios") {
+                    withIos()
+                }
             }
             group("native") {
                 withLinuxX64()
                 withMingwX64()
-                withMacosX64()
                 withMacosArm64()
-            }
-            group("ios") {
-                withIos()
             }
         }
     }
@@ -61,13 +64,12 @@ kotlin {
     // iOS targets are unconditional: the samples/birch/ios Xcode shell links the
     // BirchExample framework built from this module on every machine.
     iosArm64()
-    iosX64()
     iosSimulatorArm64()
 
     // Every desktop OS Kotlin/Native supports for raylib. Only the host's
     // targets actually build; the others are skipped by
     // kotlin.native.ignoreDisabledTargets.
-    val raylibTargets = listOf(linuxX64(), mingwX64(), macosX64(), macosArm64())
+    val raylibTargets = listOf(linuxX64(), mingwX64(), macosArm64())
     raylibTargets.forEach { target ->
         target.binaries.executable {
             entryPoint = "birch.example.raylib.main"
@@ -94,6 +96,11 @@ kotlin {
         commonMain.dependencies {
             api(project(":birch-core"))
             api(project(":birch-animation"))
+        }
+        matching { it.name == "cmpMain" }.configureEach {
+            dependencies {
+                implementation(project(":birch-compose"))
+            }
         }
         // The shared group source sets (webMain, nativeMain, iosMain) are created
         // lazily by the hierarchy template above, so their dependencies are

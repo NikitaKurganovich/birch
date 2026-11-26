@@ -50,6 +50,10 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [iOS UIKit Renderer (`birch-ios`)](renderers/ios-uikit.md) — `BirchKit.start`, UIKit view peers, `samples/birch/ios` Xcode build flow, and v1 limitations.
 - [iOS SwiftUI Renderer (`birch-swiftui`)](renderers/ios-swiftui.md) — Phase 2 SwiftUI bridge scaffold, `BirchKit.startSwiftUI`, Xcode integration, and current scaffold limits.
 
+## Interoperability
+
+- [Compose Multiplatform Interop (`birch-compose`)](interop/compose-multiplatform.md) — Bidirectional `BirchView` / `ComposeView` embedding, direct `UiApplier` rendering, theme/unit bridges, and incremental migration playbook.
+
 ## Internals (For Contributors)
 
 - [Composition Runtime & Node Tree](internals/composition-and-nodes.md) — Deep dive into `BirchApplier`, `BirchNode`, snapshot-backed `NodeProp<T>`, `FramePulseClock`, and global snapshot notifications.

@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import birch.core.BirchComposable
 import birch.core.layout.toLayoutSpec
 import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
@@ -363,9 +364,10 @@ internal class GtkStyleSheetManager(
  * [LocalBirchThemeSync]) and publishes `Color` tokens as `@define-color birch_*`.
  */
 @Composable
+@BirchComposable
 internal fun ThemeGtkCssSync(
     styleManager: GtkStyleSheetManager,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
     val outerTheme = LocalBirchTheme.current
     val latestThemeHolder = remember { arrayOf(outerTheme) }

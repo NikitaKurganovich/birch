@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import birch.core.BirchApplier
+import birch.core.BirchComposable
 import birch.core.BirchRootNode
 import birch.core.LocalWidgetFactory
 import birch.core.ManualFrameClock
@@ -54,7 +55,7 @@ class DevToolsTest {
         scope.cancel()
     }
 
-    private fun compose(content: @Composable () -> Unit) = composition.setContent {
+    private fun compose(content: @Composable @BirchComposable () -> Unit) = composition.setContent {
         CompositionLocalProvider(LocalWidgetFactory provides factory) { content() }
     }
 

@@ -1,6 +1,7 @@
 package birch.example.samples
 
 import androidx.compose.runtime.Composable
+import birch.core.BirchComposable
 import birch.core.style.StyleSpec
 import birch.core.style.style
 import birch.core.ui.Arrangement
@@ -21,6 +22,7 @@ import birch.core.widgets.Text
  * and compare rendering across web / Android / raylib.
  */
 @Composable
+@BirchComposable
 public fun ScrollDemo() {
     Column(
         modifier = Modifier.padding(all = 16.dp).grow(1f),

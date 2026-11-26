@@ -116,3 +116,18 @@ public abstract class BirchButtonNode : BirchContainerNode() {
 
 /** No properties of its own; sizing comes entirely from [BirchNode.modifier]. */
 public abstract class BirchSpacerNode : BirchNode()
+
+/**
+ * Leaf node hosting foreign/platform UI inside a Birch tree (such as a Compose
+ * Multiplatform island, raw HTMLElement, UIView, or GtkWidget).
+ *
+ * [spec] is an opaque, snapshot-backed payload interpreted by the active
+ * renderer's [BirchHostNode] subclass. `birch-core` never imports platform UI types.
+ */
+public abstract class BirchHostNode : BirchNode() {
+    private val specProp = NodeProp<Any?>(this, null) { onUpdated() }
+
+    public open var spec: Any?
+        get() = specProp.value
+        set(value) { specProp.value = value }
+}

@@ -1,6 +1,6 @@
 # Compose Multiplatform Interop Plan (`birch-compose`)
 
-> **Status: Proposed Design** (ready for review; implementation not yet started).
+> **Status: Implemented** (all 4 phases implemented in `:birch-core`, `:birch-compose`, `:birch-android`, `:birch-web`, `:birch-ios`, `birch-swiftui`, `:samples:birch:app`, and [user documentation](../interop/compose-multiplatform.md); note: `kotlin` was bumped from `2.2.20` to `2.3.20` alongside CMP `1.11.1`, `composeMaterial3 = "1.11.0-alpha07"`, `composeRuntime = "1.11.2"`, and `composeBom = "2026.05.01"` — compatible with `agp = "8.13.0"` / `compileSdk = "36"` — and obsolete Intel Apple targets `iosX64` / `macosX64` dropped upstream by Compose 1.11+ / Kotlin 2.3.20 were removed).
 > **Priority: P1 — Highest (Execute First)** | **Complexity: Very High** | **Late-Change Risk: Critical** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-compose` introduces bidirectional interoperability between **Birch** (`birch-core`) and **Compose Multiplatform (CMP)** so apps can call Birch composables inside CMP trees (`BirchView`) and embed CMP composables inside Birch trees (`ComposeView`).

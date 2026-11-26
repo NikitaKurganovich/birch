@@ -19,6 +19,15 @@ public interface WidgetFactory {
     public fun text(): BirchTextNode
     public fun button(): BirchButtonNode
     public fun spacer(): BirchSpacerNode
+
+    /**
+     * Creates a foreign host leaf node. Default implementation throws so existing
+     * custom and test factories remain source-compatible until they opt in.
+     */
+    public fun host(): BirchHostNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchHostNode.",
+        )
 }
 
 public val LocalWidgetFactory: ProvidableCompositionLocal<WidgetFactory> =
@@ -31,9 +40,10 @@ public val LocalWidgetFactory: ProvidableCompositionLocal<WidgetFactory> =
     }
 
 /**
- * The composition's root node, provided by every host (standalone
- * [BirchComposition] and the Android mirror). DevTools tools ([birch.core.devtools.DevOverlay])
- * read it to aggregate per-node counters over the tree.
+ * The composition's root node, provided by standalone hosts (`BirchComposition`,
+ * `LinkedBirchComposition`). `null` in direct-renderer mode (`BirchView(ComposeDirect)`)
+ * where widgets emit directly into the host toolkit's applier without allocating
+ * a `BirchNode` tree.
  */
-public val LocalBirchRoot: ProvidableCompositionLocal<BirchRootNode> =
-    staticCompositionLocalOf { error("No Birch root provided; hosts provide this via CompositionLocalProvider.") }
+public val LocalBirchRoot: ProvidableCompositionLocal<BirchRootNode?> =
+    staticCompositionLocalOf { null }

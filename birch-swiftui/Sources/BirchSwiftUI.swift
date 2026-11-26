@@ -41,6 +41,7 @@ public enum BirchKind {
     public static let spacer = 7
     public static let lazyList = 8
     public static let lazySlot = 9
+    public static let host = 10
 }
 
 public enum BirchOrientation {
@@ -97,6 +98,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var lazyVersion = 0
     @Published public var scrollToTargetIndex = -1
     @Published public var scrollToVersion = 0
+    @Published public var hostView: UIView?
+    @Published public var hostController: UIViewController?
     @Published public var children: [BirchNodeModel] = []
 
     weak var bridge: BirchSwiftUIBridge?
@@ -147,6 +150,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if scrollToTargetIndex != nextScrollTarget { scrollToTargetIndex = nextScrollTarget }
         let nextScrollVersion = Int(node.scrollToVersion)
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
+        if hostView !== node.hostView { hostView = node.hostView }
+        if hostController !== node.hostController { hostController = node.hostController }
     }
 
     // MARK: style helpers
@@ -219,6 +224,8 @@ public struct BirchNodeView: View {
             // Spacers do not expand on their own (parity with the other
             // renderers); use `grow` where expansion is wanted.
             Color.clear.frame(width: 0, height: 0)
+        case BirchKind.host:
+            BirchHostView(model: model)
         default:
             Color.clear
         }
@@ -522,6 +529,34 @@ public struct BirchButtonView: View {
         .disabled(!model.enabled)
         .opacity(model.enabled ? 1 : 0.5)
     }
+}
+
+public struct BirchHostView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        if let controller = model.hostController {
+            BirchHostControllerRepresentable(controller: controller)
+        } else if let view = model.hostView {
+            BirchHostUIViewRepresentable(view: view)
+        } else {
+            Color.clear
+        }
+    }
+}
+
+private struct BirchHostUIViewRepresentable: UIViewRepresentable {
+    let view: UIView
+
+    func makeUIView(context: Context) -> UIView { view }
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+private struct BirchHostControllerRepresentable: UIViewControllerRepresentable {
+    let controller: UIViewController
+
+    func makeUIViewController(context: Context) -> UIViewController { controller }
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 }
 
 // MARK: - Helpers

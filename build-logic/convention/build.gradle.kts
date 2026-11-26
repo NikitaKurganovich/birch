@@ -19,6 +19,7 @@ dependencies {
     implementation(libs.agp)
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.compose.compiler.gradle.plugin)
+    implementation(libs.compose.multiplatform.gradle.plugin)
 }
 
 gradlePlugin {
@@ -30,6 +31,10 @@ gradlePlugin {
         create("birchCompose") {
             id = "birch.compose"
             implementationClass = "birch.convention.BirchComposePlugin"
+        }
+        create("birchCmp") {
+            id = "birch.cmp"
+            implementationClass = "birch.convention.BirchCmpPlugin"
         }
         create("birchAndroidLibrary") {
             id = "birch.android.library"

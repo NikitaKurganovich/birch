@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import birch.animation.animateScrollToItem
 import birch.animation.tween
+import birch.core.BirchComposable
 import birch.core.LocalBirchRoot
 import birch.core.devtools.devStats
 import birch.core.lazy.LazyColumn
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
  * expandable cards, instant/smooth programmatic jumps, and live DevTools node counts.
  */
 @Composable
+@BirchComposable
 public fun LazyDemo() {
     var itemCount by remember { mutableStateOf(10_000) }
     var selectedTag by remember { mutableStateOf(0) }
@@ -47,7 +49,7 @@ public fun LazyDemo() {
     val scope = rememberCoroutineScope()
     val root = LocalBirchRoot.current
     val visibleCount = listState.layoutInfo.visibleItemsInfo.size
-    val treeNodes = root.devStats().nodeCount
+    val treeNodes = root?.devStats()?.nodeCount?.toString() ?: "direct"
 
     Column(
         modifier = Modifier.padding(12.dp).grow(1f),

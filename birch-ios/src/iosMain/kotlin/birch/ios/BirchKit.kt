@@ -5,6 +5,7 @@ package birch.ios
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchRoot
 import birch.core.FramePulseClock
@@ -19,9 +20,12 @@ import platform.CoreGraphics.CGRect
 import platform.Foundation.NSRunLoop
 import platform.Foundation.NSRunLoopCommonModes
 import platform.QuartzCore.CADisplayLink
+import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.UITraitCollection
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
+import platform.UIKit.UIViewController
+import platform.UIKit.navigationController
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
 import kotlin.time.TimeSource
@@ -47,7 +51,7 @@ public object BirchKit {
      * the returned host observes `traitCollectionDidChange` and updates it live.
      * Applying a preset theme is the app's decision (`rememberPresetTheme`).
      */
-    public fun start(content: @Composable () -> Unit): BirchKitHost {
+    public fun start(content: @Composable @BirchComposable () -> Unit): BirchKitHost {
         val factory = UIKitWidgetFactory()
         val clock = DisplayLinkFrameClock()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
@@ -89,7 +93,10 @@ public object BirchKit {
      * fun startApp(bridge: SwiftUIBridge): BirchKitHost = BirchKit.startSwiftUI(bridge) { App() }
      * ```
      */
-    public fun startSwiftUI(bridge: SwiftUIBridge, content: @Composable () -> Unit): BirchKitHost {
+    public fun startSwiftUI(
+        bridge: SwiftUIBridge,
+        content: @Composable @BirchComposable () -> Unit,
+    ): BirchKitHost {
         val factory = SwiftUIKitWidgetFactory(bridge)
         val clock = DisplayLinkFrameClock()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
@@ -115,6 +122,54 @@ public object BirchKit {
             traitObserver.removeFromSuperview()
             clock.invalidate()
         }
+    }
+
+    /**
+     * Creates a [UIViewController] hosting [content] in UIKit with proper child
+     * controller containment for any embedded `ComposeView` islands.
+     */
+    public fun viewController(content: @Composable @BirchComposable () -> Unit): UIViewController =
+        BirchKitViewController(content)
+}
+
+private class BirchKitViewController(
+    private val content: @Composable @BirchComposable () -> Unit,
+) : UIViewController(nibName = null, bundle = null) {
+    private var host: BirchKitHost? = null
+
+    override fun viewDidLoad() {
+        super.viewDidLoad()
+        ensureStarted()
+    }
+
+    override fun viewWillAppear(animated: Boolean) {
+        super.viewWillAppear(animated)
+        ensureStarted()
+    }
+
+    override fun viewDidDisappear(animated: Boolean) {
+        super.viewDidDisappear(animated)
+        if (isBeingDismissed() || isMovingFromParentViewController() || navigationController?.isBeingDismissed() == true) {
+            host?.dispose()
+            host = null
+        }
+    }
+
+    private fun ensureStarted() {
+        if (host != null) return
+        val started = BirchKit.start(content)
+        val rootView = started.view
+        rootView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(rootView)
+        NSLayoutConstraint.activateConstraints(
+            listOf(
+                rootView.leadingAnchor.constraintEqualToAnchor(view.leadingAnchor),
+                rootView.trailingAnchor.constraintEqualToAnchor(view.trailingAnchor),
+                rootView.topAnchor.constraintEqualToAnchor(view.topAnchor),
+                rootView.bottomAnchor.constraintEqualToAnchor(view.bottomAnchor),
+            ),
+        )
+        host = started
     }
 }
 

@@ -5,6 +5,7 @@ package birch.ios
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -86,6 +87,8 @@ import platform.UIKit.UITextAlignmentCenter
 import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIView
+import platform.UIKit.labelColor
+import platform.UIKit.systemBlueColor
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
 
@@ -200,7 +203,7 @@ internal fun applyStyle(view: UIView, spec: StyleSpec) {
     }
 }
 
-private fun BirchNode.applySizeConstraints() {
+internal fun BirchNode.applySizeConstraints() {
     val selfView = (this as UIKitPeer).view
     // Deactivate this view's previous width/height constraints first: Compose may
     // update or remove Modifier.size, or re-insert the same node instance, and
@@ -227,7 +230,7 @@ private fun BirchNode.applySizeConstraints() {
  * Syncs `layoutMargins` and `insetsLayoutMarginsFromSafeArea` from [PaddingElement]
  * and [SafeAreaElement], resetting margins to zero when neither is present.
  */
-private fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
+internal fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
     val pad = paddingOf()
     val safeElements = modifier.elements().filterIsInstance<SafeAreaElement>()
     val hasSafe = safeElements.isNotEmpty()
@@ -256,7 +259,7 @@ private fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
     }
 }
 
-private fun applyScale(view: UIView, node: BirchNode) {
+internal fun applyScale(view: UIView, node: BirchNode) {
     val scale = node.modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
     val sx = (scale?.scaleX ?: 1f).toDouble()
     val sy = (scale?.scaleY ?: 1f).toDouble()
@@ -641,7 +644,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         val contentW = if (isVertical) crossVp.toDouble() else totalMain
         val contentH = if (isVertical) totalMain else crossVp.toDouble()
         contentView.setFrame(CGRectMake(0.0, 0.0, contentW, contentH))
-        scrollView.contentSize = CGSizeMake(contentW, contentH)
+        scrollView.setContentSize(CGSizeMake(contentW, contentH))
 
         for (slot in active) {
             val slotNode = slot.root as UIKitLazySlotNode
@@ -896,4 +899,20 @@ internal class UIKitWidgetFactory : WidgetFactory {
     override fun text(): BirchTextNode = UIKitTextNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
     override fun spacer(): BirchSpacerNode = UIKitSpacerNode()
+    override fun host(): BirchHostNode = UIKitHostNode()
+}
+
+/**
+ * Embedded UIKit root pair returned by [createUIKitEmbeddedRoot] so external
+ * integrations (`:birch-compose` `UIKitView`) can drive a [LinkedBirchComposition].
+ */
+public class UIKitEmbeddedRoot(
+    public val factory: WidgetFactory,
+    public val view: UIView,
+)
+
+/** Creates a fresh [UIKitWidgetFactory] and exposes its root [UIView] for embedding. */
+public fun createUIKitEmbeddedRoot(): UIKitEmbeddedRoot {
+    val factory = UIKitWidgetFactory()
+    return UIKitEmbeddedRoot(factory, factory.rootNode.view)
 }

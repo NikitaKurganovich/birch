@@ -142,7 +142,7 @@ public fun BirchComposition(
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
     onDispose: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ): BirchRoot {
     val root = widgetFactory.root()
     val errorHandler = CoroutineExceptionHandler { _, throwable ->
@@ -192,7 +192,7 @@ public fun BirchComposition(
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
     onDispose: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock, onDispose) {
     CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
         content()

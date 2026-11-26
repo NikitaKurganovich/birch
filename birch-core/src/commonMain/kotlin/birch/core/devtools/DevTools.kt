@@ -73,7 +73,7 @@ public object BirchDevTools {
     /** Total objects changed across all apply passes. */
     public val changedObjects: Int get() = changedObjectsCount.load()
 
-    internal fun installObserver(): ObserverHandle {
+    public fun installObserver(): ObserverHandle {
         if (activeObservers.fetchAndAdd(1) == 0) {
             val handle = Snapshot.registerApplyObserver { changed, _ ->
                 if (activeObservers.load() > 0) {

@@ -1,5 +1,8 @@
 package birch.ios.swiftui
 
+import platform.UIKit.UIView
+import platform.UIKit.UIViewController
+
 /**
  * ObjC-visible property snapshot of one Birch node. The peer nodes fill it, and
  * the Swift renderer (`birch-swiftui/BirchSwiftUI.swift`) reads it whenever the
@@ -24,6 +27,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_SPACER: Int = 7
         public const val KIND_LAZY_LIST: Int = 8
         public const val KIND_LAZY_SLOT: Int = 9
+        public const val KIND_HOST: Int = 10
 
         public const val ORIENTATION_VERTICAL: Int = 0
         public const val ORIENTATION_HORIZONTAL: Int = 1
@@ -72,6 +76,9 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var lazyVersion: Int = 0
     public var scrollToTargetIndex: Int = -1
     public var scrollToVersion: Int = 0
+
+    public var hostView: UIView? = null
+    public var hostController: UIViewController? = null
 
     internal var clickHandler: (() -> Unit)? = null
     internal var lazyKeyProvider: ((Int) -> String)? = null

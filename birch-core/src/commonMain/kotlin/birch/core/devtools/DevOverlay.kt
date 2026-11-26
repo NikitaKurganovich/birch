@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import birch.core.BirchComposable
 import birch.core.LocalBirchRoot
 import birch.core.style.SolidColor
 import birch.core.style.style
@@ -24,9 +25,9 @@ public data class DevOverlayStats(
     public val frameMsP50: Double,
     public val frameMsP95: Double,
     public val applyPassesPerSec: Double,
-    public val propertyUpdatesPerSec: Double,
+    public val propertyUpdatesPerSec: Double?,
     public val changedObjectsPerSec: Double,
-    public val nodeCount: Int,
+    public val nodeCount: Int?,
 )
 
 /**
@@ -39,6 +40,7 @@ public data class DevOverlayStats(
  * counters it displays (they remain exact).
  */
 @Composable
+@BirchComposable
 public fun DevOverlay(
     visible: Boolean = true,
     modifier: Modifier = Modifier,
@@ -48,24 +50,29 @@ public fun DevOverlay(
     val root = LocalBirchRoot.current
     var stats by remember { mutableStateOf<DevOverlayStats?>(null) }
 
-    LaunchedEffect(pollMillis) {
-        var lastStats = root.devStats()
+    LaunchedEffect(root, pollMillis) {
+        var lastStats = root?.devStats()
         var lastApply = BirchDevTools.applyPasses
         var lastChanged = BirchDevTools.changedObjects
         val sampleInterval = pollMillis / 1000.0
         while (true) {
             delay(pollMillis)
-            val now = root.devStats()
+            val now = root?.devStats()
             val apply = BirchDevTools.applyPasses
             val changed = BirchDevTools.changedObjects
+            val propRate = if (now != null && lastStats != null) {
+                (now.propertyUpdates - lastStats.propertyUpdates).coerceAtLeast(0) / sampleInterval
+            } else {
+                null
+            }
             stats = DevOverlayStats(
                 fps = FrameMonitor.fps(),
                 frameMsP50 = FrameMonitor.frameMsPercentile(0.5),
                 frameMsP95 = FrameMonitor.frameMsPercentile(0.95),
                 applyPassesPerSec = (apply - lastApply).coerceAtLeast(0) / sampleInterval,
-                propertyUpdatesPerSec = (now.propertyUpdates - lastStats.propertyUpdates).coerceAtLeast(0) / sampleInterval,
+                propertyUpdatesPerSec = propRate,
                 changedObjectsPerSec = (changed - lastChanged).coerceAtLeast(0) / sampleInterval,
-                nodeCount = now.nodeCount,
+                nodeCount = now?.nodeCount,
             )
             lastStats = now
             lastApply = apply
@@ -74,6 +81,7 @@ public fun DevOverlay(
     }
 
     val snapshot = stats
+    val hostedFrames = root == null && FrameMonitor.frameCount() == 0
     Column(
         modifier = modifier,
         alignment = Alignment.Start,
@@ -87,18 +95,32 @@ public fun DevOverlay(
         if (snapshot == null) {
             OverlayLine("…")
         } else {
-            OverlayLine("fps        " + snapshot.fps.toDisplay())
-            OverlayLine("frame p50  " + snapshot.frameMsP50.toDisplay(fractionDigits = 1) + " ms")
-            OverlayLine("frame p95  " + snapshot.frameMsP95.toDisplay(fractionDigits = 1) + " ms")
+            OverlayLine(
+                if (hostedFrames) "fps        N/A (hosted)"
+                else "fps        " + snapshot.fps.toDisplay(),
+            )
+            OverlayLine(
+                if (hostedFrames) "frame p50  N/A"
+                else "frame p50  " + snapshot.frameMsP50.toDisplay(fractionDigits = 1) + " ms",
+            )
+            OverlayLine(
+                if (hostedFrames) "frame p95  N/A"
+                else "frame p95  " + snapshot.frameMsP95.toDisplay(fractionDigits = 1) + " ms",
+            )
             OverlayLine("apply/s    " + snapshot.applyPassesPerSec.toDisplay())
-            OverlayLine("prop/s     " + snapshot.propertyUpdatesPerSec.toDisplay())
+            OverlayLine(
+                "prop/s     " + (snapshot.propertyUpdatesPerSec?.toDisplay() ?: "N/A (direct)"),
+            )
             OverlayLine("changed/s  " + snapshot.changedObjectsPerSec.toDisplay())
-            OverlayLine("nodes      " + snapshot.nodeCount)
+            OverlayLine(
+                "nodes      " + (snapshot.nodeCount?.toString() ?: "N/A (direct)"),
+            )
         }
     }
 }
 
 @Composable
+@BirchComposable
 private fun OverlayLine(text: String) {
     Text(
         text,
