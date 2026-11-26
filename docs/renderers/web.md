@@ -31,6 +31,7 @@ What `startBirchWeb` sets up for you:
 |---|---|
 | `Column` / `Row` | `<div>` with `display: flex`, `flex-direction: column` / `row`, `justify-content`, `align-items`, `gap` |
 | `ScrollableColumn` | `<div class="birch-scroll birch-column">` with `overflow-y: auto` |
+| `LazyColumn` / `LazyRow` | `<div class="birch-lazy-list">` (`DomLazyListNode`) backed by `LazyViewportWindow`, `.birch-lazy-canvas`, and recycled `.birch-lazy-item` slots |
 | `Box` | `<div class="birch-box">` with single-cell CSS Grid (`grid-template-columns/rows: minmax(0, 1fr)`), children in `grid-area: 1 / 1` positioned via `justify-self` / `align-self` |
 | `Text` | `<div class="birch-text">` with `textContent` and inline typography styles |
 | `Button` | `<button type="button" class="birch-button">` with click listener and `disabled` attribute |
@@ -55,4 +56,5 @@ For custom CSS overrides, class contracts, and `--birch-*` token variable naming
 
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `RafFrameClock` (internal), `ThemeCssSync` (internal)
 - `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSpacerNode`
+- `birch-web/src/commonMain/kotlin/birch/web/DomLazyList.kt` — `DomLazyListNode`, `DomLazySlotNode`
 - `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Sample web entry point

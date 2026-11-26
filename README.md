@@ -34,7 +34,7 @@ fun CounterApp() {
 Read the hosted docs at **[nikitakurganovich.github.io/birch](https://nikitakurganovich.github.io/birch/)** (also available for LLMs at `/llms.txt` and `/toc.md`), or browse locally starting at the **[Table of Contents](docs/toc.md)** — every topic lives in a short, focused page designed for both humans and LLMs.
 
 - **[Quick Start](docs/getting-started/quick-start.md)** — Write a composable and mount it on any platform.
-- **[Environment Setup](docs/getting-started/environment-setup.md)** — JDK 21, Android SDK, raylib, and Xcode setup.
+- **[Environment Setup](docs/getting-started/environment-setup.md)** — JDK 21, Android SDK, raylib, GTK4, and Xcode setup.
 - **[Running the Samples & Tests](docs/getting-started/running-samples.md)** — Run the Birch & native demo galleries and unit tests.
 - **[Native vs. Birch Comparison](samples/COMPARISON.md)** — Binary size, build time, RAM, and frame/latency comparison.
 - **[Mental Model](docs/core/mental-model.md)** — How Birch turns composables into native platform UI.
@@ -47,6 +47,7 @@ Requires **JDK 21**:
 
 ```bash
 ./gradlew :birch-core:jvmTest :birch-animation:jvmTest   # unit tests
+./gradlew :birch-gtk:linuxX64Test                         # GTK4 desktop unit tests (Linux; needs GTK4)
 ./gradlew :samples:birch:app:jsBrowserDevelopmentRun     # Birch web sample (http://localhost:8080)
 ./gradlew :samples:birch:android:assembleDebug           # Birch Android APK
 ./gradlew :samples:birch:app:runDebugExecutableLinuxX64  # Birch raylib desktop sample (Linux; needs raylib)

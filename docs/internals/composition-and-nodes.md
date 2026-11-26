@@ -4,7 +4,7 @@ This deep dive explains the internals of `birch-core`: how `BirchApplier`, `Birc
 
 ## 1. `BirchApplier` & top-down tree mutation
 
-`BirchApplier(root: BirchRootNode)` subclasses Compose Runtime's `AbstractApplier<BirchNode>`. When `ComposeNode` runs inside a Birch widget, the runtime diffs the slot table and invokes applier operations:
+`BirchApplier(root: BirchRootNode)` subclasses Compose Runtime's `AbstractApplier<BirchNode>`. When `ReusableComposeNode` runs inside a Birch widget, the runtime diffs the slot table and invokes applier operations:
 
 ```text
   Compose Runtime slot table diff
@@ -21,7 +21,7 @@ This deep dive explains the internals of `birch-core`: how `BirchApplier`, `Birc
 
 Every `BirchNode` stores:
 - `_children: SnapshotStateList<BirchNode>` (exposed as read-only `children: List<BirchNode>`).
-- `modifier` and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode`, `BirchBoxNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSpacerNode`).
+- `modifier` and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode`, `BirchBoxNode`, `BirchLazyListNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSpacerNode`).
 - Four plain `Int` DevTools counters (`propertyUpdates`, `insertions`, `removals`, `childMoves`).
 
 ### How `NodeProp<T>` unifies peer-sync and mirror renderers
@@ -62,7 +62,7 @@ Standalone hosts (Web, Desktop, iOS — every host except Android's mirror) star
 
 ## 4. `FramePulseClock`
 
-`FramePulseClock` is the shared `MonotonicFrameClock` base class for Web (`RafFrameClock`), Desktop (`RaylibFrameClock`), and iOS (`DisplayLinkFrameClock`):
+`FramePulseClock` is the shared `MonotonicFrameClock` base class for Web (`RafFrameClock`), Desktop raylib (`RaylibFrameClock`), Desktop GTK4 (`GtkFrameClock`), and iOS (`DisplayLinkFrameClock`):
 - `withFrameNanos` calls `onWaiterRegistered()` (where demand-driven hosts like Web schedule an rAF), appends a `CompletableDeferred<Long>`, and removes it in `finally` if cancelled.
 - The host calls `protected fun pulse(frameNanos: Long)` once per frame with a **monotonic timestamp** (not a per-frame delta — `Animatable`'s `TweenSpec` treats frame times as absolute monotonic timestamps).
 

@@ -19,7 +19,7 @@ object AppTokens {
 }
 ```
 
-On the web renderer, every declared `Color` and `Dp` token is automatically published to `:root` as a `--birch-<name>` CSS custom property (see [Web CSS Contract](web-css-contract.md)).
+On the web renderer, every declared `Color` and `Dp` token is automatically published to `:root` as a `--birch-<name>` CSS custom property (see [Web CSS Contract](web-css-contract.md)); `birch-gtk` similarly exports `Color` tokens as `@define-color birch_<snake_case>` definitions (see [Desktop Renderer (`birch-gtk`)](../renderers/desktop-gtk.md)).
 
 ## 2. Build a theme with `birchTheme { }`
 
@@ -62,7 +62,7 @@ val MyTheme = birchTheme {
 Rules to know:
 - **Declare tokens before reading them:** Calling `token(key)` before registering it throws immediately with the token name.
 - **Fail-loud lookups:** Reading `theme[key]` for an undeclared token throws; use `theme.getOrNull(key)` when a token is optional.
-- **Built-in style slots (`DefaultStyleKeys`):** Birch's built-in widgets automatically read `DefaultStyleKeys.Button`, `DefaultStyleKeys.Text`, and `DefaultStyleKeys.Surface` (`Box`, `Column`, `Row`, `ScrollableColumn`) when no inline `style` is passed.
+- **Built-in style slots (`DefaultStyleKeys`):** Birch's built-in widgets automatically read `DefaultStyleKeys.Button`, `DefaultStyleKeys.Text`, and `DefaultStyleKeys.Surface` (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`) when no inline `style` is passed.
 
 ## 3. Provide and consume the theme
 

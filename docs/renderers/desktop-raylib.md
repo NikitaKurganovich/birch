@@ -27,9 +27,9 @@ fun main() {
 ```text
   1. clock.tick(nowNanos)            -> resumes Compose Recomposer & animations inline (Dispatchers.Unconfined)
   2. handleInput(rootNode)           -> mouse wheel scroll + left-click hit-testing
-  3. runLayout(rootNode, w, h)       -> flex-lite measurement + Frame(x, y, width, height) assignment
+  3. runLayout(rootNode, w, h)       -> delegates to FlexLiteLayoutEngine (birch-core) for Frame assignment
   4. BeginDrawing / drawNode / End   -> rlgl scale matrices, scissor scroll clips, DrawRectangleRounded, DrawTextEx
-  5. FrameMonitor.recordFrame(...)   -> records layout + draw duration for DevTools
+  5. FrameMonitor.recordFrame(...)   -> records inter-frame wall-clock elapsed time (nowNanos - lastFrameNanos) for DevTools
 ```
 
 Before calling `InitWindow`, `runWindow` enables `FLAG_VSYNC_HINT | FLAG_MSAA_4X_HINT | FLAG_WINDOW_HIGHDPI` for tear-free, crisp rendering. On window close (or exception), `finally` disposes `BirchRoot`, unloads GPU fonts (`BirchFonts.discard()`), and calls `CloseWindow()`.
@@ -65,7 +65,7 @@ Returning `true` skips only the node's own default background/border/text paint;
 ## Theme fallbacks & input notes
 
 - **No OS dark-mode signal in v1:** Pass `deviceTheme = DeviceTheme.Dark` explicitly to `runWindow(...)`. `RaylibDefaults` mirrors `BirchPresetThemes` for unstyled windows, buttons, and text.
-- **Scrolling:** `ScrollableColumn` clips with `BeginScissorMode` and scrolls via mouse wheel/trackpad (`48px` per wheel step). If the cursor rests outside the scroll viewport (e.g. over padding), input falls back to the first `ScrollableColumn` in the tree.
+- **Scrolling:** `ScrollableColumn` clips with `BeginScissorMode` and scrolls via mouse wheel/trackpad (`48px` per wheel step). `LazyColumn` and `LazyRow` virtualize visible + overscan items via `LazyViewportWindow` and clip with `BeginScissorMode`. If the cursor rests outside the scroll viewport (e.g. over padding), wheel input falls back to the first scrollable container in the tree.
 - **Scale + scroll hit-testing:** `dispatchClick` and `dispatchScroll` invert scroll offsets and center-pivot `Modifier.scale` transforms per tree level so clicks match visual bounds. *Known v1 limit:* scissor clipping is screen-space, so a scaled `ScrollableColumn` clips to its unscaled frame.
 
 ## Key files & symbols

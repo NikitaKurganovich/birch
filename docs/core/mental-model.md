@@ -10,13 +10,14 @@ Birch keeps the **Compose Runtime** for state and diffing, replaces Compose UI w
   Column {                       BirchApplier                birch-web     -> DOM elements
     Text("Taps: $n")    ──────▶  mutates a       ─────────▶  birch-android -> Compose UI mirror
     Button(onClick)              BirchNode tree              birch-raylib  -> Immediate-mode frame
-  }                                                          birch-ios     -> UIKit or SwiftUI
+  }                                                          birch-gtk     -> GTK4 native widgets
+                                                             birch-ios     -> UIKit or SwiftUI
 ```
 
 1. **Declarative UI (Compose Runtime):** You write standard `@Composable` functions using `remember`, `mutableStateOf`, `LaunchedEffect`, and `CompositionLocal`. When state changes, the Compose Runtime recomposes only the affected functions.
 2. **Renderer-neutral node tree (`birch-core`):** Every Birch widget (`Column`, `Text`, `Button`, …) emits a `BirchNode` through `BirchApplier` using the active `LocalWidgetFactory`. Nodes hold only data (`modifier`, `style`, `text`, `arrangement`, `children`, …) — zero platform types.
 3. **Platform renderer:** Each backend turns the `BirchNode` tree into native UI in one of three ways:
-   - **Peer-sync** (`birch-web`, `birch-ios` UIKit, `birch-swiftui`): each node owns a native peer (`HTMLElement`, `UIView`, or SwiftUI `ObservableObject` model) updated via lifecycle hooks.
+   - **Peer-sync** (`birch-web`, `birch-gtk`, `birch-ios` UIKit, `birch-swiftui`): each node owns a native peer (`HTMLElement`, `GtkWidget`, `UIView`, or SwiftUI `ObservableObject` model) updated via lifecycle hooks.
    - **Mirror composition** (`birch-android`): a Jetpack Compose UI composable reads Birch's snapshot-backed node properties directly and emits real Compose UI widgets.
    - **Immediate-mode walk** (`birch-raylib`): every frame runs layout math over the retained tree and paints directly with raylib draw calls.
 

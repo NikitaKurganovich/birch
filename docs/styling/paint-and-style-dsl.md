@@ -71,6 +71,7 @@ Each renderer translates `Paint` using its native graphics capabilities:
 | **Web (`birch-web`)** | CSS `background` (`rgba(...)`) | CSS `linear-gradient(<angle>deg, ...)` | `backdrop-filter: blur(16px) saturate(1.4)` + translucent white scrim (`0.22`) |
 | **Android (`birch-android`)** | `SolidColor` brush | `Brush.linearGradient` *(angle ignored in v1)* | Translucent white scrim (`0.22` alpha) |
 | **Desktop (`birch-raylib`)** | `DrawRectangleRounded` solid fill | Blended midpoint of first & last color *(v1 approximation)* | Translucent white scrim (`0x38FFFFFF`) |
+| **Desktop (`birch-gtk`)** | CSS `background-color` | CSS `linear-gradient(<angle>deg, ...)` | Translucent white scrim (`rgba(255, 255, 255, 0.22)`) |
 | **iOS UIKit (`birch-ios`)** | `UIView.backgroundColor` | Blended midpoint of first & last color *(v1 approximation)* | Translucent white scrim (`0.35` alpha; `UIGlassEffect` planned) |
 | **iOS SwiftUI (`birch-swiftui`)** | `.background(color, in: RoundedRectangle)` | Blended midpoint of first & last color *(scaffold)* | Translucent white scrim (`0x59FFFFFF`) |
 

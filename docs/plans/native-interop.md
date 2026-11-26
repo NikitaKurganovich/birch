@@ -1,6 +1,7 @@
 # Native Interoperability Plan (`birch-interop`)
 
-> **Status: Planned** (design proposal; implementation deferred until prerequisite widget and renderer features land).
+> **Status: Planned** (design proposal; split execution — pull Phase I0 forward after [`compose-interop.md`](compose-interop.md) Phase 1, keep Phases I1–I4 gated on core interactive widgets and iOS parity).
+> **Priority: P2 — High (Phase I0 Early; Phases I1–I4 After Core Widgets)** | **Complexity: Very High** | **Late-Change Risk: High (Layer 0 & Layer 2)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-interop` is a planned cross-platform embedding layer for **brownfield adoption**. Instead of rewriting an existing application from scratch in Birch, teams with separate native codebases—such as TypeScript/Angular on Web and Kotlin/Jetpack Compose on Android, alongside iOS UIKit/SwiftUI or Desktop GTK4/raylib—can author shared screens (for example, a User Area, Settings, or Onboarding flow) once in Birch and embed them inside existing native hosts.
 
@@ -8,11 +9,23 @@
 
 The embedding architecture is widget-agnostic, but shipping real-world shared screens requires a small set of core UI primitives and renderer parity items to land first:
 
-- **Core widgets beyond v1.1 (`WidgetFactory`):** `birch-core` currently exposes seven primitives (`Box`, `Column`, `Row`, `ScrollableColumn`, `Text`, `Button`, `Spacer`). Production shared screens also need `TextInput`, `Image`, `Toggle`/`Switch`, clickable/focus modifiers, and virtualized lists (`LazyColumn`/`LazyRow`).
+- **Core widgets beyond v1.1 (`WidgetFactory`):** `birch-core` now ships the 7 core layout/leaf primitives (`Box`, `Column`, `Row`, `ScrollableColumn`, `Text`, `Button`, `Spacer`) plus virtualized lists (`LazyColumn` and `LazyRow`, landed in PR #21; `WidgetFactory` exposes 9 node factories including `root()` and `lazyList()`). Production shared screens also need `TextInput`, `Image`, `Toggle`/`Switch`, and clickable/focus modifiers before Phases I1–I4.
 - **Renderer parity items already queued:**
   - Real `UIScrollView` backing for `ScrollableColumn` and container-backed `UIButton` in `birch-ios` (UIKit).
   - Remaining scaffold modifiers (`Modifier.size`, `Modifier.scale`, per-side padding, `BoxScope.align`) in `birch-swiftui`.
   - macOS/Windows verification for `birch-gtk` if targeting non-Linux GTK4 hosts (Linux `linuxX64` is already shipped; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)).
+
+## Priority & Sequencing Notes
+
+- **Why P2 overall — and why Phase I0 should not wait for all widgets:**
+  - Layer 0 (`BirchRuntime` multi-root lifecycle) and Layer 2 (embed-safe isolation across Web Shadow DOM/scoped vars, iOS Direct SwiftUI & attachment timing, GTK4 multi-mount CSS/IDs, and raylib inverted-loop `BirchRaylibSurface`) cut across every renderer. Waiting until all future widgets land compounds single-root assumptions (`#10` and `#11`) and makes retrofitting multi-root isolation significantly harder later.
+  - **Pull forward — Phase I0:** Run immediately after [`compose-interop.md`](compose-interop.md) Phase 1 and co-design Web/iOS embed fixes with `compose-interop.md` Phases 2–3. Directly resolves `#10` (removing `LocalBirchThemeSync` from `birch-core`, scoping `--birch-*` vars per root, and ref-counting global snapshot & DevTools observers).
+  - **Keep gated — Phases I1–I3:** Deliver `BirchScreen`, Web Components, Apple Direct SwiftUI (`#11`), and Desktop C-ABI once `TextInput`, `Image`, `Toggle`, focus/click modifiers, and iOS parity (`UIScrollView`, SwiftUI modifiers) land — or unblock early brownfield screens by pairing with `ComposeView` escape hatches from [`compose-interop.md`](compose-interop.md).
+  - **Do last in this track — Phase I4 (`birch-interop-ksp`):** Build only after Tier 1 manual wrappers validate the FFI boundary subset and serialization choices on real hosts.
+- **Cross-plan coordination with P1 ([`compose-interop.md`](compose-interop.md)) & P4 ([`gtk-renderer.md`](gtk-renderer.md)):**
+  - **Unify `BirchSlotNode` onto `BirchHostNode`:** Build `NativeSlot` on top of P1's `BirchHostNode(spec)` + `WidgetFactory.host()` rather than introducing a duplicate `BirchSlotNode` across all six renderers.
+  - **Reuse consolidated `:birch-android`:** P1 Phase 1 replaces the Android mirror with zero-mirror `:birch-compose` (`BirchView(modifier, theme)` + Material theme bridge); build I0/I1 Android slots and `BirchAndroidView` on that unified surface instead of modifying the legacy mirror twice.
+  - **Own GTK4 multi-mount isolation here:** Process-global GTK node IDs (`GtkHostContext.nextId`), ref-counted display-level `GtkStyleSheetManager`, and `.birch-s<id>` token scoping are high-lock-in architectural changes and stay in P2 (Phases I0/I3) rather than P4 ([`gtk-renderer.md`](gtk-renderer.md) G3–G4).
 
 ## Architecture Overview
 

@@ -6,7 +6,7 @@ Every Birch backend plugs into `birch-core` through one interface (`WidgetFactor
 
 | Pattern | Existing examples | How it syncs with `BirchNode` | Best when… |
 |---|---|---|---|
-| **Peer-sync** | `birch-web`, `birch-ios` (UIKit), `birch-swiftui` | Subclass each node contract, own a native peer (DOM node, `UIView`, bridge model), and sync inside `onInserted` / `onUpdated` / `onChild*` hooks | Target toolkit is retained-mode (DOM, UIKit, GTK, SwiftUI bridge) |
+| **Peer-sync** | `birch-web`, `birch-gtk`, `birch-ios` (UIKit), `birch-swiftui` | Subclass each node contract, own a native peer (DOM node, `GtkWidget`, `UIView`, bridge model), and sync inside `onInserted` / `onUpdated` / `onChild*` hooks | Target toolkit is retained-mode (DOM, UIKit, GTK, SwiftUI bridge) |
 | **Mirror composition** | `birch-android` | Empty node subclasses; read `node.children` and properties directly inside another declarative runtime that observes Compose snapshots | Target toolkit already runs on Compose Runtime |
 | **Immediate-mode walk** | `birch-raylib` | Minimal node subclasses storing computed `bounds`; walk the tree every frame to lay out, hit-test, and draw | Target toolkit is a canvas / GPU / immediate-mode loop (raylib, Skia, Java2D) |
 
@@ -67,6 +67,7 @@ Before considering a new renderer complete, verify each contract:
 ## Key files & symbols
 
 - `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — All eight node contracts
+- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Eight core node contracts (`BirchRootNode` in `BirchNode.kt` plus box/stack/column/row/scroll/text/button/spacer)
+- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode` (the 9th node contract)
 - `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `FramePulseClock`
 - `birch-core/src/commonTest/kotlin/birch/core/TestSupport.kt` — Minimal in-memory `WidgetFactory` used by unit tests

@@ -1,6 +1,7 @@
 # Preview Tooling Plan (`birch-preview`)
 
 > **Status: Planned** (not yet started).
+> **Priority: P3 — Medium (Phases 0–1 After P1 Phase 1 & P2 Phase I0; Phase 2 Last)** | **Complexity: Medium (Phases 0–1) / High Maintenance (Phase 2)** | **Late-Change Risk: Low** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 Android Studio's `@Preview` machinery relies on Compose UI bytecode transforms and closed IntelliJ Platform internals that cannot be imported by Birch. Instead, Birch's preview plan builds an honest, fast **headless JVM renderer** first — powering both CI screenshot regression tests and a future IntelliJ/Android Studio plugin.
 
@@ -23,6 +24,16 @@ A JVM preview is an approximation of native web, Android, raylib, and iOS render
 - `PreviewFlags` track active approximations (`GLASS_APPROX`, `FONT_SUBSTITUTE`, `PLATFORM_EXACT`).
 - Rendered preview images include an opt-out footer strip displaying the renderer (`birch-jvm`) and active flags.
 - Fonts and canvas dimensions are locked for deterministic golden-image diffs across machines.
+
+## Priority & Sequencing Notes
+
+- **Why P3 (after P1 & P2-I0):** `birch-preview` is a decoupled downstream consumer of `WidgetFactory` and `FlexLiteLayoutEngine` (making no changes to `birch-core`'s composition runtime or existing renderers), so waiting carries minimal late-change penalty while avoiding churn from P1 (`@BirchComposable`, `BirchHostNode`) and P2 Phase I0 (`BirchRuntime`, plus `#15` plain-field `BirchNode`).
+- **Split execution — High-value CI Phases 0–1 vs. Deferred IDE Plugin Phase 2:**
+  - **Phases 0–1 (Headless JVM renderer + `@BirchPreview` Gradle golden-image CI task):** Build right after P1 Phase 1 and P2 Phase I0 stabilize core nodes — directly addresses `#13` (zero visual/renderer CI regression coverage) and exercises `birch-core`'s `FlexLiteLayoutEngine` with zero Skiko/Compose UI dependency (complementary to `:birch-compose`'s JVM target, which tests `ComposeDirectRenderer` via Skiko).
+  - **Phase 2 (IntelliJ IDEA / Android Studio plugin):** Carries the highest ongoing maintenance overhead (IntelliJ Platform SDK churn, classloader isolation, Gradle Tooling API) and zero architectural lock-in penalty from waiting; defer to last across the roadmap until widgets and `@BirchPreview` stabilize.
+- **Codebase updates since draft (PR #20 & PR #21):**
+  - `FlexLiteLayoutEngine` is **already extracted** in `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` (PR #20) — Phase 0 can consume it directly rather than porting from `birch-raylib`.
+  - `HeadlessWidgetFactory` must also implement `WidgetFactory.lazyList()` (shipped in PR #21 — rendering items visible within the preview viewport) and `BirchHostNode` (from [`compose-interop.md`](compose-interop.md) — rendering an annotated placeholder box tracked via `PreviewFlags`).
 
 ## Planned phases
 
@@ -48,5 +59,5 @@ A JVM preview is an approximation of native web, Android, raylib, and iOS render
 ## Key files & symbols
 
 - `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — Interface `HeadlessWidgetFactory` will implement
-- `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — Flex-lite layout reference
+- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (already extracted from `birch-raylib`)
 - `docs/plans/roadmap.md` — Overall roadmap context

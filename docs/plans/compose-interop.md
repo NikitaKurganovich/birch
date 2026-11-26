@@ -1,6 +1,7 @@
 # Compose Multiplatform Interop Plan (`birch-compose`)
 
 > **Status: Proposed Design** (ready for review; implementation not yet started).
+> **Priority: P1 — Highest (Execute First)** | **Complexity: Very High** | **Late-Change Risk: Critical** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-compose` introduces bidirectional interoperability between **Birch** (`birch-core`) and **Compose Multiplatform (CMP)** so apps can call Birch composables inside CMP trees (`BirchView`) and embed CMP composables inside Birch trees (`ComposeView`).
 
@@ -13,6 +14,21 @@ It serves two primary workflows:
 1. **Consolidate `:birch-android` onto `:birch-compose`:** On Android, `org.jetbrains.compose.*` artifacts resolve to Google's `androidx.compose.*` coordinates with zero Skiko dependency. `:birch-android` becomes a thin compatibility facade delegating `BirchView` and `ComponentActivity.setBirchContent` to `:birch-compose`, keeping a single shared implementation across Android and CMP targets.
 2. **Bump Compose Multiplatform & `composeRuntime` to CMP `1.11+` / `1.12.x`:** Staying compatible with `kotlin = "2.2.20"`, bumping CMP and `composeRuntime` unlocks `HtmlElementView` (replacing deprecated `WebElementView`) on Web and `ComposeUIView` on iOS for lightweight inline view-hierarchy embedding.
 3. **Direct `UiApplier` emission (zero mirroring) on Android and `BirchView(ComposeDirect)`:** Via a lightweight `LocalBirchDirectRenderer` SPI in `birch-core`, Birch widgets emit directly into CMP's active `UiApplier` on Android and across all four CMP targets (Android, Desktop JVM, iOS, Web) without allocating `BirchNode` trees or running a child `Composition`.
+
+## Priority & Sequencing Notes
+
+- **Why P1 (highest complexity & hardest to retrofit later):**
+  - This plan alters core compiler contracts (`@BirchComposable`), widget dispatch (`BirchDirectRenderer`, `BirchHostNode`), and every host entry point, while bumping `composeMultiplatform` and `composeRuntime` across the entire repository. Every additional widget, modifier, or sample added beforehand multiplies retrofitting effort.
+  - Eliminating `:birch-android`'s mirror architecture directly resolves `#12` (Android divergent root, blank first frame, border-box mismatch) and `#17` (Android mirror recomposition blast radius), and **unblocks `#15`** (removing `SnapshotState` / `SnapshotStateList` backing from `BirchNode` across Web, iOS, GTK4, and raylib once no renderer observes core node snapshots).
+  - `ComposeView` immediately unblocks production Birch apps with mature CMP/Material3 widgets (`TextInput`, `DatePicker`, rich forms, grids) before Birch's native equivalents ship.
+- **Cross-plan coordination (avoid double refactors with [`native-interop.md`](native-interop.md)):**
+  - **Single foreign-UI node (`BirchHostNode`):** Keep `BirchHostNode` + `WidgetFactory.host()` as the sole foreign-host leaf in `birch-core`; [`native-interop.md`](native-interop.md)'s `NativeSlot` should build on top of `BirchHostNode` rather than adding a separate `BirchSlotNode`.
+  - **Shared Android & Web embed refactoring:** Coordinate Phase 1's `BirchView(modifier, theme)` + Material theme bridge and Phase 2's `:birch-web` embedded CSS / root-scoped `ThemeCssSync` fixes with [`native-interop.md`](native-interop.md) Phase I0 (and `#10`) so `:birch-android` and `:birch-web` are only refactored once.
+  - **DevTools alignment (`#26`):** Align nullable `LocalBirchRoot` and direct-mode `DevOverlay` updates with `#26` (moving DevTools out of the app UI tree into a host-managed overlay).
+- **Post-PR #21 drift to fold into Phase 1:**
+  - `LazyColumn` and `LazyRow` (`birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt`) landed in PR #21 after this design was written (`WidgetFactory` now exposes 9 factories including `lazyList()`, and core widgets now use `ReusableComposeNode` rather than `ComposeNode`).
+  - Extend `BirchDirectRenderer` and `@BirchComposable` coverage to include `LazyColumn`/`LazyRow` (mapping directly to CMP `LazyColumn`/`LazyRow` in `ComposeDirect` mode, replacing `birch-android/src/main/kotlin/birch/android/LazyListMirror.kt`) and preserve `ReusableComposeNode` on the `BirchApplier` branch.
+- **Internal sequencing:** Execute **Phase 1** immediately; co-schedule **Phases 2–3** with [`native-interop.md`](native-interop.md) Phase I0; finish with **Phase 4**.
 
 ---
 

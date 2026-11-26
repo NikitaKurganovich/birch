@@ -1,6 +1,6 @@
 # Environment Setup
 
-Birch compiles across 12 Kotlin targets (JVM, Android, JS, WasmJS, Linux, macOS, Windows, and iOS), and you only need the native toolchains for the platforms you plan to build locally. Web and JVM tests require nothing beyond JDK 21.
+Birch compiles across 11 Kotlin targets (JVM, Android, JS, WasmJS, Linux, macOS, Windows, and iOS), and you only need the native toolchains for the platforms you plan to build locally. Web and JVM tests require nothing beyond JDK 21.
 
 ## 1. JDK (Required everywhere)
 

@@ -1,8 +1,6 @@
 # Birch — Project Status
 
-> Working notes for the current implementation pass. See `docs/ARCHITECTURE.md` (once written)
-> for the full design. This file is a living snapshot: description, goals, and what is in
-> flight right now.
+> Historical engineering log covering the v1.0–v1.1 implementation pass. For current architecture, shipped backends (including `birch-gtk` on Linux and virtualized `LazyColumn`/`LazyRow`), and prioritized plans, see [`docs/toc.md`](docs/toc.md) and [`docs/plans/roadmap.md`](docs/plans/roadmap.md).
 
 ## What Birch Is
 
@@ -18,6 +16,7 @@ node tree (`BirchApplier` / `BirchNode`). Each platform then renders that tree w
 | Web (wasmJs)      | Same DOM renderer (identical kotlinx-browser API)   | ✅ compiles |
 | Android           | Compose UI mirror renderer (`BirchView` bridge)     | ✅ compiles |
 | Desktop (Linux / macOS / Windows) | raylib via Kotlin/Native cinterop     | ✅ runs      |
+| Desktop (GTK4 — Linux) | Native GTK4 widgets + `FlexLiteLayoutEngine` via Kotlin/Native | ✅ runs (`linuxX64`) |
 | iOS               | UIKit-backed peers (`BirchKit` framework)           | ✅ compiles |
 
 Docs (`docs/ARCHITECTURE.md`, `docs/THEMING.md`, `docs/native-setup.md`) and this

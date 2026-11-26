@@ -1,7 +1,7 @@
 # Running the Samples & Tests
 
 All interactive demo screens live under `samples/`:
-- **`samples/birch/`** — Birch multiplatform samples (`:samples:birch:app`, `:samples:birch:android`, and `samples/birch/ios/`) running `DemoSelection` (`CounterApp`, `AnimationDemo`, `LayoutGallery`, and `ScrollDemo`).
+- **`samples/birch/`** — Birch multiplatform samples (`:samples:birch:app`, `:samples:birch:android`, `:samples:birch:gtk`, and `samples/birch/ios/`) running `DemoSelection` (`CounterApp`, `AnimationDemo`, `LayoutGallery`, `ScrollDemo`, and `LazyDemo`).
 - **`samples/native/`** — Hand-written native equivalents (`desktop/` in C11 + raylib, `web/` in vanilla HTML/CSS/JS, `android/` in pure Jetpack Compose).
 - **[samples/COMPARISON.md](../../samples/COMPARISON.md)** — Measured comparison of executable/bundle sizes, build times, memory usage, and performance.
 
@@ -13,6 +13,7 @@ All interactive demo screens live under `samples/`:
 | `AnimationDemo` | `animateFloatAsState` (spring), `animateDpAsState` (tween), `Modifier.scale`, `Crossfade`, `AnimatedVisibility` |
 | `LayoutGallery` | Every `Arrangement` mode, `Alignment` cross-axis placement, `SpacedBy` alignment override, and 9 `Alignment2D` `Box` anchors |
 | `ScrollDemo` | Bounded `ScrollableColumn` viewport with 60 rows and fixed sibling controls |
+| `LazyDemo` | Virtualized `LazyColumn` and `LazyRow` with `LazyListState` and `animateScrollToItem` |
 
 Web (`samples/birch/app/src/webMain/.../main.kt` and `samples/native/web/`) also mounts `DevOverlay()` below `DemoSelection`.
 
@@ -110,9 +111,9 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus native GTK4 tests on Linux:
 
 ```bash
-./gradlew :birch-core:jvmTest        # 20 tests: Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout
-./gradlew :birch-animation:jvmTest   # 7 tests: Animatable, tween, spring, interruption, converters
-./gradlew :birch-gtk:linuxX64Test    # 6 tests: GTK4 CSS contract, node lifecycle, refcounting
+./gradlew :birch-core:jvmTest        # 39 tests: Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout, LazyList
+./gradlew :birch-animation:jvmTest   # 10 tests: Animatable, tween, spring, interruption, converters, LazyListScrollAnimation
+./gradlew :birch-gtk:linuxX64Test    # 10 tests: GTK4 CSS contract, lazy lists, node lifecycle, refcounting
 ```
 
 ## Key files & symbols
