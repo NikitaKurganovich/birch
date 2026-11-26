@@ -64,7 +64,8 @@ Note that `propertyUpdates` counts **equality-guarded property writes** on `Birc
 | Host | What `FrameMonitor.recordFrame` measures |
 |---|---|
 | Web (`birch-web`) | Delta between `requestAnimationFrame` callbacks |
-| Desktop (`birch-raylib`) | Layout + draw duration inside the frame loop |
+| Desktop (`birch-raylib`) | Wall-clock inter-frame delta (`nowNanos - lastFrameNanos`) in the 60 FPS loop |
+| Desktop (`birch-gtk`) | Delta between `GdkFrameClock` tick callbacks (on-demand; pauses when idle) |
 | iOS (`birch-ios`) | Delta between `CADisplayLink` ticks |
 | Android (`birch-android`) | N/A — hosted inside Compose UI's own frame loop (`fps` reports `0`) |
 

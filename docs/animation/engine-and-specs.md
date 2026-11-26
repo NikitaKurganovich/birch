@@ -29,7 +29,7 @@ Key properties and methods:
 
 ### Interruption model
 
-`Animatable` uses a monotonic `generation` token. Calling `animateTo`, `snapTo`, or `stop` increments `generation`; any earlier running loop observes `token != generation` on its next frame boundary and exits cleanly, while the new call continues smoothly from the current `state.value`.
+`Animatable` increments a monotonic `generation` token and cancels the previous `activeJob` with `CancellationException("Animation superseded")` (`supersede` in `Animatable.kt`). Any earlier running loop cancels or observes `token != generation` on its next frame boundary and exits cleanly, while the new call continues smoothly from the current `state.value`.
 
 ## `AnimationSpec<T>` implementations
 
@@ -55,6 +55,8 @@ Built-in converters are `FloatToVector`, `DpToVector`, and `ColorToVector` (4-co
 ## Key files & symbols
 
 - `birch-animation/src/commonMain/kotlin/birch/animation/Animatable.kt` — `Animatable`
+- `birch-animation/src/commonMain/kotlin/birch/animation/LazyListScrollAnimation.kt` — `LazyListState.animateScrollToItem`
 - `birch-animation/src/commonMain/kotlin/birch/animation/AnimationSpec.kt` — `AnimationVector`, `TwoWayConverter`, `FloatToVector`, `DpToVector`, `ColorToVector`, `AnimationSpec`, `TweenSpec`, `SpringSpec`, `SnapSpec`, `Spring`
 - `birch-animation/src/commonMain/kotlin/birch/animation/Easing.kt` — `Easing`, `LinearEasing`, `FastOutSlowInEasing`, `EaseOutEasing`, `CubicBezierEasing`
 - `birch-animation/src/jvmTest/kotlin/birch/animation/AnimatableTest.kt` — Unit tests for tween, spring, interruption, and converters
+- `birch-animation/src/jvmTest/kotlin/birch/animation/LazyScrollAnimationTest.kt` — Unit tests for `animateScrollToItem`

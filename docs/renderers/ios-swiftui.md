@@ -46,6 +46,7 @@ view.addSubview(host.view)
 | `Column` / `Row` | `VStack` / `HStack` with explicit packing `Spacer`s for all 7 `Arrangement` modes |
 | `Box` | `ZStack(alignment:)` with grow children filling both axes |
 | `ScrollableColumn` | Native `ScrollView` (real vertical scrolling) |
+| `LazyColumn` / `LazyRow` | `LazyVStack` / `LazyHStack` inside `ScrollView`, pulling slots from `LazySlotManager` via `SwiftUINode` |
 | `Text` | `Text` with `.font(.system(size:weight:))`, `.multilineTextAlignment`, `.foregroundColor` |
 | `Button` | Native `Button` (hosts arbitrary child trees, unlike the UIKit v1 backend) |
 | `Spacer` | `Color.clear.frame(width: 0, height: 0)` (use `grow` to expand) |

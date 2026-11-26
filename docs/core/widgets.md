@@ -1,6 +1,6 @@
 # Built-in Widgets
 
-`birch-core` ships seven foundational composables — four containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two content/interactive widgets (`Text`, `Button`), and one layout spacer (`Spacer`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
+`birch-core` ships nine built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), two content/interactive widgets (`Text`, `Button`), and one layout spacer (`Spacer`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
 
 ## Quick reference
 
@@ -100,7 +100,7 @@ Button(
 }
 ```
 
-> **iOS UIKit note:** The UIKit backend (`BirchKit.start`) joins `Text` children into `UIButton`'s title and ignores non-text children. Web, Android, raylib, and the SwiftUI backend render arbitrary button content.
+> **iOS UIKit note:** The UIKit backend (`BirchKit.start`) joins `Text` children into `UIButton`'s title and ignores non-text children. Web, Android, raylib, GTK4, and the SwiftUI backend render arbitrary button content.
 
 ### `Spacer`
 
@@ -114,5 +114,7 @@ Spacer(modifier = Modifier.grow(1f)) // pushes following siblings to the far edg
 ## Key files & symbols
 
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `Box`, `Column`, `ScrollableColumn`, `Row`, `Text`, `Button`, `Spacer`
+- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope`, `BoxScope.align`
 - `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `BirchBoxNode`, `BirchStackNode`, `BirchColumnNode`, `BirchRowNode`, `BirchScrollNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSpacerNode`
+- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`

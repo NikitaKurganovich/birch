@@ -229,9 +229,9 @@ Based on the detailed profiles in [Desktop Raylib CPU & Memory Profiling](../doc
 
 ### Not Worth Chasing
 
-- **The `~73.7 MiB` OpenGL/NVIDIA + `glibc [heap]` + raylib baseline:** Even the `37.6 KiB` C11 sample takes `75.3 MiB` RSS here. Driver/GL mappings cannot be shrunk meaningfully from Birch code; if ultra-low desktop memory is a primary goal, use a native toolkit backend (such as the planned `birch-gtk` renderer) rather than OpenGL + raylib.
+- **The `~73.7 MiB` OpenGL/NVIDIA + `glibc [heap]` + raylib baseline:** Even the `37.6 KiB` C11 sample takes `75.3 MiB` RSS here. Driver/GL mappings cannot be shrunk meaningfully from Birch code; if ultra-low desktop memory is a primary goal, use a native toolkit backend (such as `birch-gtk`) rather than OpenGL + raylib.
 - **The `~5–8 MiB` Kotlin/Native GC + `1.6 MiB` Compose Runtime `.text` baseline:** This is the fixed footprint of running Compose Runtime + Coroutines on Kotlin/Native. Running `strip` removes `~923 KiB` of disk-only `.symtab`/`.strtab` tables, but saves `0 B` of runtime RAM.
-- **Mirroring every `NodeProp` out of Compose Snapshot state (premature):** On Release builds of typical trees, `snapshots.readable` costs only a few microseconds per frame. Only revisit snapshot mirroring *after* dirty-flag layout and `cinterop` caching if profiles of large animated screens show snapshot reads remaining hot.
+- **Mirroring every `NodeProp` out of Compose Snapshot state (for `birch-raylib` read-side frame CPU):** On Release builds of typical trees, `snapshots.readable` costs only a few microseconds per frame. However, write-side `NodeProp` overhead, redundant second snapshot flushes, and per-node `SnapshotStateList` memory across non-mirror renderers remain tracked in `#15` (and become straightforward to drop once `:birch-android` moves to direct `UiApplier` in `docs/plans/compose-interop.md`).
 
 ### Bottom Line
 

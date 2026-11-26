@@ -20,6 +20,7 @@ samples/
 ├── birch/
 │   ├── app/         # Shared Birch reactive UI & animation code (commonMain, webMain, nativeMain, iosMain)
 │   ├── android/     # Android app hosting BirchView (applicationId: birch.sample.birchandroid)
+│   ├── gtk/         # Thin GTK4 desktop shell consuming :samples:birch:app + :birch-gtk
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
 ├── native/
 │   ├── desktop/     # Native C99 + raylib desktop implementation
@@ -95,9 +96,12 @@ samples/
    cp samples/native/android/build/outputs/apk/debug/android-debug.apk build/apks/native-sample-debug.apk
    ```
 
-### C. Desktop Native (C + raylib)
+### C. Desktop Birch (GTK4) & Native (C + raylib)
 ```bash
-make -C samples/native/desktop run       # release build + run
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64   # Birch GTK4 desktop sample
+make -C samples/native/desktop run                        # Native C + raylib release build + run
 ```
 
 ---

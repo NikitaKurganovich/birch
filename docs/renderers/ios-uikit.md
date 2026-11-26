@@ -53,6 +53,7 @@ final class ViewController: UIViewController {
 | `Button` | `UIButton(UIButtonTypeSystem)` | Taps dispatch through an `@ObjCAction` `TapSink` |
 | `Spacer` | `UIView` | Sized by Auto Layout width/height constraints or low hugging priority |
 | `ScrollableColumn` | `UIStackView` *(v1 stub)* | Renders full stack without scrolling yet |
+| `LazyColumn` / `LazyRow` | `UIScrollView` (`UIKitLazyListNode`) | Backed by `LazyViewportWindow` + `LazySlotManager` (`UIKitLazySlotNode`) |
 
 Live OS dark mode is observed via a zero-frame hidden `TraitObservingView` subview listening to `traitCollectionDidChange`, updating `LocalDeviceTheme`.
 
@@ -65,7 +66,7 @@ Live OS dark mode is observed via a zero-frame hidden `TraitObservingView` subvi
 
 ## Known v1 UIKit limitations
 
-- **`ScrollableColumn` does not scroll yet:** Renders as a plain vertical `UIStackView` (real `UIScrollView` support is planned; the SwiftUI backend already scrolls natively).
+- **`ScrollableColumn` does not scroll yet:** Renders as a plain vertical `UIStackView` (`UIScrollView` backing for `ScrollableColumn` is planned; `LazyColumn` / `LazyRow` and the SwiftUI backend already scroll natively).
 - **`Button` accepts `Text` children only:** Non-text children inside `Button` are not displayed because `UIButton` concatenates `BirchTextNode` text into `setTitle(...)`.
 - **`UIStackView` arrangement approximations:** `SpaceAround` and `SpaceEvenly` degrade to `UIStackViewDistributionEqualSpacing`; `Start`/`End`/`Center` packing on unstretched stacks is a no-op.
 - **`Modifier.grow`:** Approximated via low `contentHuggingPriority` (`1f`) rather than proportional weights.

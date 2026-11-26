@@ -24,6 +24,7 @@ Every Birch widget renders a predictable HTML tag with stable class names:
 | `Column` | `<div>` | `.birch-column` |
 | `Row` | `<div>` | `.birch-row` |
 | `ScrollableColumn` | `<div>` | `.birch-scroll .birch-column` |
+| `LazyColumn` / `LazyRow` | `<div>` | `.birch-lazy-list` (`.birch-lazy-canvas`, `.birch-lazy-item`) |
 | `Text` | `<div>` | `.birch-text` |
 | `Button` | `<button type="button">` | `.birch-button` |
 | `Spacer` | `<div>` | `.birch-spacer` |

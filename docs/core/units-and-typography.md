@@ -19,6 +19,7 @@ val sum: Dp = 8.dp + 4.dp
   - Web: `1.dp` → `1px`
   - Android: `1.dp` → `1 Compose Dp` (and `sp` for `TextStyle.fontSize` / `lineHeight`)
   - Desktop (raylib): `1.dp` → `1 logical pixel`
+  - Desktop (GTK4): `1.dp` → `1px` logical pixel (GTK CSS / `FlexLiteLayoutEngine`)
   - iOS (UIKit / SwiftUI): `1.dp` → `1 pt`
 
 ## `Color` (ARGB)
@@ -67,12 +68,12 @@ Text(
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `fontSize` | `Dp` | `Dp.Unspecified` | Renderer fallback: browser default (web), Material3 (Android), `16px` (raylib), `17pt` (iOS) |
+| `fontSize` | `Dp` | `Dp.Unspecified` | Renderer fallback: browser default (web), Material3 (Android), `16px` (raylib), GTK theme default (GTK4), `17pt` (iOS) |
 | `fontWeight` | `FontWeight?` | `null` | `Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, `Black` |
-| `fontFamily` | `FontFamily?` | `null` | `Default`, `Serif`, `Monospace` (raylib uses bundled Noto Sans regardless; SwiftUI scaffold uses system font) |
+| `fontFamily` | `FontFamily?` | `null` | `Default`, `Serif`, `Monospace` (raylib uses bundled Noto Sans regardless; GTK4 maps `Serif`/`Monospace` via GTK CSS; SwiftUI scaffold uses system font) |
 | `color` | `Color?` | `null` | Overridden if `StyleSpec.foreground` is also set |
 | `textAlign` | `TextAlign?` | `null` | `Start`, `Center`, `End` |
-| `lineHeight` | `Dp` | `Dp.Unspecified` | Applied on web and Android; currently ignored on raylib and iOS |
+| `lineHeight` | `Dp` | `Dp.Unspecified` | Applied on web, Android, and GTK4; currently ignored on raylib and iOS |
 
 > **Raylib weight mapping:** `birch-raylib` bundles Noto Sans Regular and SemiBold. Weights `>= FontWeight.SemiBold` use SemiBold; lighter weights (including `Medium`) use Regular.
 

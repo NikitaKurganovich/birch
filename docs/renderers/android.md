@@ -57,6 +57,7 @@ Because every `BirchNode` property in `birch-core` is backed by Compose `mutable
 | Root | `Box(Modifier.fillMaxSize())` (overlay root; children with `grow` fill size) |
 | `Column` / `Row` | `foundation.layout.Column` / `Row` with 1:1 `Arrangement` and `Alignment` |
 | `ScrollableColumn` | `Column` with `Modifier.verticalScroll(rememberScrollState())` |
+| `LazyColumn` / `LazyRow` | `foundation.lazy.LazyColumn` / `LazyRow` pulling virtualized slots from `LazySlotManager` |
 | `Box` | `foundation.layout.Box(contentAlignment)` + `BoxScope.align` / `fillMaxSize()` |
 | `Text` | `material3.Text` |
 | `Button` | `material3.Button` with `RoundedCornerShape`, `BorderStroke`, and `ButtonDefaults.buttonColors` |
@@ -74,6 +75,7 @@ Because every `BirchNode` property in `birch-core` is backed by Compose `mutable
 ## Key files & symbols
 
 - `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent`, `RenderNode` (internal)
+- `birch-android/src/main/kotlin/birch/android/LazyListMirror.kt` — `AndroidLazyListNode` (internal)
 - `birch-android/src/main/kotlin/birch/android/Mapping.kt` — `paintModifier`, `visualLayer`, `toAndroidxModifier`, `backgroundBrush` (all internal)
 - `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
 - `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — Sample Android Activity
