@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.ui.Arrangement
 import birch.core.ui.Alignment
 import birch.core.ui.FontWeight
@@ -23,7 +22,6 @@ import birch.core.widgets.Text
  * The one UI used by every platform demo: pure common code, no renderer imports.
  */
 @Composable
-@BirchComposable
 internal fun CounterApp() {
     var count by remember { mutableStateOf(0) }
     Column(

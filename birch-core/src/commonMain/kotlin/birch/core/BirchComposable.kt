@@ -3,12 +3,18 @@ package birch.core
 import androidx.compose.runtime.ComposableTargetMarker
 
 /**
- * Marks `@Composable` functions and lambdas that target [BirchApplier] (or an
- * active [BirchDirectRenderer]) rather than Compose UI's `UiApplier`.
+ * `@ComposableTargetMarker` that tags `@Composable` functions and lambdas
+ * targeting [BirchApplier] (or an active [BirchDirectRenderer]) rather than
+ * Compose UI's `UiApplier` (analogous to `androidx.compose.ui.UiComposable`).
  *
- * Mixing `@BirchComposable` calls with Compose UI widgets without crossing an
- * explicit `BirchView` / `ComposeView` boundary produces a compile-time target
- * mismatch diagnostic.
+ * Because this is a target marker rather than a replacement for `@Composable`,
+ * composable functions must still be annotated with `@Composable`. Ordinary
+ * application composables only need `@Composable` — the Compose compiler
+ * infers the Birch target automatically from the Birch widgets they invoke,
+ * while still emitting compile-time target mismatch diagnostics if Birch and
+ * Compose UI widgets are mixed without an explicit `BirchView` / `ComposeView`
+ * boundary. Explicit `@BirchComposable` is only needed on Birch primitives,
+ * host entry-point lambdas, and abstract/`expect`/higher-order signatures.
  */
 @Retention(AnnotationRetention.BINARY)
 @Target(

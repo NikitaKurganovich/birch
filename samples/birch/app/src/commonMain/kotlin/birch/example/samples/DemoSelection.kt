@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
 import birch.core.ui.dp
@@ -18,7 +17,6 @@ import birch.core.widgets.Row
 import birch.core.widgets.Text
 
 @Composable
-@BirchComposable
 public fun DemoSelection(){
     var currentType by remember { mutableStateOf(Types.COUNTER) }
 

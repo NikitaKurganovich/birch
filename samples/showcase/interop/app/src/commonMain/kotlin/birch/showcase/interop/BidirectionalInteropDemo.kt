@@ -24,7 +24,6 @@ import birch.compose.BirchView
 import birch.compose.ComposeView
 import birch.compose.toBirchTheme
 import birch.compose.toMaterialColorScheme
-import birch.core.BirchComposable
 import birch.core.style.BirchPresetThemes
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
@@ -50,7 +49,6 @@ import birch.core.widgets.Text
  * shared `mutableStateOf` state and bidirectional theme bridging.
  */
 @Composable
-@BirchComposable
 public fun BidirectionalInteropDemo() {
     var count by remember { mutableStateOf(0) }
     var useEmeraldAccent by remember { mutableStateOf(false) }

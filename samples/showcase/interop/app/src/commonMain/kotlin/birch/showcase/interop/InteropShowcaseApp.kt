@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
 import birch.core.ui.dp
@@ -27,7 +26,6 @@ private enum class InteropTab {
  * Top-level switcher for the Birch <-> Compose Multiplatform interop showcase.
  */
 @Composable
-@BirchComposable
 public fun InteropShowcaseApp() {
     var activeTab by remember { mutableStateOf(InteropTab.BIDIRECTIONAL) }
 

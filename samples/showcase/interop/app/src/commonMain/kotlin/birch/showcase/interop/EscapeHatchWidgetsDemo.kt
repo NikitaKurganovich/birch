@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.unit.dp as composeDp
 import birch.compose.ComposeView
 import birch.compose.toMaterialColorScheme
-import birch.core.BirchComposable
 import birch.core.style.LocalBirchTheme
 import birch.core.ui.Arrangement
 import birch.core.ui.FontWeight
@@ -45,7 +44,6 @@ import birch.core.widgets.Text
  * CMP [LazyVerticalGrid].
  */
 @Composable
-@BirchComposable
 public fun EscapeHatchWidgetsDemo() {
     var query by remember { mutableStateOf("Birch") }
     var selectedCategory by remember { mutableStateOf("All") }

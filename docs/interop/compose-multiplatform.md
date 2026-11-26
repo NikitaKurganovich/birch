@@ -82,7 +82,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import birch.compose.ComposeView
 import birch.compose.toMaterialColorScheme
-import birch.core.BirchComposable
 import birch.core.style.LocalBirchTheme
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
@@ -95,7 +94,6 @@ import birch.core.widgets.Column
 import birch.core.widgets.Text
 
 @Composable
-@BirchComposable
 fun BookingScreen(selectedDate: MutableState<Long?>) {
     Column(
         modifier = Modifier.grow(1f).padding(16.dp),
@@ -132,7 +130,7 @@ fun BookingScreen(selectedDate: MutableState<Long?>) {
 
 All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Spacer`, `Host`, `DevOverlay`) and `ComposeView` are annotated with `@BirchComposable` (`@ComposableTargetMarker`).
 
-- Pure Birch helpers emitting widgets should carry `@BirchComposable`.
+- `@BirchComposable` is a `@ComposableTargetMarker` (like Compose UI's `@UiComposable`), not a replacement for `@Composable`. Application composables only need plain `@Composable`: the Compose compiler automatically infers their Birch applier target from the Birch widgets they call, while still flagging applier mismatches at compile time. Explicit `@BirchComposable` is only required on Birch widget primitives, host boundary lambdas (`BirchView`, `BirchComposition`, `startBirchWeb`, etc.), and abstract/`expect`/higher-order composable signatures without a body to infer from.
 - Node-less runtime utilities (`rememberPresetTheme()`, `rememberLazyListState()`, `animateFloatAsState()`, `animateDpAsState()`, `animateColorAsState()`) remain open-target and work in both Birch and CMP compositions.
 - Crossing between Birch and CMP requires `BirchView` or `ComposeView`; mixing them directly triggers a Compose compiler target mismatch warning/error.
 

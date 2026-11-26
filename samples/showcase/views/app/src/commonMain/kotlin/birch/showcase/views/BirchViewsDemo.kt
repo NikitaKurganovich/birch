@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.devtools.DevOverlay
 import birch.core.style.BirchPresetThemes
 import birch.core.style.DefaultStyleKeys
@@ -47,7 +46,6 @@ private enum class ShowcaseThemePreset {
  * 2D [Box] anchors, and live [DevOverlay].
  */
 @Composable
-@BirchComposable
 public fun BirchViewsDemo() {
     var preset by remember { mutableStateOf(ShowcaseThemePreset.INDIGO) }
     var zoomedBadge by remember { mutableStateOf(false) }

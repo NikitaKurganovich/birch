@@ -1,7 +1,6 @@
 package birch.example.samples
 
 import androidx.compose.runtime.Composable
-import birch.core.BirchComposable
 import birch.core.style.SolidColor
 import birch.core.style.StyleSpec
 import birch.core.style.style
@@ -34,7 +33,6 @@ import birch.core.widgets.Text
  * layout under test).
  */
 @Composable
-@BirchComposable
 public fun LayoutGallery() {
     ScrollableColumn(
         modifier = Modifier.padding(all = 16.dp).grow(1f),
@@ -126,7 +124,6 @@ private fun demoExtentStyle(): StyleSpec = style {
 }
 
 @Composable
-@BirchComposable
 private fun arrangementSection(name: String, arrangement: Arrangement, height: Dp? = null) {
     Column(arrangement = Arrangement.spacedBy(2.dp)) {
         Text(name, textStyle = captionStyle())
@@ -148,7 +145,6 @@ private fun arrangementSection(name: String, arrangement: Arrangement, height: D
 }
 
 @Composable
-@BirchComposable
 private fun alignmentRow(alignment: Alignment) {
     Row(
         modifier = Modifier.height(48.dp).grow(1f),
@@ -160,7 +156,6 @@ private fun alignmentRow(alignment: Alignment) {
 }
 
 @Composable
-@BirchComposable
 private fun anchorBox(anchor: Alignment2D) {
     Box(alignment = anchor, modifier = Modifier.size(48.dp, 48.dp).grow(1f), style = demoExtentStyle()) {
         Text("O", textStyle = captionStyle())

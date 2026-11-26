@@ -24,7 +24,6 @@ import birch.compose.BirchRenderMode
 import birch.compose.BirchView
 import birch.compose.ComposeView
 import birch.compose.toBirchTheme
-import birch.core.BirchComposable
 import birch.core.style.LocalBirchTheme
 import birch.core.style.SolidColor
 import birch.core.style.style
@@ -47,7 +46,6 @@ import birch.core.widgets.Text
  * screen using [BirchView], including toggling [BirchRenderMode].
  */
 @Composable
-@BirchComposable
 public fun CmpHostingBirchDemo() {
     var totalClicks by remember { mutableStateOf(0) }
     var renderMode by remember { mutableStateOf(BirchRenderMode.ComposeDirect) }

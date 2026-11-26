@@ -13,7 +13,6 @@ import birch.animation.fadeIn
 import birch.animation.fadeOut
 import birch.animation.spring
 import birch.animation.tween
-import birch.core.BirchComposable
 import birch.core.style.SolidColor
 import birch.core.style.style
 import birch.core.ui.Arrangement
@@ -42,7 +41,6 @@ import birch.core.widgets.Text
  * on web, raylib, and Android.
  */
 @Composable
-@BirchComposable
 public fun AnimationDemo() {
     var scale by remember { mutableStateOf(1f) }
     var panel by remember { mutableStateOf(0) }

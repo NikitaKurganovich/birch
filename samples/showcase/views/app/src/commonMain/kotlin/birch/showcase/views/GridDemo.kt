@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.lazy.LazyColumn
 import birch.core.lazy.LazyRow
 import birch.core.lazy.rememberLazyListState
@@ -42,7 +41,6 @@ private data class GridTile(
  * horizontal [LazyRow] category filter bar.
  */
 @Composable
-@BirchComposable
 public fun GridDemo() {
     var columns by remember { mutableStateOf(2) }
     var activeFilter by remember { mutableStateOf("All") }
@@ -144,7 +142,6 @@ public fun GridDemo() {
 }
 
 @Composable
-@BirchComposable
 private fun GridCell(
     tile: GridTile,
     selected: Boolean,

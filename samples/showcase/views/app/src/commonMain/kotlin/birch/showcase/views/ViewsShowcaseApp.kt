@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import birch.core.BirchComposable
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
 import birch.core.ui.dp
@@ -29,7 +28,6 @@ private enum class ViewsTab {
  * typed `birchTheme` tokens, 2D `Box` overlays, and `DevOverlay`).
  */
 @Composable
-@BirchComposable
 public fun ViewsShowcaseApp() {
     var activeTab by remember { mutableStateOf(ViewsTab.LAZY) }
 
