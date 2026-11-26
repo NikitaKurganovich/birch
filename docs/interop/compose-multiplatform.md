@@ -130,9 +130,32 @@ fun BookingScreen(selectedDate: MutableState<Long?>) {
 
 All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Spacer`, `Host`, `DevOverlay`) and `ComposeView` are annotated with `@BirchComposable` (`@ComposableTargetMarker`).
 
-- `@BirchComposable` is a `@ComposableTargetMarker` (like Compose UI's `@UiComposable`), not a replacement for `@Composable`. Application composables only need plain `@Composable`: the Compose compiler automatically infers their Birch applier target from the Birch widgets they call, while still flagging applier mismatches at compile time. Explicit `@BirchComposable` is only required on Birch widget primitives, host boundary lambdas (`BirchView`, `BirchComposition`, `startBirchWeb`, etc.), and abstract/`expect`/higher-order composable signatures without a body to infer from.
+- **Regular screens and containers only need `@Composable`:** `@BirchComposable` is a `@ComposableTargetMarker` (like Compose UI's `@UiComposable`), not a replacement for `@Composable`. The Compose compiler infers the Birch target automatically from the Birch widgets a `@Composable` function calls — including reusable slot containers (`fun AppCard(content: @Composable () -> Unit)`) — while still flagging accidental mixing of Birch and CMP widgets without a `BirchView` / `ComposeView` boundary.
+- **Declarations without a body (`@file:BirchComposable` and `BirchContent`):** When writing `interface`, `abstract`, or `expect` composables, custom `ComposeNode` primitives, or stored slot lambdas:
+  - Add `@file:BirchComposable` once at the top of the file so every `@Composable` declaration inside it targets Birch without repeating `@BirchComposable` on each function.
+  - Use `BirchContent` (`typealias BirchContent = @Composable @BirchComposable () -> Unit`) for stored UI slots in data models, interfaces, or custom host entry-point wrappers:
+
+```kotlin
+@file:BirchComposable
+
+package com.example.ui
+
+import androidx.compose.runtime.Composable
+import birch.core.BirchComposable
+import birch.core.BirchContent
+
+interface CardRenderer {
+    @Composable
+    fun Render()
+}
+
+data class SectionItem(
+    val title: String,
+    val content: BirchContent,
+)
+```
+
 - Node-less runtime utilities (`rememberPresetTheme()`, `rememberLazyListState()`, `animateFloatAsState()`, `animateDpAsState()`, `animateColorAsState()`) remain open-target and work in both Birch and CMP compositions.
-- Crossing between Birch and CMP requires `BirchView` or `ComposeView`; mixing them directly triggers a Compose compiler target mismatch warning/error.
 
 ## Platform behavior & caveats
 

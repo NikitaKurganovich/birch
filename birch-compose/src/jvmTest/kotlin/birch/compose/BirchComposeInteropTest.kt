@@ -38,6 +38,7 @@ import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchContent
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
@@ -389,5 +390,32 @@ class BirchComposeInteropTest {
         onNodeWithText("prop/s     N/A (direct)").assertIsDisplayed()
         onNodeWithText("nodes      N/A (direct)").assertIsDisplayed()
         assertTrue(true)
+    }
+
+    @Test
+    fun birchContentTypealiasRendersInsideBirchViewAndUpdatesReactively() = runComposeUiTest {
+        var count by mutableStateOf(0)
+        val slot: BirchContent = {
+            BirchColumn {
+                BirchText("Slot count=$count")
+                BirchButton(onClick = { count++ }) {
+                    BirchText("Bump")
+                }
+            }
+        }
+
+        setContent {
+            MaterialTheme {
+                BirchView(
+                    modifier = ComposeModifier.fillMaxWidth(),
+                    content = slot,
+                )
+            }
+        }
+
+        onNodeWithText("Slot count=0").assertIsDisplayed()
+        onNodeWithText("Bump").performClick()
+        waitForIdle()
+        onNodeWithText("Slot count=1").assertIsDisplayed()
     }
 }
