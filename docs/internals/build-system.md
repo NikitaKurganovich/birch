@@ -19,6 +19,7 @@ birch/
 │   ├── birch/app/        Consolidated Birch demo screens + web/desktop/iOS entry points (exports BirchExample.framework)
 │   ├── birch/android/    Thin Android application shell consuming `:samples:birch:app` + `:birch-android`
 │   ├── birch/gtk/        Thin GTK4 desktop application shell consuming `:samples:birch:app` + `:birch-gtk`
+│   ├── birch/raylib/     Thin raylib desktop application shell consuming `:samples:birch:app` + `:birch-raylib`
 │   ├── birch/ios/        Thin Xcode project shell linking `:samples:birch:app`'s `BirchExample.framework`
 │   ├── native/desktop/   Native C11 + raylib sample
 │   ├── native/web/       Native vanilla HTML/CSS/JS sample
@@ -55,8 +56,8 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 
 - **Repository mode (`PREFER_PROJECT`):** `settings.gradle.kts` intentionally avoids `FAIL_ON_PROJECT_REPOS` because the Kotlin/JS plugin injects its Node.js distribution repository into the root project during webpack tasks.
 - **Cross-OS native targets:** `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties` lets Linux, macOS, and Windows hosts build their supported native targets without failing on unavailable toolchains.
-- **Cinterop commonization, `RaylibLocator`, & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `raylib.*` and `birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `RaylibLocator.kt` shares discovery and `raylibLinkerOpts(targetName)` between `BirchRaylibPlugin` and `samples/birch/app/build.gradle.kts`, and `GtkLocator.kt` handles GTK4 `pkg-config` discovery and linker flags for `BirchGtkPlugin` and `samples/birch/gtk/build.gradle.kts`.
-- **Custom KMP hierarchy in `:samples:birch:app`:** `samples/birch/app/build.gradle.kts` defines a custom `applyHierarchyTemplate` splitting native targets into two separate groups — `native` (Linux/macOS/Windows desktop for `birch-raylib`) and `ios` (`iosArm64`/`iosX64`/`iosSimulatorArm64` for `birch-ios`) — so `nativeMain` can import `birch-raylib` without leaking desktop cinterop code into iOS builds.
+- **Cinterop commonization, `RaylibLocator`, & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `raylib.*` and `birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `RaylibLocator.kt` shares discovery and `raylibLinkerOpts(targetName)` between `BirchRaylibPlugin` and `samples/birch/raylib/build.gradle.kts`, and `GtkLocator.kt` handles GTK4 `pkg-config` discovery and linker flags for `BirchGtkPlugin` and `samples/birch/gtk/build.gradle.kts`.
+- **Custom KMP hierarchy in `:samples:birch:app`:** `samples/birch/app/build.gradle.kts` defines a custom `applyHierarchyTemplate` splitting targets into `cmp` (`android`, `web`, `ios`) and `native` (`linuxX64`, `macosArm64`, `mingwX64`) so shared desktop demo fallbacks (`InteropDemo.native.kt`) stay free of `:birch-compose`, `:birch-gtk`, and `:birch-raylib` while thin desktop shells (`samples/birch/gtk` and `samples/birch/raylib`) link their renderer cleanly.
 
 ## Key files & symbols
 

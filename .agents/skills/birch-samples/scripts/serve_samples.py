@@ -6,6 +6,7 @@ import mimetypes
 import os
 import re
 import socketserver
+import struct
 import subprocess
 import threading
 import urllib.parse
@@ -16,6 +17,7 @@ NATIVE_WEB_DIR = os.path.join(WORKSPACE_DIR, "samples/native/web")
 BIRCH_JS_DIR = os.path.join(WORKSPACE_DIR, "samples/birch/app/build/dist/js/productionExecutable")
 BIRCH_WASM_DIR = os.path.join(WORKSPACE_DIR, "samples/birch/app/build/dist/wasmJs/productionExecutable")
 APKS_DIR = os.path.join(WORKSPACE_DIR, "build/apks")
+SCREENSHOTS_DIR = os.path.join(WORKSPACE_DIR, "build/screenshots")
 
 
 def detect_tailscale_host():
@@ -47,6 +49,7 @@ mimetypes.init()
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/png", ".png")
 mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 
 APK_SPECS = [
@@ -65,6 +68,36 @@ APK_SPECS = [
         "badge_class": "badge-native",
         "package_id": "birch.sample.nativeandroid",
         "description": "Idiomatic Jetpack Compose equivalent implementation for side-by-side comparison.",
+    },
+]
+
+SCREENSHOT_SPECS = [
+    {
+        "filename": "birch-gtk.png",
+        "title": "Birch GTK4 Sample",
+        "badge": "GTK4 Desktop",
+        "badge_class": "badge-wasm",
+        "module": ":samples:birch:gtk",
+        "optional": False,
+        "description": "Built Linux x64 GTK4 native widget sample rendered via BirchGtk and FlexLiteLayoutEngine.",
+    },
+    {
+        "filename": "birch-raylib.png",
+        "title": "Birch raylib Sample",
+        "badge": "raylib Desktop",
+        "badge_class": "badge-birch",
+        "module": ":samples:birch:raylib",
+        "optional": False,
+        "description": "Built Linux x64 raylib immediate-mode sample rendered via BirchRaylib.",
+    },
+    {
+        "filename": "native-desktop.png",
+        "title": "Native Desktop Sample",
+        "badge": "C11 + raylib",
+        "badge_class": "badge-native",
+        "module": "samples/native/desktop",
+        "optional": True,
+        "description": "Native C11 + raylib desktop reference build for visual parity comparison.",
     },
 ]
 
@@ -113,11 +146,60 @@ def get_apk_metadata():
     return items
 
 
+def read_png_dimensions(filepath):
+    """Parse PNG width and height from the IHDR chunk using stdlib only."""
+    try:
+        with open(filepath, "rb") as f:
+            header = f.read(24)
+        if len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+            width, height = struct.unpack(">II", header[16:24])
+            return width, height
+    except OSError:
+        pass
+    return None, None
+
+
+def get_screenshot_metadata():
+    """Collect live size, PNG dimensions, mtime, and existence metadata for desktop screenshots."""
+    items = {}
+    for spec in SCREENSHOT_SPECS:
+        filename = spec["filename"]
+        filepath = os.path.join(SCREENSHOTS_DIR, filename)
+        if os.path.isfile(filepath):
+            stat = os.stat(filepath)
+            mtime = int(stat.st_mtime)
+            size_bytes = stat.st_size
+            width, height = read_png_dimensions(filepath)
+            items[filename] = {
+                "exists": True,
+                "sizeBytes": size_bytes,
+                "sizeKiB": round(size_bytes / 1024, 1),
+                "width": width,
+                "height": height,
+                "mtime": mtime,
+                "modifiedAt": datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                "module": spec["module"],
+            }
+        else:
+            items[filename] = {
+                "exists": False,
+                "sizeBytes": 0,
+                "sizeKiB": 0.0,
+                "width": None,
+                "height": None,
+                "mtime": 0,
+                "modifiedAt": None,
+                "module": spec["module"],
+            }
+    return items
+
+
 def render_portal_html(host_header):
     """Render the Tailscale mobile showcase portal with live APK metadata and host-aware links."""
     hostname = extract_hostname(host_header)
     safe_host = html.escape(hostname, quote=True)
     apk_meta = get_apk_metadata()
+    screenshot_meta = get_screenshot_metadata()
 
     apk_cards_html = []
     for spec in APK_SPECS:
@@ -150,6 +232,45 @@ def render_portal_html(host_header):
         )
 
     cards_joined = "\n\n".join(apk_cards_html)
+    screenshot_cards_html = []
+    for spec in SCREENSHOT_SPECS:
+        filename = spec["filename"]
+        meta = screenshot_meta[filename]
+        if spec.get("optional") and not meta["exists"]:
+            continue
+        if meta["exists"]:
+            dims = (
+                f"{meta['width']}x{meta['height']} &bull; "
+                if meta["width"] and meta["height"]
+                else ""
+            )
+            meta_line = (
+                f"Module: <code>{html.escape(spec['module'])}</code> &bull; "
+                f"{dims}{meta['sizeKiB']:.1f} KiB &bull; Captured {html.escape(meta['modifiedAt'])}"
+            )
+            img_url = f"/screenshots/{html.escape(filename, quote=True)}?v={meta['mtime']}"
+            preview_html = (
+                f'<a href="{img_url}" target="_blank" class="screenshot-frame">'
+                f'<img src="{img_url}" alt="{html.escape(spec["title"], quote=True)}" loading="lazy">'
+                f"</a>"
+            )
+        else:
+            meta_line = f"Module: <code>{html.escape(spec['module'])}</code> &bull; Missing from build/screenshots/"
+            preview_html = '<span class="btn btn-secondary">Screenshot not captured yet</span>'
+
+        screenshot_cards_html.append(
+            f"""    <div class="card">
+      <div class="card-header">
+        <span class="card-title">{html.escape(spec['title'])}</span>
+        <span class="badge {spec['badge_class']}">{html.escape(spec['badge'])}</span>
+      </div>
+      <p class="card-desc">{html.escape(spec['description'])}</p>
+      <p class="card-meta">{meta_line}</p>
+      {preview_html}
+    </div>"""
+        )
+
+    screenshots_joined = "\n\n".join(screenshot_cards_html)
     url_8080 = f"http://{safe_host}:8080/"
     url_8081 = f"http://{safe_host}:8081/"
     url_8082 = f"http://{safe_host}:8082/"
@@ -212,6 +333,11 @@ def render_portal_html(host_header):
     }}
     .btn-secondary {{ background: #2a2f3b; color: var(--text-main); }}
     .btn-download {{ background: #2563eb; color: #fff; font-size: 1rem; }}
+    .screenshot-frame {{ display: block; margin-top: 6px; }}
+    .screenshot-frame img {{
+      width: 100%; max-width: 420px; height: auto; display: block;
+      border-radius: 8px; border: 1px solid var(--card-border); background: #0b0d11;
+    }}
     .ports-list {{
       margin-top: 24px; padding: 16px; background: rgba(255, 255, 255, 0.03);
       border-radius: 10px; border: 1px solid var(--card-border); font-size: 0.88rem;
@@ -260,6 +386,11 @@ def render_portal_html(host_header):
       <p class="card-desc">Zero-dependency vanilla JavaScript and CSS reference benchmark implementation.</p>
       <a href="/native/" class="btn btn-secondary">Launch Native Web</a>
     </div>
+  </div>
+
+  <div class="section-title">Desktop Sample Screenshots (Linux x64 Builds)</div>
+  <div class="grid">
+{screenshots_joined}
   </div>
 
   <div class="ports-list">
@@ -385,7 +516,13 @@ class PortalHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if url_path == "/health":
-            payload = json.dumps({"status": "ok", "apks": get_apk_metadata()}).encode("utf-8")
+            payload = json.dumps(
+                {
+                    "status": "ok",
+                    "apks": get_apk_metadata(),
+                    "screenshots": get_screenshot_metadata(),
+                }
+            ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(payload)))
@@ -412,6 +549,11 @@ class PortalHandler(http.server.SimpleHTTPRequestHandler):
             filename = os.path.basename(url_path)
             target = os.path.join(APKS_DIR, filename)
             return serve_file_with_range(self, APKS_DIR, target, head_only)
+
+        if url_path.startswith("/screenshots/"):
+            filename = os.path.basename(url_path)
+            target = os.path.join(SCREENSHOTS_DIR, filename)
+            return serve_file_with_range(self, SCREENSHOTS_DIR, target, head_only)
 
         routes = [
             ("/native", NATIVE_WEB_DIR),

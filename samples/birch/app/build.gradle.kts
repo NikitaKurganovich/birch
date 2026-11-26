@@ -1,4 +1,3 @@
-import birch.convention.raylibLinkerOpts
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
@@ -10,19 +9,17 @@ plugins {
 }
 
 // The shared Birch samples module: every Birch demo screen lives here, with entry
-// points for web (js+wasmJs), desktop (raylib) and Android. The mobile shells
-// stay separate modules under samples/birch/ and consume this one:
+// points for web (js+wasmJs). Standalone platform shells consume this module:
 //   - :samples:birch:android depends on :samples:birch:app's androidTarget.
+//   - :samples:birch:gtk consumes :samples:birch:app + :birch-gtk.
+//   - :samples:birch:raylib consumes :samples:birch:app + :birch-raylib.
 //   - samples/birch/ios links :samples:birch:app's BirchExample framework (see build-frameworks.sh).
 
 kotlin {
     // Custom hierarchy template — defining one REPLACES the default, whose
-    // nativeMain would be shared by all native targets (the raylib entry
-    // imports birch-raylib + cinterop, which must not compile on iOS). The
-    // structure otherwise mirrors the default (common catches every target,
-    // web group for js+wasmJs) so other targets keep their commonMain edges;
-    // groups are per native platform family instead: desktop-native (raylib
-    // today; a future GTK renderer entry would live here too) vs iOS.
+    // nativeMain would be shared by all native targets. Keeping `native` separate
+    // from `ios` allows desktop expect/actual UI (`InteropDemo.native.kt`) and
+    // iOS UIKit bridging (`BirchExampleApp.kt`) to compile cleanly without mixing.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyHierarchyTemplate {
         common {
@@ -66,29 +63,19 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
-    // Every desktop OS Kotlin/Native supports for raylib. Only the host's
-    // targets actually build; the others are skipped by
-    // kotlin.native.ignoreDisabledTargets.
-    val raylibTargets = listOf(linuxX64(), mingwX64(), macosArm64())
-    raylibTargets.forEach { target ->
-        target.binaries.executable {
-            entryPoint = "birch.example.raylib.main"
-            // Cinterop commonization (enabled for IDE resolution of
-            // raylib.*) no longer propagates the library's cinterop
-            // linkerOpts to this link step, so link the static lib here.
-            linkerOpts.addAll(raylibLinkerOpts(target.targetName))
-        }
-    }
+    // Desktop native targets compiled as KMP libraries consumed by :samples:birch:gtk
+    // and :samples:birch:raylib.
+    linuxX64()
+    mingwX64()
+    macosArm64()
     // macOS example framework alongside the iOS ones (same BirchExample name).
     targets.withType<KotlinNativeTarget>()
         .matching { it.targetName.startsWith("macos") }
         .configureEach {
-            val macTargetName = targetName
             binaries.framework {
                 baseName = "BirchExample"
                 isStatic = false
                 export(project(":birch-core"))
-                linkerOpts.addAll(raylibLinkerOpts(macTargetName))
             }
         }
 
@@ -102,18 +89,13 @@ kotlin {
                 implementation(project(":birch-compose"))
             }
         }
-        // The shared group source sets (webMain, nativeMain, iosMain) are created
+        // The shared group source sets (webMain, iosMain) are created
         // lazily by the hierarchy template above, so their dependencies are
         // attached by name. iosMain holds the UIKit host bridge
         // (src/iosMain/…/BirchExampleApp.kt).
         matching { it.name == "webMain" }.configureEach {
             dependencies {
                 implementation(project(":birch-web"))
-            }
-        }
-        matching { it.name == "nativeMain" }.configureEach {
-            dependencies {
-                implementation(project(":birch-raylib"))
             }
         }
         matching { it.name == "iosMain" }.configureEach {

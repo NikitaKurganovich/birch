@@ -1,7 +1,7 @@
 # Running the Samples & Tests
 
 All interactive demo screens live under `samples/`:
-- **`samples/birch/`** — Birch multiplatform samples (`:samples:birch:app`, `:samples:birch:android`, `:samples:birch:gtk`, and `samples/birch/ios/`) running `DemoSelection` (`CounterApp`, `AnimationDemo`, `LayoutGallery`, `ScrollDemo`, and `LazyDemo`).
+- **`samples/birch/`** — Birch multiplatform samples (`:samples:birch:app`, `:samples:birch:android`, `:samples:birch:gtk`, `:samples:birch:raylib`, and `samples/birch/ios/`) running `DemoSelection` (`CounterApp`, `AnimationDemo`, `LayoutGallery`, `ScrollDemo`, and `LazyDemo`).
 - **`samples/native/`** — Hand-written native equivalents (`desktop/` in C11 + raylib, `web/` in vanilla HTML/CSS/JS, `android/` in pure Jetpack Compose).
 - **[samples/COMPARISON.md](../../samples/COMPARISON.md)** — Measured comparison of executable/bundle sizes, build times, memory usage, and performance.
 
@@ -26,7 +26,7 @@ Local run configurations under `.idea/runConfigurations/` appear in the IDE tool
 | `Samples - Android` | Android App | Builds, installs, and launches `:samples:birch:android` on the selected device/emulator |
 | `Samples - Web (js)` | Gradle | Runs `:samples:birch:app:jsBrowserDevelopmentRun` |
 | `Samples - Web (wasmJs)` | Gradle | Runs `:samples:birch:app:wasmJsBrowserDevelopmentRun` |
-| `Samples - Desktop (Linux)` | Gradle | Runs `:samples:birch:app:runDebugExecutableLinuxX64` |
+| `Samples - Desktop (Linux)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableLinuxX64` |
 
 ## Gradle commands (Birch samples)
 
@@ -57,18 +57,19 @@ adb shell am start -n birch.sample.birchandroid/.MainActivity
 ### Desktop (raylib)
 
 ```bash
-./gradlew :samples:birch:app:runDebugExecutableLinuxX64     # Linux
-./gradlew :samples:birch:app:runDebugExecutableMacosArm64   # macOS (Apple Silicon)
-./gradlew :samples:birch:app:runDebugExecutableMacosX64     # macOS (Intel)
-./gradlew :samples:birch:app:runDebugExecutableMingwX64     # Windows
+./gradlew :samples:birch:raylib:runDebugExecutableLinuxX64     # Linux
+./gradlew :samples:birch:raylib:runDebugExecutableMacosArm64   # macOS (Apple Silicon)
+./gradlew :samples:birch:raylib:runDebugExecutableMingwX64     # Windows
 ```
 
-To link without launching (output lands in `samples/birch/app/build/bin/<target>/debugExecutable/`):
+To link without launching (output lands in `samples/birch/raylib/build/bin/<target>/debugExecutable/`):
 
 ```bash
-./gradlew :samples:birch:app:linkDebugExecutableLinuxX64
-./samples/birch/app/build/bin/linuxX64/debugExecutable/app.kexe
+./gradlew :samples:birch:raylib:linkDebugExecutableLinuxX64
+./samples/birch/raylib/build/bin/linuxX64/debugExecutable/raylib.kexe
 ```
+
+Optional CLI flag for `:samples:birch:raylib`: `--devtools` (mount `DevOverlay()`).
 
 ### Desktop (GTK4)
 
@@ -120,7 +121,7 @@ Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus 
 
 - `samples/birch/app/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`
 - `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Web entry point (`main`)
-- `samples/birch/app/src/nativeMain/kotlin/birch/example/raylib/Main.kt` — Desktop (raylib) entry point (`main`)
+- `samples/birch/raylib/src/nativeMain/kotlin/birch/example/raylib/Main.kt` — Desktop (raylib) entry point (`main`)
 - `samples/birch/gtk/src/nativeMain/kotlin/birch/example/gtk/Main.kt` — Desktop (GTK4) entry point (`main`)
 - `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp`
 - `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — `MainActivity`

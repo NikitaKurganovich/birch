@@ -52,12 +52,12 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 ```bash
 # Single root containing include/ and lib/ (or src/)
-./gradlew -Pbirch.raylib.root=/opt/raylib :samples:birch:app:linkDebugExecutableLinuxX64
+./gradlew -Pbirch.raylib.root=/opt/raylib :samples:birch:raylib:linkDebugExecutableLinuxX64
 # Or via environment variable:
 export BIRCH_RAYLIB_ROOT=/opt/raylib
 
 # Separate include and library directories:
-./gradlew -Pbirch.raylib.include=/usr/include -Pbirch.raylib.lib=/usr/lib :samples:birch:app:linkDebugExecutableLinuxX64
+./gradlew -Pbirch.raylib.include=/usr/include -Pbirch.raylib.lib=/usr/lib :samples:birch:raylib:linkDebugExecutableLinuxX64
 ```
 
 On Linux and macOS, linked desktop binaries embed an `rpath` to the raylib library directory (plus `$ORIGIN` on Linux), so no `LD_LIBRARY_PATH` is needed at runtime.

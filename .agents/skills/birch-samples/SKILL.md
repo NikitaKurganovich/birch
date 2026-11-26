@@ -1,13 +1,14 @@
 ---
 name: birch-samples
 description: >-
-  Build, test, benchmark, and host Birch multiplatform samples (Android, iOS, Desktop, Web Kotlin/JS, Kotlin/Wasm)
-  and Native counterparts (Jetpack Compose, C/raylib, Vanilla Web), including Tailscale mobile testing and APK distribution.
+  Build, test, benchmark, screenshot, and host Birch multiplatform samples (Android, iOS, Desktop GTK4/raylib,
+  Web Kotlin/JS, Kotlin/Wasm) and Native counterparts (Jetpack Compose, C/raylib, Vanilla Web), including
+  Tailscale mobile testing, desktop build screenshots, and APK distribution.
 ---
 
 # Birch Samples: Build, Benchmark, and Distribution Runbook
 
-This skill documents how to build, test, profile, and distribute Birch multiplatform sample applications alongside their native reference implementations across Android, Web (JS and Wasm), Desktop, and iOS.
+This skill documents how to build, test, capture screenshots for, profile, and distribute Birch multiplatform sample applications alongside their native reference implementations across Android, Web (JS and Wasm), Desktop (GTK4 and raylib), and iOS.
 
 ---
 
@@ -18,9 +19,10 @@ The `samples/` directory is partitioned cleanly into Birch multiplatform code an
 ```text
 samples/
 ├── birch/
-│   ├── app/         # Shared Birch reactive UI & animation code (commonMain, webMain, nativeMain, iosMain)
+│   ├── app/         # Shared Birch reactive UI, demo screens, & Web/iOS entry points (commonMain, cmpMain, webMain, nativeMain, iosMain)
 │   ├── android/     # Android app hosting BirchView (applicationId: birch.sample.birchandroid)
 │   ├── gtk/         # Thin GTK4 desktop shell consuming :samples:birch:app + :birch-gtk
+│   ├── raylib/      # Thin raylib desktop shell consuming :samples:birch:app + :birch-raylib
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
 ├── native/
 │   ├── desktop/     # Native C99 + raylib desktop implementation
@@ -96,13 +98,31 @@ samples/
    cp samples/native/android/build/outputs/apk/debug/android-debug.apk build/apks/native-sample-debug.apk
    ```
 
-### C. Desktop Birch (GTK4) & Native (C + raylib)
-```bash
-export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
-export PATH="$JAVA_HOME/bin:$PATH"
-./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64   # Birch GTK4 desktop sample
-make -C samples/native/desktop run                        # Native C + raylib release build + run
-```
+### C. Desktop Birch (GTK4 & raylib) & Native (C + raylib)
+
+1. **Build & Run Desktop Samples**:
+   ```bash
+   export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
+   export PATH="$JAVA_HOME/bin:$PATH"
+   ./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64      # Birch GTK4 desktop sample
+   ./gradlew :samples:birch:raylib:runDebugExecutableLinuxX64   # Birch raylib desktop sample
+   make -C samples/native/desktop run                           # Native C + raylib release build + run
+   ```
+   Optional flags: both `:samples:birch:gtk` and `:samples:birch:raylib` accept `--devtools`; `:samples:birch:gtk` also accepts `--css <path>`.
+
+2. **Link & Capture Screenshots of Built GTK4 & raylib Versions**:
+   Uses a temporary Hyprland `headless` virtual output (`hyprctl output create headless`) + `grim` + Pillow crop so screenshots of the compiled desktop executables are captured offscreen without disturbing active monitors or window focus:
+   ```bash
+   export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
+   export PATH="$JAVA_HOME/bin:$PATH"
+   ./gradlew :samples:birch:gtk:linkDebugExecutableLinuxX64 :samples:birch:raylib:linkDebugExecutableLinuxX64
+   /usr/bin/python3 .agents/skills/birch-samples/scripts/capture_desktop_screenshots.py --targets gtk,raylib
+   ```
+   *Outputs*:
+   - `build/screenshots/birch-gtk.png` (`:samples:birch:gtk`)
+   - `build/screenshots/birch-raylib.png` (`:samples:birch:raylib`)
+   - Pass `--build-type release` (after `linkReleaseExecutableLinuxX64`) for release binaries, or omit `--targets` to also include `build/screenshots/native-desktop.png` when `samples/native/desktop/build/birch-native` is built.
+   - Visually inspect captured screenshots with `read_file` before reporting or sharing them.
 
 ---
 
@@ -113,11 +133,12 @@ make -C samples/native/desktop run                        # Native C + raylib re
 ### Key Requirements for Mobile & Wasm Serving
 1. **MIME Types**:
    - `.wasm` -> `application/wasm`
+   - `.png` -> `image/png`
    - `.apk` -> `application/vnd.android.package-archive`
 2. **HTTP Range Requests (RFC 7233)**:
    - Android DownloadManager and mobile browsers require `Accept-Ranges: bytes` and `206 Partial Content` support. Standard Python `SimpleHTTPRequestHandler` without range support causes mobile APK downloads to fail.
 3. **Cache-Busting & Portal Metadata**:
-   - `serve_samples.py` renders the portal dynamically per request with APK sizes, timestamps, `?v=<mtime>` cache-busters, and host-aware port links (`8080` portal + `/health` JSON + `/apks/*`, `8081` Native Web, `8082` Birch JS, `8083` Birch Wasm).
+   - `serve_samples.py` renders the portal dynamically per request with APK sizes, desktop screenshot previews (`/screenshots/*` with pixel dimensions and capture timestamps), `?v=<mtime>` cache-busters, and host-aware port links (`8080` portal + `/health` JSON + `/apks/*` + `/screenshots/*`, `8081` Native Web, `8082` Birch JS, `8083` Birch Wasm).
 
 ### Running & Managing the `systemd --user` Service
 
@@ -156,4 +177,6 @@ systemctl --user is-active birch-samples-server.service
 curl -sf "http://${TAILSCALE_IP}:8080/health"
 curl -sI "http://${TAILSCALE_IP}:8080/apks/birch-sample-debug.apk"
 curl -si -H "Range: bytes=0-63" "http://${TAILSCALE_IP}:8080/apks/birch-sample-debug.apk" | head -12
+curl -sI "http://${TAILSCALE_IP}:8080/screenshots/birch-gtk.png"
+curl -sI "http://${TAILSCALE_IP}:8080/screenshots/birch-raylib.png"
 ```
