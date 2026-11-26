@@ -1,0 +1,96 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("birch.kmp")
+    id("birch.compose")
+    id("birch.cmp")
+    id("birch.android.library")
+}
+
+kotlin {
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyHierarchyTemplate {
+        common {
+            withCompilations { true }
+            group("web") {
+                withJs()
+                withWasmJs()
+            }
+            group("ios") {
+                withIos()
+            }
+        }
+    }
+
+    androidTarget {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_21
+        }
+    }
+    jvm {
+        compilerOptions {
+            jvmTarget = JvmTarget.JVM_21
+        }
+    }
+    js(IR) {
+        browser {
+            binaries.executable()
+        }
+    }
+    @OptIn(ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            binaries.executable()
+        }
+    }
+    iosArm64()
+    iosSimulatorArm64()
+
+    val hostOs = System.getProperty("os.name").lowercase()
+    val hostArch = System.getProperty("os.arch").lowercase()
+    val desktopRuntime = when {
+        hostOs.contains("linux") && (hostArch == "aarch64" || hostArch == "arm64") ->
+            libs.cmp.desktop.linux.arm64
+        hostOs.contains("linux") ->
+            libs.cmp.desktop.linux.x64
+        hostOs.contains("mac") && (hostArch == "aarch64" || hostArch == "arm64") ->
+            libs.cmp.desktop.macos.arm64
+        hostOs.contains("mac") ->
+            libs.cmp.desktop.macos.x64
+        else ->
+            libs.cmp.desktop.windows.x64
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":birch-core"))
+            api(project(":birch-animation"))
+            api(project(":birch-compose"))
+        }
+        jvmMain.dependencies {
+            implementation(desktopRuntime)
+        }
+        matching { it.name == "webMain" }.configureEach {
+            dependencies {
+                implementation(project(":birch-web"))
+            }
+        }
+        matching { it.name == "iosMain" }.configureEach {
+            dependencies {
+                api(project(":birch-ios"))
+            }
+        }
+    }
+}
+
+tasks.register<JavaExec>("runDesktop") {
+    group = "application"
+    description = "Runs the Birch CMP Interop showcase on Desktop JVM"
+    mainClass.set("birch.showcase.interop.desktop.MainKt")
+    classpath = files(
+        kotlin.jvm().compilations.getByName("main").output.allOutputs,
+        configurations.getByName("jvmRuntimeClasspath"),
+    )
+}

@@ -4,35 +4,29 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 plugins {
     id("birch.kmp")
     id("birch.compose")
-    id("birch.cmp")
     id("birch.android.library")
 }
 
-// The shared Birch samples module: every Birch demo screen lives here, with entry
-// points for web (js+wasmJs). Standalone platform shells consume this module:
+// The core 4-screen Birch sample gallery (matching samples/native/ 1-to-1) with
+// web entry points. CMP interop showcases live in samples/showcase/interop/, and
+// Birch-specific views (LazyColumn/LazyRow, grids, paints) live in samples/showcase/views/.
+// Standalone platform shells consuming this module:
 //   - :samples:birch:android depends on :samples:birch:app's androidTarget.
 //   - :samples:birch:gtk consumes :samples:birch:app + :birch-gtk.
 //   - :samples:birch:raylib consumes :samples:birch:app + :birch-raylib.
 //   - samples/birch/ios links :samples:birch:app's BirchExample framework (see build-frameworks.sh).
 
 kotlin {
-    // Custom hierarchy template — defining one REPLACES the default, whose
-    // nativeMain would be shared by all native targets. Keeping `native` separate
-    // from `ios` allows desktop expect/actual UI (`InteropDemo.native.kt`) and
-    // iOS UIKit bridging (`BirchExampleApp.kt`) to compile cleanly without mixing.
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyHierarchyTemplate {
         common {
             withCompilations { true }
-            group("cmp") {
-                withAndroidTarget()
-                group("web") {
-                    withJs()
-                    withWasmJs()
-                }
-                group("ios") {
-                    withIos()
-                }
+            group("web") {
+                withJs()
+                withWasmJs()
+            }
+            group("ios") {
+                withIos()
             }
             group("native") {
                 withLinuxX64()
@@ -83,11 +77,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":birch-core"))
             api(project(":birch-animation"))
-        }
-        matching { it.name == "cmpMain" }.configureEach {
-            dependencies {
-                implementation(project(":birch-compose"))
-            }
         }
         // The shared group source sets (webMain, iosMain) are created
         // lazily by the hierarchy template above, so their dependencies are

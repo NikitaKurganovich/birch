@@ -19,11 +19,14 @@ The `samples/` directory is partitioned cleanly into Birch multiplatform code an
 ```text
 samples/
 ├── birch/
-│   ├── app/         # Shared Birch reactive UI, demo screens, & Web/iOS entry points (commonMain, cmpMain, webMain, nativeMain, iosMain)
+│   ├── app/         # Core 4-screen Birch parity gallery & Web/iOS entry points (commonMain, webMain, iosMain, pure native targets)
 │   ├── android/     # Android app hosting BirchView (applicationId: birch.sample.birchandroid)
 │   ├── gtk/         # Thin GTK4 desktop shell consuming :samples:birch:app + :birch-gtk
 │   ├── raylib/      # Thin raylib desktop shell consuming :samples:birch:app + :birch-raylib
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
+├── showcase/
+│   ├── interop/     # Birch <-> Compose Multiplatform interop showcase (app + android)
+│   └── views/       # Pure-Birch Lazy/Grid/Paint/Theme views showcase (app + android + gtk + raylib)
 ├── native/
 │   ├── desktop/     # Native C99 + raylib desktop implementation
 │   ├── web/         # Vanilla ES6 + CSS reference implementation
@@ -123,6 +126,24 @@ samples/
    - `build/screenshots/birch-raylib.png` (`:samples:birch:raylib`)
    - Pass `--build-type release` (after `linkReleaseExecutableLinuxX64`) for release binaries, or omit `--targets` to also include `build/screenshots/native-desktop.png` when `samples/native/desktop/build/birch-native` is built.
    - Visually inspect captured screenshots with `read_file` before reporting or sharing them.
+
+### D. Feature Showcases (`samples/showcase/`)
+
+```bash
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
+export PATH="$JAVA_HOME/bin:$PATH"
+
+# Compose Multiplatform Interop Showcase (:birch-compose)
+./gradlew :samples:showcase:interop:app:runDesktop
+./gradlew :samples:showcase:interop:app:jsBrowserProductionWebpack :samples:showcase:interop:app:wasmJsBrowserProductionWebpack
+./gradlew :samples:showcase:interop:android:assembleDebug    # birch.sample.interop
+
+# Birch-Specific Views Showcase (Lazy, Grids, Paint, Themes — zero Skiko)
+./gradlew :samples:showcase:views:app:jsBrowserProductionWebpack :samples:showcase:views:app:wasmJsBrowserProductionWebpack
+./gradlew :samples:showcase:views:android:assembleDebug      # birch.sample.views
+./gradlew :samples:showcase:views:gtk:runDebugExecutableLinuxX64
+./gradlew :samples:showcase:views:raylib:runDebugExecutableLinuxX64
+```
 
 ---
 

@@ -144,6 +144,13 @@ All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyC
 - **Desktop Kotlin/Native (`birch-raylib`, `birch-gtk`):** CMP Desktop targets JVM only, not Kotlin/Native. Apps shipping native raylib or GTK4 binaries alongside CMP targets should isolate `ComposeView` behind an `expect`/`actual` composable between `cmpMain` (`android`, `ios*`, `js`, `wasmJs`, optional `jvm`) and `nativeMain` (`linuxX64`, `macos*`, `mingwX64`).
 - **Custom `CompositionLocal`s:** Never bridge `currentCompositionLocalContext` into a standalone CMP root — use `ComposeView(locals = arrayOf(...))` so CMP's `LocalDensity`, `LocalLayoutDirection`, and `LocalLifecycleOwner` stay intact.
 
+## Examples & showcase app
+
+See the runnable multiplatform showcase under `samples/showcase/interop/` (`:samples:showcase:interop:app` + `:samples:showcase:interop:android`), featuring:
+- Recursive bidirectional `Birch -> ComposeView (Material 3) -> BirchView` nesting and `toMaterialColorScheme()` / `toBirchTheme()` theme syncing (`BidirectionalInteropDemo`).
+- Enclosing CMP screens hosting `BirchView` islands with live `BirchRenderMode` switching (`CmpHostingBirchDemo`).
+- Birch screens using `ComposeView` escape hatches for `OutlinedTextField`, `FilterChip`, `LinearProgressIndicator`, and `LazyVerticalGrid` (`EscapeHatchWidgetsDemo`).
+
 ## Incremental CMP → Birch migration playbook
 
 1. Add `:birch-compose` to your shared `commonMain` module.

@@ -41,16 +41,8 @@ public fun DemoSelection(){
             Button(onClick = { currentType = Types.LAYOUT }) {
                 Text("Layout")
             }
-        }
-        Row(arrangement = Arrangement.SpaceAround) {
             Button(onClick = { currentType = Types.SCROLL }) {
                 Text("Scroll")
-            }
-            Button(onClick = { currentType = Types.LAZY }) {
-                Text("Lazy")
-            }
-            Button(onClick = { currentType = Types.INTEROP }) {
-                Text("Interop")
             }
         }
         when (currentType) {
@@ -58,12 +50,10 @@ public fun DemoSelection(){
             Types.ANIMATION -> AnimationDemo()
             Types.LAYOUT -> LayoutGallery()
             Types.SCROLL -> ScrollDemo()
-            Types.LAZY -> LazyDemo()
-            Types.INTEROP -> InteropDemo()
         }
     }
 }
 
 private enum class Types {
-    COUNTER, ANIMATION, LAYOUT, SCROLL, LAZY, INTEROP
+    COUNTER, ANIMATION, LAYOUT, SCROLL
 }
