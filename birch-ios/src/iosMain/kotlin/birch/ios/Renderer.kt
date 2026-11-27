@@ -311,10 +311,35 @@ private fun stackMove(stack: UIStackView, from: Int, to: Int, count: Int) {
 }
 
 /** Root node: a vertical stack exposed as the host view. */
+private class SafeAreaObservingStackView(
+    private val onInsetsChanged: () -> Unit,
+) : UIStackView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
+    override fun didMoveToWindow() {
+        super.didMoveToWindow()
+        onInsetsChanged()
+    }
+
+    override fun safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        onInsetsChanged()
+    }
+}
+
 internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
-    override val view: UIStackView = UIStackView().apply {
+    override val view: UIStackView = SafeAreaObservingStackView {
+        resyncSafeAreas(this)
+    }.apply {
         axis = UILayoutConstraintAxisVertical
         layoutMarginsRelativeArrangement = true
+    }
+
+    private fun resyncSafeAreas(node: BirchNode) {
+        if (node is UIKitPeer && node.modifier.elements().any { it is SafeAreaElement }) {
+            node.applyMarginsAndSafeArea(node.view)
+        }
+        for (child in node.children) {
+            resyncSafeAreas(child)
+        }
     }
 
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(view, child, index)
@@ -887,7 +912,9 @@ internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
     override fun onUpdated() = sync()
 }
 
-internal class UIKitWidgetFactory : WidgetFactory {
+internal class UIKitWidgetFactory(
+    internal val slotRegistry: UIKitSlotRegistry = UIKitSlotRegistry(),
+) : WidgetFactory {
     internal val rootNode = UIKitRootNode()
 
     override fun root(): BirchRootNode = rootNode
@@ -899,7 +926,7 @@ internal class UIKitWidgetFactory : WidgetFactory {
     override fun text(): BirchTextNode = UIKitTextNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
     override fun spacer(): BirchSpacerNode = UIKitSpacerNode()
-    override fun host(): BirchHostNode = UIKitHostNode()
+    override fun host(): BirchHostNode = UIKitHostNode(slotRegistry)
 }
 
 /**

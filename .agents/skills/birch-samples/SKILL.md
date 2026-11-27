@@ -25,7 +25,7 @@ samples/
 │   ├── raylib/      # Thin raylib desktop shell consuming :samples:birch:app + :birch-raylib
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
 ├── showcase/
-│   ├── interop/     # Birch <-> Compose Multiplatform interop showcase (app + android)
+│   ├── interop/     # Unified Native + CMP interop showcase (shared + app + android + gtk + raylib + ios)
 │   └── views/       # Pure-Birch Lazy/Grid/Paint/Theme views showcase (app + android + gtk + raylib)
 ├── native/
 │   ├── desktop/     # Native C99 + raylib desktop implementation
@@ -139,12 +139,14 @@ Use `*BrowserDistribution` (not `*BrowserProductionWebpack` alone) so Gradle cop
    make -C samples/native/desktop
    /usr/bin/python3 .agents/skills/birch-samples/scripts/capture_desktop_screenshots.py
    ```
-   *Outputs* (auto-detected targets when built; or filter via `--targets gtk,raylib,views-gtk,views-raylib,native,interop-jvm`):
+   *Outputs* (auto-detected targets when built; or filter via `--targets gtk,raylib,views-gtk,views-raylib,native,interop-jvm,interop-gtk,interop-raylib`):
    - `build/screenshots/birch-gtk.png` (`:samples:birch:gtk`)
    - `build/screenshots/birch-raylib.png` (`:samples:birch:raylib`)
    - `build/screenshots/views-gtk.png` (`:samples:showcase:views:gtk`)
    - `build/screenshots/views-raylib.png` (`:samples:showcase:views:raylib`)
    - `build/screenshots/interop-jvm.png` (`:samples:showcase:interop:app` Desktop JVM)
+   - `build/screenshots/interop-gtk.png` (`samples/showcase/interop/gtk/c_host` GTK4 C host)
+   - `build/screenshots/interop-raylib.png` (`samples:showcase/interop/raylib/c_host` raylib C host)
    - `build/screenshots/native-desktop.png` (`samples/native/desktop/build/release/birch-native` or `build/debug/birch-native`)
    - Pass `--build-type release` (after `linkReleaseExecutableLinuxX64`) for release binaries.
    - Visually inspect captured screenshots with `read_file` before reporting or sharing them.
@@ -155,10 +157,12 @@ Use `*BrowserDistribution` (not `*BrowserProductionWebpack` alone) so Gradle cop
 export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
 export PATH="$JAVA_HOME/bin:$PATH"
 
-# Compose Multiplatform Interop Showcase (:birch-compose)
+# Unified Interop Showcase (Native + CMP)
 ./gradlew :samples:showcase:interop:app:runDesktop
 ./gradlew :samples:showcase:interop:app:jsBrowserDistribution :samples:showcase:interop:app:wasmJsBrowserDistribution
 ./gradlew :samples:showcase:interop:android:assembleDebug    # birch.sample.interop
+./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/gtk/c_host run
+./gradlew :samples:showcase:interop:raylib:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/raylib/c_host run
 
 # Birch-Specific Views Showcase (Lazy, Grids, Paint, Themes — zero Skiko)
 ./gradlew :samples:showcase:views:app:jsBrowserDistribution :samples:showcase:views:app:wasmJsBrowserDistribution
@@ -193,15 +197,15 @@ cp samples/showcase/views/android/build/outputs/apk/debug/android-debug.apk buil
      - `/` -> HTML Portal (Core + Showcases + APKs + Screenshots)
      - `/health` -> JSON availability & metadata for `apks`, `screenshots`, and `webApps`
      - `/apks/<name>.apk` -> Core (`birch-sample-debug.apk`), Native (`native-sample-debug.apk`), Interop Showcase (`interop-sample-debug.apk`), Views Showcase (`views-sample-debug.apk`)
-     - `/screenshots/<name>.png` -> `birch-gtk.png`, `birch-raylib.png`, `views-gtk.png`, `views-raylib.png`, `interop-jvm.png`, `native-desktop.png`
+     - `/screenshots/<name>.png` -> `birch-gtk.png`, `birch-raylib.png`, `views-gtk.png`, `views-raylib.png`, `interop-jvm.png`, `interop-gtk.png`, `interop-raylib.png`, `native-desktop.png`
      - `/native/`, `/birch-js/`, `/birch-wasm/`, `/interop-js/`, `/interop-wasm/`, `/views-js/`, `/views-wasm/`
    - **Direct Root Port Listeners** (port `8084` is intentionally left free):
      - `8080`: Unified Portal
      - `8081`: Native Web
      - `8082`: Birch Core JS
      - `8083`: Birch Core Wasm
-     - `8085`: CMP Interop Showcase JS
-     - `8086`: CMP Interop Showcase Wasm
+     - `8085`: Unified Interop Showcase (Native Web + CMP) JS
+     - `8086`: Unified Interop Showcase (Native Web + CMP) Wasm
      - `8087`: Birch Views Showcase JS
      - `8088`: Birch Views Showcase Wasm
 
@@ -244,11 +248,11 @@ curl -sf "http://${TAILSCALE_IP}:8080/health" | /usr/bin/python3 -m json.tool
 # Verify APK downloads (200 + Accept-Ranges + 206 Partial Content)
 for apk in birch-sample-debug.apk native-sample-debug.apk interop-sample-debug.apk views-sample-debug.apk; do
   curl -sI "http://${TAILSCALE_IP}:8080/apks/${apk}" | head -8
-  curl -si -H "Range: bytes=0-63" "http://${TAILSCALE_IP}:8080/apks/${apk}" | head -8
+  curl -sD - -o /dev/null -H "Range: bytes=0-63" "http://${TAILSCALE_IP}:8080/apks/${apk}" | head -8
 done
 
 # Verify desktop screenshots
-for shot in birch-gtk.png birch-raylib.png views-gtk.png views-raylib.png interop-jvm.png native-desktop.png; do
+for shot in birch-gtk.png birch-raylib.png views-gtk.png views-raylib.png interop-jvm.png interop-gtk.png interop-raylib.png native-desktop.png; do
   curl -sI "http://${TAILSCALE_IP}:8080/screenshots/${shot}" | head -5
 done
 

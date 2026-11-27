@@ -56,5 +56,9 @@ gradlePlugin {
             id = "birch.gtk"
             implementationClass = "birch.convention.BirchGtkPlugin"
         }
+        create("birchWebLibrary") {
+            id = "birch.web.library"
+            implementationClass = "birch.convention.BirchWebLibraryPlugin"
+        }
     }
 }

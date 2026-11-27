@@ -53,6 +53,20 @@ uint64_t birch_gtk_window_on_close_request(
 );
 int birch_gtk_widget_get_width(GtkWidget *widget);
 int birch_gtk_widget_get_height(GtkWidget *widget);
+int birch_gtk_widget_get_mapped(GtkWidget *widget);
+uint64_t birch_gtk_widget_on_map(
+    GtkWidget *widget,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+uint64_t birch_gtk_widget_on_unmap(
+    GtkWidget *widget,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_widget_set_expand(GtkWidget *widget, int hexpand, int vexpand);
 
 /* GObject refcounting & signals */
 void *birch_gtk_object_ref_sink(void *obj);

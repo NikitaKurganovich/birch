@@ -5,15 +5,18 @@ package birch.raylib
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.mutableStateOf
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchComposition
+import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRoot
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
+import birch.core.BirchRuntime
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
@@ -27,6 +30,7 @@ import birch.core.layout.LayoutSize
 import birch.core.layout.scaleElement
 import birch.core.layout.toLayoutSpec
 import birch.core.lazy.BirchLazyListNode
+import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.style.Paint
@@ -38,6 +42,9 @@ import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.Orientation
 import birch.core.ui.ScaleElement
+import birch.interop.BirchScreen
+import birch.interop.BirchScreenHandle
+import birch.interop.mountScreen
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
@@ -50,14 +57,104 @@ import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
 /**
- * Standalone desktop host built directly on raylib's immediate-mode API.
- *
- * One composition, one window. Every frame: (1) the frame clock ticks so Compose's
- * Recomposer drains pending recompositions, (2) clicks are hit-tested against enabled
- * buttons, (3) a flex-lite layout pass sizes the retained node tree into pixel rects,
- * (4) the tree is painted with raylib draw calls. All of it runs on the window thread;
- * UI state writes should happen there too (button callbacks, etc.), so no cross-thread
- * synchronization is needed.
+ * Shared raylib Birch runtime for embedded [BirchRaylibSurface] instances.
+ * Reference-counts bundled GPU font resources across active surfaces.
+ */
+internal object BirchRaylibRuntime {
+    val clock = RaylibFrameClock()
+    val runtime = BirchRuntime(
+        mainDispatcher = Dispatchers.Unconfined,
+        frameClock = clock,
+        deviceTheme = mutableStateOf(DeviceTheme.Light),
+        onStart = { BirchFonts.acquire() },
+        onStop = { BirchFonts.release() },
+    )
+}
+
+/**
+ * Inverted-loop embedded Birch surface for native C/C++/Rust/Go/Zig raylib hosts
+ * that own `InitWindow`, `while (!WindowShouldClose())`, and `BeginDrawing()`/`EndDrawing()`.
+ */
+public class BirchRaylibSurface<Props : Any> internal constructor(
+    private val rootNode: BirchRootNode,
+    private val handle: BirchScreenHandle<Props>,
+    private val slotRegistry: RaylibSlotRegistry,
+    initialDeviceTheme: DeviceTheme,
+    initialNodePainter: NodePainter?,
+) : BirchScreenHandle<Props> by handle {
+
+    private val scissors = RaylibScissorStack()
+    private var currentDeviceTheme: DeviceTheme = initialDeviceTheme
+    private var nodePainter: NodePainter? = initialNodePainter
+    private var disposed: Boolean = false
+
+    /** Drains Compose recompositions and animations for this frame timestamp. */
+    public fun tick(nowNanos: Long) {
+        if (disposed) return
+        BirchRaylibRuntime.clock.tick(nowNanos)
+    }
+
+    /**
+     * Dispatches clicks, pointer drags (for native slots), and wheel scrolls inside
+     * [viewport]. Returns `true` if the event hit or was consumed by this surface.
+     */
+    public fun handleInput(viewport: Frame): Boolean {
+        if (disposed) return false
+        return handleInputForRoot(rootNode, viewport)
+    }
+
+    /** Lays out the Birch node tree inside [viewport] coordinates. */
+    public fun layout(viewport: Frame) {
+        if (disposed) return
+        val rect = LayoutRect(viewport.x, viewport.y, viewport.width, viewport.height)
+        applyLayoutResult(layoutEngine.layoutSubtree(rootNode, rect, raylibMeasurer))
+    }
+
+    /**
+     * Draws this Birch surface clipped to [viewport]. Caller owns
+     * `BeginDrawing()` / `EndDrawing()`.
+     */
+    public fun draw(viewport: Frame) {
+        if (disposed) return
+        scissors.clear()
+        scissors.push(viewport)
+        drawNode(
+            node = rootNode,
+            deviceTheme = currentDeviceTheme,
+            painter = nodePainter,
+            scissors = scissors,
+        )
+        scissors.pop()
+    }
+
+    /** Dynamically sets or replaces a reverse-interop [RaylibNativeSlot] for [name]. */
+    public fun setSlot(name: String, slot: RaylibNativeSlot?) {
+        if (disposed) return
+        slotRegistry.setSlot(name, slot)
+    }
+
+    /** Sets or clears a custom [NodePainter] for this surface. */
+    public fun setNodePainter(painter: NodePainter?) {
+        if (disposed) return
+        nodePainter = painter
+    }
+
+    override fun setDeviceTheme(theme: DeviceTheme?) {
+        if (disposed) return
+        currentDeviceTheme = theme ?: DeviceTheme.Light
+        handle.setDeviceTheme(theme)
+    }
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        scissors.clear()
+        handle.dispose()
+    }
+}
+
+/**
+ * Native desktop host built directly on raylib's immediate-mode API.
  */
 public object BirchRaylib {
 
@@ -70,16 +167,16 @@ public object BirchRaylib {
         nodePainter: NodePainter? = null,
         content: @Composable @BirchComposable () -> Unit,
     ) {
-        // vsync + MSAA + high-DPI: the three raylib defaults that make windows look
-        // "obviously raylib" without them (tearing, jagged corners, blurry text).
         SetConfigFlags(FLAG_VSYNC_HINT or FLAG_MSAA_4X_HINT or FLAG_WINDOW_HIGHDPI)
         InitWindow(width, height, title)
         SetTargetFPS(fps)
+        BirchFonts.acquire()
 
         var root: BirchRoot? = null
         try {
             val clock = RaylibFrameClock()
             val factory = RaylibWidgetFactory()
+            val scissors = RaylibScissorStack()
             root = BirchComposition(factory, Dispatchers.Unconfined, clock) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme) {
                     content()
@@ -94,39 +191,58 @@ public object BirchRaylib {
                 }
                 lastFrameNanos = nowNanos
                 clock.tick(nowNanos)
-                handleInput(factory.rootNode)
+                handleInputForRoot(factory.rootNode, viewport = null)
                 runLayout(factory.rootNode, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())
                 BeginDrawing()
                 ClearBackground(cColor(RaylibDefaults.windowBackground(deviceTheme)))
-                scissorStack.clear()
-                drawNode(factory.rootNode, deviceTheme = deviceTheme, painter = nodePainter)
+                scissors.clear()
+                drawNode(factory.rootNode, deviceTheme = deviceTheme, painter = nodePainter, scissors = scissors)
                 EndDrawing()
             }
         } finally {
-            // Tear the composition down *before* the window goes away: unmounting
-            // runs node-removal hooks that must not touch raylib after CloseWindow.
-            // This also covers the throw-from-the-loop path that used to skip
-            // dispose entirely.
             root?.dispose()
-            BirchFonts.discard() // GPU font atlas is tied to the window context
+            BirchFonts.release()
             CloseWindow()
         }
+    }
+
+    /**
+     * Creates an inverted-loop [BirchRaylibSurface] for embedding inside an
+     * existing raylib application or game window.
+     */
+    public fun <Props : Any, Events : Any> createSurface(
+        screen: BirchScreen<Props, Events>,
+        initialProps: Props,
+        events: Events,
+        theme: BirchTheme? = null,
+        deviceTheme: DeviceTheme = DeviceTheme.Light,
+        nodePainter: NodePainter? = null,
+        slots: Map<String, RaylibNativeSlot> = emptyMap(),
+    ): BirchRaylibSurface<Props> {
+        val slotRegistry = RaylibSlotRegistry(slots)
+        val factory = RaylibWidgetFactory(slotRegistry)
+        val mounted = BirchRaylibRuntime.runtime.mountScreen(
+            screen = screen,
+            widgetFactory = factory,
+            initialProps = initialProps,
+            events = events,
+            initialTheme = theme,
+            initialDeviceTheme = deviceTheme,
+            onDispose = { slotRegistry.clear() },
+        )
+        return BirchRaylibSurface(
+            rootNode = mounted.mount.rootNode,
+            handle = mounted.handle,
+            slotRegistry = slotRegistry,
+            initialDeviceTheme = deviceTheme,
+            initialNodePainter = nodePainter,
+        )
     }
 }
 
 // Frame clock
 
-/**
- * [MonotonicFrameClock] pulse fired once per raylib frame. Compose's Recomposer
- * suspends inside [withFrameNanos] between frames; [tick] resumes all waiters on the
- * window thread, so the recomposition+apply pass runs inline before drawing.
- *
- * No lock: every registration and tick happens on the single window thread
- * ([Dispatchers.Unconfined] keeps recompositions there too). Waiter bookkeeping is
- * inherited from [FramePulseClock].
- */
 internal class RaylibFrameClock : FramePulseClock() {
-
     fun tick(frameNanos: Long) {
         pulse(frameNanos)
     }
@@ -154,11 +270,19 @@ private val layoutEngine = FlexLiteLayoutEngine(
 private val raylibMeasurer = object : LayoutMeasurer {
     override fun measureText(node: BirchTextNode): LayoutSize =
         textSize(node.text, fontSizeOf(node), node.textStyle.fontWeight)
+
+    override fun measureNativeOuter(node: BirchNode): LayoutSize? {
+        if (node !is RaylibHostNode) return null
+        val slot = node.activeSlot() ?: return null
+        val inner = slot.measure()
+        val pad = node.modifier.toLayoutSpec().padding
+        return LayoutSize(
+            width = inner.width + pad.horizontal,
+            height = inner.height + pad.vertical,
+        )
+    }
 }
 
-/**
- * Runs a full layout of [root] against a window-sized content rect via [FlexLiteLayoutEngine].
- */
 internal fun runLayout(root: BirchRootNode, width: Float, height: Float) {
     applyLayoutResult(layoutEngine.layout(root, width, height, raylibMeasurer))
 }
@@ -183,11 +307,6 @@ private fun applyLayoutResult(result: LayoutResult) {
     }
 }
 
-/**
- * Virtualized lazy layout: configures the shared [birch.core.lazy.LazyViewportWindow], composes
- * only the active window + overscan slots, measures active slots synchronously
- * (with scroll anchoring), and lays out only the active slot subtrees via [layoutEngine].
- */
 private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
     val pad = node.modifier.toLayoutSpec().padding
     val inner = LayoutRect(
@@ -279,7 +398,6 @@ internal fun cColor(color: Color, alphaMultiplier: Float = 1f) = cValue<raylib.C
     a = (color.alpha * alphaMultiplier * 255f).roundToInt().coerceIn(0, 255).toUByte()
 }
 
-/** Flat approximation of a gradient (v1): first→last color interpolation. */
 private fun flattenGradient(paint: Paint.Gradient): Color {
     if (paint.colors.size <= 1) return paint.colors.firstOrNull() ?: Color.White
     val first = paint.colors.first()
@@ -301,6 +419,7 @@ private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
     is BirchButtonNode -> node.style
     is BirchTextNode -> node.style
     is BirchSpacerNode -> node.style
+    is BirchHostNode -> node.style
     else -> null
 }
 
@@ -315,7 +434,7 @@ private fun drawBackground(bounds: Frame, paint: Paint?, cornerRadius: Dp? = nul
     val base = when (paint) {
         is Paint.Solid -> paint.color
         is Paint.Gradient -> flattenGradient(paint)
-        is Paint.Glass -> Color(0x38FFFFFFu)   // translucent scrim standing in for glass
+        is Paint.Glass -> Color(0x38FFFFFFu)
         null -> return
     }
     val rect = cValue<raylib.Rectangle> {
@@ -344,39 +463,43 @@ private fun drawBorder(bounds: Frame, widthDp: Dp, borderColor: Color, cornerRad
     }
 }
 
-private val scissorStack = ArrayDeque<Frame>()
+internal class RaylibScissorStack {
+    private val stack = ArrayDeque<Frame>()
 
-@OptIn(ExperimentalForeignApi::class)
-private fun pushScissor(bounds: Frame) {
-    val next = scissorStack.lastOrNull()?.let { parent ->
-        val x1 = max(parent.x, bounds.x)
-        val y1 = max(parent.y, bounds.y)
-        val x2 = min(parent.x + parent.width, bounds.x + bounds.width)
-        val y2 = min(parent.y + parent.height, bounds.y + bounds.height)
-        Frame(x1, y1, max(0f, x2 - x1), max(0f, y2 - y1))
-    } ?: bounds
-    scissorStack.addLast(next)
-    BeginScissorMode(
-        next.x.toInt(),
-        next.y.toInt(),
-        next.width.toInt().coerceAtLeast(0),
-        next.height.toInt().coerceAtLeast(0),
-    )
-}
+    fun clear() {
+        stack.clear()
+    }
 
-@OptIn(ExperimentalForeignApi::class)
-private fun popScissor() {
-    scissorStack.removeLastOrNull()
-    val parent = scissorStack.lastOrNull()
-    if (parent == null) {
-        EndScissorMode()
-    } else {
+    fun push(bounds: Frame) {
+        val next = stack.lastOrNull()?.let { parent ->
+            val x1 = max(parent.x, bounds.x)
+            val y1 = max(parent.y, bounds.y)
+            val x2 = min(parent.x + parent.width, bounds.x + bounds.width)
+            val y2 = min(parent.y + parent.height, bounds.y + bounds.height)
+            Frame(x1, y1, max(0f, x2 - x1), max(0f, y2 - y1))
+        } ?: bounds
+        stack.addLast(next)
         BeginScissorMode(
-            parent.x.toInt(),
-            parent.y.toInt(),
-            parent.width.toInt().coerceAtLeast(0),
-            parent.height.toInt().coerceAtLeast(0),
+            next.x.toInt(),
+            next.y.toInt(),
+            next.width.toInt().coerceAtLeast(0),
+            next.height.toInt().coerceAtLeast(0),
         )
+    }
+
+    fun pop() {
+        stack.removeLastOrNull()
+        val parent = stack.lastOrNull()
+        if (parent == null) {
+            EndScissorMode()
+        } else {
+            BeginScissorMode(
+                parent.x.toInt(),
+                parent.y.toInt(),
+                parent.width.toInt().coerceAtLeast(0),
+                parent.height.toInt().coerceAtLeast(0),
+            )
+        }
     }
 }
 
@@ -389,20 +512,15 @@ private fun drawNode(
     painter: NodePainter? = null,
     yOffset: Float = 0f,
     xOffset: Float = 0f,
+    scissors: RaylibScissorStack,
 ) {
     val spec = styleOf(node)
     val laid = node as RaylibSceneNode
     val bounds = Frame(laid.bounds.x + xOffset, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
     val isButton = node is BirchButtonNode
     val effectiveCornerRadius = spec?.cornerRadius ?: if (isButton) Dp(8f) else null
-    // Subtree alpha (ROADMAP E3): StyleSpec.opacity multiplies down, so
-    // Crossfade/AnimatedVisibility fade entire subtrees.
     val alpha = inheritedAlpha * (spec?.opacity ?: 1f)
 
-    // Modifier.scale: visual-only transform around the node's painted center.
-    // The pivot uses the DRAWN bounds (they include the scroll yOffset, which
-    // is what the paint calls below actually use). Children recurse inside the
-    // matrix, so a scaled container scales its subtree — matching web/Compose.
     val scale = node.scaleElement()
     if (scale != null) {
         val cx = bounds.x + bounds.width / 2f
@@ -413,13 +531,9 @@ private fun drawNode(
         rlTranslatef(-cx, -cy, 0f)
     }
 
-    // Paint SPI (ROADMAP C5): a painter that returns true takes over this node's
-    // own paint (background/border/label chrome). Children are still laid out and
-    // still painted afterwards, so containers never lose their subtrees.
     val painted = painter?.draw(node, bounds, spec ?: StyleSpec()) == true
 
     if (!painted) {
-        // Renderer fallback for theme-less buttons (see RaylibDefaults).
         if (isButton) {
             drawBackground(
                 bounds,
@@ -434,9 +548,8 @@ private fun drawNode(
 
     when (node) {
         is BirchButtonNode -> {
-            // Label color precedence matches text: own style > inherited > fallback.
             val labelColor = spec?.foreground ?: RaylibDefaults.buttonText(deviceTheme)
-            node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset, xOffset) }
+            node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset, xOffset, scissors) }
         }
         is BirchTextNode -> {
             if (!painted) {
@@ -460,17 +573,16 @@ private fun drawNode(
             }
         }
         is BirchScrollNode -> {
-            // Children live in content coordinates laid out below the viewport:
-            // clip to the node's own bounds (intersected with any outer scroll
-            // scissor) and shift the pass up by scrollY.
             val scroll = node as RaylibScrollNode
-            pushScissor(bounds)
+            scissors.push(bounds)
             val childYOffset = yOffset - scroll.scrollY
-            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, childYOffset, xOffset) }
-            popScissor()
+            node.children.forEach {
+                drawNode(it, inheritedForeground, alpha, deviceTheme, painter, childYOffset, xOffset, scissors)
+            }
+            scissors.pop()
         }
         is RaylibLazyListNode -> {
-            pushScissor(bounds)
+            scissors.push(bounds)
             val isVertical = node.orientation == Orientation.Vertical
             val childXOffset = if (isVertical) xOffset else xOffset - node.viewport.scrollOffset
             val childYOffset = if (isVertical) yOffset - node.viewport.scrollOffset else yOffset
@@ -483,14 +595,28 @@ private fun drawNode(
                     drawnY + sb.height > bounds.y &&
                     drawnY < bounds.y + bounds.height
                 if (intersects) {
-                    drawNode(slot.root, inheritedForeground, alpha, deviceTheme, painter, childYOffset, childXOffset)
+                    drawNode(slot.root, inheritedForeground, alpha, deviceTheme, painter, childYOffset, childXOffset, scissors)
                 }
             }
-            popScissor()
+            scissors.pop()
+        }
+        is RaylibHostNode -> {
+            val slot = node.activeSlot()
+            if (slot != null) {
+                val pad = node.modifier.toLayoutSpec().padding
+                val inner = Frame(
+                    x = bounds.x + pad.left,
+                    y = bounds.y + pad.top,
+                    width = (bounds.width - pad.horizontal).coerceAtLeast(0f),
+                    height = (bounds.height - pad.vertical).coerceAtLeast(0f),
+                )
+                scissors.push(inner)
+                slot.draw(inner)
+                scissors.pop()
+            }
         }
         else -> {
-            // Containers and spacers: only their children paint below them.
-            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, yOffset, xOffset) }
+            node.children.forEach { drawNode(it, inheritedForeground, alpha, deviceTheme, painter, yOffset, xOffset, scissors) }
         }
     }
 
@@ -509,23 +635,33 @@ private fun drawNode(
 // Input
 
 @OptIn(ExperimentalForeignApi::class)
-private fun handleInput(root: BirchNode) {
+private fun handleInputForRoot(root: BirchNode, viewport: Frame?): Boolean {
+    val (mx, my) = GetMousePosition().useContents { x to y }
+    val insideViewport = viewport == null || viewport.contains(mx, my)
+    if (!insideViewport) return false
+
+    var consumed = false
     val (wx, wy) = GetMouseWheelMoveV().useContents { x to y }
     if (wx != 0f || wy != 0f) {
-        val (mx, my) = GetMousePosition().useContents { x to y }
-        // Prefer the scroll container under the cursor; otherwise fall back to
-        // the first vertical scrollable in the tree (page-style scrolling).
         if (!dispatchScroll(root, mx, my, wx, wy)) {
             firstScrollable(root)?.let { applyWheel(it, wx, wy) }
         }
+        consumed = true
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT.toInt())) {
-        val (x, y) = GetMousePosition().useContents { x to y }
-        dispatchClick(root, x, y)
+
+    val leftClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT.toInt())
+    val leftHeld = IsMouseButtonDown(MOUSE_BUTTON_LEFT.toInt())
+    if (leftClicked) {
+        dispatchClick(root, mx, my)
+        consumed = true
+    } else if (leftHeld) {
+        if (dispatchSlotPointerDrag(root, mx, my)) {
+            consumed = true
+        }
     }
+    return consumed
 }
 
-/** Depth-first search for a scroll container fallback, preferring vertical lists. */
 private fun firstScrollable(node: BirchNode): BirchNode? {
     var fallback: BirchNode? = null
     fun visit(n: BirchNode): BirchNode? {
@@ -547,13 +683,9 @@ private fun firstScrollable(node: BirchNode): BirchNode? {
     return visit(node) ?: fallback
 }
 
-/** Applies one wheel step to [node], clamped to the content extent. */
 private fun applyWheel(node: BirchNode, wx: Float, wy: Float) {
     when (node) {
         is RaylibScrollNode -> {
-            // Wheel-up scrolls toward the top (raylib reports +1), matching natural
-            // scroll direction; max scroll is the content extent beyond the padded
-            // content area, not the outer bounds.
             val delta = if (wy != 0f) wy else wx
             val viewport = (node.bounds.height - node.modifier.toLayoutSpec().padding.vertical).coerceAtLeast(0f)
             node.scrollY = (node.scrollY - delta * 48f)
@@ -583,12 +715,16 @@ private fun unscrollPoint(node: BirchNode, x: Float, y: Float): Pair<Float, Floa
     else -> x to y
 }
 
-/**
- * Applies the mouse wheel to the deepest scroll node under the cursor (the
- * top-most hit wins). Callers pass the point in the node's own laid space;
- * ancestors' scroll shifts and scales are undone on the way down, so hit
- * testing matches the positions [drawNode] used to paint.
- */
+private fun RaylibHostNode.innerBounds(): Frame {
+    val pad = modifier.toLayoutSpec().padding
+    return Frame(
+        x = bounds.x + pad.left,
+        y = bounds.y + pad.top,
+        width = (bounds.width - pad.horizontal).coerceAtLeast(0f),
+        height = (bounds.height - pad.vertical).coerceAtLeast(0f),
+    )
+}
+
 private fun dispatchScroll(
     node: BirchNode,
     x: Float,
@@ -610,6 +746,12 @@ private fun dispatchScroll(
         val hit = untransform(child, laid, lx, ly)
         if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wx, wy)) return true
     }
+    if (node is RaylibHostNode) {
+        val inner = node.innerBounds()
+        if (inner.contains(lx, ly) && node.activeSlot()?.handleInput(inner, lx, ly, false, wx, wy) == true) {
+            return true
+        }
+    }
     if (node is RaylibScrollNode || node is RaylibLazyListNode) {
         applyWheel(node, wx, wy)
         return true
@@ -617,12 +759,6 @@ private fun dispatchScroll(
     return false
 }
 
-/**
- * Maps a laid-space point [lx, ly] onto [child]'s frame when the child carries
- * a [ScaleElement]. Returns the child's VISUAL frame (laid bounds scaled around
- * their center) plus the point unmapped back into the child's laid space, so
- * descendants hit-test in their own coordinates.
- */
 private data class HitTransform(val visual: Frame, val px: Float, val py: Float)
 
 private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): HitTransform {
@@ -643,12 +779,6 @@ private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): Hi
     )
 }
 
-/**
- * Returns true when [node] or a descendant consumed the click (top-most wins).
- * Callers pass the point in the node's own laid space (ancestors' scroll
- * shifts and scales already undone), so hit-testing matches the positions
- * [drawNode] used to paint.
- */
 private fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
@@ -664,9 +794,39 @@ private fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
         val hit = untransform(child, laid, lx, ly)
         if (hit.visual.contains(lx, ly) && dispatchClick(child, hit.px, hit.py)) return true
     }
+    if (node is RaylibHostNode) {
+        val inner = node.innerBounds()
+        if (inner.contains(lx, ly) && node.activeSlot()?.handleInput(inner, lx, ly, true, 0f, 0f) == true) {
+            return true
+        }
+    }
     if (node is BirchButtonNode && node.enabled) {
         if ((node as RaylibSceneNode).bounds.contains(lx, ly)) {
             node.onClick()
+            return true
+        }
+    }
+    return false
+}
+
+private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolean {
+    val (lx, ly) = unscrollPoint(node, x, y)
+    if (node is RaylibLazyListNode) {
+        for (slot in node.activeSlotsInOrder().asReversed()) {
+            val child = slot.root
+            val laid = (child as? RaylibSceneNode)?.bounds ?: continue
+            val hit = untransform(child, laid, lx, ly)
+            if (hit.visual.contains(lx, ly) && dispatchSlotPointerDrag(child, hit.px, hit.py)) return true
+        }
+    }
+    for (child in node.children.asReversed()) {
+        val laid = (child as? RaylibSceneNode)?.bounds ?: continue
+        val hit = untransform(child, laid, lx, ly)
+        if (hit.visual.contains(lx, ly) && dispatchSlotPointerDrag(child, hit.px, hit.py)) return true
+    }
+    if (node is RaylibHostNode) {
+        val inner = node.innerBounds()
+        if (inner.contains(lx, ly) && node.activeSlot()?.handleInput(inner, lx, ly, false, 0f, 0f) == true) {
             return true
         }
     }

@@ -154,6 +154,12 @@ static void birch_on_notify_trampoline(GObject *obj, GParamSpec *pspec, gpointer
     if (c && c->void_fn) c->void_fn(c->user_data);
 }
 
+static void birch_on_widget_signal_trampoline(GtkWidget *widget, gpointer user_data) {
+    (void)widget;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->void_fn) c->void_fn(c->user_data);
+}
+
 static gboolean birch_source_trampoline(gpointer user_data) {
     BirchClosure *c = (BirchClosure *)user_data;
     if (c && c->source_fn) return c->source_fn(c->user_data) ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
@@ -264,6 +270,59 @@ int birch_gtk_widget_get_width(GtkWidget *widget) {
 
 int birch_gtk_widget_get_height(GtkWidget *widget) {
     return widget ? gtk_widget_get_height(widget) : 0;
+}
+
+int birch_gtk_widget_get_mapped(GtkWidget *widget) {
+    return (widget && gtk_widget_get_mapped(widget)) ? 1 : 0;
+}
+
+static uint64_t birch_connect_widget_signal(
+    GtkWidget *widget,
+    const char *signal_name,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!widget || !signal_name) {
+        if (destroy) destroy(user_data);
+        return 0ULL;
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->void_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    return (uint64_t)g_signal_connect_data(
+        widget,
+        signal_name,
+        G_CALLBACK(birch_on_widget_signal_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+}
+
+uint64_t birch_gtk_widget_on_map(
+    GtkWidget *widget,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    return birch_connect_widget_signal(widget, "map", cb, user_data, destroy);
+}
+
+uint64_t birch_gtk_widget_on_unmap(
+    GtkWidget *widget,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    return birch_connect_widget_signal(widget, "unmap", cb, user_data, destroy);
+}
+
+void birch_gtk_widget_set_expand(GtkWidget *widget, int hexpand, int vexpand) {
+    if (!widget) return;
+    gtk_widget_set_hexpand(widget, hexpand ? TRUE : FALSE);
+    gtk_widget_set_vexpand(widget, vexpand ? TRUE : FALSE);
 }
 
 /* -------------------------------------------------------------------------
