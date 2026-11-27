@@ -90,21 +90,19 @@ def hypr_exec(cmd_str, headless_ws, lua_mode):
 
 
 def hypr_move_to_workspace(addr, headless_ws, lua_mode):
-    addr_sel = addr if addr.startswith("address:") else f"address:{addr}"
     if lua_mode:
         hyprctl([
             "eval",
             (
-                f"local w = hl.get_window({lua_str(addr_sel)}); "
+                f"local w = hl.get_window({lua_str(addr)}); "
                 "if w then "
                 "hl.dispatch(hl.dsp.window.float({action = \"on\", window = w})); "
-                f"hl.dispatch(hl.dsp.window.move({{workspace = {lua_str(str(headless_ws))}, follow = false, window = w}})); "
-                "hl.dispatch(hl.dsp.window.center({window = w})) "
+                f"hl.dispatch(hl.dsp.window.move({{workspace = {lua_str(str(headless_ws))}, follow = false, window = {lua_str(f'address:{addr}')}}})) "
                 "end"
             ),
         ])
     else:
-        hyprctl(["dispatch", "movetoworkspacesilent", f"{headless_ws},{addr_sel}"])
+        hyprctl(["dispatch", "movetoworkspacesilent", f"{headless_ws},address:{addr}"])
 
 
 def hypr_focus_monitor(mon_name, lua_mode):
@@ -115,11 +113,10 @@ def hypr_focus_monitor(mon_name, lua_mode):
 
 
 def hypr_close_window(addr, lua_mode):
-    addr_sel = addr if addr.startswith("address:") else f"address:{addr}"
     if lua_mode:
-        hyprctl(["eval", f"local w = hl.get_window({lua_str(addr_sel)}); if w then hl.dispatch(hl.dsp.window.close({{window = w}})) end"])
+        hyprctl(["eval", f"local w = hl.get_window({lua_str(addr)}); if w then hl.dispatch(hl.dsp.window.close({{window = w}})) end"])
     else:
-        hyprctl(["dispatch", "closewindow", addr_sel])
+        hyprctl(["dispatch", "closewindow", f"address:{addr}"])
 
 
 def pid_alive(pid):
@@ -247,7 +244,7 @@ def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, view
             "filename": "native-desktop.png",
         },
         "interop-jvm": {
-            "label": "Interop Showcase (JVM: Native Screen + CMP)",
+            "label": "CMP Interop Showcase (JVM)",
             "launch_mode": "gradle_jvm",
             "readiness_dir": os.path.join(workspace, "samples/showcase/interop/app/build/classes/kotlin/jvm/main"),
             "gradlew": os.path.join(workspace, "gradlew"),
@@ -257,24 +254,6 @@ def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, view
             "min_settle_seconds": 2.5,
             "build_hint": "JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21 ./gradlew :samples:showcase:interop:app:compileKotlinJvm",
             "filename": "interop-jvm.png",
-        },
-        "interop-gtk": {
-            "label": "Interop Showcase C Host (GTK4)",
-            "launch_mode": "binary",
-            "binary": os.path.join(workspace, "samples/showcase/interop/gtk/c_host/build/birch-interop-gtk-host"),
-            "cwd": workspace,
-            "title_match": "Birch Interop Showcase",
-            "build_hint": "make -C samples/showcase/interop/gtk/c_host",
-            "filename": "interop-gtk.png",
-        },
-        "interop-raylib": {
-            "label": "Interop Showcase C Host (raylib)",
-            "launch_mode": "binary",
-            "binary": os.path.join(workspace, "samples/showcase/interop/raylib/c_host/build/birch-interop-raylib-host"),
-            "cwd": workspace,
-            "title_match": "Birch Interop Showcase",
-            "build_hint": "make -C samples/showcase/interop/raylib/c_host",
-            "filename": "interop-raylib.png",
         },
     }
 
@@ -461,12 +440,6 @@ def capture_target(spec, headless_name, headless_ws, prev_focused, output_dir, s
                     right = min(full_img.width, int(round((wx - mx + ww) * scale)))
                     bottom = min(full_img.height, int(round((wy - my + wh) * scale)))
                     if right <= left + 20 or bottom <= top + 20:
-                        if attempt < 3:
-                            hypr_move_to_workspace(addr, headless_ws, lua_mode)
-                            if prev_focused:
-                                hypr_focus_monitor(prev_focused, lua_mode)
-                            time.sleep(0.5)
-                            continue
                         raise RuntimeError(
                             f"Invalid crop bounds {(left, top, right, bottom)} for {spec['label']} "
                             f"on {headless_name} ({full_img.width}x{full_img.height}, client at {wx},{wy} {ww}x{wh})"
@@ -514,8 +487,8 @@ def parse_args():
         "--targets",
         default=None,
         help=(
-            "Comma-separated targets: gtk,raylib,views-gtk,views-raylib,native,interop-jvm,interop-gtk,interop-raylib "
-            "(default: gtk,raylib plus any built views-gtk, views-raylib, native, interop-jvm, interop-gtk, interop-raylib)"
+            "Comma-separated targets: gtk,raylib,views-gtk,views-raylib,native,interop-jvm "
+            "(default: gtk,raylib plus any built views-gtk, views-raylib, native, interop-jvm)"
         ),
     )
     parser.add_argument("--gtk-bin", default=None, help="Explicit path to built core GTK4 executable")
@@ -555,14 +528,7 @@ def main():
             return 2
     else:
         selected = ["gtk", "raylib"]
-        for opt_target in (
-            "views-gtk",
-            "views-raylib",
-            "native",
-            "interop-jvm",
-            "interop-gtk",
-            "interop-raylib",
-        ):
+        for opt_target in ("views-gtk", "views-raylib", "native", "interop-jvm"):
             if is_target_built(specs[opt_target]):
                 selected.append(opt_target)
 

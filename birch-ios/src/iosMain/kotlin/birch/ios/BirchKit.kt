@@ -3,20 +3,14 @@
 package birch.ios
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import birch.core.BirchComposable
-import birch.core.BirchMount
-import birch.core.BirchRuntime
+import birch.core.BirchComposition
+import birch.core.BirchRoot
 import birch.core.FramePulseClock
 import birch.core.devtools.FrameMonitor
-import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
-import birch.core.style.LocalDeviceTheme
-import birch.interop.BirchScreen
-import birch.interop.BirchScreenHandle
-import birch.interop.mountScreen
 import birch.ios.swiftui.SwiftUIBridge
 import birch.ios.swiftui.SwiftUIKitWidgetFactory
 import kotlinx.cinterop.ObjCAction
@@ -37,175 +31,97 @@ import platform.objc.sel_registerName
 import kotlin.time.TimeSource
 
 /**
- * Shared process-level Birch runtime for iOS (`birch-ios`): shares one
- * `CADisplayLink`, one `Recomposer`, and one global snapshot observer across
- * all embedded UIKit and SwiftUI screens.
- */
-internal object BirchIosRuntime {
-    private val clock = DisplayLinkFrameClock()
-
-    val runtime: BirchRuntime = BirchRuntime(
-        mainDispatcher = Dispatchers.Main,
-        frameClock = clock,
-        deviceTheme = mutableStateOf(DeviceTheme.Light),
-        onStart = { clock.install() },
-        onStop = { clock.invalidate() },
-    )
-}
-
-/**
- * Reactive UIKit host returned by [BirchKit.mount].
- * Exposes the root [view], [BirchScreenHandle] lifecycle controls, and imperative slot swapping.
- */
-public class BirchIosHost<Props : Any> internal constructor(
-    public val view: UIView,
-    private val handle: BirchScreenHandle<Props>,
-    private val slotRegistry: UIKitSlotRegistry,
-) : BirchScreenHandle<Props> by handle {
-
-    /** Dynamically sets or replaces the native [UIView] rendered for [name] (`null` clears it). */
-    public fun setSlot(name: String, view: UIView?) {
-        slotRegistry.setSlotView(name, view)
-    }
-}
-
-/**
- * Birch host for UIKit and SwiftUI apps.
+ * Birch host for UIKit apps (v1). [BirchKit.start] composes the shared UI into
+ * UIKit-backed widget nodes and returns the host view for the app to embed —
+ * from Swift through the exported BirchKit framework:
+ *
+ * ```swift
+ * let birch = BirchKit.Start(rootView: window?.rootView)  // see samples/birch/ios
+ * window.addSubview(...)
+ * ```
  */
 public object BirchKit {
 
     /**
-     * Starts a standalone Birch composition pumped by the shared iOS runtime.
+     * Starts a Birch composition pumped by the iOS run loop.
+     * Recomposition work runs on [Dispatchers.Main]; frames come from a
+     * `CADisplayLink` attached to the main run loop.
+     *
+     * Hosts report the OS interface style through [LocalDeviceTheme] (ROADMAP C2):
+     * the returned host observes `traitCollectionDidChange` and updates it live.
+     * Applying a preset theme is the app's decision (`rememberPresetTheme`).
      */
     public fun start(content: @Composable @BirchComposable () -> Unit): BirchKitHost {
         val factory = UIKitWidgetFactory()
+        val clock = DisplayLinkFrameClock()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
         factory.rootNode.view.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
 
-        val mount: BirchMount = try {
-            BirchIosRuntime.runtime.mount(
-                widgetFactory = factory,
-                onDispose = { traitObserver.removeFromSuperview() },
-            ) {
-                CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-                    content()
-                }
+        clock.install()
+        val root: BirchRoot = try {
+            BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+                content()
             }
         } catch (t: Throwable) {
+            clock.invalidate()
             traitObserver.removeFromSuperview()
             throw t
         }
         return BirchKitHost(factory.rootNode.view) {
-            mount.dispose()
-        }
-    }
-
-    /**
-     * Mounts a typed [BirchScreen] into an embeddable UIKit [BirchIosHost] with
-     * reactive prop updates, in-screen `BackHandler`, and `UIView` slot support.
-     */
-    public fun <Props : Any, Events : Any> mount(
-        screen: BirchScreen<Props, Events>,
-        initialProps: Props,
-        events: Events,
-        theme: BirchTheme? = null,
-        deviceTheme: DeviceTheme? = null,
-        slots: Map<String, () -> UIView> = emptyMap(),
-    ): BirchIosHost<Props> {
-        val slotRegistry = UIKitSlotRegistry(slots)
-        val factory = UIKitWidgetFactory(slotRegistry)
-        val traitTheme = mutableStateOf(DeviceTheme.Light)
-        val traitObserver = TraitObservingView(traitTheme)
-        factory.rootNode.view.addSubview(traitObserver)
-        traitObserver.syncCurrentTrait()
-
-        val mounted = try {
-            BirchIosRuntime.runtime.mountScreen(
-                screen = screen,
-                widgetFactory = factory,
-                initialProps = initialProps,
-                events = events,
-                initialTheme = theme,
-                initialDeviceTheme = deviceTheme,
-                onDispose = {
-                    traitObserver.removeFromSuperview()
-                    slotRegistry.clear()
-                },
-                wrapContent = { body ->
-                    CompositionLocalProvider(LocalDeviceTheme provides traitTheme.value) {
-                        body()
-                    }
-                },
-            )
-        } catch (t: Throwable) {
+            root.dispose()
             traitObserver.removeFromSuperview()
-            slotRegistry.clear()
-            throw t
+            // Stop the display link: without this it keeps firing into a dead
+            // composition (and pins the clock alive) for the rest of the process.
+            clock.invalidate()
         }
-        return BirchIosHost(
-            view = factory.rootNode.view,
-            handle = mounted.handle,
-            slotRegistry = slotRegistry,
-        )
     }
 
     /**
-     * Composes [content] into the **SwiftUI** renderer (`birch-swiftui/`) wrapped
-     * in a UIKit container (`bridge.rootContainerView()`).
+     * Composes [content] into the **SwiftUI** renderer (`birch-swiftui/`): the
+     * Kotlin node tree mirrors into observable models on the Swift side through
+     * [bridge], and SwiftUI renders the real native views. Returns the
+     * embeddable host view.
+     *
+     * The Swift side implements the exported `SwiftUIBridge` (see
+     * `birch-swiftui/Sources/BirchSwiftUI.swift`, class `BirchSwiftUIBridge`)
+     * and passes itself in. Composables are not callable from Swift — expose a
+     * Kotlin entry point that captures the content:
+     *
+     * ```kotlin
+     * fun startApp(bridge: SwiftUIBridge): BirchKitHost = BirchKit.startSwiftUI(bridge) { App() }
+     * ```
      */
     public fun startSwiftUI(
         bridge: SwiftUIBridge,
         content: @Composable @BirchComposable () -> Unit,
     ): BirchKitHost {
         val factory = SwiftUIKitWidgetFactory(bridge)
+        val clock = DisplayLinkFrameClock()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
         val containerView = bridge.rootContainerView()
+        // A zero-frame hidden subview of the hosting view still receives the
+        // trait updates UIKit pushes down the whole hierarchy.
         containerView.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
 
-        val mount: BirchMount = try {
-            BirchIosRuntime.runtime.mount(
-                widgetFactory = factory,
-                onDispose = { traitObserver.removeFromSuperview() },
-            ) {
-                CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-                    content()
-                }
+        clock.install()
+        val root: BirchRoot = try {
+            BirchComposition(factory, deviceTheme, Dispatchers.Main, clock) {
+                content()
             }
         } catch (t: Throwable) {
+            clock.invalidate()
             traitObserver.removeFromSuperview()
             throw t
         }
         return BirchKitHost(containerView) {
-            mount.dispose()
+            root.dispose()
+            traitObserver.removeFromSuperview()
+            clock.invalidate()
         }
-    }
-
-    /**
-     * Mounts a typed [BirchScreen] into **Direct SwiftUI Mode** (`BirchDirectScreenView`),
-     * bypassing `UIHostingController` and publishing the node tree directly to [bridge].
-     */
-    public fun <Props : Any, Events : Any> mountSwiftUI(
-        bridge: SwiftUIBridge,
-        screen: BirchScreen<Props, Events>,
-        initialProps: Props,
-        events: Events,
-        theme: BirchTheme? = null,
-        deviceTheme: DeviceTheme? = null,
-    ): BirchScreenHandle<Props> {
-        val factory = SwiftUIKitWidgetFactory(bridge)
-        val mounted = BirchIosRuntime.runtime.mountScreen(
-            screen = screen,
-            widgetFactory = factory,
-            initialProps = initialProps,
-            events = events,
-            initialTheme = theme,
-            initialDeviceTheme = deviceTheme,
-        )
-        return mounted.handle
     }
 
     /**
@@ -266,8 +182,8 @@ public class BirchKitHost(public val view: UIView, private val disposeBlock: () 
 
 /**
  * Tiny hidden subview whose only job is trait observation: UIKit pushes
- * `traitCollectionDidChange` and window attachment down the view hierarchy,
- * so light/dark overrides on parent `UIViewController`s sync automatically.
+ * `traitCollectionDidChange` down the whole view hierarchy, so the app's light/dark
+ * switch reaches it wherever the host root view ends up.
  */
 private class TraitObservingView(
     private val state: MutableState<DeviceTheme>,
@@ -279,13 +195,6 @@ private class TraitObservingView(
         }
     }
 
-    override fun didMoveToWindow() {
-        super.didMoveToWindow()
-        if (window != null) {
-            syncCurrentTrait()
-        }
-    }
-
     override fun traitCollectionDidChange(previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         syncCurrentTrait()
@@ -294,18 +203,26 @@ private class TraitObservingView(
 
 /**
  * [MonotonicFrameClock] pulse fired from a CADisplayLink on the main run loop.
+ * Compose's Recomposer suspends in [withFrameNanos] between frames; [tick] resumes
+ * the pending waiters. Pauses the display link whenever no waiters remain so idle
+ * screens do not wake at 60/120Hz.
  */
 internal class DisplayLinkFrameClock : FramePulseClock() {
 
+    // Frame times handed to waiters must be a monotonic timestamp, not a per-frame
+    // delta: Animatable's TweenSpec treats withFrameNanos values as absolute time
+    // (startNanos = now + delay). Anchored at clock creation.
     private val started = TimeSource.Monotonic.markNow()
     private var lastFrameNanos = -1L
 
     private var displayLink: CADisplayLink? = null
 
+    /** Needs an NSObject receiver for CADisplayLink's target/selector pair. */
     internal inner class Ticker : NSObject() {
         @ObjCAction
         fun tick() {
             val nowNanos = started.elapsedNow().inWholeNanoseconds
+            // DevTools frame stat (ROADMAP D1); deltas start sane after the first tick.
             if (lastFrameNanos >= 0) FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
             lastFrameNanos = nowNanos
             pulse(nowNanos)
@@ -323,7 +240,6 @@ internal class DisplayLinkFrameClock : FramePulseClock() {
     }
 
     internal fun install() {
-        if (displayLink != null) return
         displayLink = CADisplayLink.displayLinkWithTarget(ticker, selector = sel_registerName("tick"))
             ?.also {
                 it.paused = !hasWaiters
@@ -336,4 +252,6 @@ internal class DisplayLinkFrameClock : FramePulseClock() {
         displayLink = null
         lastFrameNanos = -1L
     }
+
+    // withFrameNanos (waiter list + cancellation cleanup) is inherited from [FramePulseClock].
 }

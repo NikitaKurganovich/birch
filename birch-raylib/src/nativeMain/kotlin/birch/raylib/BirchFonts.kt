@@ -36,19 +36,6 @@ internal object BirchFonts {
     private var regular: CValue<Font>? = null
     private var semiBold: CValue<Font>? = null
     private var attempted = false
-    private var refCount = 0
-
-    internal fun acquire() {
-        refCount++
-    }
-
-    internal fun release() {
-        if (refCount <= 0) return
-        refCount--
-        if (refCount == 0) {
-            discard()
-        }
-    }
 
     /**
      * Font for [weight], or `null` when the bundled font is unavailable

@@ -167,8 +167,7 @@ data class SectionItem(
 
 ## Examples & showcase app
 
-See the unified cross-platform showcase under `samples/showcase/interop/` (`:samples:showcase:interop:shared`, `:samples:showcase:interop:app`, `:samples:showcase:interop:android`, `:samples:showcase:interop:gtk`, `:samples:showcase:interop:raylib`, and `samples/showcase/interop/ios/`), featuring:
-- Shared `@BirchExport("user-area")` `BirchScreen` (`UserAreaScreen`) with `BackHandler` and `NativeSlot("native-widget")` hosted inside CMP (`NativeScreenInteropDemo`), HTML/JS/Wasm Shadow DOM + Light DOM `<slot>`, Android Compose (`UserAreaBirchView`) & Legacy `ViewGroup` (`BirchAndroidView`), C11 GTK4/raylib hosts, and UIKit / Direct SwiftUI.
+See the runnable multiplatform showcase under `samples/showcase/interop/` (`:samples:showcase:interop:app` + `:samples:showcase:interop:android`), featuring:
 - Recursive bidirectional `Birch -> ComposeView (Material 3) -> BirchView` nesting and `toMaterialColorScheme()` / `toBirchTheme()` theme syncing (`BidirectionalInteropDemo`).
 - Enclosing CMP screens hosting `BirchView` islands with live `BirchRenderMode` switching (`CmpHostingBirchDemo`).
 - Birch screens using `ComposeView` escape hatches for `OutlinedTextField`, `FilterChip`, `LinearProgressIndicator`, and `LazyVerticalGrid` (`EscapeHatchWidgetsDemo`).

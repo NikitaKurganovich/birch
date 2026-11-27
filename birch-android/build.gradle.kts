@@ -5,7 +5,6 @@ plugins {
 
 dependencies {
     api(project(":birch-core"))
-    api(project(":birch-interop"))
     api(project(":birch-compose"))
 
     implementation(platform(libs.compose.bom))

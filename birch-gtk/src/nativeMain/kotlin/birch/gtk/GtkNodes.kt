@@ -1,11 +1,10 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 
 package birch.gtk
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
-import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -13,7 +12,6 @@ import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
-import birch.interop.BirchNativeSlotSpec
 import birch.core.layout.FlexLiteLayoutEngine
 import birch.core.layout.LayoutMeasurer
 import birch.core.layout.LayoutRect
@@ -88,85 +86,9 @@ import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.value
-import kotlin.concurrent.atomics.AtomicLong
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlin.reflect.KClass
-
-private val globalGtkNodeId = AtomicLong(1L)
-
-internal fun nextGlobalGtkNodeId(): Long = globalGtkNodeId.fetchAndAdd(1L)
-
-/**
- * Imperative lifecycle delegate for foreign UI mounted inside a [BirchHostNode]
- * on GTK4 (`birch-gtk`).
- */
-public interface GtkHostDelegate {
-    public fun mount(container: CPointer<GtkWidget>, node: BirchHostNode)
-    public fun update(container: CPointer<GtkWidget>, node: BirchHostNode)
-    public fun unmount(container: CPointer<GtkWidget>, node: BirchHostNode)
-}
-
-/**
- * Payload assigned to [BirchHostNode.spec] on GTK4 hosts.
- */
-public interface GtkHostSpec {
-    public fun createDelegate(): GtkHostDelegate
-}
-
-/**
- * Registry holding host-supplied `GtkWidget*` slots for an embedded [BirchGtkHost].
- * Acquires a strong reference via `g_object_ref_sink` on store and releases it on replace/clear.
- */
-internal class GtkSlotRegistry(
-    initialSlots: Map<String, CPointer<GtkWidget>> = emptyMap(),
-) {
-    private val widgets = mutableMapOf<String, CPointer<GtkWidget>>()
-    private val listeners = mutableMapOf<String, MutableList<() -> Unit>>()
-
-    init {
-        for ((name, widget) in initialSlots) {
-            setSlot(name, widget)
-        }
-    }
-
-    fun resolveWidget(name: String): CPointer<GtkWidget>? = widgets[name]
-
-    fun setSlot(name: String, widget: CPointer<GtkWidget>?) {
-        val prev = widgets.remove(name)
-        if (widget != null) {
-            @Suppress("UNCHECKED_CAST")
-            val sunk = birch_gtk_object_ref_sink(widget) as CPointer<GtkWidget>
-            widgets[name] = sunk
-        }
-        if (prev != null) {
-            if (birch_gtk_widget_get_parent(prev) != null) {
-                birch_gtk_widget_unparent(prev)
-            }
-            birch_gtk_object_unref(prev)
-        }
-        listeners[name]?.toList()?.forEach { it() }
-    }
-
-    fun addListener(name: String, listener: () -> Unit): () -> Unit {
-        val list = listeners.getOrPut(name) { mutableListOf() }
-        list.add(listener)
-        return { list.remove(listener) }
-    }
-
-    fun clear() {
-        for ((_, widget) in widgets) {
-            if (birch_gtk_widget_get_parent(widget) != null) {
-                birch_gtk_widget_unparent(widget)
-            }
-            birch_gtk_object_unref(widget)
-        }
-        widgets.clear()
-        listeners.clear()
-    }
-}
 
 private const val MAX_GTK_CANVAS_EXTENT = 4_000_000
 private const val GTK_POLICY_NEVER = 0
@@ -237,9 +159,8 @@ internal interface GtkWidgetNode {
 internal class GtkHostContext(
     val styleSheets: GtkStyleSheetManager,
     private val onTreeDirty: () -> Unit,
-    val slotRegistry: GtkSlotRegistry = GtkSlotRegistry(),
 ) {
-    val sessionId: Long get() = styleSheets.sessionId
+    private var nextId: Long = 1L
     val layoutEngine: FlexLiteLayoutEngine = FlexLiteLayoutEngine()
     var layoutResult: LayoutResult = LayoutResult(emptyMap(), emptyMap())
     private var layoutDirty: Boolean = false
@@ -262,7 +183,6 @@ internal class GtkHostContext(
                 val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
-            is GtkHostNode -> node.measureNativeOuter()
             else -> null
         }
     }
@@ -287,7 +207,7 @@ internal class GtkHostContext(
         lazyLists.remove(node)
     }
 
-    fun nextNodeId(): Long = nextGlobalGtkNodeId()
+    fun nextNodeId(): Long = nextId++
 
     fun markDirty(needsLayout: Boolean = true) {
         if (needsLayout) layoutDirty = true
@@ -314,13 +234,13 @@ internal class GtkHostContext(
         return lazySynced || cssChanged || hadLayoutDirty
     }
 
-    internal fun measureGtkWidget(widget: CPointer<GtkWidget>, explicitForWidth: Int): LayoutSize = memScoped {
+    private fun measureGtkWidget(widget: CPointer<GtkWidget>, explicitForWidth: Int): LayoutSize = memScoped {
         val minW = alloc<IntVar>()
         val natW = alloc<IntVar>()
         val minH = alloc<IntVar>()
         val natH = alloc<IntVar>()
         birch_gtk_widget_measure(widget, 0, -1, minW.ptr, natW.ptr)
-        val widthForHeight = if (explicitForWidth >= 0) maxOf(explicitForWidth, minW.value) else natW.value
+        val widthForHeight = if (explicitForWidth >= 0) explicitForWidth else natW.value
         birch_gtk_widget_measure(widget, 1, widthForHeight, minH.ptr, natH.ptr)
         LayoutSize(natW.value.toFloat(), natH.value.toFloat())
     }
@@ -417,7 +337,7 @@ private class GtkContainerDelegate(
             cached.width.roundToInt() == width &&
             cached.height.roundToInt() == height
         if (useCached) {
-            allocateChildren(host.children, cached.x, cached.y, ctx.layoutResult)
+            allocateChildren(host.children, cached!!.x, cached.y, ctx.layoutResult)
         } else {
             val subResult = ctx.layoutEngine.layoutSubtree(
                 host,
@@ -502,14 +422,7 @@ private class GtkContainerHelper(
 
 internal class GtkRootNode(private val ctx: GtkHostContext) : BirchRootNode(), GtkWidgetNode {
     override val nodeId: Long = ctx.nextNodeId()
-    private val helper = GtkContainerHelper(
-        this,
-        isRoot = true,
-        ctx = ctx,
-        nodeId = nodeId,
-        "birch-root",
-        "birch-s${ctx.sessionId}",
-    )
+    private val helper = GtkContainerHelper(this, isRoot = true, ctx = ctx, nodeId = nodeId, "birch-root")
     override val widget: CPointer<GtkWidget> get() = helper.widget
     override val isDisposed: Boolean get() = helper.isDisposed
 
@@ -1452,221 +1365,6 @@ internal class GtkSpacerNode(private val ctx: GtkHostContext) : BirchSpacerNode(
     }
 }
 
-internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), GtkWidgetNode {
-    override val nodeId: Long = ctx.nextNodeId()
-    private var hostedChild: CPointer<GtkWidget>? = null
-    private var delegate: GtkHostDelegate? = null
-    private var mountedSpecClass: KClass<out GtkHostSpec>? = null
-    private var activeSlotName: String? = null
-    private var activeSlotUnsubscribe: (() -> Unit)? = null
-    private var disposed = false
-    override val isDisposed: Boolean get() = disposed
-
-    private val layoutDelegate = object : GtkLayoutDelegate {
-        override fun onMeasure(
-            orientation: Int,
-            forSize: Int,
-            minOut: CPointer<IntVar>?,
-            natOut: CPointer<IntVar>?,
-        ) {
-            val layoutSpec = modifier.toLayoutSpec()
-            val pad = layoutSpec.padding
-            val child = hostedChild
-            if (child == null) {
-                val explicit = if (orientation == 0) layoutSpec.width else layoutSpec.height
-                val padDim = if (orientation == 0) pad.horizontal else pad.vertical
-                val dim = ceil(explicit ?: padDim).toInt().coerceAtLeast(0)
-                if (minOut != null) minOut.pointed.value = dim
-                if (natOut != null) natOut.pointed.value = dim
-                return
-            }
-            memScoped {
-                val minV = alloc<IntVar>()
-                val natV = alloc<IntVar>()
-                if (orientation == 0) {
-                    val forH = if (forSize >= 0) {
-                        (forSize.toFloat() - pad.vertical).roundToInt().coerceAtLeast(0)
-                    } else {
-                        -1
-                    }
-                    birch_gtk_widget_measure(child, 0, forH, minV.ptr, natV.ptr)
-                    val explicitW = layoutSpec.width
-                    val outMin = ceil(explicitW ?: (minV.value.toFloat() + pad.horizontal)).toInt().coerceAtLeast(0)
-                    val outNat = ceil(explicitW ?: (natV.value.toFloat() + pad.horizontal)).toInt().coerceAtLeast(outMin)
-                    if (minOut != null) minOut.pointed.value = outMin
-                    if (natOut != null) natOut.pointed.value = outNat
-                } else {
-                    val minW = alloc<IntVar>()
-                    val natW = alloc<IntVar>()
-                    birch_gtk_widget_measure(child, 0, -1, minW.ptr, natW.ptr)
-                    val rawForW = when {
-                        forSize >= 0 -> (forSize.toFloat() - pad.horizontal).roundToInt().coerceAtLeast(0)
-                        layoutSpec.width != null -> (layoutSpec.width!! - pad.horizontal).roundToInt().coerceAtLeast(0)
-                        else -> natW.value
-                    }
-                    val safeForW = maxOf(rawForW, minW.value)
-                    birch_gtk_widget_measure(child, 1, safeForW, minV.ptr, natV.ptr)
-                    val explicitH = layoutSpec.height
-                    val outMin = ceil(explicitH ?: (minV.value.toFloat() + pad.vertical)).toInt().coerceAtLeast(0)
-                    val outNat = ceil(explicitH ?: (natV.value.toFloat() + pad.vertical)).toInt().coerceAtLeast(outMin)
-                    if (minOut != null) minOut.pointed.value = outMin
-                    if (natOut != null) natOut.pointed.value = outNat
-                }
-            }
-        }
-
-        override fun onAllocate(width: Int, height: Int) {
-            val child = hostedChild ?: return
-            val pad = modifier.toLayoutSpec().padding
-            val innerW = (width.toFloat() - pad.horizontal).coerceAtLeast(0f)
-            val innerH = (height.toFloat() - pad.vertical).coerceAtLeast(0f)
-            birch_gtk_widget_allocate_child(
-                child,
-                pad.left,
-                pad.top,
-                innerW,
-                innerH,
-                1f,
-                1f,
-            )
-        }
-    }
-
-    private var delegateRef: StableRef<GtkLayoutDelegate>? = StableRef.create(layoutDelegate)
-    override val widget: CPointer<GtkWidget> = sinkWidget(
-        birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, delegateRef!!.asCPointer()),
-        nodeId,
-        "birch-host",
-    )
-
-    internal fun measureNativeOuter(): LayoutSize? {
-        val child = hostedChild ?: return null
-        val layoutSpec = modifier.toLayoutSpec()
-        val explicitInnerW = layoutSpec.width?.let {
-            (it - layoutSpec.padding.horizontal).roundToInt().coerceAtLeast(0)
-        } ?: -1
-        val inner = ctx.measureGtkWidget(child, explicitInnerW)
-        return LayoutSize(
-            width = inner.width + layoutSpec.padding.horizontal,
-            height = inner.height + layoutSpec.padding.vertical,
-        )
-    }
-
-    private fun attachHostedChild(next: CPointer<GtkWidget>?) {
-        val prev = hostedChild
-        if (prev == next && (next == null || birch_gtk_widget_get_parent(next) == widget)) {
-            return
-        }
-        if (prev != null && birch_gtk_widget_get_parent(prev) == widget) {
-            birch_gtk_widget_unparent(prev)
-        }
-        hostedChild = next
-        if (next != null) {
-            if (birch_gtk_widget_get_parent(next) != null) {
-                birch_gtk_widget_unparent(next)
-            }
-            birch_gtk_widget_insert_after(next, widget, null)
-        }
-        birch_gtk_widget_queue_resize(widget)
-    }
-
-    private fun sync() {
-        if (disposed) return
-        syncContainerPeer(this, nodeId, widget, style, ctx)
-
-        when (val currentSpec = spec) {
-            is BirchNativeSlotSpec -> {
-                unmountDelegate()
-                syncNativeSlot(currentSpec.name)
-            }
-            is GtkHostSpec -> {
-                unmountNativeSlot()
-                val active = delegate
-                if (active == null || mountedSpecClass != currentSpec::class) {
-                    unmountDelegate()
-                    val created = currentSpec.createDelegate()
-                    delegate = created
-                    mountedSpecClass = currentSpec::class
-                    created.mount(widget, this)
-                } else {
-                    active.update(widget, this)
-                }
-            }
-            else -> {
-                unmountDelegate()
-                unmountNativeSlot()
-            }
-        }
-    }
-
-    private fun syncNativeSlot(slotName: String) {
-        if (activeSlotName != slotName) {
-            unmountNativeSlot()
-            activeSlotName = slotName
-            activeSlotUnsubscribe = ctx.slotRegistry.addListener(slotName) {
-                if (!disposed && activeSlotName == slotName) {
-                    attachHostedChild(ctx.slotRegistry.resolveWidget(slotName))
-                    ctx.markDirty()
-                }
-            }
-        }
-        attachHostedChild(ctx.slotRegistry.resolveWidget(slotName))
-    }
-
-    private fun unmountDelegate() {
-        val active = delegate ?: return
-        delegate = null
-        mountedSpecClass = null
-        active.unmount(widget, this)
-    }
-
-    private fun unmountNativeSlot() {
-        activeSlotUnsubscribe?.invoke()
-        activeSlotUnsubscribe = null
-        activeSlotName = null
-        attachHostedChild(null)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun onDeactivate() {
-        unmountDelegate()
-        unmountNativeSlot()
-        super.onDeactivate()
-    }
-
-    override fun onReuse() {
-        super.onReuse()
-        if (!disposed && (spec is GtkHostSpec || spec is BirchNativeSlotSpec)) {
-            sync()
-        }
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-
-    override fun disposePeer() {
-        if (disposed) return
-        disposed = true
-        unmountDelegate()
-        unmountNativeSlot()
-        ctx.styleSheets.setNodeRule(nodeId, null)
-        birch_gtk_container_clear_callbacks(widget)
-        birch_gtk_widget_unparent(widget)
-        delegateRef?.dispose()
-        delegateRef = null
-        birch_gtk_object_unref(widget)
-    }
-}
-
 internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory {
     val rootNode: GtkRootNode = GtkRootNode(ctx)
 
@@ -1679,5 +1377,4 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun text(): BirchTextNode = GtkTextNode(ctx)
     override fun button(): BirchButtonNode = GtkButtonNode(ctx)
     override fun spacer(): BirchSpacerNode = GtkSpacerNode(ctx)
-    override fun host(): BirchHostNode = GtkHostNode(ctx)
 }

@@ -3,24 +3,21 @@ package birch.raylib
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
-import birch.core.BirchHostNode
-import birch.core.BirchRootNode
 import birch.core.BirchRowNode
+import birch.core.BirchRootNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
-import birch.core.layout.LayoutSize
 import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.BirchLazySlotNode
 import birch.core.lazy.LazyListState
 import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
-import birch.interop.BirchNativeSlotSpec
 
 /**
  * Axis-aligned rect in window pixels, shared by the layout and draw passes, and
- * exposed to [NodePainter] implementations and [RaylibNativeSlot] hosts.
+ * exposed to [NodePainter] implementations (the paint SPI).
  */
 public class Frame(
     public val x: Float,
@@ -28,65 +25,19 @@ public class Frame(
     public val width: Float,
     public val height: Float,
 ) {
-    public fun contains(px: Float, py: Float): Boolean =
+    fun contains(px: Float, py: Float): Boolean =
         px >= x && px < x + width && py >= y && py < y + height
 
-    public companion object {
-        public val Zero: Frame = Frame(0f, 0f, 0f, 0f)
+    companion object {
+        val Zero = Frame(0f, 0f, 0f, 0f)
     }
 }
 
 /**
- * Immediate-mode reverse-interop slot hosted inside a Birch raylib tree via
- * `NativeSlot(name)`.
- */
-public interface RaylibNativeSlot {
-    /** Preferred content size in logical pixels (without Birch modifier padding). */
-    public fun measure(): LayoutSize
-
-    /** Draws native raylib primitives inside [bounds] (within the surface's active scissor). */
-    public fun draw(bounds: Frame)
-
-    /** Handles pointer/wheel input inside [bounds]; return `true` if consumed. */
-    public fun handleInput(
-        bounds: Frame,
-        mouseX: Float,
-        mouseY: Float,
-        leftClicked: Boolean,
-        wheelX: Float,
-        wheelY: Float,
-    ): Boolean = false
-}
-
-/**
- * Optional [BirchHostNode.spec] payload for direct raylib foreign hosts.
- */
-public interface RaylibHostSpec {
-    public fun createSlot(): RaylibNativeSlot
-}
-
-internal class RaylibSlotRegistry(
-    initialSlots: Map<String, RaylibNativeSlot> = emptyMap(),
-) {
-    private val slots = initialSlots.toMutableMap()
-
-    fun setSlot(name: String, slot: RaylibNativeSlot?) {
-        if (slot == null) {
-            slots.remove(name)
-        } else {
-            slots[name] = slot
-        }
-    }
-
-    fun resolveSlot(name: String): RaylibNativeSlot? = slots[name]
-
-    fun clear() {
-        slots.clear()
-    }
-}
-
-/**
- * Marker shared by all raylib-backed widget nodes.
+ * Marker shared by all raylib-backed widget nodes. raylib is immediate mode, so nodes
+ * hold no platform peer: the retained Birch tree is walked every frame by the renderer,
+ * and a fresh layout pass fills each node's [bounds] before painting. Everything runs
+ * on the window thread (see [BirchRaylib.runWindow]).
  */
 internal interface RaylibSceneNode {
     var bounds: Frame
@@ -108,9 +59,18 @@ internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
 }
 
+/**
+ * Scroll container: the layout pass records [contentHeight] (total laid-out
+ * content height) and the input pass maintains [scrollY]; drawing clips to
+ * [bounds] and offsets children by -[scrollY].
+ */
 internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
+
+    /** Total content height measured by the layout pass (viewport-agnostic). */
     internal var contentHeight: Float = 0f
+
+    /** Current scroll offset from the top of the content, in pixels. */
     internal var scrollY: Float = 0f
 }
 
@@ -176,36 +136,7 @@ internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
 }
 
-internal class RaylibHostNode(
-    private val slotRegistry: RaylibSlotRegistry,
-) : BirchHostNode(), RaylibSceneNode {
-    override var bounds: Frame = Frame.Zero
-
-    private var cachedSpec: RaylibHostSpec? = null
-    private var cachedSpecSlot: RaylibNativeSlot? = null
-
-    internal fun activeSlot(): RaylibNativeSlot? = when (val current = spec) {
-        is BirchNativeSlotSpec -> slotRegistry.resolveSlot(current.name)
-        is RaylibHostSpec -> {
-            if (cachedSpec !== current) {
-                cachedSpec = current
-                cachedSpecSlot = current.createSlot()
-            }
-            cachedSpecSlot
-        }
-        else -> null
-    }
-
-    override fun onRemoved() {
-        cachedSpec = null
-        cachedSpecSlot = null
-        super.onRemoved()
-    }
-}
-
-internal class RaylibWidgetFactory(
-    internal val slotRegistry: RaylibSlotRegistry = RaylibSlotRegistry(),
-) : WidgetFactory {
+internal class RaylibWidgetFactory : WidgetFactory {
     val rootNode = RaylibRootNode()
 
     override fun root(): BirchRootNode = rootNode
@@ -217,5 +148,4 @@ internal class RaylibWidgetFactory(
     override fun text(): BirchTextNode = RaylibTextNode()
     override fun button(): BirchButtonNode = RaylibButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()
-    override fun host(): BirchHostNode = RaylibHostNode(slotRegistry)
 }

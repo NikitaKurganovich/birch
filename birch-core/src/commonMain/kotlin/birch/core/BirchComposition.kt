@@ -52,49 +52,32 @@ public fun startGlobalSnapshotNotifications(scope: CoroutineScope): ObserverHand
  * Android's mirror host composes through its own [androidx.compose.runtime.CompositionContext]
  * instead and therefore does not use this class.
  */
-public class BirchRoot private constructor(
+public class BirchRoot internal constructor(
     public val rootNode: BirchRootNode,
-    private val disposeBlock: () -> Unit,
+    private val composition: Composition,
+    private val recomposer: Recomposer,
+    private val scope: CoroutineScope,
+    private val notifications: ObserverHandle,
+    private val devObserver: ObserverHandle?,
+    private val onDisposeHook: (() -> Unit)? = null,
 ) {
-    internal constructor(
-        rootNode: BirchRootNode,
-        composition: Composition,
-        recomposer: Recomposer,
-        scope: CoroutineScope,
-        notifications: ObserverHandle,
-        devObserver: ObserverHandle?,
-        onDisposeHook: (() -> Unit)? = null,
-    ) : this(
-        rootNode = rootNode,
-        disposeBlock = {
-            notifications.dispose()
-            devObserver?.dispose()
-            try {
-                composition.dispose()
-            } finally {
-                recomposer.cancel()
-                scope.cancel()
-                rootNode.clearChildren()
-                onDisposeHook?.invoke()
-            }
-        },
-    )
-
-    internal constructor(mount: BirchMount) : this(
-        rootNode = mount.rootNode,
-        disposeBlock = { mount.dispose() },
-    )
-
     private var disposed = false
 
     public fun dispose() {
         if (disposed) return
         disposed = true
-        disposeBlock()
+        notifications.dispose()
+        devObserver?.dispose()
+        try {
+            composition.dispose()
+        } finally {
+            recomposer.cancel()
+            scope.cancel()
+            rootNode.clearChildren()
+            onDisposeHook?.invoke()
+        }
     }
 }
-
-public fun BirchMount.asBirchRoot(): BirchRoot = BirchRoot(this)
 
 /**
  * Base for host frame clocks: hosts keep their own frame source (rAF, CADisplayLink,

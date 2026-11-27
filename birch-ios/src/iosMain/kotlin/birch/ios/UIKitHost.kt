@@ -3,7 +3,6 @@
 package birch.ios
 
 import birch.core.BirchHostNode
-import birch.interop.BirchNativeSlotSpec
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.cValue
 import platform.CoreGraphics.CGRect
@@ -38,46 +37,6 @@ public interface UIKitHostDelegate {
  */
 public interface UIKitHostSpec {
     public fun createDelegate(): UIKitHostDelegate
-}
-
-/**
- * Registry of host-provided UIKit slot factories and imperative slot views for an
- * embedded [BirchIosHost].
- */
-internal class UIKitSlotRegistry(
-    initialSlots: Map<String, () -> UIView> = emptyMap(),
-) {
-    private val factories = initialSlots.toMutableMap()
-    private val views = mutableMapOf<String, UIView>()
-    private val listeners = mutableMapOf<String, MutableList<() -> Unit>>()
-
-    fun resolveView(name: String): UIView? =
-        views[name] ?: factories[name]?.let { factory ->
-            val created = factory()
-            views[name] = created
-            created
-        }
-
-    fun setSlotView(name: String, view: UIView?) {
-        if (view == null) {
-            views.remove(name)
-        } else {
-            views[name] = view
-        }
-        listeners[name]?.toList()?.forEach { it() }
-    }
-
-    fun addListener(name: String, listener: () -> Unit): () -> Unit {
-        val list = listeners.getOrPut(name) { mutableListOf() }
-        list.add(listener)
-        return { list.remove(listener) }
-    }
-
-    fun clear() {
-        views.clear()
-        factories.clear()
-        listeners.clear()
-    }
 }
 
 /**
@@ -213,17 +172,12 @@ public class BirchHostContainerView : UIView(frame = cValue<CGRect> {}) {
     }
 }
 
-internal class UIKitHostNode(
-    private val slotRegistry: UIKitSlotRegistry? = null,
-) : BirchHostNode(), UIKitPeer {
+internal class UIKitHostNode : BirchHostNode(), UIKitPeer {
     private val container = BirchHostContainerView()
     override val view: UIView get() = container
 
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
-    private var activeSlotName: String? = null
-    private var activeSlotUnsubscribe: (() -> Unit)? = null
-    private var mountedSlotView: UIView? = null
     private var disposed: Boolean = false
 
     private fun sync() {
@@ -233,60 +187,25 @@ internal class UIKitHostNode(
         applyScale(container, this)
         applyMarginsAndSafeArea(container)
 
-        when (val currentSpec = spec) {
-            is BirchNativeSlotSpec -> {
-                unmountActiveDelegate()
-                syncNativeSlot(currentSpec.name)
-            }
-            is UIKitHostSpec -> {
-                unmountActiveSlot()
-                val active = delegate
-                if (active == null || mountedSpecClass != currentSpec::class) {
-                    unmountActiveDelegate()
-                    val created = currentSpec.createDelegate()
-                    delegate = created
-                    mountedSpecClass = currentSpec::class
-                    created.mount(container, this)
-                } else {
-                    active.update(container, this)
-                }
-            }
-            else -> {
-                unmountActiveDelegate()
-                unmountActiveSlot()
-            }
-        }
-    }
-
-    private fun syncNativeSlot(slotName: String) {
-        if (activeSlotName != slotName) {
-            unmountActiveSlot()
-            activeSlotName = slotName
-            activeSlotUnsubscribe = slotRegistry?.addListener(slotName) {
-                if (!disposed && activeSlotName == slotName) {
-                    refreshSlotView(slotName)
-                }
-            }
-        }
-        refreshSlotView(slotName)
-    }
-
-    private fun refreshSlotView(slotName: String) {
-        val nextView = slotRegistry?.resolveView(slotName)
-        if (nextView == null) {
-            if (mountedSlotView != null) {
-                mountedSlotView = null
-                container.detachHosted()
-            }
+        val currentSpec = spec as? UIKitHostSpec
+        if (currentSpec == null) {
+            unmountActive()
             return
         }
-        if (mountedSlotView !== nextView || nextView.superview !== container) {
-            mountedSlotView = nextView
-            container.attachView(nextView)
+
+        val active = delegate
+        if (active == null || mountedSpecClass != currentSpec::class) {
+            unmountActive()
+            val created = currentSpec.createDelegate()
+            delegate = created
+            mountedSpecClass = currentSpec::class
+            created.mount(container, this)
+        } else {
+            active.update(container, this)
         }
     }
 
-    private fun unmountActiveDelegate() {
+    private fun unmountActive() {
         val active = delegate ?: return
         delegate = null
         mountedSpecClass = null
@@ -294,43 +213,30 @@ internal class UIKitHostNode(
         container.detachHosted()
     }
 
-    private fun unmountActiveSlot() {
-        activeSlotUnsubscribe?.invoke()
-        activeSlotUnsubscribe = null
-        if (mountedSlotView != null) {
-            mountedSlotView = null
-            container.detachHosted()
-        }
-        activeSlotName = null
-    }
-
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
 
     override fun onDeactivate() {
-        unmountActiveDelegate()
-        unmountActiveSlot()
+        unmountActive()
         super.onDeactivate()
     }
 
     override fun onReuse() {
         super.onReuse()
-        if (!disposed && (spec is UIKitHostSpec || spec is BirchNativeSlotSpec)) {
+        if (!disposed && spec is UIKitHostSpec) {
             sync()
         }
     }
 
     override fun onRelease() {
         disposed = true
-        unmountActiveDelegate()
-        unmountActiveSlot()
+        unmountActive()
         super.onRelease()
     }
 
     override fun onRemoved() {
         disposed = true
-        unmountActiveDelegate()
-        unmountActiveSlot()
+        unmountActive()
         super.onRemoved()
     }
 }

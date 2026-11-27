@@ -9,5 +9,4 @@ plugins {
     id("birch.android.library.kotlin") apply false
     id("birch.android.app") apply false
     id("birch.raylib") apply false
-    id("birch.web.library") apply false
 }

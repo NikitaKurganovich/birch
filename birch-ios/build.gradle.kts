@@ -10,7 +10,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":birch-core"))
-            api(project(":birch-interop"))
         }
     }
 
@@ -19,7 +18,6 @@ kotlin {
             baseName = "BirchKit"
             isStatic = false
             export(project(":birch-core"))
-            export(project(":birch-interop"))
         }
     }
 }

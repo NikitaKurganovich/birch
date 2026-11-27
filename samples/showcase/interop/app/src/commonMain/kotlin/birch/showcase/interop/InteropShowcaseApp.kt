@@ -17,27 +17,23 @@ import birch.core.widgets.Row
 import birch.core.widgets.Text
 
 private enum class InteropTab {
-    NATIVE_SCREEN,
     BIDIRECTIONAL,
     CMP_HOST,
     ESCAPE_HATCH,
 }
 
 /**
- * Top-level switcher for the unified Birch Native + Compose Multiplatform interop showcase.
+ * Top-level switcher for the Birch <-> Compose Multiplatform interop showcase.
  */
 @Composable
 public fun InteropShowcaseApp() {
-    var activeTab by remember { mutableStateOf(InteropTab.NATIVE_SCREEN) }
+    var activeTab by remember { mutableStateOf(InteropTab.BIDIRECTIONAL) }
 
     Column(
         modifier = Modifier.safeArea().padding(8.dp).grow(1f),
         arrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(arrangement = Arrangement.spacedBy(6.dp)) {
-            Button(onClick = { activeTab = InteropTab.NATIVE_SCREEN }) {
-                Text("Native Screen")
-            }
+        Row(arrangement = Arrangement.SpaceAround) {
             Button(onClick = { activeTab = InteropTab.BIDIRECTIONAL }) {
                 Text("Bidirectional")
             }
@@ -49,7 +45,6 @@ public fun InteropShowcaseApp() {
             }
         }
         when (activeTab) {
-            InteropTab.NATIVE_SCREEN -> NativeScreenInteropDemo()
             InteropTab.BIDIRECTIONAL -> BidirectionalInteropDemo()
             InteropTab.CMP_HOST -> CmpHostingBirchDemo()
             InteropTab.ESCAPE_HATCH -> EscapeHatchWidgetsDemo()

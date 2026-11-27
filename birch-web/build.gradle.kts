@@ -15,7 +15,6 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":birch-core"))
-            api(project(":birch-interop"))
             api(libs.kotlinx.browser)
         }
     }

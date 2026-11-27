@@ -1,11 +1,9 @@
 package birch.compose
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.unit.Dp as ComposeDp
 import androidx.compose.ui.unit.dp as composeDp
@@ -16,10 +14,8 @@ import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.style.Paint
 import birch.core.style.SolidColor
-import birch.core.style.ThemeBuilder
 import birch.core.style.birchTheme
 import birch.core.ui.Color as BirchColor
-import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.TextStyle
 
@@ -86,57 +82,35 @@ public fun BirchTheme.toMaterialColorScheme(isDark: Boolean): ColorScheme {
 public fun BirchTheme.toMaterialColorScheme(): ColorScheme =
     toMaterialColorScheme(isDark = LocalDeviceTheme.current == DeviceTheme.Dark)
 
-private fun ThemeBuilder.applyColorSchemeDefaults(
-    colorScheme: ColorScheme,
-    corner: Dp,
-) {
-    val accent = colorScheme.primary.toBirchColor()
-    val onAccent = colorScheme.onPrimary.toBirchColor()
-    val bg = colorScheme.surface.toBirchColor()
-    val fg = colorScheme.onSurface.toBirchColor()
-
-    token(BirchPresetThemes.Accent, accent)
-    token(BirchPresetThemes.Surface, bg)
-    token(BirchPresetThemes.OnSurface, fg)
-    token(BirchPresetThemes.Radius, corner)
-
-    style(DefaultStyleKeys.Surface) {
-        background = SolidColor(bg)
-        foreground = fg
-    }
-    style(DefaultStyleKeys.Button) {
-        background = SolidColor(accent)
-        foreground = onAccent
-        cornerRadius = corner
-        textStyle = TextStyle(fontWeight = FontWeight.Medium)
-    }
-    style(DefaultStyleKeys.Text) {
-        foreground = fg
-    }
-}
-
 /**
  * Derives a [BirchTheme] from an enclosing Material 3 [ColorScheme], populating
  * [BirchPresetThemes] tokens and [DefaultStyleKeys] component styles.
  */
-public fun ColorScheme.toBirchTheme(radius: ComposeDp = 12.composeDp): BirchTheme =
-    birchTheme {
-        applyColorSchemeDefaults(this@toBirchTheme, radius.toBirchDp())
-    }
+public fun ColorScheme.toBirchTheme(radius: ComposeDp = 12.composeDp): BirchTheme {
+    val accent = primary.toBirchColor()
+    val onAccent = onPrimary.toBirchColor()
+    val bg = surface.toBirchColor()
+    val fg = onSurface.toBirchColor()
+    val corner = radius.toBirchDp()
 
-/**
- * Remembers a [BirchTheme] derived from the enclosing [MaterialTheme.colorScheme],
- * optionally customized via [customize].
- */
-@Composable
-public fun rememberBirchThemeFromMaterial(
-    customize: (ThemeBuilder.() -> Unit)? = null,
-): BirchTheme {
-    val colorScheme = MaterialTheme.colorScheme
-    return remember(colorScheme, customize) {
-        birchTheme {
-            applyColorSchemeDefaults(colorScheme, 12.composeDp.toBirchDp())
-            customize?.invoke(this)
+    return birchTheme {
+        token(BirchPresetThemes.Accent, accent)
+        token(BirchPresetThemes.Surface, bg)
+        token(BirchPresetThemes.OnSurface, fg)
+        token(BirchPresetThemes.Radius, corner)
+
+        style(DefaultStyleKeys.Surface) {
+            background = SolidColor(bg)
+            foreground = fg
+        }
+        style(DefaultStyleKeys.Button) {
+            background = SolidColor(accent)
+            foreground = onAccent
+            cornerRadius = corner
+            textStyle = TextStyle(fontWeight = FontWeight.Medium)
+        }
+        style(DefaultStyleKeys.Text) {
+            foreground = fg
         }
     }
 }

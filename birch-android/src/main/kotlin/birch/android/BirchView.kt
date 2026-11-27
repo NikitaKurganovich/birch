@@ -1,26 +1,16 @@
-@file:Suppress("COMPOSE_APPLIER_CALL_MISMATCH", "COMPOSE_APPLIER_PARAMETER_MISMATCH")
-
 package birch.android
 
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
 import birch.compose.BirchRenderMode
-import birch.compose.BirchScreenView as ComposeBirchScreenView
 import birch.compose.BirchView as ComposeBirchView
-import birch.compose.rememberBirchThemeFromMaterial as composeRememberBirchThemeFromMaterial
 import birch.core.BirchComposable
 import birch.core.style.BirchTheme
-import birch.core.style.DeviceTheme
-import birch.core.style.ThemeBuilder
-import birch.interop.BackHandlerRegistry
-import birch.interop.BirchScreen
 
 /**
  * Compatibility facade over [birch.compose.BirchView] using direct `UiApplier`
@@ -38,63 +28,20 @@ public fun BirchView(content: @Composable @BirchComposable () -> Unit) {
 
 /**
  * Hosts a Birch UI subtree inside an Android Compose UI hierarchy with an
- * explicit [modifier], optional [theme] override, and native Compose [slots].
+ * explicit [modifier] and optional [theme] override.
  */
 @Composable
 @UiComposable
 public fun BirchView(
     modifier: Modifier = Modifier,
     theme: BirchTheme? = null,
-    slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
     content: @Composable @BirchComposable () -> Unit,
 ) {
     ComposeBirchView(
         modifier = modifier,
         renderMode = BirchRenderMode.ComposeDirect,
         theme = theme,
-        slots = slots,
         content = content,
-    )
-}
-
-/**
- * Derives a [BirchTheme] from the enclosing Android [MaterialTheme.colorScheme],
- * optionally customized via [customize].
- */
-@Composable
-public fun rememberBirchThemeFromMaterial(
-    customize: (ThemeBuilder.() -> Unit)? = null,
-): BirchTheme = composeRememberBirchThemeFromMaterial(customize)
-
-/**
- * Hosts a [BirchScreen] inside Android Jetpack Compose, automatically bridging
- * in-screen `BackHandler` registrations to Android's system back dispatcher.
- */
-@Composable
-@UiComposable
-public fun <Props : Any, Events : Any> BirchScreenView(
-    screen: BirchScreen<Props, Events>,
-    props: Props,
-    events: Events,
-    modifier: Modifier = Modifier,
-    theme: BirchTheme? = null,
-    deviceTheme: DeviceTheme? = null,
-    slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
-) {
-    val backRegistry = remember { BackHandlerRegistry() }
-    BackHandler(enabled = backRegistry.hasEnabledHandlers) {
-        backRegistry.dispatch()
-    }
-    ComposeBirchScreenView(
-        screen = screen,
-        props = props,
-        events = events,
-        modifier = modifier,
-        theme = theme,
-        deviceTheme = deviceTheme,
-        renderMode = BirchRenderMode.ComposeDirect,
-        slots = slots,
-        backRegistry = backRegistry,
     )
 }
 

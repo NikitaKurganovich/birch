@@ -1,7 +1,6 @@
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
     id("birch.kmp")
@@ -67,10 +66,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":birch-core"))
-            api(project(":birch-interop"))
             api(project(":birch-animation"))
             api(project(":birch-compose"))
-            api(project(":samples:showcase:interop:shared"))
         }
         jvmMain.dependencies {
             implementation(desktopRuntime)
@@ -86,25 +83,11 @@ kotlin {
             }
         }
     }
-
-    targets.withType<KotlinNativeTarget>()
-        .matching { it.targetName.startsWith("ios") }
-        .configureEach {
-            binaries.framework {
-                baseName = "BirchInteropShowcase"
-                isStatic = false
-                export(project(":birch-core"))
-                export(project(":birch-interop"))
-                export(project(":birch-ios"))
-                export(project(":birch-compose"))
-                export(project(":samples:showcase:interop:shared"))
-            }
-        }
 }
 
 tasks.register<JavaExec>("runDesktop") {
     group = "application"
-    description = "Runs the Birch Interop Showcase on Desktop JVM"
+    description = "Runs the Birch CMP Interop showcase on Desktop JVM"
     mainClass.set("birch.showcase.interop.desktop.MainKt")
     classpath = files(
         kotlin.jvm().compilations.getByName("main").output.allOutputs,
