@@ -6,10 +6,13 @@ import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchComposable
+import birch.core.BirchHostNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchTextNode
+import birch.core.LocalBirchDirectRenderer
 import birch.core.LocalWidgetFactory
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
@@ -38,14 +41,20 @@ internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
  * intrinsic size. A child that calls [BoxScope.align] anchors itself instead.
  */
 @Composable
+@BirchComposable
 public fun Box(
     modifier: Modifier = Modifier,
     alignment: Alignment2D = Alignment2D.TopStart,
     style: StyleSpec? = null,
-    content: @Composable BoxScope.() -> Unit = {},
+    content: @Composable @BirchComposable BoxScope.() -> Unit = {},
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Box(modifier, alignment, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchBoxNode, BirchApplier>(
         factory = { factory.box() },
         update = {
@@ -63,15 +72,21 @@ public fun Box(
  * them along the cross axis, defaulting to [Alignment.Fill] (stretch).
  */
 @Composable
+@BirchComposable
 public fun Column(
     modifier: Modifier = Modifier,
     arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
     alignment: Alignment = Alignment.Fill,
     style: StyleSpec? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Column(modifier, arrangement, alignment, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchColumnNode, BirchApplier>(
         factory = { factory.column() },
         update = {
@@ -90,15 +105,21 @@ public fun Column(
  * height (a grow/size modifier or a bounded parent) for scrolling to engage.
  */
 @Composable
+@BirchComposable
 public fun ScrollableColumn(
     modifier: Modifier = Modifier,
     arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
     alignment: Alignment = Alignment.Fill,
     style: StyleSpec? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.ScrollableColumn(modifier, arrangement, alignment, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchScrollNode, BirchApplier>(
         factory = { factory.scrollColumn() },
         update = {
@@ -117,15 +138,21 @@ public fun ScrollableColumn(
  * them along the cross axis, defaulting to [Alignment.Fill] (stretch).
  */
 @Composable
+@BirchComposable
 public fun Row(
     modifier: Modifier = Modifier,
     arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
     alignment: Alignment = Alignment.Fill,
     style: StyleSpec? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Row(modifier, arrangement, alignment, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchRowNode, BirchApplier>(
         factory = { factory.row() },
         update = {
@@ -139,14 +166,20 @@ public fun Row(
 }
 
 @Composable
+@BirchComposable
 public fun Text(
     text: String,
     modifier: Modifier = Modifier,
     textStyle: TextStyle = TextStyle(),
     style: StyleSpec? = null,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Text, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Text(text, modifier, textStyle, effective)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchTextNode, BirchApplier>(
         factory = { factory.text() },
         update = {
@@ -159,15 +192,21 @@ public fun Text(
 }
 
 @Composable
+@BirchComposable
 public fun Button(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: StyleSpec? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Button, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Button(onClick, modifier, enabled, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchButtonNode, BirchApplier>(
         factory = { factory.button() },
         update = {
@@ -181,12 +220,47 @@ public fun Button(
 }
 
 @Composable
+@BirchComposable
 public fun Spacer(modifier: Modifier = Modifier) {
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Spacer(modifier)
+        return
+    }
     val factory = LocalWidgetFactory.current
     ReusableComposeNode<BirchSpacerNode, BirchApplier>(
         factory = { factory.spacer() },
         update = {
             set(modifier) { this.modifier = it }
+        },
+    )
+}
+
+/**
+ * Foreign/platform UI leaf. Renderers supporting embedded platform views interpret
+ * [spec] via [BirchHostNode]; in direct-renderer mode, [BirchDirectRenderer.Host]
+ * handles it inline.
+ */
+@Composable
+@BirchComposable
+public fun Host(
+    spec: Any?,
+    modifier: Modifier = Modifier,
+    style: StyleSpec? = null,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Host(modifier, effective, spec)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchHostNode, BirchApplier>(
+        factory = { factory.host() },
+        update = {
+            set(spec) { this.spec = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
         },
     )
 }

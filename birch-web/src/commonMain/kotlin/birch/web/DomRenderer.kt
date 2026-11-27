@@ -3,6 +3,7 @@ package birch.web
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -512,11 +513,16 @@ internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), Dom
     override fun onUpdated() = sync()
 }
 
-internal class DomWidgetFactory : WidgetFactory {
+internal class DomWidgetFactory(
+    private val embedded: Boolean = false,
+) : WidgetFactory {
     internal lateinit var host: HTMLElement
 
     override fun root(): BirchRootNode {
         host.classList.add("birch-root")
+        if (embedded) {
+            host.classList.add("birch-embedded")
+        }
         return DomRootNode(DomPeer(host))
     }
 
@@ -534,4 +540,12 @@ internal class DomWidgetFactory : WidgetFactory {
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
     override fun spacer(): BirchSpacerNode = DomSpacerNode(peer("div", "birch-spacer"))
+    override fun host(): BirchHostNode = DomHostNode(peer("div", "birch-host"))
 }
+
+/**
+ * Creates a [WidgetFactory] bound to an embedded DOM [hostElement] (marked
+ * with `.birch-root.birch-embedded`), suitable for linked subcompositions.
+ */
+public fun createEmbeddedDomWidgetFactory(hostElement: HTMLElement): WidgetFactory =
+    DomWidgetFactory(embedded = true).apply { host = hostElement }

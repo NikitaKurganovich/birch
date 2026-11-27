@@ -2,6 +2,7 @@ package birch.core.lazy
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import birch.core.BirchComposable
 
 /** Receiver scope for item composables inside [LazyColumn] and [LazyRow]. */
 @Stable
@@ -15,7 +16,7 @@ public interface LazyListScope {
     public fun item(
         key: Any? = null,
         contentType: Any? = null,
-        content: @Composable LazyItemScope.() -> Unit,
+        content: @Composable @BirchComposable LazyItemScope.() -> Unit,
     )
 
     /** Adds [count] items to the list. */
@@ -23,7 +24,7 @@ public interface LazyListScope {
         count: Int,
         key: ((index: Int) -> Any)? = null,
         contentType: (index: Int) -> Any? = { null },
-        itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+        itemContent: @Composable @BirchComposable LazyItemScope.(index: Int) -> Unit,
     )
 }
 
@@ -32,7 +33,7 @@ public inline fun <T> LazyListScope.items(
     items: List<T>,
     noinline key: ((item: T) -> Any)? = null,
     crossinline contentType: (item: T) -> Any? = { null },
-    crossinline itemContent: @Composable LazyItemScope.(item: T) -> Unit,
+    crossinline itemContent: @Composable @BirchComposable LazyItemScope.(item: T) -> Unit,
 ) {
     items(
         count = items.size,
@@ -48,7 +49,7 @@ public inline fun <T> LazyListScope.itemsIndexed(
     items: List<T>,
     noinline key: ((index: Int, item: T) -> Any)? = null,
     crossinline contentType: (index: Int, item: T) -> Any? = { _, _ -> null },
-    crossinline itemContent: @Composable LazyItemScope.(index: Int, item: T) -> Unit,
+    crossinline itemContent: @Composable @BirchComposable LazyItemScope.(index: Int, item: T) -> Unit,
 ) {
     items(
         count = items.size,
@@ -64,7 +65,7 @@ public inline fun <T> LazyListScope.items(
     items: Array<T>,
     noinline key: ((item: T) -> Any)? = null,
     crossinline contentType: (item: T) -> Any? = { null },
-    crossinline itemContent: @Composable LazyItemScope.(item: T) -> Unit,
+    crossinline itemContent: @Composable @BirchComposable LazyItemScope.(item: T) -> Unit,
 ) {
     items(
         count = items.size,
@@ -80,7 +81,7 @@ public inline fun <T> LazyListScope.itemsIndexed(
     items: Array<T>,
     noinline key: ((index: Int, item: T) -> Any)? = null,
     crossinline contentType: (index: Int, item: T) -> Any? = { _, _ -> null },
-    crossinline itemContent: @Composable LazyItemScope.(index: Int, item: T) -> Unit,
+    crossinline itemContent: @Composable @BirchComposable LazyItemScope.(index: Int, item: T) -> Unit,
 ) {
     items(
         count = items.size,
@@ -106,6 +107,7 @@ public interface LazyItemProvider {
     public fun contentType(index: Int): Any?
 
     @Composable
+    @BirchComposable
     public fun ItemContent(index: Int)
 
     /** Returns the index matching [key], or `-1` if not found. */
@@ -122,6 +124,7 @@ private object EmptyLazyItemProvider : LazyItemProvider {
     override fun contentType(index: Int): Any? = null
 
     @Composable
+    @BirchComposable
     override fun ItemContent(index: Int) = Unit
 
     override fun indexOfKey(key: Any): Int = -1
@@ -132,7 +135,7 @@ internal class LazyInterval(
     val size: Int,
     val key: ((localIndex: Int) -> Any)?,
     val contentType: (localIndex: Int) -> Any?,
-    val content: @Composable LazyItemScope.(localIndex: Int) -> Unit,
+    val content: @Composable @BirchComposable LazyItemScope.(localIndex: Int) -> Unit,
 )
 
 internal class LazyListScopeImpl : LazyListScope {
@@ -142,7 +145,7 @@ internal class LazyListScopeImpl : LazyListScope {
     override fun item(
         key: Any?,
         contentType: Any?,
-        content: @Composable LazyItemScope.() -> Unit,
+        content: @Composable @BirchComposable LazyItemScope.() -> Unit,
     ) {
         intervals += LazyInterval(
             startIndex = totalSize,
@@ -158,7 +161,7 @@ internal class LazyListScopeImpl : LazyListScope {
         count: Int,
         key: ((index: Int) -> Any)?,
         contentType: (index: Int) -> Any?,
-        itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+        itemContent: @Composable @BirchComposable LazyItemScope.(index: Int) -> Unit,
     ) {
         require(count >= 0) { "LazyListScope.items count must be >= 0, was $count" }
         if (count == 0) return
@@ -211,6 +214,7 @@ internal class LazyIntervalContent(
     }
 
     @Composable
+    @BirchComposable
     override fun ItemContent(index: Int) {
         val interval = intervalFor(index)
         val local = index - interval.startIndex

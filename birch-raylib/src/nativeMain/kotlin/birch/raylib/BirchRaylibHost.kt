@@ -8,6 +8,7 @@ import androidx.compose.runtime.MonotonicFrameClock
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchNode
 import birch.core.BirchRoot
@@ -67,7 +68,7 @@ public object BirchRaylib {
         fps: Int = 60,
         deviceTheme: DeviceTheme = DeviceTheme.Light,
         nodePainter: NodePainter? = null,
-        content: @Composable () -> Unit,
+        content: @Composable @BirchComposable () -> Unit,
     ) {
         // vsync + MSAA + high-DPI: the three raylib defaults that make windows look
         // "obviously raylib" without them (tearing, jagged corners, blurry text).

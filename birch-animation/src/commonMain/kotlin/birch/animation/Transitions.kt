@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import birch.core.BirchComposable
 import birch.core.style.style
 import birch.core.ui.Modifier
 import birch.core.widgets.Box
@@ -45,11 +46,12 @@ private class CrossfadeEntry<T>(val state: T, initialAlpha: Float = 0f) {
  * (inside a stacked `Box`), then is removed.
  */
 @Composable
+@BirchComposable
 public fun <T> Crossfade(
     targetState: T,
     modifier: Modifier = Modifier,
     animationSpec: AnimationSpec<Float> = TweenSpec(durationMillis = 300),
-    content: @Composable (T) -> Unit,
+    content: @Composable @BirchComposable (T) -> Unit,
 ) {
     val entries = remember {
         mutableStateListOf(CrossfadeEntry(targetState, initialAlpha = 1f))
@@ -96,12 +98,13 @@ public fun <T> Crossfade(
  * composed while its alpha animates to 0, then removes it from composition.
  */
 @Composable
+@BirchComposable
 public fun AnimatedVisibility(
     visible: Boolean,
     modifier: Modifier = Modifier,
     enter: FadeIn = fadeIn(),
     exit: FadeOut = fadeOut(),
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
     var isShown by remember { mutableStateOf(visible) }
     val alpha = remember { Animatable(if (visible) 1f else 0f, FloatToVector) }
@@ -129,10 +132,11 @@ public fun AnimatedVisibility(
 
 /** Convenience for rendering a subtree at an animated [State<Float>] opacity. */
 @Composable
+@BirchComposable
 public fun Fade(
     opacity: State<Float>,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
     val fraction = opacity.value
     Box(modifier = modifier, style = style { this.opacity = fraction }) {

@@ -4,6 +4,7 @@
 plugins {
     id("birch.kmp") apply false
     id("birch.compose") apply false
+    id("birch.cmp") apply false
     id("birch.android.library") apply false
     id("birch.android.library.kotlin") apply false
     id("birch.android.app") apply false

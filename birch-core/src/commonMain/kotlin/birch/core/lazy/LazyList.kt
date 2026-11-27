@@ -6,6 +6,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import birch.core.BirchApplier
+import birch.core.BirchComposable
+import birch.core.LocalBirchDirectRenderer
 import birch.core.LocalWidgetFactory
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.StyleSpec
@@ -22,6 +24,7 @@ import birch.core.widgets.componentStyle
  * inside the viewport (plus [overscan] items on each side).
  */
 @Composable
+@BirchComposable
 public fun LazyColumn(
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
@@ -50,6 +53,7 @@ public fun LazyColumn(
  * currently inside the viewport (plus [overscan] items on each side).
  */
 @Composable
+@BirchComposable
 public fun LazyRow(
     modifier: Modifier = Modifier,
     state: LazyListState = rememberLazyListState(),
@@ -74,6 +78,7 @@ public fun LazyRow(
 }
 
 @Composable
+@BirchComposable
 internal fun LazyList(
     orientation: Orientation,
     modifier: Modifier,
@@ -85,9 +90,25 @@ internal fun LazyList(
     style: StyleSpec?,
     content: LazyListScope.() -> Unit,
 ) {
-    val factory = LocalWidgetFactory.current
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
     val provider = LazyListScopeImpl().apply(content).build()
+    val clampedOverscan = overscan.coerceAtLeast(0)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.LazyList(
+            orientation = orientation,
+            modifier = modifier,
+            state = state,
+            arrangement = arrangement,
+            alignment = alignment,
+            overscan = clampedOverscan,
+            estimatedItemSize = estimatedItemSize,
+            style = effective,
+            itemProvider = provider,
+        )
+        return
+    }
+    val factory = LocalWidgetFactory.current
     val parentContext = rememberCompositionContext()
     val versionRef = remember { IntArray(1) }
     val version = ++versionRef[0]
@@ -99,7 +120,7 @@ internal fun LazyList(
             set(orientation) { this.orientation = it }
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
-            set(overscan.coerceAtLeast(0)) { this.overscan = it }
+            set(clampedOverscan) { this.overscan = it }
             set(estimatedItemSize) { this.estimatedItemSize = it }
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }

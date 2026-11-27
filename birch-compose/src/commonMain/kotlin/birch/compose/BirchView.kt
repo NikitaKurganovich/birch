@@ -1,0 +1,106 @@
+@file:Suppress("COMPOSE_APPLIER_CALL_MISMATCH", "COMPOSE_APPLIER_PARAMETER_MISMATCH")
+
+package birch.compose
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier as ComposeModifier
+import androidx.compose.ui.UiComposable
+import birch.core.BirchComposable
+import birch.core.LocalBirchDirectRenderer
+import birch.core.LocalBirchRoot
+import birch.core.devtools.BirchDevTools
+import birch.core.style.BirchTheme
+import birch.core.style.DeviceTheme
+import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalDeviceTheme
+import birch.core.ui.Alignment2D
+
+/**
+ * Selects how [BirchView] renders Birch widgets inside a Compose Multiplatform tree.
+ */
+public enum class BirchRenderMode {
+    /**
+     * Emits Birch widgets directly into the enclosing CMP `UiApplier` via
+     * [LocalBirchDirectRenderer] (zero node mirroring, intrinsic wrap-content
+     * sizing, `LazyColumn`-safe, zero WebGL/Metal surface duplication).
+     */
+    ComposeDirect,
+
+    /**
+     * Renders Birch using the platform's native renderer (`UIKitView` on iOS,
+     * `HtmlElementView` on Web) driven by a linked `Composition` sharing CMP's
+     * `Recomposer`. Falls back to [ComposeDirect] on Android and Desktop JVM.
+     */
+    NativeIfAvailable,
+}
+
+/**
+ * Embeds a Birch UI subtree inside a Compose Multiplatform composition.
+ */
+@Composable
+@UiComposable
+public fun BirchView(
+    modifier: ComposeModifier = ComposeModifier,
+    renderMode: BirchRenderMode = BirchRenderMode.ComposeDirect,
+    theme: BirchTheme? = null,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val deviceTheme = if (isSystemInDarkTheme()) DeviceTheme.Dark else DeviceTheme.Light
+    when (renderMode) {
+        BirchRenderMode.ComposeDirect -> BirchDirectContent(
+            modifier = modifier,
+            theme = theme,
+            deviceTheme = deviceTheme,
+            content = content,
+        )
+        BirchRenderMode.NativeIfAvailable -> BirchNativeView(
+            modifier = modifier,
+            theme = theme,
+            deviceTheme = deviceTheme,
+            content = content,
+        )
+    }
+}
+
+@Composable
+@UiComposable
+internal fun BirchDirectContent(
+    modifier: ComposeModifier,
+    theme: BirchTheme?,
+    deviceTheme: DeviceTheme,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    DisposableEffect(Unit) {
+        val observer = BirchDevTools.installObserver()
+        onDispose {
+            observer.dispose()
+        }
+    }
+
+    val resolvedTheme = theme ?: LocalBirchTheme.current
+    BirchBoxLayout(
+        modifier = modifier,
+        alignment = Alignment2D.TopStart,
+    ) {
+        CompositionLocalProvider(
+            LocalBirchDirectRenderer provides ComposeDirectRenderer,
+            LocalBirchRoot provides null,
+            LocalDeviceTheme provides deviceTheme,
+            LocalBirchTheme provides resolvedTheme,
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+@UiComposable
+internal expect fun BirchNativeView(
+    modifier: ComposeModifier,
+    theme: BirchTheme?,
+    deviceTheme: DeviceTheme,
+    content: @Composable @BirchComposable () -> Unit,
+)

@@ -50,8 +50,8 @@ Requires **JDK 21**:
 ./gradlew :birch-gtk:linuxX64Test                         # GTK4 desktop unit tests (Linux; needs GTK4)
 ./gradlew :samples:birch:app:jsBrowserDevelopmentRun     # Birch web sample (http://localhost:8080)
 ./gradlew :samples:birch:android:assembleDebug           # Birch Android APK
-./gradlew :samples:birch:app:runDebugExecutableLinuxX64  # Birch raylib desktop sample (Linux; needs raylib)
-./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64  # Birch GTK4 desktop sample (Linux; needs GTK4)
+./gradlew :samples:birch:raylib:runDebugExecutableLinuxX64 # Birch raylib desktop sample (Linux; needs raylib)
+./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64    # Birch GTK4 desktop sample (Linux; needs GTK4)
 open samples/birch/ios/BirchExample.xcodeproj            # Birch iOS sample (macOS + Xcode)
 
 make -C samples/native/desktop run                       # Native C + raylib desktop sample

@@ -1,0 +1,318 @@
+package birch.compose
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier as ComposeModifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import birch.core.style.Paint
+import birch.core.style.StyleSpec
+import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
+import birch.core.ui.Arrangement
+import birch.core.ui.FontFamily
+import birch.core.ui.FontWeight
+import birch.core.ui.Modifier as BirchModifier
+import birch.core.ui.PaddingElement
+import birch.core.ui.SafeAreaElement
+import birch.core.ui.ScaleElement
+import birch.core.ui.SizeElement
+import birch.core.ui.TextAlign
+import birch.core.ui.TextStyle
+import birch.core.ui.elements
+
+internal fun FontWeight.toCompose(): androidx.compose.ui.text.font.FontWeight =
+    when (this) {
+        FontWeight.Thin -> androidx.compose.ui.text.font.FontWeight.Thin
+        FontWeight.ExtraLight -> androidx.compose.ui.text.font.FontWeight.ExtraLight
+        FontWeight.Light -> androidx.compose.ui.text.font.FontWeight.Light
+        FontWeight.Normal -> androidx.compose.ui.text.font.FontWeight.Normal
+        FontWeight.Medium -> androidx.compose.ui.text.font.FontWeight.Medium
+        FontWeight.SemiBold -> androidx.compose.ui.text.font.FontWeight.SemiBold
+        FontWeight.Bold -> androidx.compose.ui.text.font.FontWeight.Bold
+        FontWeight.ExtraBold -> androidx.compose.ui.text.font.FontWeight.ExtraBold
+        FontWeight.Black -> androidx.compose.ui.text.font.FontWeight.Black
+    }
+
+internal fun FontFamily.toCompose(): androidx.compose.ui.text.font.FontFamily =
+    when (this) {
+        FontFamily.Default -> androidx.compose.ui.text.font.FontFamily.Default
+        FontFamily.Serif -> androidx.compose.ui.text.font.FontFamily.Serif
+        FontFamily.Monospace -> androidx.compose.ui.text.font.FontFamily.Monospace
+    }
+
+internal fun TextAlign.toCompose(): androidx.compose.ui.text.style.TextAlign =
+    when (this) {
+        TextAlign.Start -> androidx.compose.ui.text.style.TextAlign.Start
+        TextAlign.Center -> androidx.compose.ui.text.style.TextAlign.Center
+        TextAlign.End -> androidx.compose.ui.text.style.TextAlign.End
+    }
+
+internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle {
+    val lineSize: TextUnit =
+        if (fontSize.isSpecified) fontSize.value.sp else TextUnit.Unspecified
+    val lineHeightValue: TextUnit =
+        if (lineHeight.isSpecified) lineHeight.value.sp else TextUnit.Unspecified
+    val alignment: androidx.compose.ui.text.style.TextAlign =
+        textAlign?.toCompose() ?: androidx.compose.ui.text.style.TextAlign.Unspecified
+    return androidx.compose.ui.text.TextStyle(
+        fontSize = lineSize,
+        fontWeight = fontWeight?.toCompose(),
+        fontFamily = fontFamily?.toCompose(),
+        textAlign = alignment,
+        lineHeight = lineHeightValue,
+        color = color?.toComposeColor() ?: ComposeColor.Unspecified,
+    )
+}
+
+/** Birch [Paint] -> Compose [Brush]. */
+internal fun backgroundBrush(spec: StyleSpec): Brush? = when (val p = spec.background) {
+    is Paint.Solid -> SolidColor(p.color.toComposeColor())
+    is Paint.Gradient -> when (p.colors.size) {
+        0 -> null
+        1 -> SolidColor(p.colors[0].toComposeColor())
+        else -> Brush.linearGradient(p.colors.map { it.toComposeColor() })
+    }
+    is Paint.Glass -> SolidColor(ComposeColor(1f, 1f, 1f, 0.22f))
+    null -> null
+}
+
+/**
+ * StyleSpec paint (background, border, corner radius) as a Compose modifier.
+ * Placed after size modifiers and before inset modifiers so backgrounds/borders
+ * wrap padding with CSS `box-sizing: border-box` semantics.
+ */
+internal fun StyleSpec.paintModifier(): ComposeModifier {
+    var m: ComposeModifier = ComposeModifier
+    val shape = cornerRadius?.let { RoundedCornerShape(it.toComposeDp()) } ?: RectangleShape
+    backgroundBrush(this)?.let { m = m.background(it, shape) }
+    val width = borderWidth
+    if (width != null && width.value > 0f) {
+        m = m.border(
+            width = width.toComposeDp(),
+            color = borderColor?.toComposeColor() ?: ComposeColor.Transparent,
+            shape = shape,
+        )
+    }
+    return m
+}
+
+/**
+ * Outermost visual layer for scale + opacity so paint (background/border)
+ * transforms together with child content.
+ */
+internal fun visualLayer(modifier: BirchModifier, style: StyleSpec): ComposeModifier {
+    val scale = modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
+    val alpha = style.opacity
+    if (scale == null && (alpha == null || alpha >= 1f)) return ComposeModifier
+    return ComposeModifier.graphicsLayer {
+        if (scale != null) {
+            scaleX = scale.scaleX
+            scaleY = scale.scaleY
+        }
+        if (alpha != null) this.alpha = alpha
+    }
+}
+
+/** Extracts summed [PaddingElement]s as [PaddingValues] for Material Button contentPadding. */
+internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
+    var left = 0f
+    var top = 0f
+    var right = 0f
+    var bottom = 0f
+    var hasPadding = false
+    for (element in elements()) {
+        if (element is PaddingElement) {
+            left += element.padding.left.value
+            top += element.padding.top.value
+            right += element.padding.right.value
+            bottom += element.padding.bottom.value
+            hasPadding = true
+        }
+    }
+    return if (hasPadding) {
+        PaddingValues(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp)
+    } else {
+        null
+    }
+}
+
+/** Consolidated width/height [SizeElement]s (later elements win per axis). */
+internal fun BirchModifier.toComposeSizeModifier(): ComposeModifier {
+    var width: androidx.compose.ui.unit.Dp? = null
+    var height: androidx.compose.ui.unit.Dp? = null
+    for (element in elements()) {
+        if (element is SizeElement) {
+            if (element.width.isSpecified) width = element.width.toComposeDp()
+            if (element.height.isSpecified) height = element.height.toComposeDp()
+        }
+    }
+    var m: ComposeModifier = ComposeModifier
+    width?.let { m = m.width(it) }
+    height?.let { m = m.height(it) }
+    return m
+}
+
+@Composable
+internal fun BirchModifier.toComposeSafeAreaModifier(): ComposeModifier {
+    var m: ComposeModifier = ComposeModifier
+    for (element in elements()) {
+        if (element is SafeAreaElement) {
+            var sides: WindowInsetsSides? = null
+            fun include(s: WindowInsetsSides) {
+                sides = sides?.plus(s) ?: s
+            }
+            if (element.top) include(WindowInsetsSides.Top)
+            if (element.bottom) include(WindowInsetsSides.Bottom)
+            if (element.start) include(WindowInsetsSides.Start)
+            if (element.end) include(WindowInsetsSides.End)
+            sides?.let {
+                val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                m = m.windowInsetsPadding(insets.only(it))
+            }
+        }
+    }
+    return m
+}
+
+/** [PaddingElement] and [SafeAreaElement] insets applied inside the painted border-box. */
+@Composable
+internal fun BirchModifier.toComposeInsetModifier(): ComposeModifier {
+    var m: ComposeModifier = ComposeModifier
+    for (element in elements()) {
+        when (element) {
+            is PaddingElement -> {
+                m = m.padding(
+                    start = element.padding.left.toComposeDp(),
+                    top = element.padding.top.toComposeDp(),
+                    end = element.padding.right.toComposeDp(),
+                    bottom = element.padding.bottom.toComposeDp(),
+                )
+            }
+            is SafeAreaElement -> {
+                var sides: WindowInsetsSides? = null
+                fun include(s: WindowInsetsSides) {
+                    sides = sides?.plus(s) ?: s
+                }
+                if (element.top) include(WindowInsetsSides.Top)
+                if (element.bottom) include(WindowInsetsSides.Bottom)
+                if (element.start) include(WindowInsetsSides.Start)
+                if (element.end) include(WindowInsetsSides.End)
+                sides?.let {
+                    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    m = m.windowInsetsPadding(insets.only(it))
+                }
+            }
+            else -> Unit
+        }
+    }
+    return m
+}
+
+/** Complete border-box Compose modifier stack for a Birch widget. */
+@Composable
+internal fun birchBoxModifier(
+    modifier: BirchModifier,
+    style: StyleSpec,
+    isForeignHost: Boolean = false,
+): ComposeModifier =
+    ComposeModifier
+        .birchChildLayoutData(modifier, isForeignHost = isForeignHost)
+        .then(visualLayer(modifier, style))
+        .then(modifier.toComposeSizeModifier())
+        .then(style.paintModifier())
+        .then(modifier.toComposeInsetModifier())
+
+internal fun effectiveAlignment(
+    arrangement: Arrangement,
+    container: Alignment,
+): Alignment =
+    (arrangement as? Arrangement.SpacedBy)?.alignment ?: container
+
+internal fun Alignment.toComposeHorizontalAlignment(): androidx.compose.ui.Alignment.Horizontal =
+    when (this) {
+        Alignment.Start,
+        Alignment.Fill,
+        -> androidx.compose.ui.Alignment.Start
+        Alignment.Center -> androidx.compose.ui.Alignment.CenterHorizontally
+        Alignment.End -> androidx.compose.ui.Alignment.End
+    }
+
+internal fun Alignment.toComposeVerticalAlignment(): androidx.compose.ui.Alignment.Vertical =
+    when (this) {
+        Alignment.Start,
+        Alignment.Fill,
+        -> androidx.compose.ui.Alignment.Top
+        Alignment.Center -> androidx.compose.ui.Alignment.CenterVertically
+        Alignment.End -> androidx.compose.ui.Alignment.Bottom
+    }
+
+internal fun Alignment2D.toComposeAlignment(): androidx.compose.ui.Alignment =
+    when (this) {
+        Alignment2D.TopStart -> androidx.compose.ui.Alignment.TopStart
+        Alignment2D.TopCenter -> androidx.compose.ui.Alignment.TopCenter
+        Alignment2D.TopEnd -> androidx.compose.ui.Alignment.TopEnd
+        Alignment2D.CenterStart -> androidx.compose.ui.Alignment.CenterStart
+        Alignment2D.Center -> androidx.compose.ui.Alignment.Center
+        Alignment2D.CenterEnd -> androidx.compose.ui.Alignment.CenterEnd
+        Alignment2D.BottomStart -> androidx.compose.ui.Alignment.BottomStart
+        Alignment2D.BottomCenter -> androidx.compose.ui.Alignment.BottomCenter
+        Alignment2D.BottomEnd -> androidx.compose.ui.Alignment.BottomEnd
+    }
+
+internal fun Arrangement.toVerticalComposeArrangement():
+    androidx.compose.foundation.layout.Arrangement.Vertical =
+    when (this) {
+        is Arrangement.SpacedBy ->
+            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toComposeDp())
+        is Arrangement.Start ->
+            androidx.compose.foundation.layout.Arrangement.Top
+        is Arrangement.End ->
+            androidx.compose.foundation.layout.Arrangement.Bottom
+        is Arrangement.Center ->
+            androidx.compose.foundation.layout.Arrangement.Center
+        is Arrangement.SpaceBetween ->
+            androidx.compose.foundation.layout.Arrangement.SpaceBetween
+        is Arrangement.SpaceAround ->
+            androidx.compose.foundation.layout.Arrangement.SpaceAround
+        is Arrangement.SpaceEvenly ->
+            androidx.compose.foundation.layout.Arrangement.SpaceEvenly
+    }
+
+internal fun Arrangement.toHorizontalComposeArrangement():
+    androidx.compose.foundation.layout.Arrangement.Horizontal =
+    when (this) {
+        is Arrangement.SpacedBy ->
+            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toComposeDp())
+        is Arrangement.Start ->
+            androidx.compose.foundation.layout.Arrangement.Start
+        is Arrangement.End ->
+            androidx.compose.foundation.layout.Arrangement.End
+        is Arrangement.Center ->
+            androidx.compose.foundation.layout.Arrangement.Center
+        is Arrangement.SpaceBetween ->
+            androidx.compose.foundation.layout.Arrangement.SpaceBetween
+        is Arrangement.SpaceAround ->
+            androidx.compose.foundation.layout.Arrangement.SpaceAround
+        is Arrangement.SpaceEvenly ->
+            androidx.compose.foundation.layout.Arrangement.SpaceEvenly
+    }

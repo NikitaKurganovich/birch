@@ -3,6 +3,7 @@ package birch.ios.swiftui
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
+import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -26,6 +27,10 @@ import birch.core.ui.PaddingElement
 import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
+import birch.ios.BirchHostContainerView
+import birch.ios.UIKitHostDelegate
+import birch.ios.UIKitHostSpec
+import kotlin.reflect.KClass
 
 // Color / paint snapshots
 
@@ -429,6 +434,93 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
     }
 }
 
+internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_HOST)
+    private val container = BirchHostContainerView()
+    private var delegate: UIKitHostDelegate? = null
+    private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
+    private var disposed = false
+
+    private fun fill() {
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+        swift.hostView = container
+        swift.hostController = container.hostedViewController
+    }
+
+    private fun syncHostDelegate() {
+        if (disposed) return
+        val currentSpec = spec as? UIKitHostSpec
+        if (currentSpec == null) {
+            unmountActive()
+            return
+        }
+        val active = delegate
+        if (active == null || mountedSpecClass != currentSpec::class) {
+            unmountActive()
+            val created = currentSpec.createDelegate()
+            delegate = created
+            mountedSpecClass = currentSpec::class
+            created.mount(container, this)
+        } else {
+            active.update(container, this)
+        }
+    }
+
+    private fun unmountActive() {
+        val active = delegate ?: return
+        delegate = null
+        mountedSpecClass = null
+        active.unmount(container, this)
+        container.detachHosted()
+    }
+
+    override fun onInserted() {
+        syncHostDelegate()
+        fill()
+        bridge.didCreate(swift)
+    }
+
+    override fun onUpdated() {
+        syncHostDelegate()
+        fill()
+        bridge.didUpdate(swift)
+    }
+
+    override fun onDeactivate() {
+        unmountActive()
+        fill()
+        bridge.didUpdate(swift)
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        super.onReuse()
+        if (!disposed && spec is UIKitHostSpec) {
+            syncHostDelegate()
+            fill()
+            bridge.didUpdate(swift)
+        }
+    }
+
+    override fun onRelease() {
+        disposed = true
+        unmountActive()
+        swift.hostView = null
+        swift.hostController = null
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        disposed = true
+        unmountActive()
+        swift.hostView = null
+        swift.hostController = null
+        super.onRemoved()
+    }
+}
+
 // Factory
 
 /**
@@ -455,4 +547,5 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
     override fun spacer(): BirchSpacerNode = SwiftUISpacerPeer(bridge)
+    override fun host(): BirchHostNode = SwiftUIHostPeer(bridge)
 }

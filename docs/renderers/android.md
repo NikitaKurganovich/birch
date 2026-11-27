@@ -1,6 +1,8 @@
 # Android Renderer (`birch-android`)
 
-`birch-android` is a **mirror renderer**: it runs your Birch UI inside a child Compose Runtime composition (targeting `BirchApplier`) and mirrors the resulting `BirchNode` tree into real Jetpack Compose UI composables (`foundation.layout.*`, `material3.*`).
+`birch-android` is a thin Android compatibility facade over [`:birch-compose`](../interop/compose-multiplatform.md), rendering Birch composables **directly into Jetpack Compose UI's `UiApplier`** via `LocalBirchDirectRenderer` (zero `BirchNode` mirroring, zero child `Composition`, zero blank first frame).
+
+On Android, `org.jetbrains.compose.*` Gradle coordinates resolve directly to Google's `androidx.compose.*` artifacts with **zero Skiko dependency**.
 
 ## Entry points
 
@@ -37,45 +39,46 @@ fun HybridScreen() {
 }
 ```
 
-## How the mirror works
+An overload accepting `modifier: Modifier` and `theme: BirchTheme?` is also provided, delegating straight to `birch.compose.BirchView` in `ComposeDirect` mode.
+
+## How direct rendering works
 
 ```text
-  Parent Jetpack Compose UI
+  Parent Jetpack Compose UI (UiApplier)
     └── BirchView { content() }
-          ├── Child Composition(BirchApplier(rootNode), rememberCompositionContext())
-          │     └── mutates BirchNode tree (snapshot-backed NodeProp<T> + SnapshotStateList)
-          └── RenderNode(rootNode)
-                └── reads node properties inside Compose UI -> automatic recomposition!
+          └── CompositionLocalProvider(LocalBirchDirectRenderer provides ComposeDirectRenderer)
+                └── content()  // Birch widgets emit directly into enclosing UiApplier!
 ```
 
-Because every `BirchNode` property in `birch-core` is backed by Compose `mutableStateOf` (`NodeProp<T>`) and children live in a `SnapshotStateList`, `RenderNode` subscribes automatically when reading `node.text`, `node.style`, `node.modifier`, or `node.children`. `birch-android` needs zero node property overrides and shares the parent Activity's recomposer and frame clock.
+Every core Birch widget checks `LocalBirchDirectRenderer.current` after resolving its `StyleSpec` and emits straight into Compose UI without allocating `BirchNode`, `NodeProp`, or a child `Composition`. Nested `ComposeView { ... }` blocks execute inline inside the exact same `UiApplier`.
 
 ## Compose UI mapping
 
 | Birch | Jetpack Compose UI |
 |---|---|
-| Root | `Box(Modifier.fillMaxSize())` (overlay root; children with `grow` fill size) |
-| `Column` / `Row` | `foundation.layout.Column` / `Row` with 1:1 `Arrangement` and `Alignment` |
-| `ScrollableColumn` | `Column` with `Modifier.verticalScroll(rememberScrollState())` |
-| `LazyColumn` / `LazyRow` | `foundation.lazy.LazyColumn` / `LazyRow` pulling virtualized slots from `LazySlotManager` |
-| `Box` | `foundation.layout.Box(contentAlignment)` + `BoxScope.align` / `fillMaxSize()` |
+| `Box` | Custom `BirchBoxLayout` (`MeasurePolicy`) handling `grow` and `BoxScope.align` via `BirchChildLayoutData` |
+| `Column` / `Row` | Custom `BirchLinearLayout` (`MeasurePolicy`) with 1:1 `Arrangement`, `Alignment`, and `SubcomposeLayout`-safe cross-axis fill |
+| `ScrollableColumn` | `BirchLinearLayout` with `Modifier.verticalScroll(rememberScrollState())` between outer border-box paint and inner insets |
+| `LazyColumn` / `LazyRow` | `foundation.lazy.LazyColumn` / `LazyRow` driven directly from `LazyItemProvider` |
 | `Text` | `material3.Text` |
 | `Button` | `material3.Button` with `RoundedCornerShape`, `BorderStroke`, and `ButtonDefaults.buttonColors` |
 | `Spacer` | `foundation.layout.Spacer` |
+| `ComposeView` (`Host`) | Direct inline `BirchBoxLayout` clearing `LocalBirchDirectRenderer` and forwarding bridged locals |
 | `Modifier.scale` & `StyleSpec.opacity` | `visualLayer()` (`Modifier.graphicsLayer`) placed **outermost** so paint transforms alongside content |
 | `Modifier.safeArea` | `WindowInsets.systemBars.union(WindowInsets.displayCutout).only(...)` (excludes IME) |
-| `LocalDeviceTheme` | `rememberDeviceTheme()` observing `LocalConfiguration.current.uiMode` |
+| `LocalDeviceTheme` | `isSystemInDarkTheme()` (and `rememberDeviceTheme()` in `birch.android`) |
 
 ## Known nuances
 
-- **Paint order:** `visualLayer()` → `paintModifier()` → `toAndroidxModifier()` → `extraModifier`. This ensures backgrounds cover structural padding (matching CSS) and scale/opacity affect backgrounds too.
+- **Paint & border-box order:** `birchChildLayoutData` → `visualLayer()` → `toComposeSizeModifier()` → `paintModifier()` → `toComposeInsetModifier()`. Outer explicit sizes match CSS `box-sizing: border-box` and backgrounds cover structural padding.
 - **`Paint.Gradient` angle:** Maps to `Brush.linearGradient(colors)` (custom `angleDegrees` is ignored in v1).
-- **`FrameMonitor`:** Because Android delegates frames to the host Compose UI recomposer, `FrameMonitor` is not fed directly (FPS shows `0` in `DevOverlay`).
+- **`DevOverlay`:** Reads live `apply/s` and `changed/s` via `BirchDevTools.installObserver()`; `nodes` and `prop/s` report `"N/A (direct)"`, and `fps` reports `"N/A (hosted)"` when no `FrameMonitor` ticks are recorded.
 
 ## Key files & symbols
 
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent`, `RenderNode` (internal)
-- `birch-android/src/main/kotlin/birch/android/LazyListMirror.kt` — `AndroidLazyListNode` (internal)
-- `birch-android/src/main/kotlin/birch/android/Mapping.kt` — `paintModifier`, `visualLayer`, `toAndroidxModifier`, `backgroundBrush` (all internal)
+- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent` (compatibility facade)
 - `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
-- `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — Sample Android Activity
+- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer
+- `birch-compose/src/commonMain/kotlin/birch/compose/BirchLayout.kt` — `BirchLinearLayout`, `BirchBoxLayout`, `BirchChildLayoutData`
+- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeLazyList.kt` — Direct `LazyColumn` / `LazyRow` implementation
+- `samples/birch/android/src/main/kotlin/birch/sample/birchandroid/MainActivity.kt` — Sample Android Activity

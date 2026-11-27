@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.ReusableComposition
 import birch.core.BirchApplier
+import birch.core.BirchComposable
 import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.ui.Orientation
@@ -96,7 +97,7 @@ public class LazySlotManager(
     private fun slotContent(
         provider: LazyItemProvider,
         index: Int,
-    ): @Composable () -> Unit = {
+    ): @Composable @BirchComposable () -> Unit = {
         provider.ItemContent(index)
     }
 

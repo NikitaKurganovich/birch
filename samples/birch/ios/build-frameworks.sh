@@ -44,7 +44,6 @@ else
 fi
 
 FRAMEWORK_NAME="BirchExample"
-UNIVERSAL_SIM=false
 
 case "$SDK_NAME" in
   iphoneos*)
@@ -52,17 +51,12 @@ case "$SDK_NAME" in
     TASK_TARGET="IosArm64"
     ;;
   iphonesimulator*)
-    if [[ "$ARCHS" == *x86_64* && "$ARCHS" == *arm64* ]]; then
-      UNIVERSAL_SIM=true
-      KMP_TARGET="iosSimulatorArm64"
-      TASK_TARGET="IosSimulatorArm64"
-    elif [[ "$ARCHS" == *x86_64* ]]; then
-      KMP_TARGET="iosX64"
-      TASK_TARGET="IosX64"
-    else
-      KMP_TARGET="iosSimulatorArm64"
-      TASK_TARGET="IosSimulatorArm64"
+    if [[ "$ARCHS" == *x86_64* && "$ARCHS" != *arm64* ]]; then
+      echo "error: iosX64 simulator builds are no longer supported by Compose 1.11+ (use arm64 iOS Simulator)." >&2
+      exit 1
     fi
+    KMP_TARGET="iosSimulatorArm64"
+    TASK_TARGET="IosSimulatorArm64"
     ;;
   *)
     echo "error: unsupported SDK_NAME '$SDK_NAME' (expected iphoneos or iphonesimulator)" >&2
@@ -81,44 +75,18 @@ copy_dir() {
 mkdir -p "$SRCROOT/Frameworks"
 rm -rf "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework"
 
-if [[ "$UNIVERSAL_SIM" == true ]]; then
-  echo "Birch: building universal $BUILD_TYPE simulator framework (iosSimulatorArm64 + iosX64)"
-  "$ROOT/gradlew" -p "$ROOT" \
-    --console=plain \
-    ":samples:birch:app:link${BUILD_TYPE}FrameworkIosSimulatorArm64" \
-    ":samples:birch:app:link${BUILD_TYPE}FrameworkIosX64"
+BUILT_FRAMEWORK="$ROOT/samples/birch/app/build/bin/$KMP_TARGET/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
+echo "Birch: building $BUILD_TYPE framework for $KMP_TARGET"
+"$ROOT/gradlew" -p "$ROOT" \
+  --console=plain \
+  ":samples:birch:app:link${BUILD_TYPE}Framework${TASK_TARGET}"
 
-  ARM_FRAMEWORK="$ROOT/samples/birch/app/build/bin/iosSimulatorArm64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
-  X64_FRAMEWORK="$ROOT/samples/birch/app/build/bin/iosX64/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
-
-  if [[ ! -d "$ARM_FRAMEWORK" || ! -d "$X64_FRAMEWORK" ]]; then
-    echo "error: expected frameworks at $ARM_FRAMEWORK and $X64_FRAMEWORK" >&2
-    exit 1
-  fi
-
-  copy_dir "$ARM_FRAMEWORK" "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework"
-  lipo -create \
-    "$ARM_FRAMEWORK/$FRAMEWORK_NAME" \
-    "$X64_FRAMEWORK/$FRAMEWORK_NAME" \
-    -output "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework/$FRAMEWORK_NAME"
-  if [[ -d "$X64_FRAMEWORK/Modules/$FRAMEWORK_NAME.swiftmodule" ]]; then
-    cp -R "$X64_FRAMEWORK/Modules/$FRAMEWORK_NAME.swiftmodule/"* \
-      "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework/Modules/$FRAMEWORK_NAME.swiftmodule/" 2>/dev/null || true
-  fi
-else
-  BUILT_FRAMEWORK="$ROOT/samples/birch/app/build/bin/$KMP_TARGET/$FRAMEWORK_BIN/$FRAMEWORK_NAME.framework"
-  echo "Birch: building $BUILD_TYPE framework for $KMP_TARGET"
-  "$ROOT/gradlew" -p "$ROOT" \
-    --console=plain \
-    ":samples:birch:app:link${BUILD_TYPE}Framework${TASK_TARGET}"
-
-  if [[ ! -d "$BUILT_FRAMEWORK" ]]; then
-    echo "error: expected framework at $BUILT_FRAMEWORK" >&2
-    exit 1
-  fi
-
-  copy_dir "$BUILT_FRAMEWORK" "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework"
+if [[ ! -d "$BUILT_FRAMEWORK" ]]; then
+  echo "error: expected framework at $BUILT_FRAMEWORK" >&2
+  exit 1
 fi
+
+copy_dir "$BUILT_FRAMEWORK" "$SRCROOT/Frameworks/$FRAMEWORK_NAME.framework"
 
 # Embed into the app bundle and sign it with the identity Xcode selected.
 if [[ -n "${TARGET_BUILD_DIR:-}" && -n "${FRAMEWORKS_FOLDER_PATH:-}" ]]; then

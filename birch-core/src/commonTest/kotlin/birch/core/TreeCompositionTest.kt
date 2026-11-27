@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import birch.core.BirchComposable
 import birch.core.style.BirchPresetThemes
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
@@ -54,7 +55,7 @@ class TreeCompositionTest {
         scope.cancel()
     }
 
-    private fun compose(content: @Composable () -> Unit) = composition.setContent {
+    private fun compose(content: @Composable @BirchComposable () -> Unit) = composition.setContent {
         CompositionLocalProvider(LocalWidgetFactory provides factory) { content() }
     }
 

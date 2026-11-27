@@ -6,7 +6,7 @@ plugins {
 }
 
 kotlin {
-    val gtkTargets = listOf(linuxX64(), macosArm64(), macosX64(), mingwX64())
+    val gtkTargets = listOf(linuxX64(), macosArm64(), mingwX64())
     gtkTargets.forEach { target ->
         target.binaries.executable {
             entryPoint = "birch.example.gtk.main"

@@ -20,10 +20,8 @@ kotlin {
     js(IR) { browser() }
     wasmJs { browser() }
     iosArm64()
-    iosX64()
     iosSimulatorArm64()
     macosArm64()
-    macosX64()
     linuxX64()
     mingwX64()
 

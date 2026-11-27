@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
+import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchRoot
 import birch.core.style.DeviceTheme
@@ -69,7 +70,7 @@ public object BirchGtk {
         userCss: String? = null,
         userCssPath: String? = null,
         deviceTheme: DeviceTheme? = null,
-        content: @Composable () -> Unit,
+        content: @Composable @BirchComposable () -> Unit,
     ): Int {
         val app: CPointer<GtkApplication> = birch_gtk_application_new(applicationId)
             ?: error("Failed to create GtkApplication")
@@ -165,7 +166,7 @@ internal fun startWindowSession(
     fixedDeviceTheme: DeviceTheme?,
     externalClock: MonotonicFrameClock? = null,
     onAfterDispose: (() -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable @BirchComposable () -> Unit,
 ): GtkHostSession {
     lateinit var styleSheets: GtkStyleSheetManager
     val themeObserver = if (fixedDeviceTheme == null) {
