@@ -1,15 +1,72 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Birch CMP Interop Showcase</title>
-  <style>
-    html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, sans-serif; background: #14161a; }
-  </style>
+  <title>Birch Interop Showcase — Native + CMP Interop</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="birch-root" style="width:100%; height:100%;"></div>
+  <header class="host-header">
+    <div class="header-top">
+      <div>
+        <h1>Birch Interop Showcase &harr; Native + CMP</h1>
+        <p>Unified Web demo: Native HTML/Shadow DOM islands (with Light DOM &lt;slot&gt;) + Compose Multiplatform (Birch &harr; CMP)</p>
+      </div>
+      <div class="mode-switcher" role="tablist" aria-label="Interop Showcase Modes">
+        <button id="mode-native-btn" type="button" class="mode-btn mode-btn-active">Native Web (Shadow DOM + Slots)</button>
+        <button id="mode-cmp-btn" type="button" class="mode-btn">CMP Interop (Birch &harr; Compose)</button>
+      </div>
+    </div>
+
+    <div id="native-controls" class="host-controls">
+      <label>Name <input id="name-input" type="text" value="Ada Lovelace" /></label>
+      <label>Plan
+        <select id="plan-select">
+          <option value="Pro">Pro</option>
+          <option value="Enterprise">Enterprise</option>
+          <option value="Starter">Starter</option>
+        </select>
+      </label>
+      <label class="checkbox-label"><input id="dark-toggle" type="checkbox" /> Dark Mode</label>
+      <label class="checkbox-label"><input id="saving-toggle" type="checkbox" /> Saving</label>
+      <button id="dispatch-back-btn" type="button" class="host-btn">Dispatch Back</button>
+    </div>
+  </header>
+
+  <main id="native-interop-view" class="host-grid">
+    <section class="host-panel">
+      <h2 id="primary-panel-title">1. Shadow DOM Embed + Light DOM &lt;slot&gt;</h2>
+      <p class="panel-desc">Host global CSS cannot corrupt Birch's Shadow DOM; native DOM controls below project into Birch's <code>NativeSlot("native-widget")</code>.</p>
+      <div class="embed-frame">
+        <birch-user-area id="wc-user-area">
+          <div slot="native-widget" class="native-slot-card">
+            <div class="native-slot-title">Native Light DOM Card inside Birch Shadow DOM</div>
+            <div class="native-slot-row">
+              <label>Volume: <input id="wc-range" type="range" min="0" max="100" value="65" /> <span id="wc-range-value">65</span>%</label>
+              <button id="wc-slot-btn" type="button" class="host-btn">Native Slot +1</button>
+            </div>
+          </div>
+        </birch-user-area>
+      </div>
+    </section>
+
+    <section class="host-panel">
+      <h2>2. Imperative mountWeb + Custom Token Scope</h2>
+      <p class="panel-desc">Second root shares one <code>BirchWebRuntime</code>, overrides <code>--birch-accent</code> locally, and injects an imperative DOM widget.</p>
+      <div id="imperative-host" class="embed-frame"></div>
+    </section>
+
+    <section class="host-panel log-panel">
+      <h2>Host Event Log</h2>
+      <ul id="event-log"></ul>
+    </section>
+  </main>
+
+  <section id="cmp-interop-view" class="cmp-stage" hidden>
+    <div id="cmp-interop-root"></div>
+  </section>
+
   <script src="app.js"></script>
 </body>
 </html>

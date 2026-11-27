@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchRoot
+import birch.core.BirchRuntime
+import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.gtk.cinterop.GdkDisplay
@@ -22,11 +24,15 @@ import birch.gtk.cinterop.birch_gtk_object_unref
 import birch.gtk.cinterop.birch_gtk_signal_disconnect
 import birch.gtk.cinterop.birch_gtk_widget_add_css_class
 import birch.gtk.cinterop.birch_gtk_widget_get_display
+import birch.gtk.cinterop.birch_gtk_widget_set_expand
 import birch.gtk.cinterop.birch_gtk_window_on_close_request
 import birch.gtk.cinterop.birch_gtk_window_present
 import birch.gtk.cinterop.birch_gtk_window_set_child
 import birch.gtk.cinterop.birch_gtk_window_set_default_size
 import birch.gtk.cinterop.birch_gtk_window_set_title
+import birch.interop.BirchScreen
+import birch.interop.BirchScreenHandle
+import birch.interop.mountScreen
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -50,14 +56,103 @@ private val closeRequestCallback = staticCFunction { ptr: COpaquePointer? ->
 }
 
 /**
- * Standalone native desktop host powered by GTK4.
+ * Process-level shared runtime for embedded `BirchGtk.mountWidget` mounts:
+ * shares one `GlibMainDispatcher`, one `SharedGtkFrameClock`, one
+ * `GtkDeviceThemeObserver`, one `Recomposer`, and one global snapshot observer.
+ */
+internal object BirchGtkRuntime {
+    private val dispatcher = GlibMainDispatcher()
+    val clock = SharedGtkFrameClock()
+    private val deviceThemeState = mutableStateOf(DeviceTheme.Light)
+    private var themeObserver: GtkDeviceThemeObserver? = null
+    private val autoThemeMounts = mutableListOf<Pair<GtkStyleSheetManager, () -> Boolean>>()
+
+    val runtime: BirchRuntime = BirchRuntime(
+        mainDispatcher = dispatcher,
+        frameClock = clock,
+        deviceTheme = deviceThemeState,
+        onStart = { start() },
+        onStop = { stop() },
+    )
+
+    val currentDeviceTheme: DeviceTheme
+        get() = deviceThemeState.value
+
+    fun registerAutoThemeListener(styleSheets: GtkStyleSheetManager, isAuto: () -> Boolean): () -> Unit {
+        val entry = styleSheets to isAuto
+        autoThemeMounts.add(entry)
+        return { autoThemeMounts.remove(entry) }
+    }
+
+    private fun start() {
+        clock.start()
+        val observer = GtkDeviceThemeObserver { next ->
+            deviceThemeState.value = next
+            for ((sheets, isAuto) in autoThemeMounts.toList()) {
+                if (isAuto()) {
+                    sheets.updateDeviceTheme(next)
+                }
+            }
+        }
+        themeObserver = observer
+        deviceThemeState.value = observer.state.value
+    }
+
+    private fun stop() {
+        autoThemeMounts.clear()
+        themeObserver?.dispose()
+        themeObserver = null
+        clock.stop()
+    }
+}
+
+/**
+ * Embeddable GTK4 widget host returned by [BirchGtk.mountWidget].
+ * Exposes the root [widget], typed [BirchScreenHandle] lifecycle controls, and
+ * native `GtkWidget*` reverse-interop slot registration via [setSlot].
+ */
+public class BirchGtkHost<Props : Any> internal constructor(
+    public val widget: CPointer<GtkWidget>,
+    private val handle: BirchScreenHandle<Props>,
+    private val slotRegistry: GtkSlotRegistry,
+    private val context: GtkHostContext,
+    private val styleSheets: GtkStyleSheetManager,
+    private val setDeviceThemeOverrideFlag: (DeviceTheme?) -> Unit,
+) : BirchScreenHandle<Props> by handle {
+
+    internal val sessionId: Long get() = styleSheets.sessionId
+
+    /** Dynamically mounts or replaces a native `GtkWidget*` in Birch `NativeSlot(name)`. */
+    public fun setSlot(name: String, widget: CPointer<GtkWidget>?) {
+        slotRegistry.setSlot(name, widget)
+        context.flushPendingUpdates()
+    }
+
+    override fun setDeviceTheme(theme: DeviceTheme?) {
+        setDeviceThemeOverrideFlag(theme)
+        styleSheets.updateDeviceTheme(theme ?: BirchGtkRuntime.currentDeviceTheme)
+        handle.setDeviceTheme(theme)
+        context.flushPendingUpdates()
+    }
+
+    override fun setTheme(theme: BirchTheme?) {
+        handle.setTheme(theme)
+        context.flushPendingUpdates()
+    }
+
+    override fun update(props: Props) {
+        handle.update(props)
+    }
+
+    /** Flushes pending CSS and layout updates synchronously (useful for tests/C-ABI callers). */
+    public fun flushPendingUpdates(): Boolean = context.flushPendingUpdates()
+}
+
+/**
+ * Native desktop host powered by GTK4.
  *
- * Uses a hybrid architecture: containers (`Column`, `Row`, `Box`, `Root`,
- * `ScrollableColumn` content) use a custom `GtkWidget` (`birch-node`) backed
- * by [birch.core.layout.FlexLiteLayoutEngine], while leaf widgets (`GtkLabel`,
- * `GtkButton`, `GtkScrolledWindow`) remain real native GTK4 controls with AT-SPI
- * accessibility, Wayland/X11 IME, and GTK4 CSS overrides (`.birch-*` classes and
- * `@define-color birch_*` tokens).
+ * Supports both standalone windows ([runWindow]) and embedded multi-mount
+ * widgets inside existing GTK4 / libadwaita applications ([mountWidget]).
  */
 public object BirchGtk {
 
@@ -138,6 +233,101 @@ public object BirchGtk {
             birch_gtk_object_unref(app)
         }
     }
+
+    /**
+     * Mounts a typed [BirchScreen] into an embeddable native `GtkWidget*` backed
+     * by the shared [BirchGtkRuntime], display-ref-counted CSS, and session-scoped
+     * theme rules (`.birch-s<id>`).
+     */
+    public fun <Props : Any, Events : Any> mountWidget(
+        screen: BirchScreen<Props, Events>,
+        initialProps: Props,
+        events: Events,
+        display: CPointer<GdkDisplay>? = birch_gtk_display_get_default(),
+        defaultStyles: Boolean = true,
+        userCss: String? = null,
+        userCssPath: String? = null,
+        theme: BirchTheme? = null,
+        deviceTheme: DeviceTheme? = null,
+        expand: Boolean = true,
+        slots: Map<String, CPointer<GtkWidget>> = emptyMap(),
+    ): BirchGtkHost<Props> {
+        var explicitDeviceTheme: DeviceTheme? = deviceTheme
+        val initialDeviceTheme = deviceTheme ?: BirchGtkRuntime.currentDeviceTheme
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = defaultStyles,
+            initialDeviceTheme = initialDeviceTheme,
+            userCss = userCss,
+            userCssPath = userCssPath,
+            scopedTokens = true,
+        )
+        val slotRegistry = GtkSlotRegistry(slots)
+        var clockEntry: SharedGtkFrameClock.WidgetEntry? = null
+        val hostContext = GtkHostContext(
+            styleSheets = styleSheets,
+            onTreeDirty = {
+                clockEntry?.let { BirchGtkRuntime.clock.requestUpdate(it) }
+            },
+            slotRegistry = slotRegistry,
+        )
+        val factory = GtkWidgetFactory(hostContext)
+        val rootWidget = factory.rootNode.widget
+        if (expand) {
+            birch_gtk_widget_set_expand(rootWidget, 1, 1)
+        }
+
+        clockEntry = BirchGtkRuntime.clock.registerWidget(rootWidget) {
+            hostContext.flushPendingUpdates()
+        }
+        val unregisterThemeListener = BirchGtkRuntime.registerAutoThemeListener(styleSheets) {
+            explicitDeviceTheme == null
+        }
+
+        val mounted = try {
+            BirchGtkRuntime.runtime.mountScreen(
+                screen = screen,
+                widgetFactory = factory,
+                initialProps = initialProps,
+                events = events,
+                initialTheme = theme,
+                initialDeviceTheme = deviceTheme,
+                onDispose = {
+                    unregisterThemeListener()
+                    clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
+                    clockEntry = null
+                    slotRegistry.clear()
+                    factory.rootNode.disposePeer()
+                    styleSheets.dispose()
+                },
+                wrapContent = if (defaultStyles) {
+                    { body ->
+                        ThemeGtkCssSync(styleSheets, body)
+                    }
+                } else {
+                    null
+                },
+            )
+        } catch (t: Throwable) {
+            unregisterThemeListener()
+            clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
+            clockEntry = null
+            slotRegistry.clear()
+            factory.rootNode.disposePeer()
+            styleSheets.dispose()
+            throw t
+        }
+
+        hostContext.flushPendingUpdates()
+        return BirchGtkHost(
+            widget = rootWidget,
+            handle = mounted.handle,
+            slotRegistry = slotRegistry,
+            context = hostContext,
+            styleSheets = styleSheets,
+            setDeviceThemeOverrideFlag = { explicitDeviceTheme = it },
+        )
+    }
 }
 
 private fun birch_gtk_application_window_new_checked(app: CPointer<GtkApplication>): CPointer<GtkWidget> =
@@ -183,6 +373,7 @@ internal fun startWindowSession(
         initialDeviceTheme = initialDeviceTheme,
         userCss = userCss,
         userCssPath = userCssPath,
+        scopedTokens = false,
     )
 
     var frameClock: GtkFrameClock? = null
@@ -221,7 +412,6 @@ internal fun startWindowSession(
         }
     }
 
-    // Flush initial composition inline rules before the window is presented.
     hostContext.flushPendingUpdates()
 
     return GtkHostSession(

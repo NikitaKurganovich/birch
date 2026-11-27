@@ -28,6 +28,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_LAZY_LIST: Int = 8
         public const val KIND_LAZY_SLOT: Int = 9
         public const val KIND_HOST: Int = 10
+        public const val KIND_SLOT: Int = 11
 
         public const val ORIENTATION_VERTICAL: Int = 0
         public const val ORIENTATION_HORIZONTAL: Int = 1
@@ -79,6 +80,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
 
     public var hostView: UIView? = null
     public var hostController: UIViewController? = null
+    public var slotName: String? = null
 
     internal var clickHandler: (() -> Unit)? = null
     internal var lazyKeyProvider: ((Int) -> String)? = null

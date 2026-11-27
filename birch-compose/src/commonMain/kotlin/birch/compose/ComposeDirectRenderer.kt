@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -24,6 +25,8 @@ import birch.core.BirchDirectRenderer
 import birch.core.LocalBirchDirectRenderer
 import birch.core.lazy.LazyItemProvider
 import birch.core.lazy.LazyListState
+import birch.core.style.DefaultStyleKeys
+import birch.core.style.LocalBirchTheme
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
@@ -33,6 +36,9 @@ import birch.core.ui.Modifier as BirchModifier
 import birch.core.ui.Orientation
 import birch.core.ui.TextStyle
 import birch.core.widgets.BoxScope
+import birch.interop.BirchNativeSlotSpec
+
+private val LocalButtonContentColor = compositionLocalOf<ComposeColor?> { null }
 
 internal class ComposeHostPayload(
     val locals: Array<ProvidedValue<*>>,
@@ -157,14 +163,18 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         textStyle: TextStyle,
         style: StyleSpec,
     ) {
+        val buttonContentColor = LocalButtonContentColor.current
+        val defaultTextFg = LocalBirchTheme.current.style(DefaultStyleKeys.Text)?.foreground
+        val explicitStyleFg = style.foreground?.takeIf { buttonContentColor == null || it != defaultTextFg }
+        val resolvedColor = explicitStyleFg?.toComposeColor()
+            ?: textStyle.color?.toComposeColor()
+            ?: buttonContentColor
+            ?: style.foreground?.toComposeColor()
+            ?: ComposeColor.Unspecified
         Text(
             text = text,
             modifier = birchBoxModifier(modifier, style),
-            style = textStyle.toComposeTextStyle().copy(
-                color = style.foreground?.toComposeColor()
-                    ?: textStyle.color?.toComposeColor()
-                    ?: ComposeColor.Unspecified,
-            ),
+            style = textStyle.toComposeTextStyle().copy(color = resolvedColor),
         )
     }
 
@@ -183,6 +193,9 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         } ?: ButtonDefaults.shape
         val customPadding = modifier.contentPaddingOrNull()
         val brushBackground = background?.takeIf { it !is SolidColor }
+
+        val resolvedContentColor = style.foreground?.toComposeColor()
+            ?: MaterialTheme.colorScheme.onPrimary
 
         Button(
             onClick = {
@@ -217,11 +230,12 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                     background is SolidColor -> background.value
                     else -> MaterialTheme.colorScheme.primary
                 },
-                contentColor = style.foreground?.toComposeColor()
-                    ?: MaterialTheme.colorScheme.onPrimary,
+                contentColor = resolvedContentColor,
             ),
         ) {
-            content()
+            CompositionLocalProvider(LocalButtonContentColor provides resolvedContentColor) {
+                content()
+            }
         }
     }
 
@@ -243,16 +257,34 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         spec: Any?,
     ) {
-        val payload = spec as? ComposeHostPayload ?: return
-        BirchBoxLayout(
-            modifier = birchBoxModifier(modifier, style, isForeignHost = true),
-            alignment = Alignment2D.TopStart,
-        ) {
-            CompositionLocalProvider(
-                LocalBirchDirectRenderer provides null,
-                *payload.locals,
-            ) {
-                payload.content()
+        when (spec) {
+            is ComposeHostPayload -> {
+                BirchBoxLayout(
+                    modifier = birchBoxModifier(modifier, style, isForeignHost = true),
+                    alignment = Alignment2D.TopStart,
+                ) {
+                    CompositionLocalProvider(
+                        LocalBirchDirectRenderer provides null,
+                        LocalButtonContentColor provides null,
+                        *spec.locals,
+                    ) {
+                        spec.content()
+                    }
+                }
+            }
+            is BirchNativeSlotSpec -> {
+                val slotContent = LocalNativeSlots.current[spec.name] ?: return
+                BirchBoxLayout(
+                    modifier = birchBoxModifier(modifier, style, isForeignHost = true),
+                    alignment = Alignment2D.TopStart,
+                ) {
+                    CompositionLocalProvider(
+                        LocalBirchDirectRenderer provides null,
+                        LocalButtonContentColor provides null,
+                    ) {
+                        slotContent()
+                    }
+                }
             }
         }
     }

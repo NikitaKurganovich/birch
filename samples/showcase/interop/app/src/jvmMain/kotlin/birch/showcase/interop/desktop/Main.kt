@@ -11,7 +11,7 @@ import birch.showcase.interop.InteropShowcaseApp
 
 public fun main() = singleWindowApplication(
     title = "Birch Interop Showcase (JVM)",
-    state = WindowState(width = 460.dp, height = 680.dp),
+    state = WindowState(width = 620.dp, height = 800.dp),
 ) {
     MaterialTheme {
         BirchView(modifier = ComposeModifier.fillMaxSize()) {

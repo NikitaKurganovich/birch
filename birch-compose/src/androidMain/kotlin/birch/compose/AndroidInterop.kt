@@ -14,12 +14,14 @@ internal actual fun BirchNativeView(
     modifier: ComposeModifier,
     theme: BirchTheme?,
     deviceTheme: DeviceTheme,
+    slots: Map<String, @Composable @UiComposable () -> Unit>,
     content: @Composable @BirchComposable () -> Unit,
 ) {
     BirchDirectContent(
         modifier = modifier,
         theme = theme,
         deviceTheme = deviceTheme,
+        slots = slots,
         content = content,
     )
 }

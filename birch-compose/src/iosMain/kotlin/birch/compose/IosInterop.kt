@@ -37,6 +37,7 @@ internal actual fun BirchNativeView(
     modifier: ComposeModifier,
     theme: BirchTheme?,
     deviceTheme: DeviceTheme,
+    slots: Map<String, @Composable @UiComposable () -> Unit>,
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val parentContext = rememberCompositionContext()

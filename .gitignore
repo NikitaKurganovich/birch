@@ -21,3 +21,9 @@ samples/native/desktop/build/
 
 # Generated MkDocs site output
 site/
+
+# Interop showcase native host build & framework artifacts
+samples/showcase/interop/gtk/c_host/build/
+samples/showcase/interop/raylib/c_host/build/
+samples/showcase/interop/ios/Frameworks/
+**/__pycache__/
