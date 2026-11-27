@@ -481,12 +481,18 @@ internal class DomTextNode(private val peer: DomPeer) : BirchTextNode(), DomWidg
 internal class DomButtonNode(private val peer: DomPeer) : BirchButtonNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
 
+    private var disposed = false
+    private val clickListener: (org.w3c.dom.events.Event) -> Unit = {
+        if (!disposed && enabled) onClick()
+    }
+
     init {
         el.setAttribute("type", "button")
-        el.addEventListener("click", { if (enabled) onClick() })
+        el.addEventListener("click", clickListener)
     }
 
     private fun sync() {
+        if (disposed) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         if (enabled) el.removeAttribute("disabled") else el.setAttribute("disabled", "disabled")
@@ -499,6 +505,14 @@ internal class DomButtonNode(private val peer: DomPeer) : BirchButtonNode(), Dom
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        el.removeEventListener("click", clickListener)
+        onClick = {}
+        super.onRemoved()
+    }
 }
 
 internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), DomWidgetNode {

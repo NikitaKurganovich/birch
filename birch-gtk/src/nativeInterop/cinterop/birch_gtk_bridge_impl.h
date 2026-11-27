@@ -779,7 +779,10 @@ uint32_t birch_gtk_widget_add_tick_callback(
     void *user_data,
     BirchGtkDestroyFn destroy
 ) {
-    if (!widget) return 0u;
+    if (!widget) {
+        if (destroy) destroy(user_data);
+        return 0u;
+    }
     BirchClosure *c = g_new0(BirchClosure, 1);
     c->tick_fn = cb;
     c->destroy_fn = destroy;

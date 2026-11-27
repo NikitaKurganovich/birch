@@ -33,7 +33,7 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,12 +50,6 @@ private class LazyTestFrameClock : MonotonicFrameClock {
                 if (cont.isActive) cont.resumeWith(runCatching { onFrame(nanos) })
             }
         }
-}
-
-private fun drainGtkLoop(steps: Int = 20) {
-    repeat(steps) {
-        if (birch_gtk_main_context_iteration(0) == 0) return
-    }
 }
 
 private inline fun <reified T : BirchNode> findFirstNode(root: BirchNode): T? {
@@ -75,7 +69,8 @@ class GtkLazyListTest {
 
     @Test
     fun lazyColumnVirtualizesLargeDatasetReusesPeersAndDisposesZeroLeaks() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
+        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -136,7 +131,7 @@ class GtkLazyListTest {
             birch_gtk_object_ref(firstText.widget)
             birch_gtk_object_ref(evictedSlot.widget)
             try {
-                runBlocking { state.scrollToItem(500) }
+                runTest { state.scrollToItem(500) }
                 drainGtkLoop()
 
                 assertEquals(500, state.firstVisibleItemIndex)
@@ -170,12 +165,15 @@ class GtkLazyListTest {
             }
         } finally {
             session?.birchRoot?.dispose()
+            drainGtkLoop()
         }
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun lazyRowHorizontalPolicyVirtualizationAndScroll() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
+        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -217,7 +215,7 @@ class GtkLazyListTest {
                 assertTrue(natW.value >= 15_000, "Expected horizontal canvas >= 15000px, was ${natW.value}")
             }
 
-            runBlocking { state.scrollToItem(80) }
+            runTest { state.scrollToItem(80) }
             drainGtkLoop()
 
             assertEquals(80, state.firstVisibleItemIndex)
@@ -229,12 +227,15 @@ class GtkLazyListTest {
             assertTrue(lazyNode.isDisposed)
         } finally {
             session?.birchRoot?.dispose()
+            drainGtkLoop()
         }
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun nativeGtkScrollAdjustmentSignalUpdatesLazyWindow() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
+        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -284,6 +285,8 @@ class GtkLazyListTest {
             assertTrue(lazyNode.isDisposed)
         } finally {
             session?.birchRoot?.dispose()
+            drainGtkLoop()
         }
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 }

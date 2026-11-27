@@ -68,6 +68,7 @@ private object SharedEmbeddedBaseCss {
             return false
         }
         val provider = birch_gtk_css_provider_new() ?: return false
+        GtkNativeTracker.onHandleAcquired()
         birch_gtk_css_provider_load_string(provider, buildEmbeddedBaseStylesheet())
         birch_gtk_display_add_css_provider(display, provider, PRIORITY_BASE)
         entries[key] = Entry(display, provider, refCount = 1)
@@ -82,6 +83,7 @@ private object SharedEmbeddedBaseCss {
             entries.remove(key)
             birch_gtk_display_remove_css_provider(entry.display, entry.provider)
             birch_gtk_object_unref(entry.provider)
+            GtkNativeTracker.onHandleReleased()
         }
     }
 
@@ -434,11 +436,13 @@ internal class GtkStyleSheetManager(
                     usesSharedBase = true
                 } else {
                     baseProvider = birch_gtk_css_provider_new()?.also { p ->
+                        GtkNativeTracker.onHandleAcquired()
                         birch_gtk_css_provider_load_string(p, buildBaseStylesheet(initialDeviceTheme))
                         birch_gtk_display_add_css_provider(display, p, PRIORITY_BASE)
                     }
                 }
                 tokenProvider = birch_gtk_css_provider_new()?.also { p ->
+                    GtkNativeTracker.onHandleAcquired()
                     if (scopedTokens) {
                         val initialCss = buildScopedThemeTokensCss(sessionId, initialDeviceTheme, BirchTheme.Empty)
                         lastTokensCss = initialCss
@@ -449,6 +453,7 @@ internal class GtkStyleSheetManager(
             }
             if (!userCss.isNullOrBlank()) {
                 userStringProvider = birch_gtk_css_provider_new()?.also { p ->
+                    GtkNativeTracker.onHandleAcquired()
                     birch_gtk_css_provider_load_string(p, userCss)
                     birch_gtk_display_add_css_provider(display, p, PRIORITY_USER_CSS)
                 }
@@ -456,15 +461,18 @@ internal class GtkStyleSheetManager(
             if (!userCssPath.isNullOrBlank()) {
                 val p = birch_gtk_css_provider_new()
                 if (p != null) {
+                    GtkNativeTracker.onHandleAcquired()
                     if (birch_gtk_css_provider_load_path(p, userCssPath) != 0) {
                         birch_gtk_display_add_css_provider(display, p, PRIORITY_USER_CSS)
                         userFileProvider = p
                     } else {
                         birch_gtk_object_unref(p)
+                        GtkNativeTracker.onHandleReleased()
                     }
                 }
             }
             nodeProvider = birch_gtk_css_provider_new()?.also { p ->
+                GtkNativeTracker.onHandleAcquired()
                 birch_gtk_display_add_css_provider(display, p, PRIORITY_NODE_INLINE)
             }
         }
@@ -542,6 +550,7 @@ internal class GtkStyleSheetManager(
             if (p != null) {
                 if (display != null) birch_gtk_display_remove_css_provider(display, p)
                 birch_gtk_object_unref(p)
+                GtkNativeTracker.onHandleReleased()
             }
         }
         baseProvider = null

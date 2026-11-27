@@ -119,6 +119,15 @@ public fun Modifier.toLayoutSpec(): ModifierLayoutSpec {
 public fun BirchNode.scaleElement(): ScaleElement? =
     modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
 
+private fun Float.safeNonNegative(): Float = if (isFinite() && this > 0f) this else 0f
+
+private fun Float.safeFinite(): Float = if (isFinite()) this else 0f
+
+private fun Float.safePositiveSum(addend: Float): Float {
+    val sum = this.safeNonNegative() + addend.safeNonNegative()
+    return if (sum.isFinite()) sum else Float.MAX_VALUE
+}
+
 /**
  * Platform measurement adapter consumed by [FlexLiteLayoutEngine].
  */
@@ -172,7 +181,7 @@ public class FlexLiteLayoutEngine(
         measurer: LayoutMeasurer,
     ): LayoutResult = layoutSubtree(
         node = root,
-        bounds = LayoutRect(0f, 0f, width.coerceAtLeast(0f), height.coerceAtLeast(0f)),
+        bounds = LayoutRect(0f, 0f, width.safeNonNegative(), height.safeNonNegative()),
         measurer = measurer,
     )
 
@@ -184,8 +193,14 @@ public class FlexLiteLayoutEngine(
         bounds: LayoutRect,
         measurer: LayoutMeasurer,
     ): LayoutResult {
+        val safeBounds = LayoutRect(
+            x = bounds.x.safeFinite(),
+            y = bounds.y.safeFinite(),
+            width = bounds.width.safeNonNegative(),
+            height = bounds.height.safeNonNegative(),
+        )
         val pass = Pass(measurer)
-        pass.layoutNode(node, bounds)
+        pass.layoutNode(node, safeBounds)
         return LayoutResult(pass.bounds, pass.scrollContentHeights)
     }
 
@@ -203,17 +218,21 @@ public class FlexLiteLayoutEngine(
         fun outerSize(node: BirchNode): LayoutSize {
             measuredSizes[node]?.let { return it }
             val spec = node.modifier.toLayoutSpec()
+            val explicitW = spec.width?.safeNonNegative()
+            val explicitH = spec.height?.safeNonNegative()
             val nativeSize = measurer.measureNativeOuter(node)
             val resolved = if (nativeSize != null) {
                 LayoutSize(
-                    width = spec.width ?: nativeSize.width,
-                    height = spec.height ?: nativeSize.height,
+                    width = explicitW ?: nativeSize.width.safeNonNegative(),
+                    height = explicitH ?: nativeSize.height.safeNonNegative(),
                 )
             } else {
                 val intrinsic = intrinsicSize(node)
+                val padH = spec.padding.horizontal.safeNonNegative()
+                val padV = spec.padding.vertical.safeNonNegative()
                 LayoutSize(
-                    width = spec.width ?: (intrinsic.width + spec.padding.horizontal),
-                    height = spec.height ?: (intrinsic.height + spec.padding.vertical),
+                    width = explicitW ?: intrinsic.width.safeNonNegative().safePositiveSum(padH),
+                    height = explicitH ?: intrinsic.height.safeNonNegative().safePositiveSum(padV),
                 )
             }
             measuredSizes[node] = resolved
@@ -225,7 +244,7 @@ public class FlexLiteLayoutEngine(
             is BirchButtonNode -> measureButtonIntrinsic(node)
             is BirchColumnNode, is BirchScrollNode -> measureStackIntrinsic(
                 children = node.children,
-                gap = gapOf((node as BirchStackNode).arrangement),
+                gap = gapOf(node.arrangement),
                 vertical = true,
             )
             is BirchRowNode -> measureStackIntrinsic(
@@ -271,19 +290,22 @@ public class FlexLiteLayoutEngine(
             gap: Float,
             vertical: Boolean,
         ): LayoutSize {
+            val safeGap = gap.safeNonNegative()
             var w = 0f
             var h = 0f
             var first = true
             for (child in children) {
                 val m = outerSize(child)
+                val cw = m.width.safeNonNegative()
+                val ch = m.height.safeNonNegative()
                 if (vertical) {
-                    if (m.width > w) w = m.width
-                    if (!first) h += gap
-                    h += m.height
+                    if (cw > w) w = cw
+                    if (!first) h = h.safePositiveSum(safeGap)
+                    h = h.safePositiveSum(ch)
                 } else {
-                    if (!first) w += gap
-                    w += m.width
-                    if (m.height > h) h = m.height
+                    if (!first) w = w.safePositiveSum(safeGap)
+                    w = w.safePositiveSum(cw)
+                    if (ch > h) h = ch
                 }
                 first = false
             }
@@ -356,12 +378,16 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutLinear(container: BirchContainerNode, rect: LayoutRect, vertical: Boolean) {
-            val pad = container.modifier.toLayoutSpec().padding
+            val rawPad = container.modifier.toLayoutSpec().padding
+            val padL = rawPad.left.safeNonNegative()
+            val padT = rawPad.top.safeNonNegative()
+            val padH = rawPad.horizontal.safeNonNegative()
+            val padV = rawPad.vertical.safeNonNegative()
             val inner = LayoutRect(
-                x = rect.x + pad.left,
-                y = rect.y + pad.top,
-                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
-                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+                x = rect.x.safeFinite() + padL,
+                y = rect.y.safeFinite() + padT,
+                width = (rect.width.safeNonNegative() - padH).safeNonNegative(),
+                height = (rect.height.safeNonNegative() - padV).safeNonNegative(),
             )
             val children = container.children
             if (children.isEmpty()) return
@@ -375,29 +401,29 @@ public class FlexLiteLayoutEngine(
             val crossAxis = if (vertical) inner.width else inner.height
 
             val grown: List<LayoutSize> = run {
-                val totalGrow = children.sumOf { it.growWeight().toDouble() }.toFloat()
-                if (totalGrow <= 0f) return@run sizes
+                val totalGrow = children.sumOf { it.growWeight().safeNonNegative().toDouble() }.toFloat()
+                if (totalGrow <= 0f || !totalGrow.isFinite()) return@run sizes
                 val gap = gapOf(arrangement)
                 val fixedExtent = children.mapIndexed { index, child -> child to sizes[index] }
-                    .filter { (child, _) -> child.growWeight() <= 0f }
-                    .sumOf { (_, size) -> (if (vertical) size.height else size.width).toDouble() }
+                    .filter { (child, _) -> child.growWeight().safeNonNegative() <= 0f }
+                    .sumOf { (_, size) -> (if (vertical) size.height else size.width).safeNonNegative().toDouble() }
                     .toFloat() + gap * (children.size - 1)
-                val remaining = (mainAxis - fixedExtent).coerceAtLeast(0f)
+                val remaining = (mainAxis - fixedExtent).safeNonNegative()
                 children.mapIndexed { index, child ->
-                    val grow = child.growWeight()
+                    val grow = child.growWeight().safeNonNegative()
                     if (grow > 0f) {
-                        val share = remaining * (grow / totalGrow)
+                        val share = (remaining * (grow / totalGrow)).safeNonNegative()
                         if (vertical) sizes[index].copy(height = share)
                         else sizes[index].copy(width = share)
                     } else sizes[index]
                 }
             }
 
-            val usedTotal = grown.sumOf { (if (vertical) it.height else it.width).toDouble() }.toFloat()
-            val freeForArrangement = (mainAxis - usedTotal).coerceAtLeast(0f)
+            val usedTotal = grown.sumOf { (if (vertical) it.height else it.width).safeNonNegative().toDouble() }.toFloat()
+            val freeForArrangement = (mainAxis - usedTotal).safeNonNegative()
             val n = children.size
             val (offset, gap) = when (arrangement) {
-                is Arrangement.SpacedBy -> 0f to arrangement.space.value
+                is Arrangement.SpacedBy -> 0f to arrangement.space.value.safeNonNegative()
                 is Arrangement.Start -> 0f to 0f
                 is Arrangement.End -> freeForArrangement to 0f
                 is Arrangement.Center -> freeForArrangement / 2f to 0f
@@ -409,8 +435,8 @@ public class FlexLiteLayoutEngine(
 
             var cursor = (if (vertical) inner.y else inner.x) + offset
             children.forEachIndexed { index, child ->
-                val main = if (vertical) grown[index].height else grown[index].width
-                val cross = if (vertical) grown[index].width else grown[index].height
+                val main = (if (vertical) grown[index].height else grown[index].width).safeNonNegative()
+                val cross = (if (vertical) grown[index].width else grown[index].height).safeNonNegative()
                 val crossSize = if (alignment == Alignment.Fill) crossAxis else cross
                 val crossOffset = when (alignment) {
                     Alignment.Fill, Alignment.Start -> 0f
@@ -428,12 +454,16 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutScroll(node: BirchScrollNode, rect: LayoutRect) {
-            val pad = node.modifier.toLayoutSpec().padding
+            val rawPad = node.modifier.toLayoutSpec().padding
+            val padL = rawPad.left.safeNonNegative()
+            val padT = rawPad.top.safeNonNegative()
+            val padH = rawPad.horizontal.safeNonNegative()
+            val padV = rawPad.vertical.safeNonNegative()
             val inner = LayoutRect(
-                x = rect.x + pad.left,
-                y = rect.y + pad.top,
-                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
-                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+                x = rect.x.safeFinite() + padL,
+                y = rect.y.safeFinite() + padT,
+                width = (rect.width.safeNonNegative() - padH).safeNonNegative(),
+                height = (rect.height.safeNonNegative() - padV).safeNonNegative(),
             )
             val alignment = (node.arrangement as? Arrangement.SpacedBy)?.alignment ?: node.alignment
             val gap = gapOf(node.arrangement)
@@ -452,16 +482,20 @@ public class FlexLiteLayoutEngine(
                 layoutNode(child, LayoutRect(inner.x + crossOffset, cursor, crossSize, size.height))
                 cursor += size.height
             }
-            scrollContentHeights[node] = (cursor - inner.y).coerceAtLeast(0f)
+            scrollContentHeights[node] = (cursor - inner.y).safeNonNegative()
         }
 
         private fun layoutOverlay(box: BirchBoxNode, rect: LayoutRect) {
-            val pad = box.modifier.toLayoutSpec().padding
+            val rawPad = box.modifier.toLayoutSpec().padding
+            val padL = rawPad.left.safeNonNegative()
+            val padT = rawPad.top.safeNonNegative()
+            val padH = rawPad.horizontal.safeNonNegative()
+            val padV = rawPad.vertical.safeNonNegative()
             val inner = LayoutRect(
-                x = rect.x + pad.left,
-                y = rect.y + pad.top,
-                width = (rect.width - pad.horizontal).coerceAtLeast(0f),
-                height = (rect.height - pad.vertical).coerceAtLeast(0f),
+                x = rect.x.safeFinite() + padL,
+                y = rect.y.safeFinite() + padT,
+                width = (rect.width.safeNonNegative() - padH).safeNonNegative(),
+                height = (rect.height.safeNonNegative() - padV).safeNonNegative(),
             )
             val anchor = box.alignment
             for (child in box.children) {
@@ -486,5 +520,5 @@ public class FlexLiteLayoutEngine(
     }
 
     private fun gapOf(arrangement: Arrangement): Float =
-        (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
+        ((arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f).safeNonNegative()
 }

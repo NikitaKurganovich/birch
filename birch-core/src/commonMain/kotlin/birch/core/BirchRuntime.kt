@@ -8,6 +8,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.snapshots.Snapshot
 import birch.core.devtools.BirchDevTools
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
@@ -91,6 +92,7 @@ public class BirchRuntime(
             root.clearChildren()
             onDispose?.invoke()
             releaseEngine()
+            Snapshot.sendApplyNotifications()
             throw t
         }
         return MountImpl(
@@ -163,6 +165,7 @@ public class BirchRuntime(
                 rootNode.clearChildren()
                 onDisposeHook?.invoke()
                 runtime.releaseEngine()
+                Snapshot.sendApplyNotifications()
             }
         }
     }

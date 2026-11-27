@@ -5,6 +5,15 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+private fun Float.safeFiniteNonNegative(): Float =
+    if (isFinite() && this > 0f) this else 0f
+
+private fun Float.safeEstimate(): Float =
+    if (isFinite() && this >= 1f) this else 1f
+
+private fun Double.safeFiniteFloat(): Float =
+    if (isFinite()) coerceIn(0.0, Float.MAX_VALUE.toDouble()).toFloat() else Float.MAX_VALUE
+
 /**
  * Dual Fenwick-tree (Binary Indexed Tree) extent store supporting O(log N) prefix
  * offsets and dynamic running-average size estimation for unmeasured items.
@@ -16,8 +25,10 @@ internal class ItemExtentStore(
 ) {
     var itemCount: Int = initialItemCount.coerceAtLeast(0)
         private set
-    var gap: Float = gap.coerceAtLeast(0f)
-    var defaultEstimate: Float = defaultEstimate.coerceAtLeast(1f)
+    var gap: Float = gap.safeFiniteNonNegative()
+        set(value) { field = value.safeFiniteNonNegative() }
+    var defaultEstimate: Float = defaultEstimate.safeEstimate()
+        set(value) { field = value.safeEstimate() }
 
     private var measuredSizes = FloatArray(itemCount) { Float.NaN }
     private var countTree = IntArray(itemCount + 1)
@@ -29,7 +40,7 @@ internal class ItemExtentStore(
 
     val estimatedSize: Float
         get() = if (measuredCount > 0) {
-            (measuredSum / measuredCount).toFloat().coerceAtLeast(1f)
+            (measuredSum / measuredCount).safeFiniteFloat().coerceAtLeast(1f)
         } else {
             defaultEstimate
         }
@@ -51,14 +62,16 @@ internal class ItemExtentStore(
         val mSum = prefixSum(clamped)
         val unmeasured = clamped - mCount
         val totalGaps = min(clamped, (itemCount - 1).coerceAtLeast(0))
-        return (mSum + unmeasured * estimatedSize.toDouble() + totalGaps * gap.toDouble()).toFloat()
+        return (mSum + unmeasured.toDouble() * estimatedSize.toDouble() + totalGaps.toDouble() * gap.toDouble())
+            .safeFiniteFloat()
     }
 
     /** Total scrollable content extent in dp. Runs in O(1). */
     fun totalContentSize(): Float {
         if (itemCount == 0) return 0f
         val unmeasured = itemCount - measuredCount
-        return (measuredSum + unmeasured * estimatedSize.toDouble() + (itemCount - 1) * gap.toDouble()).toFloat()
+        return (measuredSum + unmeasured.toDouble() * estimatedSize.toDouble() + (itemCount - 1).toDouble() * gap.toDouble())
+            .safeFiniteFloat()
     }
 
     /**
@@ -66,7 +79,7 @@ internal class ItemExtentStore(
      * [offset] <= 0, or `itemCount - 1` if past the end). Runs in O(log^2 N).
      */
     fun indexAtOffset(offset: Float): Int {
-        if (itemCount <= 1 || offset <= 0f) return 0
+        if (itemCount <= 1 || !offset.isFinite() || offset <= 0f) return 0
         var lo = 0
         var hi = itemCount - 1
         var best = 0
@@ -221,10 +234,10 @@ public class LazyViewportWindow(
         provider: LazyItemProvider,
     ) {
         val nextCount = itemCount.coerceAtLeast(0)
-        val nextGap = gap.coerceAtLeast(0f)
+        val nextGap = gap.safeFiniteNonNegative()
         val nextOverscan = overscan.coerceAtLeast(0)
-        val nextEstimate = estimatedItemSize.coerceAtLeast(1f)
-        val nextViewport = viewportSize.coerceAtLeast(0f)
+        val nextEstimate = estimatedItemSize.safeEstimate()
+        val nextViewport = viewportSize.safeFiniteNonNegative()
 
         val needResize = nextCount != this.itemCount || hasTrackedKeyMismatch(nextCount, provider)
         if (needResize) {
@@ -271,7 +284,8 @@ public class LazyViewportWindow(
 
     /** Clamps [offset] to valid scroll bounds and refreshes [anchorIndex]. */
     public fun setScrollOffset(offset: Float): Float {
-        val clamped = offset.coerceIn(0f, maxScrollOffset())
+        val safeOffset = offset.safeFiniteNonNegative()
+        val clamped = safeOffset.coerceIn(0f, maxScrollOffset())
         scrollOffset = clamped
         anchorIndex = if (itemCount > 0) extentStore.indexAtOffset(clamped) else 0
         return clamped
@@ -291,7 +305,7 @@ public class LazyViewportWindow(
         val delta = newAnchorOffset - oldAnchorOffset
         val prevScroll = scrollOffset
         val nextScroll = if (abs(delta) >= 0.5f) {
-            (prevScroll + delta).coerceIn(0f, maxScrollOffset())
+            (prevScroll + delta).safeFiniteNonNegative().coerceIn(0f, maxScrollOffset())
         } else {
             prevScroll.coerceIn(0f, maxScrollOffset())
         }
@@ -304,8 +318,11 @@ public class LazyViewportWindow(
         if (itemCount <= 0) return IntRange.EMPTY
         val vp = effectiveViewportSize
         val start = extentStore.indexAtOffset(scrollOffset)
-        val end = extentStore.indexAtOffset((scrollOffset + vp - 0.001f).coerceAtLeast(scrollOffset))
-        return (start - overscan).coerceAtLeast(0)..(end + overscan).coerceAtMost(itemCount - 1)
+        val endOffset = (scrollOffset + vp - 0.001f).let { if (it.isFinite()) max(scrollOffset, it) else Float.MAX_VALUE }
+        val end = extentStore.indexAtOffset(endOffset)
+        val lo = (start.toLong() - overscan.toLong()).coerceAtLeast(0L).toInt()
+        val hi = (end.toLong() + overscan.toLong()).coerceAtMost((itemCount - 1).toLong()).toInt()
+        return lo..hi
     }
 
     /** Records keys for the active slots so future dataset changes can detect shifts. */
@@ -320,7 +337,9 @@ public class LazyViewportWindow(
     public fun targetScrollOffsetFor(index: Int, itemScrollOffset: Float = 0f): Float {
         if (itemCount <= 0) return 0f
         val clampedIndex = index.coerceIn(0, itemCount - 1)
-        val target = extentStore.offsetOf(clampedIndex) + itemScrollOffset.coerceAtLeast(0f)
+        val safeItemOffset = itemScrollOffset.safeFiniteNonNegative()
+        val raw = extentStore.offsetOf(clampedIndex).toDouble() + safeItemOffset.toDouble()
+        val target = raw.safeFiniteFloat()
         return target.coerceIn(0f, maxScrollOffset())
     }
 

@@ -74,7 +74,7 @@ class GtkLifecycleAndRefcountTest {
 
     @Test
     fun widgetFactoryNodesHaveExpectedCssClassesAndSingleOwnedRef() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
 
         val manager = GtkStyleSheetManager(
             display = birch_gtk_display_get_default(),
@@ -118,11 +118,13 @@ class GtkLifecycleAndRefcountTest {
 
         listOf(spacer, button, text, lazy, scroll, row, col, box, root).forEach { it.disposePeer() }
         manager.dispose()
+        drainMainLoop()
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun compositionMountsUpdatesViaGtkButtonClickAndDisposesCleanly() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
 
         val clock = TestFrameClock()
         var session: GtkHostSession? = null
@@ -215,12 +217,14 @@ class GtkLifecycleAndRefcountTest {
             drainMainLoop()
         } finally {
             session?.birchRoot?.dispose()
+            drainMainLoop()
         }
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun missingUserCssPathAndCancelledDispatcherTimeoutCleanupCleanly() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
 
         val manager = GtkStyleSheetManager(
             display = birch_gtk_display_get_default(),
@@ -240,5 +244,6 @@ class GtkLifecycleAndRefcountTest {
         handle.dispose()
         drainMainLoop()
         assertEquals(false, ran)
+        assertEquals(0, GtkNativeTracker.activeCount)
     }
 }

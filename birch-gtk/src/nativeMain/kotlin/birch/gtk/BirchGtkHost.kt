@@ -41,7 +41,7 @@ import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.staticCFunction
 
 private val hostDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    ptr?.asStableRef<Any>()?.dispose()
+    GtkNativeTracker.disposeStableRefPointer(ptr)
     Unit
 }
 
@@ -169,6 +169,7 @@ public object BirchGtk {
     ): Int {
         val app: CPointer<GtkApplication> = birch_gtk_application_new(applicationId)
             ?: error("Failed to create GtkApplication")
+        GtkNativeTracker.onHandleAcquired()
 
         var birchRoot: BirchRoot? = null
         var activeWindow: CPointer<GtkWidget>? = null
@@ -199,7 +200,7 @@ public object BirchGtk {
             birchRoot = session.birchRoot
             birch_gtk_window_set_child(window, session.factory.rootNode.widget)
 
-            val onCloseRef = StableRef.create<() -> Boolean>({
+            val onCloseRef = GtkNativeTracker.createStableRef<() -> Boolean>({
                 birchRoot?.dispose()
                 birchRoot = null
                 activeWindow = null
@@ -215,7 +216,7 @@ public object BirchGtk {
             birch_gtk_window_present(window)
         }
 
-        val activateRef = StableRef.create(onActivate)
+        val activateRef = GtkNativeTracker.createStableRef(onActivate)
         val activateHandlerId = birch_gtk_application_on_activate(
             app,
             activateCallback,
@@ -231,6 +232,7 @@ public object BirchGtk {
             activeWindow = null
             birch_gtk_signal_disconnect(app, activateHandlerId)
             birch_gtk_object_unref(app)
+            GtkNativeTracker.onHandleReleased()
         }
     }
 

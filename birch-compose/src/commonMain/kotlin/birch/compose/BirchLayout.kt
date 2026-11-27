@@ -249,12 +249,12 @@ internal fun BirchLinearLayout(
 
                 val effAlign = effectiveAlignment(arrangement, alignment)
                 val fillCross = effAlign == Alignment.Fill
-                val gapPx = if (arrangement is Arrangement.SpacedBy) {
-                    arrangement.space.toComposeDp().roundToPx().coerceAtLeast(0)
+                val gapPx = gapPx(arrangement)
+                val totalGap = if (measurables.size > 1) {
+                    (gapPx.toLong() * (measurables.size - 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 } else {
                     0
                 }
-                val totalGap = if (measurables.size > 1) gapPx * (measurables.size - 1) else 0
 
                 val datas = measurables.map { it.parentData as? BirchChildLayoutData }
                 val weights = FloatArray(measurables.size) { i ->
@@ -480,8 +480,12 @@ internal fun BirchLinearLayout(
     )
 }
 
-private fun Density.gapPx(arrangement: Arrangement): Int =
-    if (arrangement is Arrangement.SpacedBy) arrangement.space.toComposeDp().roundToPx().coerceAtLeast(0) else 0
+private fun Density.gapPx(arrangement: Arrangement): Int {
+    if (arrangement !is Arrangement.SpacedBy) return 0
+    val raw = arrangement.space.value
+    if (!raw.isFinite() || raw <= 0f) return 0
+    return androidx.compose.ui.unit.Dp(raw.coerceAtMost(1_000_000f)).roundToPx().coerceAtLeast(0)
+}
 
 private inline fun safeMaxIntrinsic(
     measurables: List<IntrinsicMeasurable>,
@@ -512,7 +516,8 @@ private inline fun linearIntrinsic(
         if (summingMain) acc += v else if (v > acc) acc = v
     }
     if (summingMain && measurables.size > 1) {
-        acc += gapPx * (measurables.size - 1)
+        val totalGap = (gapPx.toLong() * (measurables.size - 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        acc = (acc.toLong() + totalGap.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
     acc
 }

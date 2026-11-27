@@ -38,13 +38,17 @@ internal object BirchFonts {
     private var attempted = false
     private var refCount = 0
 
+    internal val activeRefCount: Int get() = refCount
+
     internal fun acquire() {
         refCount++
+        RaylibNativeTracker.onFontAcquired()
     }
 
     internal fun release() {
         if (refCount <= 0) return
         refCount--
+        RaylibNativeTracker.onFontReleased()
         if (refCount == 0) {
             discard()
         }

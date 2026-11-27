@@ -153,11 +153,14 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     }
 
     private fun notifySubtreeRemoved() {
-        removals++
-        onRemoved()
-        for (descendant in _children.toList()) {
+        val descendants = _children.toList()
+        for (descendant in descendants) {
+            descendant.parent = null
             descendant.notifySubtreeRemoved()
         }
+        _children.clear()
+        removals++
+        onRemoved()
     }
 }
 

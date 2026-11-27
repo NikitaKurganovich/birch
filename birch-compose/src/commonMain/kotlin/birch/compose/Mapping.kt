@@ -29,6 +29,7 @@ import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
+import birch.core.ui.Dp
 import birch.core.ui.FontFamily
 import birch.core.ui.FontWeight
 import birch.core.ui.Modifier as BirchModifier
@@ -96,6 +97,11 @@ internal fun backgroundBrush(spec: StyleSpec): Brush? = when (val p = spec.backg
     null -> null
 }
 
+internal fun Dp.toSafeNonNegativeComposeDp(): androidx.compose.ui.unit.Dp {
+    if (!isSpecified || !value.isFinite() || value <= 0f) return 0.dp
+    return value.coerceAtMost(1_000_000f).dp
+}
+
 /**
  * StyleSpec paint (background, border, corner radius) as a Compose modifier.
  * Placed after size modifiers and before inset modifiers so backgrounds/borders
@@ -103,12 +109,12 @@ internal fun backgroundBrush(spec: StyleSpec): Brush? = when (val p = spec.backg
  */
 internal fun StyleSpec.paintModifier(): ComposeModifier {
     var m: ComposeModifier = ComposeModifier
-    val shape = cornerRadius?.let { RoundedCornerShape(it.toComposeDp()) } ?: RectangleShape
+    val shape = cornerRadius?.let { RoundedCornerShape(it.toSafeNonNegativeComposeDp()) } ?: RectangleShape
     backgroundBrush(this)?.let { m = m.background(it, shape) }
     val width = borderWidth
-    if (width != null && width.value > 0f) {
+    if (width != null && width.value.isFinite() && width.value > 0f) {
         m = m.border(
-            width = width.toComposeDp(),
+            width = width.toSafeNonNegativeComposeDp(),
             color = borderColor?.toComposeColor() ?: ComposeColor.Transparent,
             shape = shape,
         )
@@ -142,15 +148,20 @@ internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
     var hasPadding = false
     for (element in elements()) {
         if (element is PaddingElement) {
-            left += element.padding.left.value
-            top += element.padding.top.value
-            right += element.padding.right.value
-            bottom += element.padding.bottom.value
+            left += element.padding.left.toSafeNonNegativeComposeDp().value
+            top += element.padding.top.toSafeNonNegativeComposeDp().value
+            right += element.padding.right.toSafeNonNegativeComposeDp().value
+            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value
             hasPadding = true
         }
     }
     return if (hasPadding) {
-        PaddingValues(start = left.dp, top = top.dp, end = right.dp, bottom = bottom.dp)
+        PaddingValues(
+            start = left.coerceAtMost(1_000_000f).dp,
+            top = top.coerceAtMost(1_000_000f).dp,
+            end = right.coerceAtMost(1_000_000f).dp,
+            bottom = bottom.coerceAtMost(1_000_000f).dp,
+        )
     } else {
         null
     }
@@ -162,8 +173,8 @@ internal fun BirchModifier.toComposeSizeModifier(): ComposeModifier {
     var height: androidx.compose.ui.unit.Dp? = null
     for (element in elements()) {
         if (element is SizeElement) {
-            if (element.width.isSpecified) width = element.width.toComposeDp()
-            if (element.height.isSpecified) height = element.height.toComposeDp()
+            if (element.width.isSpecified) width = element.width.toSafeNonNegativeComposeDp()
+            if (element.height.isSpecified) height = element.height.toSafeNonNegativeComposeDp()
         }
     }
     var m: ComposeModifier = ComposeModifier
@@ -202,10 +213,10 @@ internal fun BirchModifier.toComposeInsetModifier(): ComposeModifier {
         when (element) {
             is PaddingElement -> {
                 m = m.padding(
-                    start = element.padding.left.toComposeDp(),
-                    top = element.padding.top.toComposeDp(),
-                    end = element.padding.right.toComposeDp(),
-                    bottom = element.padding.bottom.toComposeDp(),
+                    start = element.padding.left.toSafeNonNegativeComposeDp(),
+                    top = element.padding.top.toSafeNonNegativeComposeDp(),
+                    end = element.padding.right.toSafeNonNegativeComposeDp(),
+                    bottom = element.padding.bottom.toSafeNonNegativeComposeDp(),
                 )
             }
             is SafeAreaElement -> {

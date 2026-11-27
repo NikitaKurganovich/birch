@@ -16,6 +16,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
@@ -39,6 +40,7 @@ import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchColumnNode
 import birch.core.BirchContent
+import birch.core.BirchNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
@@ -62,6 +64,7 @@ import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
 import birch.core.ui.Color as BirchColor
+import birch.core.ui.Dp
 import birch.core.ui.Modifier as BirchModifier
 import birch.core.ui.dp
 import birch.core.ui.grow
@@ -417,5 +420,160 @@ class BirchComposeInteropTest {
         onNodeWithText("Bump").performClick()
         waitForIdle()
         onNodeWithText("Slot count=1").assertIsDisplayed()
+    }
+
+    @Test
+    fun birchViewDynamicMutationsStaleClosuresAndExtremeProps(): Unit = runComposeUiTest {
+        var items by mutableStateOf(listOf("A", "B", "C", "D"))
+        var showBranch by mutableStateOf(true)
+        var counter by mutableStateOf(0)
+        var observedClick = -1
+        val hugeString = "C".repeat(10_500)
+
+        setContent {
+            MaterialTheme {
+                BirchView(modifier = ComposeModifier.fillMaxWidth()) {
+                    BirchColumn(
+                        modifier = BirchModifier.padding((-8).dp),
+                        arrangement = Arrangement.spacedBy(Dp(Float.NaN)),
+                    ) {
+                        for (item in items) {
+                            key(item) {
+                                BirchText(item)
+                            }
+                        }
+                        BirchButton(onClick = { observedClick = counter }) {
+                            BirchText("Action $counter")
+                        }
+                        if (showBranch) {
+                            BirchText("Branch A")
+                        } else {
+                            BirchRow {
+                                BirchText("Branch B")
+                            }
+                        }
+                        BirchText(hugeString, modifier = BirchModifier.size(200.dp, 24.dp))
+                    }
+                }
+            }
+        }
+
+        items = listOf("D", "B", "A", "C")
+        waitForIdle()
+        onNodeWithText("D").assertIsDisplayed()
+
+        items = listOf("D", "B", "X", "A", "C")
+        waitForIdle()
+        onNodeWithText("X").assertIsDisplayed()
+
+        items = listOf("B", "A")
+        waitForIdle()
+        onNodeWithText("B").assertIsDisplayed()
+        onNodeWithText("A").assertIsDisplayed()
+
+        repeat(6) {
+            showBranch = !showBranch
+            waitForIdle()
+        }
+        onNodeWithText("Branch A").assertIsDisplayed()
+
+        counter = 1
+        waitForIdle()
+        counter = 2
+        waitForIdle()
+        onNodeWithText("Action 2").performClick()
+        waitForIdle()
+        assertEquals(2, observedClick)
+    }
+
+    @Test
+    fun linkedBirchCompositionDisposesSubtreesBottomUpAndIsIdempotent(): Unit = runComposeUiTest {
+        val disposalOrder = mutableListOf<String>()
+        val disposeCounts = mutableMapOf<String, Int>()
+        fun recordDispose(tag: String) {
+            disposalOrder += tag
+            disposeCounts[tag] = (disposeCounts[tag] ?: 0) + 1
+        }
+
+        val trackingFactory = object : WidgetFactory {
+            override fun root(): BirchRootNode = DummyRootNode()
+            override fun box(): BirchBoxNode = DummyBoxNode()
+            override fun column(): BirchColumnNode = object : BirchColumnNode() {
+                override fun onRemoved() {
+                    recordDispose("column")
+                    super.onRemoved()
+                }
+            }
+            override fun row(): BirchRowNode = object : BirchRowNode() {
+                override fun onRemoved() {
+                    recordDispose("row")
+                    super.onRemoved()
+                }
+            }
+            override fun scrollColumn(): BirchScrollNode = DummyScrollNode()
+            override fun lazyList(): BirchLazyListNode = DummyLazyListNode()
+            override fun text(): BirchTextNode = object : BirchTextNode() {
+                override fun onRemoved() {
+                    recordDispose("text")
+                    super.onRemoved()
+                }
+            }
+            override fun button(): BirchButtonNode = object : BirchButtonNode() {
+                override fun onRemoved() {
+                    recordDispose("button")
+                    super.onRemoved()
+                }
+            }
+            override fun spacer(): BirchSpacerNode = DummySpacerNode()
+        }
+
+        var linkedRef: LinkedBirchComposition? = null
+        var count by mutableStateOf(0)
+        var clicked = -1
+
+        setContent {
+            val parentContext = rememberCompositionContext()
+            val linked = androidx.compose.runtime.remember {
+                LinkedBirchComposition(trackingFactory, parentContext)
+            }
+            linked.contentState.value = {
+                BirchColumn {
+                    BirchRow {
+                        BirchButton(onClick = { clicked = count }) {
+                            BirchText("Linked $count")
+                        }
+                    }
+                }
+            }
+            androidx.compose.runtime.DisposableEffect(linked) {
+                linked.ensureStarted()
+                linkedRef = linked
+                onDispose { linked.dispose() }
+            }
+        }
+
+        waitForIdle()
+        count = 1
+        waitForIdle()
+        count = 2
+        waitForIdle()
+
+        val linked = linkedRef!!
+        val col = linked.rootNode.childAt(0)
+        val row = col.childAt(0)
+        val btn = row.childAt(0) as BirchButtonNode
+        btn.onClick()
+        assertEquals(2, clicked)
+
+        linked.dispose()
+        // Double dispose must stay idempotent and leave rootNode empty.
+        linked.dispose()
+
+        assertEquals(listOf("text", "button", "row", "column"), disposalOrder)
+        assertEquals(1, disposeCounts["text"])
+        assertEquals(1, disposeCounts["button"])
+        assertEquals(1, disposeCounts["row"])
+        assertEquals(1, disposeCounts["column"])
+        assertEquals(0, linked.rootNode.childCount)
     }
 }

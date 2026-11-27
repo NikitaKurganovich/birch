@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import birch.core.BirchApplier
 import birch.core.BirchComposable
 import birch.core.BirchRootNode
@@ -75,6 +76,7 @@ internal class LinkedBirchComposition(
             active.dispose()
         } finally {
             applier.clear()
+            Snapshot.sendApplyNotifications()
         }
     }
 }

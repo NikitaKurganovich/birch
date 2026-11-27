@@ -12,6 +12,10 @@ kotlin {
             api(project(":birch-core"))
             api(project(":birch-interop"))
         }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.coroutines.test)
+        }
     }
 
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget> {

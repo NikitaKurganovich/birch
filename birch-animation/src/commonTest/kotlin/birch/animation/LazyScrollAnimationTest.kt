@@ -11,9 +11,10 @@ import birch.core.ui.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -66,88 +67,97 @@ class LazyScrollAnimationTest {
     }
 
     @Test
-    fun animateScrollToItemWithTweenAdvancesSmoothlyAndLandsExact() = runBlocking {
+    fun animateScrollToItemWithTweenAdvancesSmoothlyAndLandsExact() = runTest {
         val clock = ScriptedClock()
         val state = LazyListState()
         val viewport = attachViewportDriver(state)
         val done = CompletableDeferred<Unit>()
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        try {
+            val job = scope.launch {
+                state.animateScrollToItem(index = 20, scrollOffset = 15.dp, spec = tween(durationMillis = 120))
+                done.complete(Unit)
+            }
 
-        val job = scope.launch {
-            state.animateScrollToItem(index = 20, scrollOffset = 15.dp, spec = tween(durationMillis = 120))
-            done.complete(Unit)
+            // Initial frame captures startNanos; subsequent frames advance tween.
+            clock.sendFrame(0L)
+            assertTrue(state.isScrollInProgress)
+            clock.sendFrame(40_000_000L)
+            val midOffset = viewport.scrollOffset
+            assertTrue(midOffset > 0f && midOffset < 1015f, "midOffset=$midOffset")
+
+            var t = 60_000_000L
+            while (!done.isCompleted && t < 1_000_000_000L) {
+                clock.sendFrame(t)
+                t += 20_000_000L
+            }
+            job.cancel()
+
+            assertEquals(1015f, viewport.scrollOffset, 0.5f)
+            assertEquals(20, state.firstVisibleItemIndex)
+            assertEquals(15f, state.firstVisibleItemScrollOffset, 0.5f)
+            assertFalse(state.isScrollInProgress)
+        } finally {
+            scope.cancel()
         }
-
-        // Initial frame captures startNanos; subsequent frames advance tween.
-        clock.sendFrame(0L)
-        assertTrue(state.isScrollInProgress)
-        clock.sendFrame(40_000_000L)
-        val midOffset = viewport.scrollOffset
-        assertTrue(midOffset > 0f && midOffset < 1015f, "midOffset=$midOffset")
-
-        var t = 60_000_000L
-        while (!done.isCompleted && t < 1_000_000_000L) {
-            clock.sendFrame(t)
-            t += 20_000_000L
-        }
-        job.cancel()
-
-        assertEquals(1015f, viewport.scrollOffset, 0.5f)
-        assertEquals(20, state.firstVisibleItemIndex)
-        assertEquals(15f, state.firstVisibleItemScrollOffset, 0.5f)
-        assertFalse(state.isScrollInProgress)
     }
 
     @Test
-    fun animateScrollToItemWithSpringSettlesAtTarget() = runBlocking {
+    fun animateScrollToItemWithSpringSettlesAtTarget() = runTest {
         val clock = ScriptedClock()
         val state = LazyListState()
         val viewport = attachViewportDriver(state)
         val done = CompletableDeferred<Unit>()
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        try {
+            val job = scope.launch {
+                state.animateScrollToItem(index = 10, spec = spring(stiffness = 400f))
+                done.complete(Unit)
+            }
 
-        val job = scope.launch {
-            state.animateScrollToItem(index = 10, spec = spring(stiffness = 400f))
-            done.complete(Unit)
+            var t = 0L
+            while (!done.isCompleted && t < 5_000_000_000L) {
+                clock.sendFrame(t)
+                t += 16_000_000L
+            }
+            job.cancel()
+
+            assertTrue(done.isCompleted)
+            assertEquals(500f, viewport.scrollOffset, 0.5f)
+            assertEquals(10, state.firstVisibleItemIndex)
+            assertFalse(state.isScrollInProgress)
+        } finally {
+            scope.cancel()
         }
-
-        var t = 0L
-        while (!done.isCompleted && t < 5_000_000_000L) {
-            clock.sendFrame(t)
-            t += 16_000_000L
-        }
-        job.cancel()
-
-        assertTrue(done.isCompleted)
-        assertEquals(500f, viewport.scrollOffset, 0.5f)
-        assertEquals(10, state.firstVisibleItemIndex)
-        assertFalse(state.isScrollInProgress)
     }
 
     @Test
-    fun snapAndSupersedeBehavior() = runBlocking {
+    fun snapAndSupersedeBehavior() = runTest {
         val clock = ScriptedClock()
         val state = LazyListState()
         val viewport = attachViewportDriver(state)
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        try {
+            val anim1 = scope.launch {
+                state.animateScrollToItem(index = 40, spec = tween(durationMillis = 1_000))
+            }
+            clock.sendFrame(0L)
+            clock.sendFrame(32_000_000L)
+            assertTrue(viewport.scrollOffset > 0f)
 
-        val anim1 = scope.launch {
-            state.animateScrollToItem(index = 40, spec = tween(durationMillis = 1_000))
+            // Supersede with instant snapTo target back near index 2.
+            val anim2 = scope.launch {
+                state.animateScrollToItem(index = 2, spec = snap())
+            }
+            clock.sendFrame(64_000_000L)
+            anim1.join()
+            anim2.join()
+
+            assertEquals(100f, viewport.scrollOffset, 0.5f)
+            assertEquals(2, state.firstVisibleItemIndex)
+            assertFalse(state.isScrollInProgress)
+        } finally {
+            scope.cancel()
         }
-        clock.sendFrame(0L)
-        clock.sendFrame(32_000_000L)
-        assertTrue(viewport.scrollOffset > 0f)
-
-        // Supersede with instant snapTo target back near index 2.
-        val anim2 = scope.launch {
-            state.animateScrollToItem(index = 2, spec = snap())
-        }
-        clock.sendFrame(64_000_000L)
-        anim1.join()
-        anim2.join()
-
-        assertEquals(100f, viewport.scrollOffset, 0.5f)
-        assertEquals(2, state.firstVisibleItemIndex)
-        assertFalse(state.isScrollInProgress)
     }
 }

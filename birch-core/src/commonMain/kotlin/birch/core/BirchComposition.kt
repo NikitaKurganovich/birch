@@ -76,6 +76,7 @@ public class BirchRoot private constructor(
                 scope.cancel()
                 rootNode.clearChildren()
                 onDisposeHook?.invoke()
+                Snapshot.sendApplyNotifications()
             }
         },
     )
@@ -192,6 +193,7 @@ public fun BirchComposition(
         scope.cancel()
         root.clearChildren()
         onDispose?.invoke()
+        Snapshot.sendApplyNotifications()
         throw t
     }
     return BirchRoot(root, composition, recomposer, scope, notifications, devObserver, onDispose)
