@@ -27,6 +27,7 @@ import birch.core.ui.PaddingElement
 import birch.core.ui.TextAlign
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
+import birch.interop.BirchNativeSlotSpec
 import birch.ios.BirchHostContainerView
 import birch.ios.UIKitHostDelegate
 import birch.ios.UIKitHostSpec
@@ -445,8 +446,16 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
         fillStyleInto(swift)
         fillPaddingInto(swift)
         fillGrowInto(swift)
-        swift.hostView = container
-        swift.hostController = container.hostedViewController
+        val currentSpec = spec
+        if (currentSpec is BirchNativeSlotSpec) {
+            swift.slotName = currentSpec.name
+            swift.hostView = null
+            swift.hostController = null
+        } else {
+            swift.slotName = null
+            swift.hostView = container
+            swift.hostController = container.hostedViewController
+        }
     }
 
     private fun syncHostDelegate() {
@@ -497,7 +506,7 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
 
     override fun onReuse() {
         super.onReuse()
-        if (!disposed && spec is UIKitHostSpec) {
+        if (!disposed && (spec is UIKitHostSpec || spec is BirchNativeSlotSpec)) {
             syncHostDelegate()
             fill()
             bridge.didUpdate(swift)
@@ -507,6 +516,7 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
     override fun onRelease() {
         disposed = true
         unmountActive()
+        swift.slotName = null
         swift.hostView = null
         swift.hostController = null
         super.onRelease()
@@ -515,6 +525,7 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
     override fun onRemoved() {
         disposed = true
         unmountActive()
+        swift.slotName = null
         swift.hostView = null
         swift.hostController = null
         super.onRemoved()

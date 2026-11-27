@@ -6,6 +6,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
 import birch.core.BirchComposable
@@ -17,6 +19,9 @@ import birch.core.style.DeviceTheme
 import birch.core.style.LocalBirchTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.ui.Alignment2D
+
+internal val LocalNativeSlots: ProvidableCompositionLocal<Map<String, @Composable @UiComposable () -> Unit>> =
+    staticCompositionLocalOf { emptyMap() }
 
 /**
  * Selects how [BirchView] renders Birch widgets inside a Compose Multiplatform tree.
@@ -46,6 +51,7 @@ public fun BirchView(
     modifier: ComposeModifier = ComposeModifier,
     renderMode: BirchRenderMode = BirchRenderMode.ComposeDirect,
     theme: BirchTheme? = null,
+    slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val deviceTheme = if (isSystemInDarkTheme()) DeviceTheme.Dark else DeviceTheme.Light
@@ -54,12 +60,14 @@ public fun BirchView(
             modifier = modifier,
             theme = theme,
             deviceTheme = deviceTheme,
+            slots = slots,
             content = content,
         )
         BirchRenderMode.NativeIfAvailable -> BirchNativeView(
             modifier = modifier,
             theme = theme,
             deviceTheme = deviceTheme,
+            slots = slots,
             content = content,
         )
     }
@@ -71,6 +79,7 @@ internal fun BirchDirectContent(
     modifier: ComposeModifier,
     theme: BirchTheme?,
     deviceTheme: DeviceTheme,
+    slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
     content: @Composable @BirchComposable () -> Unit,
 ) {
     DisposableEffect(Unit) {
@@ -90,6 +99,7 @@ internal fun BirchDirectContent(
             LocalBirchRoot provides null,
             LocalDeviceTheme provides deviceTheme,
             LocalBirchTheme provides resolvedTheme,
+            LocalNativeSlots provides slots,
         ) {
             content()
         }
@@ -102,5 +112,6 @@ internal expect fun BirchNativeView(
     modifier: ComposeModifier,
     theme: BirchTheme?,
     deviceTheme: DeviceTheme,
+    slots: Map<String, @Composable @UiComposable () -> Unit>,
     content: @Composable @BirchComposable () -> Unit,
 )

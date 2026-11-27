@@ -1,7 +1,7 @@
 //
 // BirchSwiftUI.swift
 //
-// SwiftUI render backend for Birch (Phase 2 scaffold).
+// SwiftUI render backend for Birch (supports both UIKit hosting and Direct SwiftUI Mode).
 //
 // Kotlin drives the Birch node tree (Compose runtime + applier); this file
 // mirrors that tree into observable models, and SwiftUI renders real native
@@ -9,24 +9,17 @@
 // stable identities, so SwiftUI state preservation and animations behave as in
 // a hand-written SwiftUI app.
 //
-// Setup: add this file to the Xcode target that links the Birch Kotlin
-// framework (e.g. `BirchExample`), then from Swift:
-//
-//     let bridge = BirchSwiftUIBridge()
-//     let host = BirchExampleApp.shared.startSwiftUI(bridge: bridge)
-//     view.addSubview(host.view)
-//
-// Scaffold limitations (all additive later):
-//   - `Modifier.size(...)` / `Modifier.scale(...)` are not mapped
-//   - padding maps to a uniform inset
-//   - `BoxScope.align` per-child overrides are not mapped (default anchor only)
-//   - Arrangement free-space modes (SpaceBetween/Around/Evenly) are emulated
-//     with explicit Spacers
-//
 
 import SwiftUI
 import UIKit
-import BirchExample // ← the Kotlin framework that ships birch-ios
+
+#if canImport(BirchKit)
+import BirchKit
+#elseif canImport(BirchInteropShowcase)
+import BirchInteropShowcase
+#elseif canImport(BirchExample)
+import BirchExample
+#endif
 
 // MARK: - Kind constants (mirror birch.ios.swiftui.SwiftUINode)
 
@@ -42,6 +35,7 @@ public enum BirchKind {
     public static let lazyList = 8
     public static let lazySlot = 9
     public static let host = 10
+    public static let slot = 11
 }
 
 public enum BirchOrientation {
@@ -100,6 +94,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var scrollToVersion = 0
     @Published public var hostView: UIView?
     @Published public var hostController: UIViewController?
+    @Published public var slotName: String?
     @Published public var children: [BirchNodeModel] = []
 
     weak var bridge: BirchSwiftUIBridge?
@@ -152,6 +147,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
         if hostView !== node.hostView { hostView = node.hostView }
         if hostController !== node.hostController { hostController = node.hostController }
+        if slotName != node.slotName { slotName = node.slotName }
     }
 
     // MARK: style helpers
@@ -173,7 +169,6 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     var borderColor: Color? { color(borderColorArgb) }
 
     var font: Font {
-        // Birch FontWeight.ordinal → SwiftUI weights (0=Thin … 8=Black).
         let weights: [Font.Weight] = [.thin, .ultraLight, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
         let w = weights.indices.contains(fontWeightIndex) ? weights[fontWeightIndex] : .regular
         return .system(size: fontSize, weight: w)
@@ -202,7 +197,7 @@ public struct BirchNodeView: View {
     @ViewBuilder private func content() -> some View {
         switch model.kind {
         case BirchKind.root:
-            BirchStackView(model: model, vertical: true, fillsParent: true)
+            BirchStackView(model: model, vertical: true, fillsParent: model.bridge?.fillsParent ?? true)
         case BirchKind.column:
             BirchStackView(model: model, vertical: true, fillsParent: false)
         case BirchKind.row:
@@ -221,13 +216,75 @@ public struct BirchNodeView: View {
         case BirchKind.button:
             BirchButtonView(model: model)
         case BirchKind.spacer:
-            // Spacers do not expand on their own (parity with the other
-            // renderers); use `grow` where expansion is wanted.
             Color.clear.frame(width: 0, height: 0)
-        case BirchKind.host:
+        case BirchKind.host, BirchKind.slot:
             BirchHostView(model: model)
         default:
             Color.clear
+        }
+    }
+}
+
+/// Direct SwiftUI View hosting a Birch screen without `UIHostingController`.
+/// Integrates natively with SwiftUI `List`, `.sheet`, `@Environment(\.colorScheme)`,
+/// and reverse SwiftUI `slots` (`NativeSlot("...")`).
+public struct BirchDirectScreenView<Props: Equatable>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var bridge = BirchSwiftUIBridge()
+    @State private var handle: BirchScreenHandle?
+
+    private let props: Props
+    private let fillsParent: Bool
+    private let slots: [String: AnyView]
+    private let mountAction: (BirchSwiftUIBridge, Props) -> BirchScreenHandle
+    private let updateAction: (BirchScreenHandle, Props) -> Void
+
+    public init(
+        props: Props,
+        fillsParent: Bool = false,
+        slots: [String: AnyView] = [:],
+        mount: @escaping (BirchSwiftUIBridge, Props) -> BirchScreenHandle,
+        update: @escaping (BirchScreenHandle, Props) -> Void = { handle, next in
+            handle.update(props: next)
+        }
+    ) {
+        self.props = props
+        self.fillsParent = fillsParent
+        self.slots = slots
+        self.mountAction = mount
+        self.updateAction = update
+    }
+
+    public var body: some View {
+        Group {
+            if let root = bridge.rootModel {
+                BirchNodeView(model: root)
+                    .environment(\.birchSwiftUISlots, slots)
+            } else {
+                Color.clear
+            }
+        }
+        .onAppear {
+            bridge.fillsParent = fillsParent
+            bridge.slots = slots
+            if handle == nil {
+                let mounted = mountAction(bridge, props)
+                mounted.setDeviceTheme(theme: colorScheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
+                handle = mounted
+            }
+        }
+        .onChange(of: props) { next in
+            if let handle {
+                updateAction(handle, next)
+            }
+        }
+        .onChange(of: colorScheme) { scheme in
+            handle?.setDeviceTheme(theme: scheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
+        }
+        .onDisappear {
+            handle?.dispose()
+            handle = nil
+            bridge.reset()
         }
     }
 }
@@ -337,9 +394,8 @@ public struct BirchStackView: View {
             }
             spacer()
         case BirchArrangement.spacedBy:
-            // Fixed gap is handled by VStack/HStack `spacing: stackSpacing`.
             model.children.forEach { child($0) }
-        default: // start
+        default:
             model.children.forEach { child($0) }
         }
         return out
@@ -361,8 +417,7 @@ private struct BirchOverlayChildView: View {
 }
 
 /// Box: overlay semantics — children stack and anchor per the Box alignment;
-/// grow children fill both axes. Auto-sized Boxes hug their children unless
-/// expanded by a parent or their own `grow`.
+/// grow children fill both axes.
 public struct BirchOverlayView: View {
     @ObservedObject var model: BirchNodeModel
 
@@ -525,7 +580,7 @@ public struct BirchButtonView: View {
                 ForEach(model.children) { BirchNodeView(model: $0) }
             }
         }
-        .buttonStyle(.plain) // Birch styles carry the look; no system tint.
+        .buttonStyle(.plain)
         .disabled(!model.enabled)
         .opacity(model.enabled ? 1 : 0.5)
     }
@@ -535,10 +590,37 @@ public struct BirchHostView: View {
     @ObservedObject var model: BirchNodeModel
 
     public var body: some View {
-        if let controller = model.hostController {
+        if let slotName = model.slotName, let bridge = model.bridge {
+            BirchSwiftUISlotContent(bridge: bridge, slotName: slotName)
+        } else if let controller = model.hostController {
             BirchHostControllerRepresentable(controller: controller)
         } else if let view = model.hostView {
             BirchHostUIViewRepresentable(view: view)
+        } else {
+            Color.clear
+        }
+    }
+}
+
+private struct BirchSwiftUISlotsKey: EnvironmentKey {
+    static let defaultValue: [String: AnyView] = [:]
+}
+
+private extension EnvironmentValues {
+    var birchSwiftUISlots: [String: AnyView] {
+        get { self[BirchSwiftUISlotsKey.self] }
+        set { self[BirchSwiftUISlotsKey.self] = newValue }
+    }
+}
+
+private struct BirchSwiftUISlotContent: View {
+    @Environment(\.birchSwiftUISlots) private var envSlots
+    @ObservedObject var bridge: BirchSwiftUIBridge
+    let slotName: String
+
+    var body: some View {
+        if let slotView = envSlots[slotName] ?? bridge.slots[slotName] {
+            slotView
         } else {
             Color.clear
         }
@@ -562,7 +644,6 @@ private struct BirchHostControllerRepresentable: UIViewControllerRepresentable {
 // MARK: - Helpers
 
 extension View {
-    /// Cross-axis fill + main-axis grow for a child inside a Birch stack.
     @ViewBuilder
     func birchChildSizing(child: BirchNodeModel, stack: BirchNodeModel, vertical: Bool) -> some View {
         let fill = stack.crossAlignment == BirchCrossAlignment.fill
@@ -590,8 +671,6 @@ extension View {
         if model.padding > 0 { self.padding(model.padding) } else { self }
     }
 
-    /// Paint: background + corner radius + border + opacity. Applied AFTER
-    /// content so it covers padding, and NOT inside any transform layer.
     @ViewBuilder
     func birchPaint(_ model: BirchNodeModel) -> some View {
         let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
@@ -609,8 +688,6 @@ extension View {
     }
 }
 
-/// 0 = pack start, 1 = center, 2 = pack end (Birch Alignment2D.ordinal layout:
-/// TopStart, TopCenter, TopEnd, CenterStart, …).
 func birch2DAlignment(_ ordinal: Int) -> Alignment {
     let h: HorizontalAlignment
     switch ordinal % 3 {
@@ -630,13 +707,28 @@ func birch2DAlignment(_ ordinal: Int) -> Alignment {
 // MARK: - Bridge
 
 /// Swift-side implementation of the Kotlin-exported `SwiftUIBridge`.
-/// Mirrors the Kotlin node tree into `BirchNodeModel`s and hosts the SwiftUI
-/// tree in a regular `UIHostingController`.
-public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
+/// Mirrors the Kotlin node tree into `BirchNodeModel`s and supports both
+/// direct SwiftUI `View` hosting (`rootModel`) and legacy `UIHostingController`.
+public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge {
 
     private var models: [ObjectIdentifier: BirchNodeModel] = [:]
-    private var rootModel: BirchNodeModel?
+    @Published public var rootModel: BirchNodeModel?
+    @Published public var slots: [String: AnyView] = [:]
+    public var fillsParent: Bool = true
     private var hostController: UIViewController?
+
+    public func setSlot(_ name: String, view: AnyView?) {
+        if let view = view {
+            slots[name] = view
+        } else {
+            slots.removeValue(forKey: name)
+        }
+    }
+
+    public func reset() {
+        models.removeAll()
+        rootModel = nil
+    }
 
     public func rootContainerView() -> UIView {
         if hostController == nil {
@@ -698,7 +790,6 @@ public final class BirchSwiftUIBridge: NSObject, SwiftUIBridge {
         models[ObjectIdentifier(node)]?.refresh(from: node)
     }
 
-    /// Drops the models of a removed subtree from the identity bookkeeping.
     private func purge(_ model: BirchNodeModel) {
         models.removeValue(forKey: ObjectIdentifier(model.kotlinNode))
         model.children.forEach(purge)

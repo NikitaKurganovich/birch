@@ -2,7 +2,7 @@
 
 All interactive demo screens live under `samples/`:
 - **`samples/birch/`** — Core 4-screen Birch multiplatform parity gallery (`:samples:birch:app`, `:samples:birch:android`, `:samples:birch:gtk`, `:samples:birch:raylib`, and `samples/birch/ios/`) running `DemoSelection` (`CounterApp`, `AnimationDemo`, `LayoutGallery`, and `ScrollDemo`) — zero CMP / zero Skiko dependencies.
-- **`samples/showcase/interop/`** — Compose Multiplatform bidirectional interop showcase (`:samples:showcase:interop:app` for Web/Desktop JVM/iOS + `:samples:showcase:interop:android`) demonstrating `ComposeView`, `BirchView` (`ComposeDirect` vs `NativeIfAvailable`), and Material 3 escape-hatch widgets (`OutlinedTextField`, `FilterChip`, `LazyVerticalGrid`).
+- **`samples/showcase/interop/`** — Unified Native + Compose Multiplatform interop showcase (`:samples:showcase:interop:shared`, `:samples:showcase:interop:app` for Web JS/Wasm, Desktop JVM, iOS `BirchInteropShowcase.framework`, `:samples:showcase:interop:android` for Compose + Legacy Android `ViewGroup`, plus pure C11 desktop hosts `:samples:showcase:interop:gtk` and `:samples:showcase:interop:raylib`) demonstrating `BirchScreen` / `NativeSlot`, Shadow DOM & Light DOM `<slot>`, `BirchScreenView`, `BirchAndroidView`, `ComposeView`, `BirchView`, and Material 3 escape-hatch widgets.
 - **`samples/showcase/views/`** — Pure-Birch showcase for Birch-specific view & virtualization primitives (`:samples:showcase:views:app`, `:samples:showcase:views:android`, `:samples:showcase:views:gtk`, `:samples:showcase:views:raylib`) demonstrating `LazyDemo`, `GridDemo`, `Paint` surfaces, `birchTheme`, 2D `Box` overlays, and `DevOverlay`.
 - **`samples/native/`** — Hand-written native equivalents (`desktop/` in C11 + raylib, `web/` in vanilla HTML/CSS/JS, `android/` in pure Jetpack Compose).
 - **[samples/COMPARISON.md](../../samples/COMPARISON.md)** — Measured comparison of executable/bundle sizes, build times, memory usage, and performance.
@@ -92,13 +92,16 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 
 ## Feature showcases (`samples/showcase/`)
 
-### CMP Interop Showcase (`samples/showcase/interop/`)
+### Unified Interop Showcase (`samples/showcase/interop/`)
 
 ```bash
-./gradlew :samples:showcase:interop:app:runDesktop                       # Desktop JVM CMP host
-./gradlew :samples:showcase:interop:app:jsBrowserProductionWebpack       # Web (Kotlin/JS + CMP)
-./gradlew :samples:showcase:interop:app:wasmJsBrowserProductionWebpack   # Web (Kotlin/Wasm + CMP)
-./gradlew :samples:showcase:interop:android:assembleDebug                # Android (birch.sample.interop)
+./gradlew :samples:showcase:interop:app:runDesktop                       # Desktop JVM (Native Screen + CMP tabs)
+./gradlew :samples:showcase:interop:app:jsBrowserDistribution            # Web (Kotlin/JS: Native Web + CMP Interop)
+./gradlew :samples:showcase:interop:app:wasmJsBrowserDistribution        # Web (Kotlin/Wasm: Native Web + CMP Interop)
+./gradlew :samples:showcase:interop:android:assembleDebug                # Android (birch.sample.interop — Native + CMP)
+./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/gtk/c_host run
+./gradlew :samples:showcase:interop:raylib:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/raylib/c_host run
+./samples/showcase/interop/ios/build-frameworks.sh                       # iOS (macOS + Xcode)
 ```
 
 ### Pure-Birch Views Showcase (`samples/showcase/views/`)
@@ -134,9 +137,11 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus native GTK4 tests on Linux:
 
 ```bash
-./gradlew :birch-core:jvmTest        # 39 tests: Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout, LazyList
+./gradlew :birch-core:jvmTest        # 47 tests: BirchRuntime, Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout, LazyList
+./gradlew :birch-interop:jvmTest     # 2 tests: BirchScreen props/events/remember, BackHandler, NativeSlot
+./gradlew :birch-compose:jvmTest     # 12 tests: BirchView, ComposeView, BirchScreenView, NativeSlot, ThemeBridge
 ./gradlew :birch-animation:jvmTest   # 10 tests: Animatable, tween, spring, interruption, converters, LazyListScrollAnimation
-./gradlew :birch-gtk:linuxX64Test    # 10 tests: GTK4 CSS contract, lazy lists, node lifecycle, refcounting
+./gradlew :birch-gtk:linuxX64Test    # 12 tests: GTK4 CSS contract, lazy lists, interop mount/slots, lifecycle, refcounting
 ```
 
 ## Key files & symbols

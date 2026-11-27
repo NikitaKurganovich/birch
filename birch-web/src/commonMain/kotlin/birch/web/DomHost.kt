@@ -1,7 +1,8 @@
 package birch.web
 
 import birch.core.BirchHostNode
-import birch.core.BirchNode
+import birch.interop.BirchNativeSlotSpec
+import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 import kotlin.reflect.KClass
 
@@ -23,11 +24,54 @@ public interface DomHostSpec {
     public fun createDelegate(): DomHostDelegate
 }
 
-internal class DomHostNode(private val peer: DomPeer) : BirchHostNode(), DomWidgetNode {
+/**
+ * Holds host-provided DOM slot factories and imperative slot overrides for a mounted Web screen.
+ */
+internal class WebSlotRegistry(
+    initialFactories: Map<String, () -> HTMLElement> = emptyMap(),
+    capturedLightDom: Map<String, HTMLElement> = emptyMap(),
+) {
+    private val factories = initialFactories.toMutableMap()
+    private val imperativeElements = capturedLightDom.toMutableMap()
+    private val listeners = mutableMapOf<String, MutableList<() -> Unit>>()
+
+    fun resolveElement(name: String): HTMLElement? =
+        imperativeElements[name] ?: factories[name]?.invoke()
+
+    fun setSlotElement(name: String, element: HTMLElement?) {
+        if (element == null) {
+            imperativeElements.remove(name)
+        } else {
+            imperativeElements[name] = element
+        }
+        listeners[name]?.toList()?.forEach { it() }
+    }
+
+    fun addListener(name: String, listener: () -> Unit): () -> Unit {
+        val list = listeners.getOrPut(name) { mutableListOf() }
+        list.add(listener)
+        return { list.remove(listener) }
+    }
+
+    fun clear() {
+        imperativeElements.clear()
+        factories.clear()
+        listeners.clear()
+    }
+}
+
+internal class DomHostNode(
+    private val peer: DomPeer,
+    private val slotRegistry: WebSlotRegistry? = null,
+    private val useShadowSlotProjection: Boolean = false,
+) : BirchHostNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
 
     private var delegate: DomHostDelegate? = null
     private var mountedSpecClass: KClass<out DomHostSpec>? = null
+    private var activeSlotName: String? = null
+    private var activeSlotUnsubscribe: (() -> Unit)? = null
+    private var mountedSlotChild: HTMLElement? = null
     private var disposed: Boolean = false
 
     private fun sync() {
@@ -35,55 +79,123 @@ internal class DomHostNode(private val peer: DomPeer) : BirchHostNode(), DomWidg
         peer.applyStyle(style)
         peer.applyModifier(modifier)
 
-        val currentSpec = spec as? DomHostSpec
-        if (currentSpec == null) {
-            unmountActive()
-            return
-        }
-
-        val active = delegate
-        if (active == null || mountedSpecClass != currentSpec::class) {
-            unmountActive()
-            val created = currentSpec.createDelegate()
-            delegate = created
-            mountedSpecClass = currentSpec::class
-            created.mount(el, this)
-        } else {
-            active.update(el, this)
+        when (val currentSpec = spec) {
+            is BirchNativeSlotSpec -> {
+                unmountDelegate()
+                syncNativeSlot(currentSpec.name)
+            }
+            is DomHostSpec -> {
+                unmountNativeSlot()
+                val active = delegate
+                if (active == null || mountedSpecClass != currentSpec::class) {
+                    unmountDelegate()
+                    val created = currentSpec.createDelegate()
+                    delegate = created
+                    mountedSpecClass = currentSpec::class
+                    created.mount(el, this)
+                } else {
+                    active.update(el, this)
+                }
+            }
+            else -> {
+                unmountDelegate()
+                unmountNativeSlot()
+            }
         }
     }
 
-    private fun unmountActive() {
+    private fun syncNativeSlot(slotName: String) {
+        if (activeSlotName != slotName) {
+            unmountNativeSlot()
+            activeSlotName = slotName
+            el.classList.add("birch-slot")
+            activeSlotUnsubscribe = slotRegistry?.addListener(slotName) {
+                if (!disposed && activeSlotName == slotName) {
+                    refreshSlotContent(slotName)
+                }
+            }
+        }
+        refreshSlotContent(slotName)
+    }
+
+    private fun refreshSlotContent(slotName: String) {
+        val desired = slotRegistry?.resolveElement(slotName)
+            ?: if (useShadowSlotProjection) {
+                val existing = mountedSlotChild
+                if (existing != null && existing.tagName.equals("SLOT", ignoreCase = true) &&
+                    existing.getAttribute("name") == slotName
+                ) {
+                    existing
+                } else {
+                    (document.createElement("slot") as HTMLElement).apply {
+                        setAttribute("name", slotName)
+                    }
+                }
+            } else {
+                null
+            }
+
+        if (mountedSlotChild === desired && desired?.parentNode === el) {
+            return
+        }
+        mountedSlotChild?.let { prev ->
+            if (prev.parentNode === el) {
+                el.removeChild(prev)
+            }
+        }
+        mountedSlotChild = desired
+        if (desired != null) {
+            el.appendChild(desired)
+        }
+    }
+
+    private fun unmountDelegate() {
         val active = delegate ?: return
         delegate = null
         mountedSpecClass = null
         active.unmount(el, this)
     }
 
+    private fun unmountNativeSlot() {
+        activeSlotUnsubscribe?.invoke()
+        activeSlotUnsubscribe = null
+        mountedSlotChild?.let { prev ->
+            if (prev.parentNode === el) {
+                el.removeChild(prev)
+            }
+        }
+        mountedSlotChild = null
+        activeSlotName = null
+        el.classList.remove("birch-slot")
+    }
+
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
 
     override fun onDeactivate() {
-        unmountActive()
+        unmountDelegate()
+        unmountNativeSlot()
         super.onDeactivate()
     }
 
     override fun onReuse() {
         super.onReuse()
-        if (!disposed && spec is DomHostSpec) {
+        if (!disposed && (spec is DomHostSpec || spec is BirchNativeSlotSpec)) {
             sync()
         }
     }
 
     override fun onRelease() {
         disposed = true
-        unmountActive()
+        unmountDelegate()
+        unmountNativeSlot()
         super.onRelease()
     }
 
     override fun onRemoved() {
         disposed = true
-        unmountActive()
+        unmountDelegate()
+        unmountNativeSlot()
         super.onRemoved()
     }
 }

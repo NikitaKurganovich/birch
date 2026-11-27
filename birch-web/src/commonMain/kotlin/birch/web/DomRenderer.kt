@@ -515,6 +515,9 @@ internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), Dom
 
 internal class DomWidgetFactory(
     private val embedded: Boolean = false,
+    private val sizingClass: String? = null,
+    private val slotRegistry: WebSlotRegistry? = null,
+    private val useShadowSlotProjection: Boolean = false,
 ) : WidgetFactory {
     internal lateinit var host: HTMLElement
 
@@ -522,6 +525,9 @@ internal class DomWidgetFactory(
         host.classList.add("birch-root")
         if (embedded) {
             host.classList.add("birch-embedded")
+        }
+        if (sizingClass != null) {
+            host.classList.add(sizingClass)
         }
         return DomRootNode(DomPeer(host))
     }
@@ -540,7 +546,11 @@ internal class DomWidgetFactory(
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
     override fun spacer(): BirchSpacerNode = DomSpacerNode(peer("div", "birch-spacer"))
-    override fun host(): BirchHostNode = DomHostNode(peer("div", "birch-host"))
+    override fun host(): BirchHostNode = DomHostNode(
+        peer = peer("div", "birch-host"),
+        slotRegistry = slotRegistry,
+        useShadowSlotProjection = useShadowSlotProjection,
+    )
 }
 
 /**
