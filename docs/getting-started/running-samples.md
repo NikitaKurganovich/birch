@@ -22,12 +22,37 @@ Web (`samples/birch/app/src/webMain/.../main.kt` and `samples/native/web/`) also
 
 Local run configurations under `.idea/runConfigurations/` appear in the IDE toolbar after Gradle sync:
 
+### Core Birch Samples
 | Configuration | Type | Action |
 |---|---|---|
-| `Samples - Android` | Android App | Builds, installs, and launches `:samples:birch:android` on the selected device/emulator |
-| `Samples - Web (js)` | Gradle | Runs `:samples:birch:app:jsBrowserDevelopmentRun` |
-| `Samples - Web (wasmJs)` | Gradle | Runs `:samples:birch:app:wasmJsBrowserDevelopmentRun` |
-| `Samples - Desktop (Linux)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableLinuxX64` |
+| `Samples - Android (Birch)` | Android App | Builds, installs, and launches `:samples:birch:android` (`birch.sample.birchandroid`) |
+| `Samples - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableLinuxX64` |
+| `Samples - Desktop Raylib (Linux)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableLinuxX64` |
+| `Samples - Web (js)` | Gradle | Runs `:samples:birch:app:jsBrowserDevelopmentRun` (http://localhost:8080) |
+| `Samples - Web (wasmJs)` | Gradle | Runs `:samples:birch:app:wasmJsBrowserDevelopmentRun` (http://localhost:8080) |
+
+### Native Counterpart Samples
+| Configuration | Type | Action |
+|---|---|---|
+| `Samples - Android (Native Compose)` | Android App | Builds, installs, and launches `:samples:native:android` (`birch.sample.nativeandroid`) |
+
+### Feature Showcases
+| Configuration | Type | Action |
+|---|---|---|
+| `Showcase Views - Android` | Android App | Builds & launches `:samples:showcase:views:android` (`birch.sample.views`) |
+| `Showcase Views - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableLinuxX64` |
+| `Showcase Views - Desktop Raylib (Linux)` | Gradle | Runs `:samples:showcase:views:raylib:runDebugExecutableLinuxX64` |
+| `Showcase Views - Web (js)` | Gradle | Runs `:samples:showcase:views:app:jsBrowserDevelopmentRun` |
+| `Showcase Views - Web (wasmJs)` | Gradle | Runs `:samples:showcase:views:app:wasmJsBrowserDevelopmentRun` |
+| `Showcase Interop - Android` | Android App | Builds & launches `:samples:showcase:interop:android` (`birch.sample.interop`) |
+| `Showcase Interop - Desktop (JVM)` | Gradle | Runs `:samples:showcase:interop:app:runDesktop` |
+| `Showcase Interop - Web (js)` | Gradle | Runs `:samples:showcase:interop:app:jsBrowserDevelopmentRun` |
+| `Showcase Interop - Web (wasmJs)` | Gradle | Runs `:samples:showcase:interop:app:wasmJsBrowserDevelopmentRun` |
+
+### Testing
+| Configuration | Type | Action |
+|---|---|---|
+| `Tests - Unit Tests (JVM)` | Gradle | Runs `:birch-core:jvmTest` and `:birch-animation:jvmTest` |
 
 ## Gradle commands (Birch samples)
 
