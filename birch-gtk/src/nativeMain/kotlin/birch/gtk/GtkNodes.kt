@@ -4,13 +4,16 @@ package birch.gtk
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.interop.BirchNativeSlotSpec
@@ -39,6 +42,11 @@ import birch.gtk.cinterop.birch_gtk_box_reorder_after
 import birch.gtk.cinterop.birch_gtk_button_new
 import birch.gtk.cinterop.birch_gtk_button_on_clicked
 import birch.gtk.cinterop.birch_gtk_button_set_child
+import birch.gtk.cinterop.birch_gtk_check_button_get_active
+import birch.gtk.cinterop.birch_gtk_check_button_new
+import birch.gtk.cinterop.birch_gtk_check_button_on_toggled
+import birch.gtk.cinterop.birch_gtk_check_button_set_active
+import birch.gtk.cinterop.birch_gtk_check_button_set_group
 import birch.gtk.cinterop.birch_gtk_container_clear_callbacks
 import birch.gtk.cinterop.birch_gtk_container_new
 import birch.gtk.cinterop.birch_gtk_hbox_new
@@ -60,6 +68,9 @@ import birch.gtk.cinterop.birch_gtk_scrolled_window_set_hscroll
 import birch.gtk.cinterop.birch_gtk_scrolled_window_set_policy
 import birch.gtk.cinterop.birch_gtk_scrolled_window_set_vscroll
 import birch.gtk.cinterop.birch_gtk_signal_disconnect
+import birch.gtk.cinterop.birch_gtk_switch_new
+import birch.gtk.cinterop.birch_gtk_switch_on_state_set
+import birch.gtk.cinterop.birch_gtk_switch_set_active
 import birch.gtk.cinterop.birch_gtk_widget_add_css_class
 import birch.gtk.cinterop.birch_gtk_widget_allocate_child
 import birch.gtk.cinterop.birch_gtk_widget_get_height
@@ -212,6 +223,38 @@ private val gtkButtonClickedCallback = staticCFunction { ptr: COpaquePointer? ->
     }
 }
 
+private val gtkSwitchStateSetCallback = staticCFunction { state: Int, ptr: COpaquePointer? ->
+    val node = ptr?.asStableRef<GtkSwitchNode>()?.get() ?: return@staticCFunction 0
+    if (node.syncing) return@staticCFunction 0
+    val desired = state != 0
+    node.syncActive(node.checked)
+    if (node.enabled) {
+        node.onCheckedChange?.invoke(desired)
+    }
+    1
+}
+
+private val gtkCheckboxToggledCallback = staticCFunction { ptr: COpaquePointer? ->
+    val node = ptr?.asStableRef<GtkCheckboxNode>()?.get() ?: return@staticCFunction
+    if (node.syncing) return@staticCFunction
+    val desired = birch_gtk_check_button_get_active(node.widget) != 0
+    node.syncActive(node.checked)
+    if (node.enabled) {
+        node.onCheckedChange?.invoke(desired)
+    }
+}
+
+private val gtkRadioToggledCallback = staticCFunction { ptr: COpaquePointer? ->
+    val node = ptr?.asStableRef<GtkRadioButtonNode>()?.get() ?: return@staticCFunction
+    if (node.syncing) return@staticCFunction
+    if (birch_gtk_check_button_get_active(node.widget) != 0) {
+        node.syncSelected(node.selected)
+        if (node.enabled) {
+            node.onClick?.invoke()
+        }
+    }
+}
+
 private val gtkLazyVScrollChangedCallback = staticCFunction { ptr: COpaquePointer? ->
     ptr?.asStableRef<GtkLazyListNode>()?.get()?.onNativeScrollChanged(isVerticalSignal = true)
     Unit
@@ -259,6 +302,18 @@ internal class GtkHostContext(
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkButtonNode -> {
+                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                measureGtkWidget(node.widget, explicitW ?: -1)
+            }
+            is GtkSwitchNode -> {
+                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                measureGtkWidget(node.widget, explicitW ?: -1)
+            }
+            is GtkCheckboxNode -> {
+                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                measureGtkWidget(node.widget, explicitW ?: -1)
+            }
+            is GtkRadioButtonNode -> {
                 val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
@@ -1469,6 +1524,232 @@ internal class GtkSpacerNode(private val ctx: GtkHostContext) : BirchSpacerNode(
     }
 }
 
+internal class GtkSwitchNode(private val ctx: GtkHostContext) : BirchSwitchNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    override val widget: CPointer<GtkWidget> = sinkWidget(
+        birch_gtk_switch_new(),
+        nodeId,
+        "birch-switch",
+    )
+
+    private var stateSetHandlerId: ULong = 0uL
+    internal var syncing: Boolean = false
+    private var disposed = false
+    override val isDisposed: Boolean get() = disposed
+
+    init {
+        val ref = StableRef.create(this)
+        stateSetHandlerId = birch_gtk_switch_on_state_set(
+            widget,
+            gtkSwitchStateSetCallback,
+            ref.asCPointer(),
+            gtkVoidDisposeCallback,
+        )
+    }
+
+    internal fun syncActive(value: Boolean) {
+        if (disposed) return
+        syncing = true
+        try {
+            birch_gtk_switch_set_active(widget, if (value) 1 else 0)
+        } finally {
+            syncing = false
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val layoutSpec = modifier.toLayoutSpec()
+        birch_gtk_widget_set_align(
+            widget,
+            halign = if (layoutSpec.width != null) 0 else 2,
+            valign = if (layoutSpec.height != null) 0 else 2,
+        )
+        birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
+        birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
+        syncActive(checked)
+        val rule = buildSelectionControlRuleCss(
+            nodeId = nodeId,
+            style = style,
+            modifier = modifier,
+            indicatorSelector = null,
+        )
+        ctx.styleSheets.setNodeRule(nodeId, rule)
+        ctx.markDirty()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onRemoved() = disposePeer()
+
+    override fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        onCheckedChange = null
+        ctx.styleSheets.setNodeRule(nodeId, null)
+        if (stateSetHandlerId != 0uL) {
+            birch_gtk_signal_disconnect(widget, stateSetHandlerId)
+            stateSetHandlerId = 0uL
+        }
+        birch_gtk_widget_unparent(widget)
+        birch_gtk_object_unref(widget)
+    }
+}
+
+internal class GtkCheckboxNode(private val ctx: GtkHostContext) : BirchCheckboxNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    override val widget: CPointer<GtkWidget> = sinkWidget(
+        birch_gtk_check_button_new(),
+        nodeId,
+        "birch-checkbox",
+    )
+
+    private var toggledHandlerId: ULong = 0uL
+    internal var syncing: Boolean = false
+    private var disposed = false
+    override val isDisposed: Boolean get() = disposed
+
+    init {
+        val ref = StableRef.create(this)
+        toggledHandlerId = birch_gtk_check_button_on_toggled(
+            widget,
+            gtkCheckboxToggledCallback,
+            ref.asCPointer(),
+            gtkVoidDisposeCallback,
+        )
+    }
+
+    internal fun syncActive(value: Boolean) {
+        if (disposed) return
+        syncing = true
+        try {
+            birch_gtk_check_button_set_active(widget, if (value) 1 else 0)
+        } finally {
+            syncing = false
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val layoutSpec = modifier.toLayoutSpec()
+        birch_gtk_widget_set_align(
+            widget,
+            halign = if (layoutSpec.width != null) 0 else 2,
+            valign = if (layoutSpec.height != null) 0 else 2,
+        )
+        birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
+        birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
+        syncActive(checked)
+        val rule = buildSelectionControlRuleCss(
+            nodeId = nodeId,
+            style = style,
+            modifier = modifier,
+            indicatorSelector = "check",
+        )
+        ctx.styleSheets.setNodeRule(nodeId, rule)
+        ctx.markDirty()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onRemoved() = disposePeer()
+
+    override fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        onCheckedChange = null
+        ctx.styleSheets.setNodeRule(nodeId, null)
+        if (toggledHandlerId != 0uL) {
+            birch_gtk_signal_disconnect(widget, toggledHandlerId)
+            toggledHandlerId = 0uL
+        }
+        birch_gtk_widget_unparent(widget)
+        birch_gtk_object_unref(widget)
+    }
+}
+
+internal class GtkRadioButtonNode(private val ctx: GtkHostContext) : BirchRadioButtonNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    @Suppress("UNCHECKED_CAST")
+    private val groupAnchor: CPointer<GtkWidget> =
+        birch_gtk_object_ref_sink(birch_gtk_check_button_new()) as CPointer<GtkWidget>
+    override val widget: CPointer<GtkWidget> = sinkWidget(
+        birch_gtk_check_button_new(),
+        nodeId,
+        "birch-radio",
+    )
+
+    private var toggledHandlerId: ULong = 0uL
+    internal var syncing: Boolean = false
+    private var disposed = false
+    override val isDisposed: Boolean get() = disposed
+
+    init {
+        birch_gtk_check_button_set_group(widget, groupAnchor)
+        val ref = StableRef.create(this)
+        toggledHandlerId = birch_gtk_check_button_on_toggled(
+            widget,
+            gtkRadioToggledCallback,
+            ref.asCPointer(),
+            gtkVoidDisposeCallback,
+        )
+    }
+
+    internal fun syncSelected(value: Boolean) {
+        if (disposed) return
+        syncing = true
+        try {
+            if (value) {
+                birch_gtk_check_button_set_active(widget, 1)
+            } else if (birch_gtk_check_button_get_active(widget) != 0) {
+                birch_gtk_check_button_set_active(groupAnchor, 1)
+            }
+        } finally {
+            syncing = false
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val layoutSpec = modifier.toLayoutSpec()
+        birch_gtk_widget_set_align(
+            widget,
+            halign = if (layoutSpec.width != null) 0 else 2,
+            valign = if (layoutSpec.height != null) 0 else 2,
+        )
+        birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
+        birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
+        syncSelected(selected)
+        val rule = buildSelectionControlRuleCss(
+            nodeId = nodeId,
+            style = style,
+            modifier = modifier,
+            indicatorSelector = "radio",
+        )
+        ctx.styleSheets.setNodeRule(nodeId, rule)
+        ctx.markDirty()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onRemoved() = disposePeer()
+
+    override fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        onClick = null
+        ctx.styleSheets.setNodeRule(nodeId, null)
+        if (toggledHandlerId != 0uL) {
+            birch_gtk_signal_disconnect(widget, toggledHandlerId)
+            toggledHandlerId = 0uL
+        }
+        birch_gtk_check_button_set_group(widget, null)
+        birch_gtk_widget_unparent(widget)
+        birch_gtk_object_unref(widget)
+        birch_gtk_object_unref(groupAnchor)
+    }
+}
+
 internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), GtkWidgetNode {
     override val nodeId: Long = ctx.nextNodeId()
     private var hostedChild: CPointer<GtkWidget>? = null
@@ -1697,6 +1978,9 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun lazyList(): BirchLazyListNode = GtkLazyListNode(ctx)
     override fun text(): BirchTextNode = GtkTextNode(ctx)
     override fun button(): BirchButtonNode = GtkButtonNode(ctx)
+    override fun switch(): BirchSwitchNode = GtkSwitchNode(ctx)
+    override fun checkbox(): BirchCheckboxNode = GtkCheckboxNode(ctx)
+    override fun radioButton(): BirchRadioButtonNode = GtkRadioButtonNode(ctx)
     override fun spacer(): BirchSpacerNode = GtkSpacerNode(ctx)
     override fun host(): BirchHostNode = GtkHostNode(ctx)
 }

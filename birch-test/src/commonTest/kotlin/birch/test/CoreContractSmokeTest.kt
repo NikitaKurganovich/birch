@@ -2,13 +2,16 @@ package birch.test
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.lazy.BirchLazyListNode
@@ -148,6 +151,33 @@ private class InMemorySmokeFactory(private val tracker: SmokeTracker) : WidgetFa
     )
 
     override fun button(): BirchButtonNode = tracker.track(SmokeButtonNode(tracker))
+
+    override fun switch(): BirchSwitchNode = tracker.track(
+        object : BirchSwitchNode() {
+            override fun onRemoved() = tracker.dispose(this) {
+                onCheckedChange = null
+                super.onRemoved()
+            }
+        },
+    )
+
+    override fun checkbox(): BirchCheckboxNode = tracker.track(
+        object : BirchCheckboxNode() {
+            override fun onRemoved() = tracker.dispose(this) {
+                onCheckedChange = null
+                super.onRemoved()
+            }
+        },
+    )
+
+    override fun radioButton(): BirchRadioButtonNode = tracker.track(
+        object : BirchRadioButtonNode() {
+            override fun onRemoved() = tracker.dispose(this) {
+                onClick = null
+                super.onRemoved()
+            }
+        },
+    )
 
     override fun spacer(): BirchSpacerNode = tracker.track(
         object : BirchSpacerNode() {

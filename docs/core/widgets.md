@@ -1,6 +1,6 @@
 # Built-in Widgets
 
-`birch-core` ships nine built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), two content/interactive widgets (`Text`, `Button`), and one layout spacer (`Spacer`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
+`birch-core` ships thirteen built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
 
 ## Quick reference
 
@@ -13,7 +13,11 @@
 | `LazyColumn` / `LazyRow` | `BirchLazyListNode` | `DefaultStyleKeys.Surface` | Virtualized lazy scrolling lists |
 | `Text` | `BirchTextNode` | `DefaultStyleKeys.Text` | Styled text display |
 | `Button` | `BirchButtonNode` | `DefaultStyleKeys.Button` | Clickable container with enabled state |
+| `Switch` | `BirchSwitchNode` | `DefaultStyleKeys.Switch` | Two-state toggle switch |
+| `Checkbox` | `BirchCheckboxNode` | `DefaultStyleKeys.Checkbox` | Two-state checkbox |
+| `RadioButton` | `BirchRadioButtonNode` | `DefaultStyleKeys.RadioButton` | Single mutually-exclusive option selector |
 | `Spacer` | `BirchSpacerNode` | *(none)* | Empty space sized by `Modifier` |
+| `Host` | `BirchHostNode` | `DefaultStyleKeys.Surface` | Foreign/platform UI leaf |
 
 ## Containers
 
@@ -102,6 +106,50 @@ Button(
 
 > **iOS UIKit note:** The UIKit backend (`BirchKit.start`) joins `Text` children into `UIButton`'s title and ignores non-text children. Web, Android, raylib, GTK4, and the SwiftUI backend render arbitrary button content.
 
+### `Switch`
+
+```kotlin
+Switch(
+    checked = isEnabled,
+    onCheckedChange = { isEnabled = it },
+    modifier = Modifier,
+    enabled = true,
+    style = null,
+)
+```
+
+Two-state toggle switch backed by native platform controls (`material3.Switch`, `<input type="checkbox" switch role="switch">`, `GtkSwitch`, `UISwitch`, SwiftUI `Toggle`, or immediate-mode raylib pill).
+
+### `Checkbox`
+
+```kotlin
+Checkbox(
+    checked = isChecked,
+    onCheckedChange = { isChecked = it },
+    modifier = Modifier,
+    enabled = true,
+    style = null,
+)
+```
+
+Two-state checkbox backed by native platform controls (`material3.Checkbox`, `<input type="checkbox">`, `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, SwiftUI `Toggle` with `.checkbox` on macOS / SF Symbols on iOS, or immediate-mode raylib checkbox).
+
+### `RadioButton`
+
+```kotlin
+RadioButton(
+    selected = selectedOption == option,
+    onClick = { selectedOption = option },
+    modifier = Modifier,
+    enabled = true,
+    style = null,
+)
+```
+
+Single radio button backed by native platform controls (`material3.RadioButton`, `<input type="radio">`, grouped `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, SwiftUI `Button` with SF Symbols, or immediate-mode raylib radio circle). Manage mutual exclusion in state by comparing `selectedOption == option` and updating `selectedOption` in `onClick`.
+
+> **Styling note for selection controls:** Only `style.foreground` (active/checked accent tint), `style.opacity`, and structural `Modifier`s (`padding`, `size`, `scale`, `grow`) are guaranteed to apply across native `Switch`, `Checkbox`, and `RadioButton` controls; `DefaultStyleKeys.Switch`, `DefaultStyleKeys.Checkbox`, and `DefaultStyleKeys.RadioButton` are left unpopulated in `BirchPresetThemes` so native platform chrome stays intact unless overridden.
+
 ### `Spacer`
 
 ```kotlin
@@ -113,8 +161,8 @@ Spacer(modifier = Modifier.grow(1f)) // pushes following siblings to the far edg
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `Box`, `Column`, `ScrollableColumn`, `Row`, `Text`, `Button`, `Spacer`
+- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `Box`, `Column`, `ScrollableColumn`, `Row`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Host`
 - `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope`, `BoxScope.align`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `BirchBoxNode`, `BirchStackNode`, `BirchColumnNode`, `BirchRowNode`, `BirchScrollNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSpacerNode`
+- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `BirchBoxNode`, `BirchStackNode`, `BirchColumnNode`, `BirchRowNode`, `BirchScrollNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`
 - `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`

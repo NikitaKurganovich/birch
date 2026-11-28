@@ -11,13 +11,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.layout.LayoutMeasurer
@@ -77,6 +80,9 @@ private class TrackingRaylibWidgetFactory(
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as RaylibLazyListNode)
     override fun text(): BirchTextNode = track(delegate.text() as RaylibTextNode)
     override fun button(): BirchButtonNode = track(delegate.button() as RaylibButtonNode)
+    override fun switch(): BirchSwitchNode = track(delegate.switch() as RaylibSwitchNode)
+    override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox() as RaylibCheckboxNode)
+    override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as RaylibRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as RaylibSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as RaylibHostNode)
 

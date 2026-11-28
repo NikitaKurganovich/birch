@@ -50,4 +50,29 @@ public object RaylibDefaults {
         DeviceTheme.Light -> Color(0xFFFFFFFFu)
         DeviceTheme.Dark -> Color(0xFFECEFF4u)
     }
+
+    public fun controlAccent(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
+        DeviceTheme.Light -> Color(0xFF3D5AFEu)
+        DeviceTheme.Dark -> Color(0xFF7C93FFu)
+    }
+
+    public fun controlTrackOff(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
+        DeviceTheme.Light -> Color(0xFFCBD2DFu)
+        DeviceTheme.Dark -> Color(0xFF434C5Eu)
+    }
+
+    public fun controlBorder(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
+        DeviceTheme.Light -> Color(0xFF757E91u)
+        DeviceTheme.Dark -> Color(0xFF8892A6u)
+    }
+
+    public fun controlThumb(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
+        DeviceTheme.Light -> Color(0xFFFFFFFFu)
+        DeviceTheme.Dark -> Color(0xFFECEFF4u)
+    }
+
+    public fun controlCheckmark(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
+        DeviceTheme.Light -> Color(0xFFFFFFFFu)
+        DeviceTheme.Dark -> Color(0xFF10131Au)
+    }
 }

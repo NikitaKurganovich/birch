@@ -62,6 +62,10 @@ Returning `true` skips only the node's own default background/border/text paint;
 - Any load failure falls back gracefully to `GetFontDefault()`.
 - **License notice:** Noto Sans is licensed under the **SIL Open Font License 1.1** (`birch-raylib/fonts/LICENSE-OFL.txt`). Keep this license file with any redistribution of the library or binaries embedding the fonts.
 
+## Built-in selection controls (`Switch`, `Checkbox`, `RadioButton`)
+
+Because raylib is an immediate-mode graphics library with no native toolkit widgets, `birch-raylib` lays out `Switch` (`44×24`), `Checkbox` (`20×20`), and `RadioButton` (`20×20`) via `FlexLiteLayoutEngine`, draws them directly with raylib primitives (`DrawRectangleRounded`, `DrawRectangleRoundedLinesEx`, `DrawCircleV`, `DrawRing`, `DrawLineEx`) using `RaylibDefaults` colors (or `style.foreground` / `style.borderColor` overrides), and dispatches clicks through `dispatchClick`. Custom `NodePainter` callbacks intercept these controls as well (`true` skips default drawing).
+
 ## Theme fallbacks & input notes
 
 - **No OS dark-mode signal in v1:** Pass `deviceTheme = DeviceTheme.Dark` explicitly to `runWindow(...)`. `RaylibDefaults` mirrors `BirchPresetThemes` for unstyled windows, buttons, and text.

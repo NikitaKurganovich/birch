@@ -13,3 +13,9 @@ internal expect fun attachShadowRootHost(
     cssText: String?,
     sizingClass: String,
 ): HTMLElement
+
+/**
+ * Returns `true` when the browser natively implements `<input type="checkbox" switch>`
+ * (e.g. Safari 17.4+ / WebKit).
+ */
+internal expect fun supportsNativeHtmlSwitch(): Boolean

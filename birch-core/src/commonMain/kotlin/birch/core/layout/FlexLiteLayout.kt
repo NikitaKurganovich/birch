@@ -2,13 +2,16 @@ package birch.core.layout
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchContainerNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchStackNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.alignOf
 import birch.core.growWeight
@@ -170,6 +173,10 @@ public class FlexLiteLayoutEngine(
     private val buttonPaddingV: Float = 10f,
     private val emptyButtonWidth: Float = 96f,
     private val emptyButtonHeight: Float = 36f,
+    private val switchWidth: Float = 44f,
+    private val switchHeight: Float = 24f,
+    private val checkboxSize: Float = 20f,
+    private val radioButtonSize: Float = 20f,
 ) {
     /**
      * Runs a full layout pass of [root] inside `(0, 0, width, height)`.
@@ -242,6 +249,9 @@ public class FlexLiteLayoutEngine(
         private fun intrinsicSize(node: BirchNode): LayoutSize = when (node) {
             is BirchTextNode -> measurer.measureText(node)
             is BirchButtonNode -> measureButtonIntrinsic(node)
+            is BirchSwitchNode -> LayoutSize(switchWidth, switchHeight)
+            is BirchCheckboxNode -> LayoutSize(checkboxSize, checkboxSize)
+            is BirchRadioButtonNode -> LayoutSize(radioButtonSize, radioButtonSize)
             is BirchColumnNode, is BirchScrollNode -> measureStackIntrinsic(
                 children = node.children,
                 gap = gapOf(node.arrangement),

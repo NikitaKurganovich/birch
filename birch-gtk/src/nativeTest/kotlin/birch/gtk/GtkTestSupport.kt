@@ -4,13 +4,16 @@ package birch.gtk
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.FramePulseClock
 import birch.core.WidgetFactory
@@ -90,6 +93,9 @@ internal class TrackingGtkWidgetFactory(
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as GtkLazyListNode)
     override fun text(): BirchTextNode = track(delegate.text() as GtkTextNode)
     override fun button(): BirchButtonNode = track(delegate.button() as GtkButtonNode)
+    override fun switch(): BirchSwitchNode = track(delegate.switch() as GtkSwitchNode)
+    override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox() as GtkCheckboxNode)
+    override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as GtkRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as GtkSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as GtkHostNode)
 

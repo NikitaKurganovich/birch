@@ -21,7 +21,7 @@ This deep dive explains the internals of `birch-core`: how `BirchApplier`, `Birc
 
 Every `BirchNode` stores:
 - `_children: SnapshotStateList<BirchNode>` (exposed as read-only `children: List<BirchNode>`).
-- `modifier` and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode`, `BirchBoxNode`, `BirchLazyListNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSpacerNode`).
+- `modifier` and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode`, `BirchBoxNode`, `BirchLazyListNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`).
 - Four plain `Int` DevTools counters (`propertyUpdates`, `insertions`, `removals`, `childMoves`).
 
 ### How `NodeProp<T>` unifies peer-sync and mirror renderers

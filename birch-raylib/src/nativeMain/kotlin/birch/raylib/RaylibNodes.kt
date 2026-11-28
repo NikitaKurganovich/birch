@@ -2,12 +2,15 @@ package birch.raylib
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.layout.LayoutSize
@@ -260,6 +263,45 @@ internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
     }
 }
 
+internal class RaylibSwitchNode : BirchSwitchNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onCheckedChange = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
+internal class RaylibCheckboxNode : BirchCheckboxNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onCheckedChange = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
+internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onClick = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
@@ -322,6 +364,9 @@ internal class RaylibWidgetFactory(
     override fun lazyList(): BirchLazyListNode = RaylibLazyListNode()
     override fun text(): BirchTextNode = RaylibTextNode()
     override fun button(): BirchButtonNode = RaylibButtonNode()
+    override fun switch(): BirchSwitchNode = RaylibSwitchNode()
+    override fun checkbox(): BirchCheckboxNode = RaylibCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = RaylibRadioButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()
     override fun host(): BirchHostNode = RaylibHostNode(slotRegistry)
 }

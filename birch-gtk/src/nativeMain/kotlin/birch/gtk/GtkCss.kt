@@ -204,6 +204,21 @@ internal fun buildBaseStylesheet(deviceTheme: DeviceTheme): String {
         button.birch-button .birch-text {
             color: inherit;
         }
+        switch.birch-switch:checked {
+            background-color: @birch_accent;
+        }
+        checkbutton.birch-checkbox > check:checked,
+        checkbutton.birch-radio > radio:checked {
+            background-image: none;
+            background-color: @birch_accent;
+            color: @birch_on_accent;
+            border-color: @birch_accent;
+        }
+        switch.birch-switch:disabled,
+        checkbutton.birch-checkbox:disabled,
+        checkbutton.birch-radio:disabled {
+            opacity: 0.5;
+        }
     """.trimIndent()
 }
 
@@ -247,6 +262,11 @@ internal fun buildEmbeddedBaseStylesheet(): String = """
     }
     button.birch-button .birch-text {
         color: inherit;
+    }
+    switch.birch-switch:disabled,
+    checkbutton.birch-checkbox:disabled,
+    checkbutton.birch-radio:disabled {
+        opacity: 0.5;
     }
 """.trimIndent()
 
@@ -319,6 +339,16 @@ internal fun buildScopedThemeTokensCss(
         }
         $scope button.birch-button .birch-text {
             color: inherit;
+        }
+        $scope switch.birch-switch:checked {
+            background-color: $accentCss;
+        }
+        $scope checkbutton.birch-checkbox > check:checked,
+        $scope checkbutton.birch-radio > radio:checked {
+            background-image: none;
+            background-color: $accentCss;
+            color: $onAccentCss;
+            border-color: $accentCss;
         }
     """.trimIndent()
 }
@@ -396,6 +426,47 @@ internal fun buildNodeRuleCss(
 
     if (decls.isEmpty()) return null
     return "#birch-n$nodeId { ${decls.joinToString(" ")} }"
+}
+
+/**
+ * Builds per-node CSS for native GTK selection controls (`GtkSwitch` and
+ * `GtkCheckButton`), keeping native chrome intact unless `style` sets
+ * overrides (`style.foreground` maps to the checked/selected indicator tint).
+ */
+internal fun buildSelectionControlRuleCss(
+    nodeId: Long,
+    style: StyleSpec,
+    modifier: Modifier,
+    indicatorSelector: String?,
+): String? {
+    val rules = mutableListOf<String>()
+    val baseDecls = mutableListOf<String>()
+    style.background?.let { baseDecls.addAll(gtkPaintCss(it)) }
+    style.cornerRadius?.takeIf { it.isSpecified }?.let {
+        baseDecls.add("border-radius: ${it.value}px;")
+    }
+    style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.let { width ->
+        val borderColor = style.borderColor ?: Color.Transparent
+        baseDecls.add("border-style: solid;")
+        baseDecls.add("border-width: ${width.value}px;")
+        baseDecls.add("border-color: ${gtkColor(borderColor)};")
+    }
+    val pad = modifier.toLayoutSpec().padding
+    if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
+        baseDecls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
+    }
+    if (baseDecls.isNotEmpty()) {
+        rules += "#birch-n$nodeId { ${baseDecls.joinToString(" ")} }"
+    }
+    style.foreground?.let { fg ->
+        val colorCss = gtkColor(fg)
+        if (indicatorSelector == null) {
+            rules += "#birch-n$nodeId:checked { background-color: $colorCss; }"
+        } else {
+            rules += "#birch-n$nodeId > $indicatorSelector:checked { background-image: none; background-color: $colorCss; border-color: $colorCss; }"
+        }
+    }
+    return if (rules.isEmpty()) null else rules.joinToString("\n")
 }
 
 /**

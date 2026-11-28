@@ -32,6 +32,9 @@ public object DefaultStyleKeys {
     public val Button: StyleKey = StyleKey("birch.button")
     public val Text: StyleKey = StyleKey("birch.text")
     public val Surface: StyleKey = StyleKey("birch.surface")
+    public val Switch: StyleKey = StyleKey("birch.switch")
+    public val Checkbox: StyleKey = StyleKey("birch.checkbox")
+    public val RadioButton: StyleKey = StyleKey("birch.radioButton")
 }
 
 /**

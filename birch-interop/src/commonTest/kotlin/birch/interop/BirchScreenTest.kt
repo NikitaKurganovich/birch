@@ -8,14 +8,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchRuntime
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.FramePulseClock
 import birch.core.WidgetFactory
@@ -55,6 +58,9 @@ private class TestScroll : BirchScrollNode()
 private class TestLazy : BirchLazyListNode()
 private class TestText : BirchTextNode()
 private class TestBtn : BirchButtonNode()
+private class TestSwitch : BirchSwitchNode()
+private class TestCheckbox : BirchCheckboxNode()
+private class TestRadioButton : BirchRadioButtonNode()
 private class TestSpacer : BirchSpacerNode()
 private class TestHost : BirchHostNode()
 
@@ -67,6 +73,9 @@ private class InteropTestWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = TestLazy()
     override fun text(): BirchTextNode = TestText()
     override fun button(): BirchButtonNode = TestBtn()
+    override fun switch(): BirchSwitchNode = TestSwitch()
+    override fun checkbox(): BirchCheckboxNode = TestCheckbox()
+    override fun radioButton(): BirchRadioButtonNode = TestRadioButton()
     override fun spacer(): BirchSpacerNode = TestSpacer()
     override fun host(): BirchHostNode = TestHost()
 }
@@ -219,6 +228,36 @@ private class TrackedBtn(backend: InteropTrackingBackend) : BirchButtonNode(), I
     override fun disposePeer() = life.dispose { onClick = {} }
 }
 
+private class TrackedSwitch(backend: InteropTrackingBackend) : BirchSwitchNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Switch"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class TrackedCheckbox(backend: InteropTrackingBackend) : BirchCheckboxNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Checkbox"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class TrackedRadioButton(backend: InteropTrackingBackend) : BirchRadioButtonNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("RadioButton"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onClick = null }
+}
+
 private class TrackedSpacer(backend: InteropTrackingBackend) : BirchSpacerNode(), InteropTrackedNode {
     private val life = InteropNodeLifecycle(backend, backend.nextTag("Spacer"))
     override val tag: String get() = life.tag
@@ -248,6 +287,9 @@ private class TrackedWidgetFactory(val backend: InteropTrackingBackend) : Widget
     override fun lazyList(): BirchLazyListNode = TrackedLazy(backend)
     override fun text(): BirchTextNode = TrackedText(backend)
     override fun button(): BirchButtonNode = TrackedBtn(backend)
+    override fun switch(): BirchSwitchNode = TrackedSwitch(backend)
+    override fun checkbox(): BirchCheckboxNode = TrackedCheckbox(backend)
+    override fun radioButton(): BirchRadioButtonNode = TrackedRadioButton(backend)
     override fun spacer(): BirchSpacerNode = TrackedSpacer(backend)
     override fun host(): BirchHostNode = TrackedHost(backend)
 }

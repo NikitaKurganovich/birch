@@ -12,13 +12,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.lazy.BirchLazyListNode
@@ -87,6 +90,9 @@ private class TrackingIosWidgetFactory(
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList())
     override fun text(): BirchTextNode = track(delegate.text())
     override fun button(): BirchButtonNode = track(delegate.button())
+    override fun switch(): BirchSwitchNode = track(delegate.switch())
+    override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox())
+    override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton())
     override fun spacer(): BirchSpacerNode = track(delegate.spacer())
     override fun host(): BirchHostNode = track(delegate.host())
 

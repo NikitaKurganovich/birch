@@ -2,13 +2,16 @@ package birch.ios.swiftui
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.growWeight
@@ -355,6 +358,90 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
     }
 }
 
+internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitchNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_SWITCH)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private fun fill() {
+        swift.checked = checked
+        swift.enabled = enabled
+        swift.checkedChangeHandler = { next -> if (!lifecycle.isDisposed && enabled) onCheckedChange?.invoke(next) }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.checkedChangeHandler = null
+        onCheckedChange = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchCheckboxNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_CHECKBOX)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private fun fill() {
+        swift.checked = checked
+        swift.enabled = enabled
+        swift.checkedChangeHandler = { next -> if (!lifecycle.isDisposed && enabled) onCheckedChange?.invoke(next) }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.checkedChangeHandler = null
+        onCheckedChange = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : BirchRadioButtonNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_RADIO_BUTTON)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private fun fill() {
+        swift.selected = selected
+        swift.enabled = enabled
+        swift.clickHandler = { if (!lifecycle.isDisposed && enabled) onClick?.invoke() }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.clickHandler = null
+        onClick = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
 internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
     private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_SLOT)
@@ -649,6 +736,9 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun lazyList(): BirchLazyListNode = SwiftUILazyListPeer(bridge)
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
+    override fun switch(): BirchSwitchNode = SwiftUISwitchPeer(bridge)
+    override fun checkbox(): BirchCheckboxNode = SwiftUICheckboxPeer(bridge)
+    override fun radioButton(): BirchRadioButtonNode = SwiftUIRadioButtonPeer(bridge)
     override fun spacer(): BirchSpacerNode = SwiftUISpacerPeer(bridge)
     override fun host(): BirchHostNode = SwiftUIHostPeer(bridge)
 }

@@ -10,14 +10,17 @@ import androidx.compose.runtime.setValue
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.FramePulseClock
 import birch.core.LocalBirchRoot
@@ -177,6 +180,33 @@ private class AnimBtnFake(backend: AnimFakeBackend) : BirchButtonNode(), AnimTra
     override fun disposePeer() = life.dispose { onClick = {} }
 }
 
+private class AnimSwitchFake(backend: AnimFakeBackend) : BirchSwitchNode(), AnimTrackedNode {
+    private val life = AnimLifecycle(backend, backend.nextTag("Switch"), initialListener = true)
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class AnimCheckboxFake(backend: AnimFakeBackend) : BirchCheckboxNode(), AnimTrackedNode {
+    private val life = AnimLifecycle(backend, backend.nextTag("Checkbox"), initialListener = true)
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class AnimRadioButtonFake(backend: AnimFakeBackend) : BirchRadioButtonNode(), AnimTrackedNode {
+    private val life = AnimLifecycle(backend, backend.nextTag("RadioButton"), initialListener = true)
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onClick = null }
+}
+
 private class AnimSpacerFake(backend: AnimFakeBackend) : BirchSpacerNode(), AnimTrackedNode {
     private val life = AnimLifecycle(backend, backend.nextTag("Spacer"))
     override val isDisposed: Boolean get() = life.isDisposed
@@ -204,6 +234,9 @@ private class AnimWidgetFactory(val backend: AnimFakeBackend = AnimFakeBackend()
     override fun lazyList(): BirchLazyListNode = AnimLazyFake(backend)
     override fun text(): BirchTextNode = AnimTextFake(backend)
     override fun button(): BirchButtonNode = AnimBtnFake(backend)
+    override fun switch(): BirchSwitchNode = AnimSwitchFake(backend)
+    override fun checkbox(): BirchCheckboxNode = AnimCheckboxFake(backend)
+    override fun radioButton(): BirchRadioButtonNode = AnimRadioButtonFake(backend)
     override fun spacer(): BirchSpacerNode = AnimSpacerFake(backend)
     override fun host(): BirchHostNode = AnimHostFake(backend)
 }

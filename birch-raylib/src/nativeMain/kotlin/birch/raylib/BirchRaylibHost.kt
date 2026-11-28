@@ -8,17 +8,20 @@ import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRoot
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchRuntime
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.FramePulseClock
 import birch.core.devtools.FrameMonitor
@@ -438,6 +441,9 @@ private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
     is BirchLazyListNode -> node.style
     is BirchRowNode -> node.style
     is BirchButtonNode -> node.style
+    is BirchSwitchNode -> node.style
+    is BirchCheckboxNode -> node.style
+    is BirchRadioButtonNode -> node.style
     is BirchTextNode -> node.style
     is BirchSpacerNode -> node.style
     is BirchHostNode -> node.style
@@ -575,6 +581,21 @@ private fun drawNode(
             val labelColor = spec?.foreground ?: RaylibDefaults.buttonText(deviceTheme)
             node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset, xOffset, scissors) }
         }
+        is BirchSwitchNode -> {
+            if (!painted) {
+                drawSwitch(node, bounds, spec, deviceTheme, alpha)
+            }
+        }
+        is BirchCheckboxNode -> {
+            if (!painted) {
+                drawCheckbox(node, bounds, spec, deviceTheme, alpha)
+            }
+        }
+        is BirchRadioButtonNode -> {
+            if (!painted) {
+                drawRadioButton(node, bounds, spec, deviceTheme, alpha)
+            }
+        }
         is BirchTextNode -> {
             if (!painted) {
                 val color = spec?.foreground
@@ -654,6 +675,142 @@ private fun drawNode(
     }
 
     if (scale != null) rlPopMatrix()
+}
+
+private fun insetBounds(bounds: Frame, node: BirchNode): Frame {
+    val pad = node.modifier.toLayoutSpec().padding
+    return Frame(
+        x = bounds.x + pad.left,
+        y = bounds.y + pad.top,
+        width = (bounds.width - pad.horizontal).coerceAtLeast(0f),
+        height = (bounds.height - pad.vertical).coerceAtLeast(0f),
+    )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun drawSwitch(
+    node: BirchSwitchNode,
+    bounds: Frame,
+    spec: StyleSpec?,
+    deviceTheme: DeviceTheme,
+    alpha: Float,
+) {
+    val inner = insetBounds(bounds, node)
+    if (inner.width <= 0f || inner.height <= 0f) return
+    val effectiveAlpha = if (node.enabled) alpha else alpha * 0.5f
+    val pillH = inner.height
+    val pillW = min(inner.width, pillH * 1.85f)
+    val pillX = inner.x + (inner.width - pillW) * 0.5f
+    val pillY = inner.y + (inner.height - pillH) * 0.5f
+
+    val trackColor = if (node.checked) {
+        spec?.foreground ?: RaylibDefaults.controlAccent(deviceTheme)
+    } else {
+        RaylibDefaults.controlTrackOff(deviceTheme)
+    }
+    val trackRect = cValue<raylib.Rectangle> {
+        x = pillX
+        y = pillY
+        width = pillW
+        height = pillH
+    }
+    DrawRectangleRounded(trackRect, 1.0f, 16, cColor(trackColor, effectiveAlpha))
+
+    val thumbInset = max(2f, pillH * 0.12f)
+    val thumbRadius = max(1f, (pillH - thumbInset * 2f) * 0.5f)
+    val thumbCx = if (node.checked) {
+        pillX + pillW - thumbInset - thumbRadius
+    } else {
+        pillX + thumbInset + thumbRadius
+    }
+    val thumbCy = pillY + pillH * 0.5f
+    DrawCircleV(
+        cValue<raylib.Vector2> { x = thumbCx; y = thumbCy },
+        thumbRadius,
+        cColor(RaylibDefaults.controlThumb(deviceTheme), effectiveAlpha),
+    )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun drawCheckbox(
+    node: BirchCheckboxNode,
+    bounds: Frame,
+    spec: StyleSpec?,
+    deviceTheme: DeviceTheme,
+    alpha: Float,
+) {
+    val inner = insetBounds(bounds, node)
+    val side = min(inner.width, inner.height)
+    if (side <= 0f) return
+    val effectiveAlpha = if (node.enabled) alpha else alpha * 0.5f
+    val boxX = inner.x + (inner.width - side) * 0.5f
+    val boxY = inner.y + (inner.height - side) * 0.5f
+    val rect = cValue<raylib.Rectangle> {
+        x = boxX
+        y = boxY
+        width = side
+        height = side
+    }
+
+    if (node.checked) {
+        val fillColor = spec?.foreground ?: RaylibDefaults.controlAccent(deviceTheme)
+        DrawRectangleRounded(rect, 0.25f, 8, cColor(fillColor, effectiveAlpha))
+        val checkColor = cColor(RaylibDefaults.controlCheckmark(deviceTheme), effectiveAlpha)
+        val stroke = max(2f, side * 0.12f)
+        val p1x = boxX + side * 0.24f
+        val p1y = boxY + side * 0.53f
+        val p2x = boxX + side * 0.43f
+        val p2y = boxY + side * 0.72f
+        val p3x = boxX + side * 0.77f
+        val p3y = boxY + side * 0.30f
+        DrawLineEx(
+            cValue<raylib.Vector2> { x = p1x; y = p1y },
+            cValue<raylib.Vector2> { x = p2x; y = p2y },
+            stroke,
+            checkColor,
+        )
+        DrawCircleV(
+            cValue<raylib.Vector2> { x = p2x; y = p2y },
+            stroke * 0.5f,
+            checkColor,
+        )
+        DrawLineEx(
+            cValue<raylib.Vector2> { x = p2x; y = p2y },
+            cValue<raylib.Vector2> { x = p3x; y = p3y },
+            stroke,
+            checkColor,
+        )
+    } else {
+        val borderColor = spec?.borderColor ?: RaylibDefaults.controlBorder(deviceTheme)
+        DrawRectangleRoundedLinesEx(rect, 0.25f, 8, 2f, cColor(borderColor, effectiveAlpha))
+    }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun drawRadioButton(
+    node: BirchRadioButtonNode,
+    bounds: Frame,
+    spec: StyleSpec?,
+    deviceTheme: DeviceTheme,
+    alpha: Float,
+) {
+    val inner = insetBounds(bounds, node)
+    val diameter = min(inner.width, inner.height)
+    if (diameter <= 0f) return
+    val effectiveAlpha = if (node.enabled) alpha else alpha * 0.5f
+    val cx = inner.x + inner.width * 0.5f
+    val cy = inner.y + inner.height * 0.5f
+    val outerRadius = diameter * 0.5f
+    val stroke = max(2f, diameter * 0.1f)
+    val innerRadius = (outerRadius - stroke).coerceAtLeast(0f)
+    val accent = spec?.foreground ?: RaylibDefaults.controlAccent(deviceTheme)
+    val ringColor = if (node.selected) accent else (spec?.borderColor ?: RaylibDefaults.controlBorder(deviceTheme))
+    val center = cValue<raylib.Vector2> { x = cx; y = cy }
+
+    DrawRing(center, innerRadius, outerRadius, 0f, 360f, 24, cColor(ringColor, effectiveAlpha))
+    if (node.selected) {
+        DrawCircleV(center, outerRadius * 0.5f, cColor(accent, effectiveAlpha))
+    }
 }
 
 // Input
@@ -829,6 +986,24 @@ internal fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
     if (node is BirchButtonNode && node.enabled) {
         if ((node as RaylibSceneNode).bounds.contains(lx, ly)) {
             node.onClick()
+            return true
+        }
+    }
+    if (node is BirchSwitchNode && node.enabled && node.onCheckedChange != null) {
+        if ((node as RaylibSceneNode).bounds.contains(lx, ly)) {
+            node.onCheckedChange?.invoke(!node.checked)
+            return true
+        }
+    }
+    if (node is BirchCheckboxNode && node.enabled && node.onCheckedChange != null) {
+        if ((node as RaylibSceneNode).bounds.contains(lx, ly)) {
+            node.onCheckedChange?.invoke(!node.checked)
+            return true
+        }
+    }
+    if (node is BirchRadioButtonNode && node.enabled && node.onClick != null) {
+        if ((node as RaylibSceneNode).bounds.contains(lx, ly)) {
+            node.onClick?.invoke()
             return true
         }
     }

@@ -66,6 +66,9 @@ public class TestLazyListNode : BirchLazyListNode() {
 }
 public class TestTextNode : BirchTextNode()
 public class TestButtonNode : BirchButtonNode()
+public class TestSwitchNode : BirchSwitchNode()
+public class TestCheckboxNode : BirchCheckboxNode()
+public class TestRadioButtonNode : BirchRadioButtonNode()
 public class TestSpacerNode : BirchSpacerNode()
 
 public class TestWidgetFactory : WidgetFactory {
@@ -77,6 +80,9 @@ public class TestWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = TestLazyListNode()
     override fun text(): BirchTextNode = TestTextNode()
     override fun button(): BirchButtonNode = TestButtonNode()
+    override fun switch(): BirchSwitchNode = TestSwitchNode()
+    override fun checkbox(): BirchCheckboxNode = TestCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = TestRadioButtonNode()
     override fun spacer(): BirchSpacerNode = TestSpacerNode()
 }
 
@@ -323,6 +329,48 @@ public class RecordingButtonFake(backend: RecordingFakeBackend) : BirchButtonNod
     }
 }
 
+public class RecordingSwitchFake(backend: RecordingFakeBackend) : BirchSwitchNode(), RecordingBirchNode {
+    private val state = RecordingNodeState(backend, backend.nextTag("Switch"), initialListenersConnected = true)
+    override val tag: String get() = state.tag
+    override val isDisposed: Boolean get() = state.isDisposed
+    override val disposeCount: Int get() = state.disposeCount
+    override val listenersConnected: Boolean get() = state.listenersConnected
+
+    override fun onInserted() = state.recordInserted()
+    override fun onRemoved() = dispose()
+    override fun dispose() = state.dispose {
+        onCheckedChange = null
+    }
+}
+
+public class RecordingCheckboxFake(backend: RecordingFakeBackend) : BirchCheckboxNode(), RecordingBirchNode {
+    private val state = RecordingNodeState(backend, backend.nextTag("Checkbox"), initialListenersConnected = true)
+    override val tag: String get() = state.tag
+    override val isDisposed: Boolean get() = state.isDisposed
+    override val disposeCount: Int get() = state.disposeCount
+    override val listenersConnected: Boolean get() = state.listenersConnected
+
+    override fun onInserted() = state.recordInserted()
+    override fun onRemoved() = dispose()
+    override fun dispose() = state.dispose {
+        onCheckedChange = null
+    }
+}
+
+public class RecordingRadioButtonFake(backend: RecordingFakeBackend) : BirchRadioButtonNode(), RecordingBirchNode {
+    private val state = RecordingNodeState(backend, backend.nextTag("RadioButton"), initialListenersConnected = true)
+    override val tag: String get() = state.tag
+    override val isDisposed: Boolean get() = state.isDisposed
+    override val disposeCount: Int get() = state.disposeCount
+    override val listenersConnected: Boolean get() = state.listenersConnected
+
+    override fun onInserted() = state.recordInserted()
+    override fun onRemoved() = dispose()
+    override fun dispose() = state.dispose {
+        onClick = null
+    }
+}
+
 public class RecordingSpacerFake(backend: RecordingFakeBackend) : BirchSpacerNode(), RecordingBirchNode {
     private val state = RecordingNodeState(backend, backend.nextTag("Spacer"))
     override val tag: String get() = state.tag
@@ -360,6 +408,9 @@ public class RecordingWidgetFactory(
     override fun lazyList(): BirchLazyListNode = RecordingLazyListFake(backend)
     override fun text(): BirchTextNode = RecordingTextFake(backend)
     override fun button(): BirchButtonNode = RecordingButtonFake(backend)
+    override fun switch(): BirchSwitchNode = RecordingSwitchFake(backend)
+    override fun checkbox(): BirchCheckboxNode = RecordingCheckboxFake(backend)
+    override fun radioButton(): BirchRadioButtonNode = RecordingRadioButtonFake(backend)
     override fun spacer(): BirchSpacerNode = RecordingSpacerFake(backend)
     override fun host(): BirchHostNode = RecordingHostFake(backend)
 }

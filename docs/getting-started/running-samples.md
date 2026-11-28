@@ -11,7 +11,7 @@ All interactive demo screens live under `samples/`:
 
 | Screen | What it exercises |
 |---|---|
-| `CounterApp` | Basic `Column`, `Row`, `Text`, `Button`, and `mutableStateOf` state updates |
+| `CounterApp` | Basic `Column`, `Row`, `Text`, `Button`, native `Switch`, `Checkbox`, `RadioButton`, and `mutableStateOf` state updates |
 | `AnimationDemo` | `animateFloatAsState` (spring), `animateDpAsState` (tween), `Modifier.scale`, `Crossfade`, `AnimatedVisibility` |
 | `LayoutGallery` | Every `Arrangement` mode, `Alignment` cross-axis placement, `SpacedBy` alignment override, and 9 `Alignment2D` `Box` anchors |
 | `ScrollDemo` | Bounded `ScrollableColumn` viewport with 60 rows and fixed sibling controls |

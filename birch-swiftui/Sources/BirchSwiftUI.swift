@@ -36,6 +36,9 @@ public enum BirchKind {
     public static let lazySlot = 9
     public static let host = 10
     public static let slot = 11
+    public static let switchControl = 12
+    public static let checkbox = 13
+    public static let radioButton = 14
 }
 
 public enum BirchOrientation {
@@ -86,6 +89,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var boxAnchor = 0
     @Published public var grow: Double = 0
     @Published public var enabled = true
+    @Published public var checked = false
+    @Published public var selected = false
     @Published public var padding: CGFloat = 0
     @Published public var orientation = BirchOrientation.vertical
     @Published public var lazyItemCount = 0
@@ -99,6 +104,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
     weak var bridge: BirchSwiftUIBridge?
     var onTap: (() -> Void)?
+    var onCheckedChange: ((Bool) -> Void)?
 
     init(kind: Int, kotlinNode: SwiftUINode) {
         self.kind = kind
@@ -133,6 +139,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if boxAnchor != nextBoxAnchor { boxAnchor = nextBoxAnchor }
         if grow != node.grow { grow = node.grow }
         if enabled != node.enabled { enabled = node.enabled }
+        if checked != node.checked { checked = node.checked }
+        if selected != node.selected { selected = node.selected }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
         let nextOrientation = Int(node.orientation)
@@ -219,6 +227,12 @@ public struct BirchNodeView: View {
             Color.clear.frame(width: 0, height: 0)
         case BirchKind.host, BirchKind.slot:
             BirchHostView(model: model)
+        case BirchKind.switchControl:
+            BirchSwitchView(model: model)
+        case BirchKind.checkbox:
+            BirchCheckboxView(model: model)
+        case BirchKind.radioButton:
+            BirchRadioButtonView(model: model)
         default:
             Color.clear
         }
@@ -586,6 +600,77 @@ public struct BirchButtonView: View {
     }
 }
 
+public struct BirchSwitchView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        let binding = Binding<Bool>(
+            get: { model.checked },
+            set: { next in model.onCheckedChange?(next) }
+        )
+        Toggle("", isOn: binding)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(model.foregroundColor)
+            .disabled(!model.enabled)
+            .opacity(model.enabled ? 1 : 0.5)
+    }
+}
+
+private struct BirchCheckboxToggleStyle: ToggleStyle {
+    let tint: Color?
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(action: { configuration.isOn.toggle() }) {
+            Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                .font(.system(size: 22))
+                .foregroundColor(configuration.isOn ? (tint ?? .accentColor) : .secondary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+public struct BirchCheckboxView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        let binding = Binding<Bool>(
+            get: { model.checked },
+            set: { next in model.onCheckedChange?(next) }
+        )
+        #if os(macOS)
+        Toggle("", isOn: binding)
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .tint(model.foregroundColor)
+            .disabled(!model.enabled)
+            .opacity(model.enabled ? 1 : 0.5)
+        #else
+        Toggle("", isOn: binding)
+            .labelsHidden()
+            .toggleStyle(BirchCheckboxToggleStyle(tint: model.foregroundColor))
+            .disabled(!model.enabled)
+            .opacity(model.enabled ? 1 : 0.5)
+        #endif
+    }
+}
+
+public struct BirchRadioButtonView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    public var body: some View {
+        Button(action: { model.onTap?() }) {
+            Image(systemName: model.selected ? "largecircle.fill.circle" : "circle")
+                .font(.system(size: 22))
+                .foregroundColor(model.selected ? (model.foregroundColor ?? .accentColor) : .secondary)
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.enabled)
+        .opacity(model.enabled ? 1 : 0.5)
+        .accessibilityAddTraits(model.selected ? .isSelected : [])
+    }
+}
+
 public struct BirchHostView: View {
     @ObservedObject var model: BirchNodeModel
 
@@ -747,9 +832,12 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         let model = BirchNodeModel(kind: Int(node.kind), kotlinNode: node)
         model.bridge = self
         model.refresh(from: node)
-        if model.kind == BirchKind.button {
+        if model.kind == BirchKind.button || model.kind == BirchKind.radioButton {
             let node = node
             model.onTap = { node.performClick() }
+        } else if model.kind == BirchKind.switchControl || model.kind == BirchKind.checkbox {
+            let node = node
+            model.onCheckedChange = { next in node.performCheckedChange(value: next) }
         }
         models[ObjectIdentifier(node)] = model
         if model.kind == BirchKind.root { rootModel = model }
