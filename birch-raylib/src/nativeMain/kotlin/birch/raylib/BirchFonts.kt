@@ -42,13 +42,11 @@ internal object BirchFonts {
 
     internal fun acquire() {
         refCount++
-        RaylibNativeTracker.onFontAcquired()
     }
 
     internal fun release() {
         if (refCount <= 0) return
         refCount--
-        RaylibNativeTracker.onFontReleased()
         if (refCount == 0) {
             discard()
         }

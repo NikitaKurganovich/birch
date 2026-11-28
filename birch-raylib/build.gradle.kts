@@ -29,6 +29,7 @@ kotlin {
             api(project(":birch-interop"))
         }
         commonTest.dependencies {
+            implementation(project(":birch-test"))
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }

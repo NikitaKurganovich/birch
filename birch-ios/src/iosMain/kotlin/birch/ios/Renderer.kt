@@ -1,6 +1,5 @@
 @file:OptIn(
     kotlinx.cinterop.ExperimentalForeignApi::class,
-    kotlin.concurrent.atomics.ExperimentalAtomicApi::class,
     kotlin.experimental.ExperimentalNativeApi::class,
 )
 
@@ -95,8 +94,6 @@ import platform.UIKit.labelColor
 import platform.UIKit.systemBlueColor
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
-import kotlin.concurrent.atomics.AtomicInt
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
 
@@ -283,51 +280,20 @@ internal fun applyScale(view: UIView, node: BirchNode) {
 
 // Peer nodes
 
-/** Tracks active UIKit / SwiftUI native peer instances for deterministic disposal & leak tests. */
-@OptIn(ExperimentalAtomicApi::class)
-internal object IosNativeTracker {
-    private val counter = AtomicInt(0)
-    val activeCount: Int get() = counter.load()
-
-    fun onPeerCreated() {
-        counter.fetchAndAdd(1)
-    }
-
-    fun onPeerDisposed() {
-        counter.addAndFetch(-1)
-    }
-
-    fun resetForTest() {
-        counter.store(0)
-    }
-}
-
 internal class IosLifecycleState {
     var isDisposed: Boolean = false
         private set
-    var disposeCount: Int = 0
-        private set
-
-    init {
-        IosNativeTracker.onPeerCreated()
-    }
 
     fun dispose(onDispose: (() -> Unit)? = null) {
         if (isDisposed) return
         isDisposed = true
-        disposeCount++
-        try {
-            onDispose?.invoke()
-        } finally {
-            IosNativeTracker.onPeerDisposed()
-        }
+        onDispose?.invoke()
     }
 }
 
 internal interface UIKitPeer {
     val view: UIView
     val isDisposed: Boolean
-    val disposeCount: Int
     fun disposePeer()
 }
 
@@ -391,7 +357,6 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
     override val view: UIStackView get() = stackView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     init {
         val weakSelf = WeakReference(this)
@@ -496,7 +461,6 @@ internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = true)
     override val view: UIView get() = stack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
@@ -521,7 +485,6 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = true)
     override val view: UIView get() = stack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
@@ -546,7 +509,6 @@ internal class UIKitLazySlotNode(
     }
     override val view: UIView get() = stack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     override fun onSlotContentChanged() = onContentChanged()
 
@@ -615,7 +577,6 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
 
     override val view: UIView get() = scrollView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     init {
         val weakSelf = WeakReference(this)
@@ -845,7 +806,6 @@ internal class UIKitRowNode : BirchRowNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = false)
     override val view: UIView get() = stack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     override fun onInserted() = stackSync(stack)
     override fun onUpdated() = stackSync(stack)
@@ -870,7 +830,6 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     override val view: UIView = UIView()
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     /** Anchor constraints per child, replaced wholesale on every layout. */
     private val childConstraints = mutableMapOf<BirchNode, List<NSLayoutConstraint>>()
@@ -976,7 +935,6 @@ internal class UIKitTextNode : BirchTextNode(), UIKitPeer {
 
     override val view: UIView get() = label
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     private fun sync() {
         // Full paint spec first (background, opacity, corner), then the
@@ -1029,7 +987,6 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
 
     override val view: UIView get() = button
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     private fun sync() {
         button.setTitle(
@@ -1073,7 +1030,6 @@ internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     override val view: UIView = UIView()
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     private fun sync() {
         applyStyle(view, style)

@@ -92,6 +92,7 @@ public class BirchRuntime(
             root.clearChildren()
             onDispose?.invoke()
             releaseEngine()
+            // Flush GlobalSnapshot.modified so failed-mount teardown does not retain cleared nodes.
             Snapshot.sendApplyNotifications()
             throw t
         }
@@ -165,6 +166,9 @@ public class BirchRuntime(
                 rootNode.clearChildren()
                 onDisposeHook?.invoke()
                 runtime.releaseEngine()
+                // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
+                // when active mounts drop to zero the observer/scope are cancelled, so unflushed
+                // StateRecords otherwise keep the disposed subtree strongly rooted in the global snapshot.
                 Snapshot.sendApplyNotifications()
             }
         }

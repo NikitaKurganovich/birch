@@ -2,11 +2,32 @@
 
 package birch.gtk
 
+import birch.core.BirchBoxNode
+import birch.core.BirchButtonNode
+import birch.core.BirchColumnNode
+import birch.core.BirchHostNode
+import birch.core.BirchNode
+import birch.core.BirchRootNode
+import birch.core.BirchRowNode
+import birch.core.BirchScrollNode
+import birch.core.BirchSpacerNode
+import birch.core.BirchTextNode
 import birch.core.FramePulseClock
+import birch.core.WidgetFactory
+import birch.core.lazy.BirchLazyListNode
+import birch.gtk.cinterop.GtkWidget
 import birch.gtk.cinterop.birch_gtk_init_check
 import birch.gtk.cinterop.birch_gtk_main_context_iteration
+import birch.gtk.cinterop.birch_gtk_object_ref
+import birch.gtk.cinterop.birch_gtk_object_ref_count
+import birch.gtk.cinterop.birch_gtk_object_unref
+import birch.gtk.cinterop.birch_gtk_widget_get_parent
+import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.toKString
 import platform.posix.getenv
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 internal fun requireGtkDisplay(): Boolean {
     val initialized = birch_gtk_init_check() != 0
@@ -14,7 +35,7 @@ internal fun requireGtkDisplay(): Boolean {
         val required = getenv("BIRCH_REQUIRE_GTK_DISPLAY")?.toKString() == "1"
         if (required) {
             throw AssertionError(
-                "BIRCH_REQUIRE_GTK_DISPLAY=1 is set, but birch_gtk_init_check() returned 0 (no GTK display available)"
+                "BIRCH_REQUIRE_GTK_DISPLAY=1 is set, but birch_gtk_init_check() returned 0 (no GTK display available)",
             )
         }
     }
@@ -38,5 +59,69 @@ internal class GtkTestFrameClock : FramePulseClock() {
             pulse(nowNanos)
             drainGtkLoop()
         }
+    }
+}
+
+/**
+ * Test-only [WidgetFactory] wrapper that retains a guard `g_object_ref` on every created
+ * [GtkWidgetNode] so tests can inspect C-level refcounts (`birch_gtk_object_ref_count`) and
+ * parent pointers safely after teardown without adding tracking code to production `nativeMain`.
+ */
+internal class TrackingGtkWidgetFactory(
+    private val delegate: GtkWidgetFactory,
+) : WidgetFactory {
+    private val trackedNodes = linkedSetOf<GtkWidgetNode>()
+    private val guardReffedWidgets = linkedSetOf<CPointer<GtkWidget>>()
+
+    private fun <T> track(node: T): T where T : BirchNode, T : GtkWidgetNode {
+        if (trackedNodes.add(node)) {
+            val w = node.widget
+            birch_gtk_object_ref(w)
+            guardReffedWidgets.add(w)
+        }
+        return node
+    }
+
+    override fun root(): BirchRootNode = track(delegate.rootNode)
+    override fun box(): BirchBoxNode = track(delegate.box() as GtkBoxNode)
+    override fun column(): BirchColumnNode = track(delegate.column() as GtkColumnNode)
+    override fun row(): BirchRowNode = track(delegate.row() as GtkRowNode)
+    override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn() as GtkScrollNode)
+    override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as GtkLazyListNode)
+    override fun text(): BirchTextNode = track(delegate.text() as GtkTextNode)
+    override fun button(): BirchButtonNode = track(delegate.button() as GtkButtonNode)
+    override fun spacer(): BirchSpacerNode = track(delegate.spacer() as GtkSpacerNode)
+    override fun host(): BirchHostNode = track(delegate.host() as GtkHostNode)
+
+    /**
+     * Asserts every created GTK node was disposed, unparented, and dropped to `ref_count == 1`
+     * (this helper's test guard ref only), then releases guard refs.
+     */
+    fun verifyAllDisposedAndReleaseGuards() {
+        val snapshot = trackedNodes.toList()
+        try {
+            for (node in snapshot) {
+                assertTrue(node.isDisposed, "Expected GTK nodeId=${node.nodeId} to be disposed")
+                assertNull(
+                    birch_gtk_widget_get_parent(node.widget),
+                    "Expected GTK nodeId=${node.nodeId} to be unparented after teardown",
+                )
+                assertEquals(
+                    1u,
+                    birch_gtk_object_ref_count(node.widget),
+                    "Expected GTK refcount==1 (test guard ref only) for nodeId=${node.nodeId}",
+                )
+            }
+        } finally {
+            releaseGuardsBestEffort()
+        }
+    }
+
+    fun releaseGuardsBestEffort() {
+        trackedNodes.clear()
+        for (w in guardReffedWidgets) {
+            birch_gtk_object_unref(w)
+        }
+        guardReffedWidgets.clear()
     }
 }

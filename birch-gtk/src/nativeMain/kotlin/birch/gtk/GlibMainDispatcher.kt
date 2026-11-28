@@ -29,7 +29,7 @@ import kotlin.coroutines.resume
 private const val G_SOURCE_REMOVE = 0
 
 private val disposeStableRefCallback = staticCFunction { ptr: COpaquePointer? ->
-    GtkNativeTracker.disposeStableRefPointer(ptr)
+    ptr?.asStableRef<Any>()?.dispose()
     Unit
 }
 
@@ -74,7 +74,7 @@ private val runTimeoutRunnableCallback = staticCFunction { ptr: COpaquePointer? 
 internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
-        val ref = GtkNativeTracker.createStableRef(block)
+        val ref = StableRef.create(block)
         birch_gtk_idle_add(runRunnableIdleCallback, ref.asCPointer(), disposeStableRefCallback)
     }
 
@@ -84,7 +84,7 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
     ) {
         if (!continuation.isActive) return
         val state = ResumeDelayState(continuation)
-        val ref = GtkNativeTracker.createStableRef(state)
+        val ref = StableRef.create(state)
         val sourceId = if (timeMillis <= 0L) {
             birch_gtk_idle_add(runResumeDelayCallback, ref.asCPointer(), disposeStableRefCallback)
         } else {
@@ -108,7 +108,7 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
         context: CoroutineContext,
     ): DisposableHandle {
         val state = TimeoutRunnableState(block)
-        val ref = GtkNativeTracker.createStableRef(state)
+        val ref = StableRef.create(state)
         val sourceId = if (timeMillis <= 0L) {
             birch_gtk_idle_add(runTimeoutRunnableCallback, ref.asCPointer(), disposeStableRefCallback)
         } else {

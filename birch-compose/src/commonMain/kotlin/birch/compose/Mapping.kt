@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp as ComposeDp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,7 +30,7 @@ import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
-import birch.core.ui.Dp
+import birch.core.ui.Dp as BirchDp
 import birch.core.ui.FontFamily
 import birch.core.ui.FontWeight
 import birch.core.ui.Modifier as BirchModifier
@@ -97,10 +98,8 @@ internal fun backgroundBrush(spec: StyleSpec): Brush? = when (val p = spec.backg
     null -> null
 }
 
-internal fun Dp.toSafeNonNegativeComposeDp(): androidx.compose.ui.unit.Dp {
-    if (!isSpecified || !value.isFinite() || value <= 0f) return 0.dp
-    return value.coerceAtMost(1_000_000f).dp
-}
+internal fun BirchDp.toSafeNonNegativeComposeDp(): ComposeDp =
+    if (!isSpecified || !value.isFinite() || value <= 0f) 0.dp else value.dp
 
 /**
  * StyleSpec paint (background, border, corner radius) as a Compose modifier.
@@ -141,26 +140,26 @@ internal fun visualLayer(modifier: BirchModifier, style: StyleSpec): ComposeModi
 
 /** Extracts summed [PaddingElement]s as [PaddingValues] for Material Button contentPadding. */
 internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
-    var left = 0f
-    var top = 0f
-    var right = 0f
-    var bottom = 0f
+    var left = 0.0
+    var top = 0.0
+    var right = 0.0
+    var bottom = 0.0
     var hasPadding = false
     for (element in elements()) {
         if (element is PaddingElement) {
-            left += element.padding.left.toSafeNonNegativeComposeDp().value
-            top += element.padding.top.toSafeNonNegativeComposeDp().value
-            right += element.padding.right.toSafeNonNegativeComposeDp().value
-            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value
+            left += element.padding.left.toSafeNonNegativeComposeDp().value.toDouble()
+            top += element.padding.top.toSafeNonNegativeComposeDp().value.toDouble()
+            right += element.padding.right.toSafeNonNegativeComposeDp().value.toDouble()
+            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value.toDouble()
             hasPadding = true
         }
     }
     return if (hasPadding) {
         PaddingValues(
-            start = left.coerceAtMost(1_000_000f).dp,
-            top = top.coerceAtMost(1_000_000f).dp,
-            end = right.coerceAtMost(1_000_000f).dp,
-            bottom = bottom.coerceAtMost(1_000_000f).dp,
+            start = left.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
+            top = top.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
+            end = right.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
+            bottom = bottom.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
         )
     } else {
         null
@@ -169,8 +168,8 @@ internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
 
 /** Consolidated width/height [SizeElement]s (later elements win per axis). */
 internal fun BirchModifier.toComposeSizeModifier(): ComposeModifier {
-    var width: androidx.compose.ui.unit.Dp? = null
-    var height: androidx.compose.ui.unit.Dp? = null
+    var width: ComposeDp? = null
+    var height: ComposeDp? = null
     for (element in elements()) {
         if (element is SizeElement) {
             if (element.width.isSpecified) width = element.width.toSafeNonNegativeComposeDp()

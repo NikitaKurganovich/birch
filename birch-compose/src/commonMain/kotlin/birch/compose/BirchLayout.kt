@@ -16,6 +16,7 @@ import androidx.compose.ui.node.ParentDataModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp as ComposeDp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import birch.core.ui.AlignElement
@@ -484,7 +485,7 @@ private fun Density.gapPx(arrangement: Arrangement): Int {
     if (arrangement !is Arrangement.SpacedBy) return 0
     val raw = arrangement.space.value
     if (!raw.isFinite() || raw <= 0f) return 0
-    return androidx.compose.ui.unit.Dp(raw.coerceAtMost(1_000_000f)).roundToPx().coerceAtLeast(0)
+    return ComposeDp(raw).roundToPx().coerceAtLeast(0)
 }
 
 private inline fun safeMaxIntrinsic(

@@ -19,7 +19,7 @@ import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.staticCFunction
 
 private val themeChangeDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    GtkNativeTracker.disposeStableRefPointer(ptr)
+    ptr?.asStableRef<Any>()?.dispose()
     Unit
 }
 
@@ -52,7 +52,7 @@ internal class GtkDeviceThemeObserver(
                 "gtk-theme-name",
             )
             for (prop in props) {
-                val ref = GtkNativeTracker.createStableRef(this)
+                val ref = StableRef.create(this)
                 val id = birch_gtk_settings_on_theme_change(
                     settings,
                     prop,
@@ -63,7 +63,7 @@ internal class GtkDeviceThemeObserver(
                 if (id != 0uL) {
                     handlerIds.add(id)
                 } else {
-                    GtkNativeTracker.disposeStableRef(ref)
+                    ref.dispose()
                 }
             }
         }

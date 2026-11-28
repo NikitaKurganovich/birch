@@ -35,6 +35,7 @@ kotlin {
             api(libs.kotlinx.browser)
         }
         commonTest.dependencies {
+            implementation(project(":birch-test"))
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }

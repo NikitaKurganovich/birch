@@ -165,6 +165,8 @@ class GtkInteropTest {
             drainGlib()
             assertEquals(0, sharedEmbeddedBaseRefCount(display))
             assertEquals(0, BirchGtkRuntime.runtime.activeMountCount)
+            assertEquals(1u, birch_gtk_object_ref_count(nativeSlotLabel))
+            assertEquals(1u, birch_gtk_object_ref_count(replacementSlotLabel))
         } finally {
             host1.dispose()
             host2.dispose()
@@ -172,6 +174,5 @@ class GtkInteropTest {
             birch_gtk_object_unref(replacementSlotLabel)
             drainGlib()
         }
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 }

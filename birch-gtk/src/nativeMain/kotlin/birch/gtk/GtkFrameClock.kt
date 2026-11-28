@@ -29,7 +29,7 @@ private const val G_SOURCE_REMOVE = 0
 private const val G_SOURCE_CONTINUE = 1
 
 private val tickDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    GtkNativeTracker.disposeStableRefPointer(ptr)
+    ptr?.asStableRef<Any>()?.dispose()
     Unit
 }
 
@@ -105,7 +105,7 @@ internal class GtkFrameClock(
     private fun scheduleEnsureOnMain() {
         if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
-        val ref = GtkNativeTracker.createStableRef(this)
+        val ref = StableRef.create(this)
         idleSourceId = birch_gtk_idle_add(ensureTickIdleCallback, ref.asCPointer(), tickDisposeCallback)
     }
 
@@ -115,7 +115,7 @@ internal class GtkFrameClock(
         if (stopped.load() || tickId != 0u) return
         if (!hasWaiters && !dirtyRequested.load()) return
         tickActive.store(true)
-        val ref = GtkNativeTracker.createStableRef(this)
+        val ref = StableRef.create(this)
         val id = birch_gtk_widget_add_tick_callback(
             widget,
             frameTickCallback,
@@ -224,14 +224,14 @@ internal class SharedGtkFrameClock : FramePulseClock() {
     ): WidgetEntry {
         stopped.store(false)
         val entry = WidgetEntry(this, widget, onAfterPulse)
-        val mapRef = GtkNativeTracker.createStableRef(entry)
+        val mapRef = StableRef.create(entry)
         entry.mapHandlerId = birch_gtk_widget_on_map(
             widget,
             sharedWidgetMapCallback,
             mapRef.asCPointer(),
             tickDisposeCallback,
         )
-        val unmapRef = GtkNativeTracker.createStableRef(entry)
+        val unmapRef = StableRef.create(entry)
         entry.unmapHandlerId = birch_gtk_widget_on_unmap(
             widget,
             sharedWidgetUnmapCallback,
@@ -298,7 +298,7 @@ internal class SharedGtkFrameClock : FramePulseClock() {
     private fun scheduleEnsureOnMain() {
         if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
-        val ref = GtkNativeTracker.createStableRef(this)
+        val ref = StableRef.create(this)
         idleSourceId = birch_gtk_idle_add(sharedEnsureIdleCallback, ref.asCPointer(), tickDisposeCallback)
     }
 
@@ -313,7 +313,7 @@ internal class SharedGtkFrameClock : FramePulseClock() {
             mappedTarget.mapped = true
             tickEntry = mappedTarget
             tickActive.store(true)
-            val ref = GtkNativeTracker.createStableRef(this)
+            val ref = StableRef.create(this)
             val id = birch_gtk_widget_add_tick_callback(
                 mappedTarget.widget,
                 sharedTickCallback,

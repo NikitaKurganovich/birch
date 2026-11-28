@@ -220,7 +220,6 @@ internal class UIKitHostNode(
     private val container = BirchHostContainerView()
     override val view: UIView get() = container
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override val disposeCount: Int get() = lifecycle.disposeCount
 
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null

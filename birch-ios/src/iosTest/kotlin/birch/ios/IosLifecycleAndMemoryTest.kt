@@ -6,172 +6,191 @@
 
 package birch.ios
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
-import birch.core.BirchApplier
-import birch.core.BirchComposable
+import birch.core.BirchBoxNode
+import birch.core.BirchButtonNode
+import birch.core.BirchColumnNode
+import birch.core.BirchHostNode
 import birch.core.BirchNode
-import birch.core.LocalBirchRoot
-import birch.core.LocalWidgetFactory
+import birch.core.BirchRootNode
+import birch.core.BirchRowNode
+import birch.core.BirchScrollNode
+import birch.core.BirchSpacerNode
+import birch.core.BirchTextNode
 import birch.core.WidgetFactory
+import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.LazyColumn
-import birch.core.lazy.LazyListState
 import birch.core.lazy.items
-import birch.core.startGlobalSnapshotNotifications
-import birch.core.ui.Arrangement
-import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.dp
-import birch.core.ui.grow
-import birch.core.ui.padding
-import birch.core.ui.scale
 import birch.core.ui.size
 import birch.core.widgets.Button
 import birch.core.widgets.Column
 import birch.core.widgets.Host
 import birch.core.widgets.Row
-import birch.core.widgets.Spacer
 import birch.core.widgets.Text
 import birch.ios.swiftui.SwiftUIBridge
 import birch.ios.swiftui.SwiftUIButtonPeer
 import birch.ios.swiftui.SwiftUIKitWidgetFactory
 import birch.ios.swiftui.SwiftUINode
 import birch.ios.swiftui.SwiftUIPeerOwner
+import birch.test.RendererContractHarness
+import birch.test.RendererContractTest
+import birch.test.StandaloneRendererHarness
+import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreGraphics.CGRect
 import platform.UIKit.UIView
-import kotlin.coroutines.resume
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
-
-private class IosTestClock : MonotonicFrameClock {
-    private val waiters = mutableListOf<(Long) -> Unit>()
-    private var nowNanos = 0L
-
-    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
-        var result: Result<R>? = null
-        suspendCancellableCoroutine<Unit> { cont ->
-            waiters += { frameTime ->
-                result = runCatching { onFrame(frameTime) }
-                cont.resume(Unit)
-            }
-        }
-        return result!!.getOrThrow()
-    }
-
-    fun pumpFrames(maxFrames: Int = 16, stepNanos: Long = 16_000_000L): Int {
-        var count = 0
-        while (count < maxFrames && waiters.isNotEmpty()) {
-            nowNanos += stepNanos
-            val batch = waiters.toList()
-            waiters.clear()
-            batch.forEach { it(nowNanos) }
-            count++
-        }
-        return count
-    }
-}
-
-private class IosTestHarness(val factory: WidgetFactory) {
-    val clock = IosTestClock()
-    private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
-    private val recomposer = Recomposer(scope.coroutineContext)
-    val root = factory.root()
-    private val applier = BirchApplier(root)
-    private val composition = Composition(applier, recomposer)
-    private val notifications = startGlobalSnapshotNotifications(scope)
-    private var disposed = false
-
-    init {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recomposer.runRecomposeAndApplyChanges()
-        }
-    }
-
-    fun setContent(content: @Composable @BirchComposable () -> Unit) {
-        composition.setContent {
-            CompositionLocalProvider(
-                LocalWidgetFactory provides factory,
-                LocalBirchRoot provides root,
-            ) {
-                content()
-            }
-        }
-    }
-
-    fun pump(maxFrames: Int = 16): Int = clock.pumpFrames(maxFrames)
-
-    fun dispose() {
-        if (disposed) return
-        disposed = true
-        notifications.dispose()
-        try {
-            composition.dispose()
-        } finally {
-            recomposer.cancel()
-            scope.cancel()
-            applier.clear()
-            (root as? UIKitPeer)?.disposePeer()
-            (root as? SwiftUIPeerOwner)?.disposePeer()
-            Snapshot.sendApplyNotifications()
-        }
-    }
-}
 
 private class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})
-    val created = mutableListOf<SwiftUINode>()
     val ops = mutableListOf<String>()
 
     override fun rootContainerView(): UIView = container
-    override fun didCreate(node: SwiftUINode) {
-        created += node
-        ops += "create"
+    override fun didCreate(node: SwiftUINode) { ops += "create" }
+    override fun didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int) { ops += "attach@$index" }
+    override fun didRemoveChildren(parent: SwiftUINode, index: Int, count: Int) { ops += "remove@$index:$count" }
+    override fun didMoveChildren(parent: SwiftUINode, from: Int, to: Int, count: Int) { ops += "move@$from>$to:$count" }
+    override fun didUpdate(node: SwiftUINode) { ops += "update" }
+}
+
+/**
+ * Test-only [WidgetFactory] wrapper tracking created UIKit/SwiftUI peers in `iosTest` without
+ * keeping any test counters in production `iosMain`.
+ */
+private class TrackingIosWidgetFactory(
+    private val delegate: WidgetFactory,
+) : WidgetFactory {
+    // Store WeakReferences so the test factory never pins unmounted nodes in memory.
+    private val tracked = mutableListOf<WeakReference<BirchNode>>()
+
+    private fun <T : BirchNode> track(node: T): T {
+        tracked.add(WeakReference(node))
+        return node
     }
-    override fun didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int) {
-        ops += "attach@$index"
-    }
-    override fun didRemoveChildren(parent: SwiftUINode, index: Int, count: Int) {
-        ops += "remove@$index:$count"
-    }
-    override fun didMoveChildren(parent: SwiftUINode, from: Int, to: Int, count: Int) {
-        ops += "move@$from>$to:$count"
-    }
-    override fun didUpdate(node: SwiftUINode) {
-        ops += "update"
+
+    override fun root(): BirchRootNode = track(delegate.root())
+    override fun box(): BirchBoxNode = track(delegate.box())
+    override fun column(): BirchColumnNode = track(delegate.column())
+    override fun row(): BirchRowNode = track(delegate.row())
+    override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn())
+    override fun lazyList(): BirchLazyListNode = track(delegate.lazyList())
+    override fun text(): BirchTextNode = track(delegate.text())
+    override fun button(): BirchButtonNode = track(delegate.button())
+    override fun spacer(): BirchSpacerNode = track(delegate.spacer())
+    override fun host(): BirchHostNode = track(delegate.host())
+
+    fun verifyAllDisposed() {
+        for (ref in tracked) {
+            val node = ref.get() ?: continue
+            val disposed = when (node) {
+                is UIKitPeer -> node.isDisposed
+                is SwiftUIPeerOwner -> node.isDisposed
+                else -> error("Unexpected iOS node type: ${node::class.simpleName}")
+            }
+            assertTrue(disposed, "Expected iOS peer ${node::class.simpleName} to be disposed")
+        }
+        tracked.clear()
     }
 }
 
-class IosLifecycleAndMemoryTest {
+private fun iosNodeDisposed(node: BirchNode): Boolean? = when (node) {
+    is UIKitPeer -> node.isDisposed
+    is SwiftUIPeerOwner -> node.isDisposed
+    else -> null
+}
+
+private fun iosDisposeRoot(root: BirchRootNode) {
+    (root as? UIKitPeer)?.disposePeer()
+    (root as? SwiftUIPeerOwner)?.disposePeer()
+}
+
+private fun iosDisposeExtra(node: BirchNode) {
+    (node as? UIKitPeer)?.disposePeer()
+    (node as? SwiftUIPeerOwner)?.disposePeer()
+}
+
+class UIKitRendererContractTest : RendererContractTest() {
+    override fun createHarness(): RendererContractHarness {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        return StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+    }
+}
+
+class SwiftUiBridgeContractTest : RendererContractTest() {
+    override fun createHarness(): RendererContractHarness {
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(RecordingSwiftUIBridge()))
+        return StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+    }
+
+    @Test
+    fun swiftuiBridgeEmitsIncrementalMoveAndRemovalCallbacks() {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        try {
+            var items by mutableStateOf(listOf("1", "2", "3"))
+            harness.setContent {
+                Column {
+                    for (item in items) {
+                        key(item) { Text(item) }
+                    }
+                }
+            }
+            items = listOf("3", "1", "2")
+            assertEquals(1, harness.pump())
+            assertTrue(bridge.ops.any { it.startsWith("move@") })
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+    }
+}
+
+class IosMemoryLeakTest {
 
     private fun clobberStack(): Long {
         val buf = LongArray(256) { it.toLong() }
         return buf.sum()
     }
 
-    private fun awaitCollected(refs: List<WeakReference<*>>, label: String) {
-        repeat(8) {
+    private fun awaitCollectedWithObjCInterop(refs: List<WeakReference<*>>, label: String) {
+        // Two passes handle Obj-C interop: cycle 1 sweeps unreachable Kotlin nodes and enqueues
+        // their Obj-C peers for release, which can unroot weak/target wrappers swept in cycle 2.
+        repeat(2) {
+            clobberStack()
             GC.collect()
             if (refs.all { it.get() == null }) return
         }
@@ -183,164 +202,18 @@ class IosLifecycleAndMemoryTest {
         )
     }
 
-    @Test
-    fun uikitTreeMutationsClosureFreshnessExtremePropsAndDisposalZeroLeaks() {
-        IosNativeTracker.resetForTest()
-        val harness = IosTestHarness(UIKitWidgetFactory(UIKitSlotRegistry()))
-        try {
-            var items by mutableStateOf(listOf("A", "B", "C", "D"))
-            var showLeft by mutableStateOf(true)
-            var count by mutableStateOf(0)
-            var observed = -1
-
-            harness.setContent {
-                Column(arrangement = Arrangement.spacedBy(4.dp)) {
-                    for (item in items) {
-                        key(item) { Text(item) }
-                    }
-                    Button(onClick = { observed = count }) {
-                        Text("Tap $count")
-                    }
-                    if (showLeft) {
-                        Row { Text("Left") }
-                    } else {
-                        Spacer(Modifier.size(8.dp, 8.dp))
-                    }
-                }
-            }
-
-            val col = harness.root.childAt(0) as UIKitColumnNode
-            val nodeA = col.childAt(0) as UIKitTextNode
-            val nodeB = col.childAt(1) as UIKitTextNode
-            val nodeC = col.childAt(2) as UIKitTextNode
-            val nodeD = col.childAt(3) as UIKitTextNode
-            val btn = col.childAt(4) as UIKitButtonNode
-
-            // Reorder [A, B, C, D] -> [D, B, A, C]
-            items = listOf("D", "B", "A", "C")
-            assertEquals(1, harness.pump())
-            assertSame(nodeD, col.childAt(0))
-            assertSame(nodeB, col.childAt(1))
-            assertSame(nodeA, col.childAt(2))
-            assertSame(nodeC, col.childAt(3))
-
-            // Middle insert + boundary removals
-            items = listOf("D", "B", "X", "A", "C")
-            assertEquals(1, harness.pump())
-            val nodeX = col.childAt(2) as UIKitTextNode
-
-            items = listOf("B", "X", "A", "C")
-            assertEquals(1, harness.pump())
-            assertTrue(nodeD.isDisposed)
-            assertEquals(1, nodeD.disposeCount)
-
-            items = listOf("B", "A", "C")
-            assertEquals(1, harness.pump())
-            assertTrue(nodeX.isDisposed)
-
-            items = listOf("B", "A")
-            assertEquals(1, harness.pump())
-            assertTrue(nodeC.isDisposed)
-            assertFalse(nodeA.isDisposed)
-
-            // Conditional cycles
-            repeat(6) {
-                showLeft = !showLeft
-                assertEquals(1, harness.pump())
-            }
-
-            // Closure freshness: count 0 -> 1 -> 2
-            count = 1
-            assertEquals(1, harness.pump())
-            count = 2
-            assertEquals(1, harness.pump())
-            btn.tapSink.tap()
-            assertEquals(2, observed)
-
-            // Dispose and verify double dispose + disconnected tap
-            harness.dispose()
-            btn.disposePeer()
-            btn.tapSink.tap()
-            assertEquals(2, observed)
-            assertEquals(1, btn.disposeCount)
-            assertEquals(0, IosNativeTracker.activeCount)
-        } finally {
-            harness.dispose()
+    private fun mountUIKitAndDisposeWeakRefs(): List<WeakReference<BirchNode>> = autoreleasepool {
+        val harness = UIKitRendererContractTest().let {
+            val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+            StandaloneRendererHarness(
+                factory = factory,
+                onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+                nodeDisposedState = ::iosNodeDisposed,
+                extraDisposeNode = ::iosDisposeExtra,
+                onDisposeRoot = ::iosDisposeRoot,
+                afterDisposeHook = { factory.verifyAllDisposed() },
+            )
         }
-
-        // Extreme props & LazyColumn on UIKit (must not throw Obj-C NSInvalidArgumentException)
-        val fuzzHarness = IosTestHarness(UIKitWidgetFactory(UIKitSlotRegistry()))
-        try {
-            val huge = "I".repeat(12_000)
-            fuzzHarness.setContent {
-                Column(
-                    modifier = Modifier.padding((-12).dp).grow(1f).scale(Float.NaN),
-                    arrangement = Arrangement.spacedBy(Dp(Float.NaN)),
-                ) {
-                    Text(huge, modifier = Modifier.size(0.dp, Dp(Float.POSITIVE_INFINITY)))
-                    Spacer(Modifier.size(Int.MAX_VALUE.toFloat().dp, (-1).dp))
-                    LazyColumn(
-                        state = LazyListState(),
-                        modifier = Modifier.size(300.dp, 200.dp),
-                    ) {
-                        items(25, key = { it }) { idx -> Text("Row $idx") }
-                    }
-                }
-            }
-            fuzzHarness.dispose()
-            assertEquals(0, IosNativeTracker.activeCount)
-        } finally {
-            fuzzHarness.dispose()
-        }
-    }
-
-    @Test
-    fun swiftuiBridgeTreeOpsClosureFreshnessAndIdempotentDisposal() {
-        IosNativeTracker.resetForTest()
-        val bridge = RecordingSwiftUIBridge()
-        val harness = IosTestHarness(SwiftUIKitWidgetFactory(bridge))
-        try {
-            var count by mutableStateOf(0)
-            var observed = -1
-            var items by mutableStateOf(listOf("1", "2", "3"))
-
-            harness.setContent {
-                Column {
-                    for (item in items) {
-                        key(item) { Text(item) }
-                    }
-                    Button(onClick = { observed = count }) {
-                        Text("SwiftUI $count")
-                    }
-                }
-            }
-
-            val col = harness.root.childAt(0)
-            val btn = col.childAt(3) as SwiftUIButtonPeer
-            items = listOf("3", "1", "2")
-            assertEquals(1, harness.pump())
-            assertTrue(bridge.ops.any { it.startsWith("move@") })
-
-            count = 1
-            assertEquals(1, harness.pump())
-            count = 2
-            assertEquals(1, harness.pump())
-            btn.swift.performClick()
-            assertEquals(2, observed)
-
-            harness.dispose()
-            btn.disposePeer()
-            btn.swift.performClick()
-            assertEquals(2, observed)
-            assertEquals(1, btn.disposeCount)
-            assertEquals(0, IosNativeTracker.activeCount)
-        } finally {
-            harness.dispose()
-        }
-    }
-
-    private fun mountUIKitAndDisposeWeakRefs(): List<WeakReference<BirchNode>> {
-        val harness = IosTestHarness(UIKitWidgetFactory(UIKitSlotRegistry()))
         harness.setContent {
             Column {
                 Row {
@@ -368,11 +241,21 @@ class IosLifecycleAndMemoryTest {
             WeakReference(lazy),
         )
         harness.dispose()
-        return refs
+        harness.afterDisposeVerify()
+        refs
     }
 
-    private fun mountSwiftUiAndDisposeWeakRefs(): List<WeakReference<BirchNode>> {
-        val harness = IosTestHarness(SwiftUIKitWidgetFactory(RecordingSwiftUIBridge()))
+    private fun mountSwiftUiAndDisposeWeakRefs(): List<WeakReference<BirchNode>> = autoreleasepool {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
         harness.setContent {
             Column {
                 Button(onClick = {}) { Text("Weak SwiftUI") }
@@ -388,20 +271,16 @@ class IosLifecycleAndMemoryTest {
             WeakReference(txt),
         )
         harness.dispose()
-        return refs
+        harness.afterDisposeVerify()
+        refs
     }
 
     @Test
-    fun unmountedAndDisposedIosNodesAreGarbageCollectedWithZeroTrackerLeaks() {
-        IosNativeTracker.resetForTest()
+    fun unmountedAndDisposedIosNodesAreGarbageCollectedWithZeroLeaks() {
         val uikitRefs = mountUIKitAndDisposeWeakRefs()
-        clobberStack()
-        awaitCollected(uikitRefs, "UIKit root dispose")
+        awaitCollectedWithObjCInterop(uikitRefs, "UIKit root dispose")
 
         val swiftuiRefs = mountSwiftUiAndDisposeWeakRefs()
-        clobberStack()
-        awaitCollected(swiftuiRefs, "SwiftUI root dispose")
-
-        assertEquals(0, IosNativeTracker.activeCount)
+        awaitCollectedWithObjCInterop(swiftuiRefs, "SwiftUI root dispose")
     }
 }

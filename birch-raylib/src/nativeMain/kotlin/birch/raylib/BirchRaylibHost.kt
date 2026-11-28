@@ -87,7 +87,6 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
     private var currentDeviceTheme: DeviceTheme = initialDeviceTheme
     private var nodePainter: NodePainter? = initialNodePainter
     private var disposed: Boolean = false
-    internal val rootNodeForTest: BirchRootNode get() = rootNode
 
     /** Drains Compose recompositions and animations for this frame timestamp. */
     public fun tick(nowNanos: Long) {

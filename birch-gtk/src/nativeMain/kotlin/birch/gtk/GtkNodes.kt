@@ -139,14 +139,13 @@ internal class GtkSlotRegistry(
         if (widget != null) {
             @Suppress("UNCHECKED_CAST")
             val sunk = birch_gtk_object_ref_sink(widget) as CPointer<GtkWidget>
-            GtkNativeTracker.onHandleAcquired()
             widgets[name] = sunk
         }
         if (prev != null) {
             if (birch_gtk_widget_get_parent(prev) != null) {
                 birch_gtk_widget_unparent(prev)
             }
-            unrefTracked(prev)
+            birch_gtk_object_unref(prev)
         }
         listeners[name]?.toList()?.forEach { it() }
     }
@@ -162,7 +161,7 @@ internal class GtkSlotRegistry(
             if (birch_gtk_widget_get_parent(widget) != null) {
                 birch_gtk_widget_unparent(widget)
             }
-            unrefTracked(widget)
+            birch_gtk_object_unref(widget)
         }
         widgets.clear()
         listeners.clear()
@@ -202,7 +201,7 @@ private val gtkAllocateCallback = staticCFunction {
 }
 
 private val gtkVoidDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    GtkNativeTracker.disposeStableRefPointer(ptr)
+    ptr?.asStableRef<Any>()?.dispose()
     Unit
 }
 
@@ -339,18 +338,11 @@ internal class GtkHostContext(
 private fun sinkWidget(raw: CPointer<GtkWidget>?, nodeId: Long, vararg classes: String): CPointer<GtkWidget> {
     @Suppress("UNCHECKED_CAST")
     val sunk = birch_gtk_object_ref_sink(raw) as CPointer<GtkWidget>
-    GtkNativeTracker.onHandleAcquired()
     birch_gtk_widget_set_name(sunk, "birch-n$nodeId")
     for (cssClass in classes) {
         birch_gtk_widget_add_css_class(sunk, cssClass)
     }
     return sunk
-}
-
-private fun unrefTracked(obj: CPointer<*>?) {
-    if (obj == null) return
-    birch_gtk_object_unref(obj)
-    GtkNativeTracker.onHandleReleased()
 }
 
 private fun syncContainerPeer(
@@ -454,7 +446,7 @@ private class GtkContainerHelper(
     vararg classes: String,
 ) : GtkWidgetNode {
     private val delegate = GtkContainerDelegate(host, isRoot, ctx)
-    private var delegateRef: StableRef<GtkLayoutDelegate>? = GtkNativeTracker.createStableRef(delegate)
+    private var delegateRef: StableRef<GtkLayoutDelegate>? = StableRef.create(delegate)
     override val widget: CPointer<GtkWidget> = sinkWidget(
         birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, delegateRef!!.asCPointer()),
         nodeId,
@@ -512,9 +504,9 @@ private class GtkContainerHelper(
         }
         attachedChildren.clear()
         birch_gtk_widget_unparent(widget)
-        delegateRef?.let { GtkNativeTracker.disposeStableRef(it) }
+        delegateRef?.let { it.dispose() }
         delegateRef = null
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -650,7 +642,7 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
         }
     }
 
-    private var paneRef: StableRef<GtkLayoutDelegate>? = GtkNativeTracker.createStableRef(paneDelegate)
+    private var paneRef: StableRef<GtkLayoutDelegate>? = StableRef.create(paneDelegate)
     private val contentPane: CPointer<GtkWidget> = sinkWidget(
         birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, paneRef!!.asCPointer()),
         paneNodeId,
@@ -720,11 +712,11 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
         }
         attachedChildren.clear()
         birch_gtk_scrolled_window_set_child(widget, null)
-        paneRef?.let { GtkNativeTracker.disposeStableRef(it) }
+        paneRef?.let { it.dispose() }
         paneRef = null
-        unrefTracked(contentPane)
+        birch_gtk_object_unref(contentPane)
         birch_gtk_widget_unparent(widget)
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -897,7 +889,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
         }
     }
 
-    private var paneRef: StableRef<GtkLayoutDelegate>? = GtkNativeTracker.createStableRef(paneDelegate)
+    private var paneRef: StableRef<GtkLayoutDelegate>? = StableRef.create(paneDelegate)
     internal val contentPane: CPointer<GtkWidget> = sinkWidget(
         birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, paneRef!!.asCPointer()),
         paneNodeId,
@@ -908,14 +900,14 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
         ctx.registerScrollPane(contentPane)
         ctx.registerLazyList(this)
         birch_gtk_scrolled_window_set_child(widget, contentPane)
-        val vRef = GtkNativeTracker.createStableRef(this)
+        val vRef = StableRef.create(this)
         vscrollHandlerId = birch_gtk_scrolled_window_on_vscroll_changed(
             widget,
             gtkLazyVScrollChangedCallback,
             vRef.asCPointer(),
             gtkVoidDisposeCallback,
         )
-        val hRef = GtkNativeTracker.createStableRef(this)
+        val hRef = StableRef.create(this)
         hscrollHandlerId = birch_gtk_scrolled_window_on_hscroll_changed(
             widget,
             gtkLazyHScrollChangedCallback,
@@ -1211,11 +1203,11 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
         ctx.clearLayoutCache()
         birch_gtk_container_clear_callbacks(contentPane)
         birch_gtk_scrolled_window_set_child(widget, null)
-        paneRef?.let { GtkNativeTracker.disposeStableRef(it) }
+        paneRef?.let { it.dispose() }
         paneRef = null
-        unrefTracked(contentPane)
+        birch_gtk_object_unref(contentPane)
         birch_gtk_widget_unparent(widget)
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -1263,7 +1255,7 @@ internal class GtkTextNode(private val ctx: GtkHostContext) : BirchTextNode(), G
         disposed = true
         ctx.styleSheets.setNodeRule(nodeId, null)
         birch_gtk_widget_unparent(widget)
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -1282,7 +1274,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
     override val isDisposed: Boolean get() = disposed
 
     init {
-        val ref = GtkNativeTracker.createStableRef(this)
+        val ref = StableRef.create(this)
         clickHandlerId = birch_gtk_button_on_clicked(
             widget,
             gtkButtonClickedCallback,
@@ -1312,7 +1304,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
             0 -> {
                 birch_gtk_button_set_child(widget, null)
                 multiChildBox?.let { box ->
-                    unrefTracked(box)
+                    birch_gtk_object_unref(box)
                     multiChildBox = null
                 }
             }
@@ -1321,7 +1313,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
                 multiChildBox?.let { box ->
                     birch_gtk_button_set_child(widget, null)
                     birch_gtk_box_remove(box, single)
-                    unrefTracked(box)
+                    birch_gtk_object_unref(box)
                     multiChildBox = null
                 }
                 birch_gtk_widget_unparent(single)
@@ -1427,7 +1419,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
             for (child in attachedChildren) {
                 if (!child.isDisposed) birch_gtk_box_remove(box, child.widget)
             }
-            unrefTracked(box)
+            birch_gtk_object_unref(box)
             multiChildBox = null
         } else {
             for (child in attachedChildren) {
@@ -1436,7 +1428,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
         }
         attachedChildren.clear()
         birch_gtk_widget_unparent(widget)
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -1473,7 +1465,7 @@ internal class GtkSpacerNode(private val ctx: GtkHostContext) : BirchSpacerNode(
         disposed = true
         ctx.styleSheets.setNodeRule(nodeId, null)
         birch_gtk_widget_unparent(widget)
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 
@@ -1557,7 +1549,7 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
         }
     }
 
-    private var delegateRef: StableRef<GtkLayoutDelegate>? = GtkNativeTracker.createStableRef(layoutDelegate)
+    private var delegateRef: StableRef<GtkLayoutDelegate>? = StableRef.create(layoutDelegate)
     override val widget: CPointer<GtkWidget> = sinkWidget(
         birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, delegateRef!!.asCPointer()),
         nodeId,
@@ -1688,9 +1680,9 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
         ctx.styleSheets.setNodeRule(nodeId, null)
         birch_gtk_container_clear_callbacks(widget)
         birch_gtk_widget_unparent(widget)
-        delegateRef?.let { GtkNativeTracker.disposeStableRef(it) }
+        delegateRef?.let { it.dispose() }
         delegateRef = null
-        unrefTracked(widget)
+        birch_gtk_object_unref(widget)
     }
 }
 

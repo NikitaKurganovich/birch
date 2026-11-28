@@ -76,6 +76,9 @@ public class BirchRoot private constructor(
                 scope.cancel()
                 rootNode.clearChildren()
                 onDisposeHook?.invoke()
+                // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
+                // once Birch's write observer and scope are cancelled, unflushed StateRecords keep the
+                // disposed subtree strongly rooted in Compose's global snapshot.
                 Snapshot.sendApplyNotifications()
             }
         },
@@ -193,6 +196,7 @@ public fun BirchComposition(
         scope.cancel()
         root.clearChildren()
         onDispose?.invoke()
+        // Flush GlobalSnapshot.modified so failed-init teardown does not retain cleared nodes.
         Snapshot.sendApplyNotifications()
         throw t
     }

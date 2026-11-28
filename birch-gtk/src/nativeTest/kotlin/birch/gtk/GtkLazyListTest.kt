@@ -70,7 +70,6 @@ class GtkLazyListTest {
     @Test
     fun lazyColumnVirtualizesLargeDatasetReusesPeersAndDisposesZeroLeaks() {
         if (!requireGtkDisplay()) return
-        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -167,13 +166,11 @@ class GtkLazyListTest {
             session?.birchRoot?.dispose()
             drainGtkLoop()
         }
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun lazyRowHorizontalPolicyVirtualizationAndScroll() {
         if (!requireGtkDisplay()) return
-        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -203,39 +200,44 @@ class GtkLazyListTest {
 
             val lazyNode = findFirstNode<GtkLazyListNode>(session.factory.rootNode)
             assertNotNull(lazyNode)
-            assertEquals(1, birch_gtk_widget_has_css_class(lazyNode.widget, "birch-lazy-horizontal"))
-            assertEquals(0, birch_gtk_widget_has_css_class(lazyNode.widget, "birch-lazy-vertical"))
-            assertEquals(Orientation.Horizontal, state.layoutInfo.orientation)
-            assertTrue(lazyNode.slotManager.activeSlotCount in 1..20)
+            birch_gtk_object_ref(lazyNode.widget)
+            try {
+                assertEquals(1, birch_gtk_widget_has_css_class(lazyNode.widget, "birch-lazy-horizontal"))
+                assertEquals(0, birch_gtk_widget_has_css_class(lazyNode.widget, "birch-lazy-vertical"))
+                assertEquals(Orientation.Horizontal, state.layoutInfo.orientation)
+                assertTrue(lazyNode.slotManager.activeSlotCount in 1..20)
 
-            memScoped {
-                val minW = alloc<IntVar>()
-                val natW = alloc<IntVar>()
-                birch_gtk_widget_measure(lazyNode.contentPane, 0, 120, minW.ptr, natW.ptr)
-                assertTrue(natW.value >= 15_000, "Expected horizontal canvas >= 15000px, was ${natW.value}")
+                memScoped {
+                    val minW = alloc<IntVar>()
+                    val natW = alloc<IntVar>()
+                    birch_gtk_widget_measure(lazyNode.contentPane, 0, 120, minW.ptr, natW.ptr)
+                    assertTrue(natW.value >= 15_000, "Expected horizontal canvas >= 15000px, was ${natW.value}")
+                }
+
+                runTest { state.scrollToItem(80) }
+                drainGtkLoop()
+
+                assertEquals(80, state.firstVisibleItemIndex)
+                assertTrue(lazyNode.slotManager.reusedSlotsCount > 0)
+
+                session.birchRoot.dispose()
+                session = null
+                drainGtkLoop()
+                assertTrue(lazyNode.isDisposed)
+                assertNull(birch_gtk_widget_get_parent(lazyNode.widget))
+                assertEquals(1u, birch_gtk_object_ref_count(lazyNode.widget))
+            } finally {
+                birch_gtk_object_unref(lazyNode.widget)
             }
-
-            runTest { state.scrollToItem(80) }
-            drainGtkLoop()
-
-            assertEquals(80, state.firstVisibleItemIndex)
-            assertTrue(lazyNode.slotManager.reusedSlotsCount > 0)
-
-            session.birchRoot.dispose()
-            session = null
-            drainGtkLoop()
-            assertTrue(lazyNode.isDisposed)
         } finally {
             session?.birchRoot?.dispose()
             drainGtkLoop()
         }
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
     fun nativeGtkScrollAdjustmentSignalUpdatesLazyWindow() {
         if (!requireGtkDisplay()) return
-        GtkNativeTracker.resetForTest()
 
         val clock = LazyTestFrameClock()
         val state = LazyListState()
@@ -264,29 +266,34 @@ class GtkLazyListTest {
 
             val lazyNode = findFirstNode<GtkLazyListNode>(session.factory.rootNode)
             assertNotNull(lazyNode)
+            birch_gtk_object_ref(lazyNode.widget)
+            try {
+                birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 360f, 300f, 1f, 1f)
+                drainGtkLoop()
 
-            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 360f, 300f, 1f, 1f)
-            drainGtkLoop()
+                birch_gtk_scrolled_window_set_vscroll(lazyNode.widget, 1200.0)
+                drainGtkLoop()
 
-            birch_gtk_scrolled_window_set_vscroll(lazyNode.widget, 1200.0)
-            drainGtkLoop()
+                val vscroll = birch_gtk_scrolled_window_get_vscroll(lazyNode.widget)
+                assertTrue(vscroll > 100.0, "Expected native vscroll > 100.0 after allocation, was $vscroll")
+                assertTrue(
+                    state.firstVisibleItemIndex >= 10,
+                    "Expected firstVisibleItemIndex >= 10 after native vscroll=$vscroll, was ${state.firstVisibleItemIndex}",
+                )
+                assertTrue(lazyNode.slotManager.reusedSlotsCount > 0)
 
-            val vscroll = birch_gtk_scrolled_window_get_vscroll(lazyNode.widget)
-            assertTrue(vscroll > 100.0, "Expected native vscroll > 100.0 after allocation, was $vscroll")
-            assertTrue(
-                state.firstVisibleItemIndex >= 10,
-                "Expected firstVisibleItemIndex >= 10 after native vscroll=$vscroll, was ${state.firstVisibleItemIndex}",
-            )
-            assertTrue(lazyNode.slotManager.reusedSlotsCount > 0)
-
-            session.birchRoot.dispose()
-            session = null
-            drainGtkLoop()
-            assertTrue(lazyNode.isDisposed)
+                session.birchRoot.dispose()
+                session = null
+                drainGtkLoop()
+                assertTrue(lazyNode.isDisposed)
+                assertNull(birch_gtk_widget_get_parent(lazyNode.widget))
+                assertEquals(1u, birch_gtk_object_ref_count(lazyNode.widget))
+            } finally {
+                birch_gtk_object_unref(lazyNode.widget)
+            }
         } finally {
             session?.birchRoot?.dispose()
             drainGtkLoop()
         }
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 }

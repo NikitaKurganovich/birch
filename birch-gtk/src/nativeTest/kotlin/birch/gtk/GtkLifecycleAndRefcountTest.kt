@@ -1,4 +1,8 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(
+    kotlinx.cinterop.ExperimentalForeignApi::class,
+    kotlin.experimental.ExperimentalNativeApi::class,
+    kotlin.native.runtime.NativeRuntimeApi::class,
+)
 
 package birch.gtk
 
@@ -25,7 +29,6 @@ import birch.core.widgets.Spacer
 import birch.core.widgets.Text
 import birch.gtk.cinterop.birch_gtk_button_emit_clicked
 import birch.gtk.cinterop.birch_gtk_display_get_default
-import birch.gtk.cinterop.birch_gtk_init_check
 import birch.gtk.cinterop.birch_gtk_label_get_text
 import birch.gtk.cinterop.birch_gtk_main_context_iteration
 import birch.gtk.cinterop.birch_gtk_object_ref
@@ -38,6 +41,10 @@ import kotlinx.cinterop.toKString
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.experimental.ExperimentalNativeApi
+import kotlin.native.ref.WeakReference
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -116,10 +123,19 @@ class GtkLifecycleAndRefcountTest {
         assertEquals(1, birch_gtk_widget_has_css_class(button.widget, "birch-button"))
         assertEquals(1, birch_gtk_widget_has_css_class(spacer.widget, "birch-spacer"))
 
-        listOf(spacer, button, text, lazy, scroll, row, col, box, root).forEach { it.disposePeer() }
+        val nodes = listOf(spacer, button, text, lazy, scroll, row, col, box, root)
+        nodes.forEach { birch_gtk_object_ref(it.widget) }
+        try {
+            nodes.forEach { it.disposePeer() }
+            nodes.forEach { node ->
+                assertTrue(node.isDisposed)
+                assertEquals(1u, birch_gtk_object_ref_count(node.widget))
+            }
+        } finally {
+            nodes.forEach { birch_gtk_object_unref(it.widget) }
+        }
         manager.dispose()
         drainMainLoop()
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 
     @Test
@@ -193,39 +209,77 @@ class GtkLifecycleAndRefcountTest {
             assertTrue(birch_gtk_object_ref_count(bannerBox.widget) >= 2u)
             assertNotNull(birch_gtk_widget_get_parent(multiButton.children[0].let { (it as GtkWidgetNode).widget }))
 
-            // Hold a test reference on bannerBox.widget so we can safely verify
-            // unparenting and zero leaked peer references after removal.
-            birch_gtk_object_ref(bannerBox.widget)
+            val heldNodes = listOf(mainCol, tapLabel, row, incButton, multiButton)
+            heldNodes.forEach { birch_gtk_object_ref(it.widget) }
             try {
-                // Emit real GTK "clicked" signals on both buttons and pump main loop + frame clock.
-                birch_gtk_button_emit_clicked(incButton.widget)
-                birch_gtk_button_emit_clicked(multiButton.widget)
-                drainMainLoop()
-                clock.pulse(16_666_666L)
+                // Hold a test reference on bannerBox.widget so we can safely verify
+                // unparenting and zero leaked peer references after removal.
+                birch_gtk_object_ref(bannerBox.widget)
+                try {
+                    // Emit real GTK "clicked" signals on both buttons and pump main loop + frame clock.
+                    birch_gtk_button_emit_clicked(incButton.widget)
+                    birch_gtk_button_emit_clicked(multiButton.widget)
+                    drainMainLoop()
+                    clock.pulse(16_666_666L)
+                    drainMainLoop()
+
+                    assertEquals("Taps: 1", birch_gtk_label_get_text(tapLabel.widget)?.toKString())
+                    assertTrue(bannerBox.isDisposed)
+                    assertNull(birch_gtk_widget_get_parent(bannerBox.widget))
+                    assertEquals(1u, birch_gtk_object_ref_count(bannerBox.widget))
+                } finally {
+                    birch_gtk_object_unref(bannerBox.widget)
+                }
+
+                session.birchRoot.dispose()
+                session = null
                 drainMainLoop()
 
-                assertEquals("Taps: 1", birch_gtk_label_get_text(tapLabel.widget)?.toKString())
-                assertTrue(bannerBox.isDisposed)
-                assertNull(birch_gtk_widget_get_parent(bannerBox.widget))
-                assertEquals(1u, birch_gtk_object_ref_count(bannerBox.widget))
+                heldNodes.forEach { node ->
+                    assertTrue(node.isDisposed)
+                    assertNull(birch_gtk_widget_get_parent(node.widget))
+                    assertEquals(1u, birch_gtk_object_ref_count(node.widget))
+                }
             } finally {
-                birch_gtk_object_unref(bannerBox.widget)
+                heldNodes.forEach { birch_gtk_object_unref(it.widget) }
             }
-
-            session.birchRoot.dispose()
-            session = null
-            drainMainLoop()
         } finally {
             session?.birchRoot?.dispose()
             drainMainLoop()
         }
-        assertEquals(0, GtkNativeTracker.activeCount)
+    }
+
+    private fun clobberStack(): Long {
+        val buf = LongArray(256) { it.toLong() }
+        return buf.sum()
+    }
+
+    private fun scheduleCancelledTimeoutAndReturnWeakRunnable(
+        dispatcher: GlibMainDispatcher,
+        onRun: () -> Unit,
+    ): WeakReference<Runnable> {
+        val runnable = Runnable { onRun() }
+        val handle = dispatcher.invokeOnTimeout(
+            timeMillis = 5_000L,
+            block = runnable,
+            context = EmptyCoroutineContext,
+        )
+        handle.dispose()
+        return WeakReference(runnable)
     }
 
     @Test
     fun missingUserCssPathAndCancelledDispatcherTimeoutCleanupCleanly() {
-        if (!requireGtkDisplay()) return
+        val dispatcher = GlibMainDispatcher()
+        var ran = false
+        val weakRunnable = scheduleCancelledTimeoutAndReturnWeakRunnable(dispatcher) { ran = true }
+        drainMainLoop()
+        clobberStack()
+        GC.collect()
+        assertEquals(false, ran)
+        assertNull(weakRunnable.get(), "Expected GLib GDestroyNotify to dispose StableRef after handle.dispose()")
 
+        if (!requireGtkDisplay()) return
         val manager = GtkStyleSheetManager(
             display = birch_gtk_display_get_default(),
             defaultStyles = true,
@@ -233,17 +287,5 @@ class GtkLifecycleAndRefcountTest {
             userCssPath = "/nonexistent/birch-gtk-missing.css",
         )
         manager.dispose()
-
-        val dispatcher = GlibMainDispatcher()
-        var ran = false
-        val handle = dispatcher.invokeOnTimeout(
-            timeMillis = 5_000L,
-            block = Runnable { ran = true },
-            context = EmptyCoroutineContext,
-        )
-        handle.dispose()
-        drainMainLoop()
-        assertEquals(false, ran)
-        assertEquals(0, GtkNativeTracker.activeCount)
     }
 }
