@@ -1,6 +1,6 @@
 # iOS UIKit Renderer (`birch-ios`)
 
-`birch-ios` renders Birch trees using native UIKit views (`UIStackView`, `UIView`, `UILabel`, `UIButton`) driven by a `CADisplayLink` frame clock on the main run loop (`Dispatchers.Main`). It compiles to the dynamic **`BirchKit`** framework for `iosArm64`, `iosSimulatorArm64`, and `iosX64`.
+`birch-ios` renders Birch trees using native UIKit views (`UIStackView`, `UIView`, `UILabel`, `UIButton`, `UISwitch`) driven by a `CADisplayLink` frame clock on the main run loop (`Dispatchers.Main`). It compiles to the dynamic **`BirchKit`** framework for `iosArm64`, `iosSimulatorArm64`, and `iosX64`.
 
 ## Embedding Birch in an iOS app
 
@@ -51,6 +51,9 @@ final class ViewController: UIViewController {
 | `Box` | `UIView` | Per-child Auto Layout `NSLayoutConstraint`s from `Alignment2D` / `BoxScope.align`; z-order via `bringSubviewToFront` |
 | `Text` | `UILabel` (`numberOfLines = 0`) | Maps `fontSize` (default `17pt`), `fontWeight`, `textAlign`, and full `StyleSpec` |
 | `Button` | `UIButton(UIButtonTypeSystem)` | Taps dispatch through an `@ObjCAction` `TapSink` |
+| `Switch` | `UISwitch` | Controlled `UIControlEventValueChanged` listener; `style.foreground` maps to `onTintColor` |
+| `Checkbox` | `UIButton(UIButtonTypeSystem)` | Uses SF Symbols (`checkmark.square.fill` / `square`) with `UIControlEventTouchUpInside` |
+| `RadioButton` | `UIButton(UIButtonTypeSystem)` | Uses SF Symbols (`largecircle.fill.circle` / `circle`) with `UIControlEventTouchUpInside` |
 | `Spacer` | `UIView` | Sized by Auto Layout width/height constraints or low hugging priority |
 | `ScrollableColumn` | `UIStackView` *(v1 stub)* | Renders full stack without scrolling yet |
 | `LazyColumn` / `LazyRow` | `UIScrollView` (`UIKitLazyListNode`) | Backed by `LazyViewportWindow` + `LazySlotManager` (`UIKitLazySlotNode`) |

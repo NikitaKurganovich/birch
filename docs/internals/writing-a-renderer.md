@@ -12,7 +12,7 @@ Every Birch backend plugs into `birch-core` through one interface (`WidgetFactor
 
 ## 2. Implement `WidgetFactory`
 
-A renderer must construct all nine node contracts:
+A renderer must construct all twelve required node contracts (plus optional `host()`, which throws `UnsupportedOperationException` by default):
 
 ```kotlin
 internal class MyWidgetFactory : WidgetFactory {
@@ -24,6 +24,9 @@ internal class MyWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = MyLazyListNode()
     override fun text(): BirchTextNode = MyTextNode()
     override fun button(): BirchButtonNode = MyButtonNode()
+    override fun switch(): BirchSwitchNode = MySwitchNode()
+    override fun checkbox(): BirchCheckboxNode = MyCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = MyRadioButtonNode()
     override fun spacer(): BirchSpacerNode = MySpacerNode()
 }
 ```
@@ -67,7 +70,7 @@ Before considering a new renderer complete, verify each contract:
 ## Key files & symbols
 
 - `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Eight core node contracts (`BirchRootNode` in `BirchNode.kt` plus box/stack/column/row/scroll/text/button/spacer)
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode` (the 9th node contract)
+- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Core node contracts (`BirchRootNode` in `BirchNode.kt` plus box/stack/column/row/scroll/text/button/switch/checkbox/radioButton/spacer/host)
+- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
 - `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `FramePulseClock`
 - `birch-core/src/commonTest/kotlin/birch/core/TestSupport.kt` — Minimal in-memory `WidgetFactory` used by unit tests

@@ -157,6 +157,60 @@ internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
         .birch-button:active:not(:disabled) { filter: brightness(0.92); }
         .birch-button:focus-visible { outline: 2px solid var(--_birch-accent); outline-offset: 2px; }
         .birch-button:disabled { opacity: 0.5; cursor: default; }
+        .birch-checkbox, .birch-radio {
+            margin: 0;
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: var(--_birch-accent);
+        }
+        .birch-switch {
+            margin: 0;
+            cursor: pointer;
+            accent-color: var(--_birch-switch-accent, var(--_birch-accent));
+        }
+        .birch-switch:not(.birch-switch-native) {
+            -webkit-appearance: none;
+            appearance: none;
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+            border-radius: 9999px;
+            background: rgba(128, 134, 148, 0.38);
+            vertical-align: middle;
+            transition: background-color 140ms ease, opacity 120ms ease;
+        }
+        .birch-switch:not(.birch-switch-native)::before {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 20px;
+            height: 20px;
+            border-radius: 9999px;
+            background: #ffffff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+            transition: transform 140ms ease;
+        }
+        .birch-switch:not(.birch-switch-native):checked {
+            background: var(--_birch-switch-accent, var(--_birch-accent));
+        }
+        .birch-switch:not(.birch-switch-native):checked::before {
+            transform: translateX(20px);
+        }
+        .birch-switch:focus-visible,
+        .birch-checkbox:focus-visible,
+        .birch-radio:focus-visible {
+            outline: 2px solid var(--_birch-accent);
+            outline-offset: 2px;
+        }
+        .birch-switch:disabled,
+        .birch-checkbox:disabled,
+        .birch-radio:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
         .birch-spacer { flex: 0 0 auto; }
     """.trimIndent()
 }

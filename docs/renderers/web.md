@@ -35,6 +35,9 @@ What `startBirchWeb` sets up for you:
 | `Box` | `<div class="birch-box">` with single-cell CSS Grid (`grid-template-columns/rows: minmax(0, 1fr)`), children in `grid-area: 1 / 1` positioned via `justify-self` / `align-self` |
 | `Text` | `<div class="birch-text">` with `textContent` and inline typography styles |
 | `Button` | `<button type="button" class="birch-button">` with click listener and `disabled` attribute |
+| `Switch` | `<input type="checkbox" switch role="switch" class="birch-switch">` with controlled `click`/`change` handlers; adds `.birch-switch-native` when `'switch' in HTMLInputElement.prototype` (Safari 17.4+) and progressive CSS switch styling otherwise |
+| `Checkbox` | `<input type="checkbox" class="birch-checkbox">` with controlled `click`/`change` handlers, `disabled`, and `accent-color` |
+| `RadioButton` | `<input type="radio" class="birch-radio">` with controlled `click`/`change` handlers, `disabled`, and `accent-color` |
 | `Spacer` | `<div class="birch-spacer">` (`flex: 0 0 auto`) |
 | `Modifier.grow` | `flex-grow: <weight>; min-width: 0; min-height: 0` (non-growing nodes get `flex-shrink: 0`) |
 | `Modifier.scale` | Standalone CSS `scale: <sx> <sy>` property |
@@ -55,6 +58,6 @@ For custom CSS overrides, class contracts, and `--birch-*` token variable naming
 ## Key files & symbols
 
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `RafFrameClock` (internal), `ThemeCssSync` (internal)
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSpacerNode`
+- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSwitchNode`, `DomCheckboxNode`, `DomRadioButtonNode`, `DomSpacerNode`
 - `birch-web/src/commonMain/kotlin/birch/web/DomLazyList.kt` — `DomLazyListNode`, `DomLazySlotNode`
 - `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Sample web entry point

@@ -2,12 +2,15 @@ package birch.raylib
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.layout.LayoutSize
@@ -172,6 +175,18 @@ internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
 }
 
+internal class RaylibSwitchNode : BirchSwitchNode(), RaylibSceneNode {
+    override var bounds: Frame = Frame.Zero
+}
+
+internal class RaylibCheckboxNode : BirchCheckboxNode(), RaylibSceneNode {
+    override var bounds: Frame = Frame.Zero
+}
+
+internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
+    override var bounds: Frame = Frame.Zero
+}
+
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
 }
@@ -216,6 +231,9 @@ internal class RaylibWidgetFactory(
     override fun lazyList(): BirchLazyListNode = RaylibLazyListNode()
     override fun text(): BirchTextNode = RaylibTextNode()
     override fun button(): BirchButtonNode = RaylibButtonNode()
+    override fun switch(): BirchSwitchNode = RaylibSwitchNode()
+    override fun checkbox(): BirchCheckboxNode = RaylibCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = RaylibRadioButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()
     override fun host(): BirchHostNode = RaylibHostNode(slotRegistry)
 }

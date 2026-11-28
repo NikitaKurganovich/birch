@@ -10,7 +10,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -237,6 +243,75 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                 content()
             }
         }
+    }
+
+    @Composable
+    @BirchComposable
+    override fun Switch(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: BirchModifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        val fg = style.foreground?.toComposeColor()
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = birchBoxModifier(modifier, style),
+            enabled = enabled,
+            colors = if (fg != null) {
+                SwitchDefaults.colors(checkedTrackColor = fg)
+            } else {
+                SwitchDefaults.colors()
+            },
+        )
+    }
+
+    @Composable
+    @BirchComposable
+    override fun Checkbox(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: BirchModifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        val fg = style.foreground?.toComposeColor()
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = birchBoxModifier(modifier, style),
+            enabled = enabled,
+            colors = if (fg != null) {
+                CheckboxDefaults.colors(checkedColor = fg)
+            } else {
+                CheckboxDefaults.colors()
+            },
+        )
+    }
+
+    @Composable
+    @BirchComposable
+    override fun RadioButton(
+        selected: Boolean,
+        onClick: (() -> Unit)?,
+        modifier: BirchModifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        val fg = style.foreground?.toComposeColor()
+        RadioButton(
+            selected = selected,
+            onClick = onClick,
+            modifier = birchBoxModifier(modifier, style),
+            enabled = enabled,
+            colors = if (fg != null) {
+                RadioButtonDefaults.colors(selectedColor = fg)
+            } else {
+                RadioButtonDefaults.colors()
+            },
+        )
     }
 
     @Composable

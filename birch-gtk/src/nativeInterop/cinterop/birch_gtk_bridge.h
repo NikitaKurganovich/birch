@@ -26,6 +26,7 @@ typedef int (*BirchGtkSourceFn)(void *user_data);
 typedef void (*BirchGtkDestroyFn)(void *user_data);
 typedef void (*BirchGtkVoidFn)(void *user_data);
 typedef int (*BirchGtkBoolFn)(void *user_data);
+typedef int (*BirchGtkBoolArgFn)(int value, void *user_data);
 
 /* Application & Window */
 int birch_gtk_init_check(void);
@@ -128,6 +129,27 @@ uint64_t birch_gtk_button_on_clicked(
     BirchGtkDestroyFn destroy
 );
 void birch_gtk_button_emit_clicked(GtkWidget *button);
+
+GtkWidget *birch_gtk_switch_new(void);
+void birch_gtk_switch_set_active(GtkWidget *sw, int active);
+int birch_gtk_switch_get_active(GtkWidget *sw);
+uint64_t birch_gtk_switch_on_state_set(
+    GtkWidget *sw,
+    BirchGtkBoolArgFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+
+GtkWidget *birch_gtk_check_button_new(void);
+void birch_gtk_check_button_set_active(GtkWidget *btn, int active);
+int birch_gtk_check_button_get_active(GtkWidget *btn);
+void birch_gtk_check_button_set_group(GtkWidget *btn, GtkWidget *group);
+uint64_t birch_gtk_check_button_on_toggled(
+    GtkWidget *btn,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
 
 GtkWidget *birch_gtk_hbox_new(int spacing);
 void birch_gtk_box_append(GtkWidget *box, GtkWidget *child);

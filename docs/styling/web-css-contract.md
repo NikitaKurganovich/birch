@@ -27,7 +27,11 @@ Every Birch widget renders a predictable HTML tag with stable class names:
 | `LazyColumn` / `LazyRow` | `<div>` | `.birch-lazy-list` (`.birch-lazy-canvas`, `.birch-lazy-item`) |
 | `Text` | `<div>` | `.birch-text` |
 | `Button` | `<button type="button">` | `.birch-button` |
+| `Switch` | `<input type="checkbox" switch role="switch">` | `.birch-switch` (plus `.birch-switch-native` when browser supports native `<input switch>`) |
+| `Checkbox` | `<input type="checkbox">` | `.birch-checkbox` |
+| `RadioButton` | `<input type="radio">` | `.birch-radio` |
 | `Spacer` | `<div>` | `.birch-spacer` |
+| `Host` | `<div>` | `.birch-host` (plus `.birch-slot` for `NativeSlot`) |
 
 ## Theme tokens as CSS variables (`ThemeCssSync`)
 
@@ -63,5 +67,5 @@ Note that inline Kotlin `style { ... }` properties are written via `element.styl
 
 ## Key files & symbols
 
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `injectBaseStyles` (private), `ThemeCssSync` (internal), `cssTokenName` (private)
+- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, `ensureBirchWebBaseStyles`, `buildBirchWebBaseCss` (internal), `ThemeCssSync`, `cssTokenName` (internal)
 - `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `cssColor`, `cssPaint`

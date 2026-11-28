@@ -114,6 +114,63 @@ public abstract class BirchButtonNode : BirchContainerNode() {
         set(value) { enabledProp.value = value }
 }
 
+/** Leaf node for a two-state toggle switch (`Switch`). */
+public abstract class BirchSwitchNode : BirchNode() {
+    private val checkedProp = NodeProp(this, false) { onUpdated() }
+    private val onCheckedChangeProp = NodeProp<((Boolean) -> Unit)?>(this, null) { onUpdated() }
+    private val enabledProp = NodeProp(this, true) { onUpdated() }
+
+    public open var checked: Boolean
+        get() = checkedProp.value
+        set(value) { checkedProp.value = value }
+
+    public open var onCheckedChange: ((Boolean) -> Unit)?
+        get() = onCheckedChangeProp.value
+        set(value) { onCheckedChangeProp.value = value }
+
+    public open var enabled: Boolean
+        get() = enabledProp.value
+        set(value) { enabledProp.value = value }
+}
+
+/** Leaf node for a two-state checkbox (`Checkbox`). */
+public abstract class BirchCheckboxNode : BirchNode() {
+    private val checkedProp = NodeProp(this, false) { onUpdated() }
+    private val onCheckedChangeProp = NodeProp<((Boolean) -> Unit)?>(this, null) { onUpdated() }
+    private val enabledProp = NodeProp(this, true) { onUpdated() }
+
+    public open var checked: Boolean
+        get() = checkedProp.value
+        set(value) { checkedProp.value = value }
+
+    public open var onCheckedChange: ((Boolean) -> Unit)?
+        get() = onCheckedChangeProp.value
+        set(value) { onCheckedChangeProp.value = value }
+
+    public open var enabled: Boolean
+        get() = enabledProp.value
+        set(value) { enabledProp.value = value }
+}
+
+/** Leaf node for a single radio button (`RadioButton`). */
+public abstract class BirchRadioButtonNode : BirchNode() {
+    private val selectedProp = NodeProp(this, false) { onUpdated() }
+    private val onClickProp = NodeProp<(() -> Unit)?>(this, null) { onUpdated() }
+    private val enabledProp = NodeProp(this, true) { onUpdated() }
+
+    public open var selected: Boolean
+        get() = selectedProp.value
+        set(value) { selectedProp.value = value }
+
+    public open var onClick: (() -> Unit)?
+        get() = onClickProp.value
+        set(value) { onClickProp.value = value }
+
+    public open var enabled: Boolean
+        get() = enabledProp.value
+        set(value) { enabledProp.value = value }
+}
+
 /** No properties of its own; sizing comes entirely from [BirchNode.modifier]. */
 public abstract class BirchSpacerNode : BirchNode()
 

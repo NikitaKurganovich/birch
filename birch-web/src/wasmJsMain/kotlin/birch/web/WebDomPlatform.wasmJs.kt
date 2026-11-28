@@ -57,3 +57,9 @@ internal actual fun attachShadowRootHost(
     shadow.appendChild(host)
     return host
 }
+
+private fun supportsNativeSwitchJs(): Boolean = js(
+    """(typeof HTMLInputElement !== 'undefined' && ('switch' in HTMLInputElement.prototype))"""
+)
+
+internal actual fun supportsNativeHtmlSwitch(): Boolean = supportsNativeSwitchJs()

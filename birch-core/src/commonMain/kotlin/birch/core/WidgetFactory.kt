@@ -18,6 +18,9 @@ public interface WidgetFactory {
     public fun lazyList(): BirchLazyListNode
     public fun text(): BirchTextNode
     public fun button(): BirchButtonNode
+    public fun switch(): BirchSwitchNode
+    public fun checkbox(): BirchCheckboxNode
+    public fun radioButton(): BirchRadioButtonNode
     public fun spacer(): BirchSpacerNode
 
     /**

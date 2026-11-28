@@ -40,6 +40,9 @@ public class TestLazyListNode : BirchLazyListNode() {
 }
 public class TestTextNode : BirchTextNode()
 public class TestButtonNode : BirchButtonNode()
+public class TestSwitchNode : BirchSwitchNode()
+public class TestCheckboxNode : BirchCheckboxNode()
+public class TestRadioButtonNode : BirchRadioButtonNode()
 public class TestSpacerNode : BirchSpacerNode()
 
 public class TestWidgetFactory : WidgetFactory {
@@ -51,6 +54,9 @@ public class TestWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = TestLazyListNode()
     override fun text(): BirchTextNode = TestTextNode()
     override fun button(): BirchButtonNode = TestButtonNode()
+    override fun switch(): BirchSwitchNode = TestSwitchNode()
+    override fun checkbox(): BirchCheckboxNode = TestCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = TestRadioButtonNode()
     override fun spacer(): BirchSpacerNode = TestSpacerNode()
 }
 

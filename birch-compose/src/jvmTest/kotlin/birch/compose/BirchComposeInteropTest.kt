@@ -37,12 +37,15 @@ import androidx.compose.ui.unit.dp as composeDp
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchContent
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.devtools.DevOverlay
@@ -91,6 +94,9 @@ private class DummyScrollNode : BirchScrollNode()
 private class DummyLazyListNode : BirchLazyListNode()
 private class DummyTextNode : BirchTextNode()
 private class DummyButtonNode : BirchButtonNode()
+private class DummySwitchNode : BirchSwitchNode()
+private class DummyCheckboxNode : BirchCheckboxNode()
+private class DummyRadioButtonNode : BirchRadioButtonNode()
 private class DummySpacerNode : BirchSpacerNode()
 
 private class DummyWidgetFactory : WidgetFactory {
@@ -102,6 +108,9 @@ private class DummyWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = DummyLazyListNode()
     override fun text(): BirchTextNode = DummyTextNode()
     override fun button(): BirchButtonNode = DummyButtonNode()
+    override fun switch(): BirchSwitchNode = DummySwitchNode()
+    override fun checkbox(): BirchCheckboxNode = DummyCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = DummyRadioButtonNode()
     override fun spacer(): BirchSpacerNode = DummySpacerNode()
 }
 
