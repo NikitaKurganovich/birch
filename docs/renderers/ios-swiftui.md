@@ -11,7 +11,7 @@ The SwiftUI backend keeps Birch's single cross-platform Kotlin widget API while 
   ─────────────────────────────────────────────       ────────────────────────────────────────────────
   @Composable Column / Text / ...                     BirchNodeModel (ObservableObject, Identifiable)
     BirchNode tree -> SwiftUINode snapshots   ─────▶    BirchNodeView renders native SwiftUI views
-  Kotlin callbacks (onClick)                  ◀─────    Button action calls node.performClick()
+  Kotlin callbacks (onClick / onCheckedChange) ◀─────    Button/Toggle calls performClick() / performCheckedChange()
 ```
 
 1. Kotlin owns the Compose Runtime, `BirchApplier`, `CADisplayLink` frame clock, and `TraitObservingView` (`LocalDeviceTheme`).
@@ -49,6 +49,9 @@ view.addSubview(host.view)
 | `LazyColumn` / `LazyRow` | `LazyVStack` / `LazyHStack` inside `ScrollView`, pulling slots from `LazySlotManager` via `SwiftUINode` |
 | `Text` | `Text` with `.font(.system(size:weight:))`, `.multilineTextAlignment`, `.foregroundColor` |
 | `Button` | Native `Button` (hosts arbitrary child trees, unlike the UIKit v1 backend) |
+| `Switch` | Native `Toggle` with `.toggleStyle(.switch)` and `.tint` from `style.foreground` |
+| `Checkbox` | Native `Toggle` (`.checkbox` on macOS, SF Symbol `ToggleStyle` on iOS) |
+| `RadioButton` | `Button` rendering SF Symbols (`largecircle.fill.circle` / `circle`) with `.isSelected` accessibility trait |
 | `Spacer` | `Color.clear.frame(width: 0, height: 0)` (use `grow` to expand) |
 | `StyleSpec` | `.background(color, in: RoundedRectangle)`, `.overlay(strokeBorder)`, `.opacity` |
 | `Modifier.padding` | Uniform `.padding(model.padding)` |

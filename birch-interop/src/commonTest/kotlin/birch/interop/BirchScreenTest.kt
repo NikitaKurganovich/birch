@@ -7,13 +7,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchRuntime
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.lazy.BirchLazyListNode
@@ -51,6 +54,9 @@ private class TestScroll : BirchScrollNode()
 private class TestLazy : BirchLazyListNode()
 private class TestText : BirchTextNode()
 private class TestBtn : BirchButtonNode()
+private class TestSwitch : BirchSwitchNode()
+private class TestCheckbox : BirchCheckboxNode()
+private class TestRadioButton : BirchRadioButtonNode()
 private class TestSpacer : BirchSpacerNode()
 private class TestHost : BirchHostNode()
 
@@ -63,6 +69,9 @@ private class InteropTestWidgetFactory : WidgetFactory {
     override fun lazyList(): BirchLazyListNode = TestLazy()
     override fun text(): BirchTextNode = TestText()
     override fun button(): BirchButtonNode = TestBtn()
+    override fun switch(): BirchSwitchNode = TestSwitch()
+    override fun checkbox(): BirchCheckboxNode = TestCheckbox()
+    override fun radioButton(): BirchRadioButtonNode = TestRadioButton()
     override fun spacer(): BirchSpacerNode = TestSpacer()
     override fun host(): BirchHostNode = TestHost()
 }

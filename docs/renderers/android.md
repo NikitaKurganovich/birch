@@ -62,6 +62,9 @@ Every core Birch widget checks `LocalBirchDirectRenderer.current` after resolvin
 | `LazyColumn` / `LazyRow` | `foundation.lazy.LazyColumn` / `LazyRow` driven directly from `LazyItemProvider` |
 | `Text` | `material3.Text` |
 | `Button` | `material3.Button` with `RoundedCornerShape`, `BorderStroke`, and `ButtonDefaults.buttonColors` |
+| `Switch` | `material3.Switch` (maps `style.foreground` to `checkedTrackColor`) |
+| `Checkbox` | `material3.Checkbox` (maps `style.foreground` to `checkedColor`) |
+| `RadioButton` | `material3.RadioButton` (maps `style.foreground` to `selectedColor`) |
 | `Spacer` | `foundation.layout.Spacer` |
 | `ComposeView` (`Host`) | Direct inline `BirchBoxLayout` clearing `LocalBirchDirectRenderer` and forwarding bridged locals |
 | `Modifier.scale` & `StyleSpec.opacity` | `visualLayer()` (`Modifier.graphicsLayer`) placed **outermost** so paint transforms alongside content |

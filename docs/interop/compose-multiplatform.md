@@ -128,7 +128,7 @@ fun BookingScreen(selectedDate: MutableState<Long?>) {
 
 ## Compile-time applier safety (`@BirchComposable`)
 
-All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Spacer`, `Host`, `DevOverlay`) and `ComposeView` are annotated with `@BirchComposable` (`@ComposableTargetMarker`).
+All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Host`, `DevOverlay`) and `ComposeView` are annotated with `@BirchComposable` (`@ComposableTargetMarker`).
 
 - **Regular screens and containers only need `@Composable`:** `@BirchComposable` is a `@ComposableTargetMarker` (like Compose UI's `@UiComposable`), not a replacement for `@Composable`. The Compose compiler infers the Birch target automatically from the Birch widgets a `@Composable` function calls — including reusable slot containers (`fun AppCard(content: @Composable () -> Unit)`) — while still flagging accidental mixing of Birch and CMP widgets without a `BirchView` / `ComposeView` boundary.
 - **Declarations without a body (`@file:BirchComposable` and `BirchContent`):** When writing `interface`, `abstract`, or `expect` composables, custom `ComposeNode` primitives, or stored slot lambdas:

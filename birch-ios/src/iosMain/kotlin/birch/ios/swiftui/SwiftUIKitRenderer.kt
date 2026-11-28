@@ -2,13 +2,16 @@ package birch.ios.swiftui
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.growWeight
@@ -290,6 +293,54 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
 }
 
+internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitchNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_SWITCH)
+
+    private fun fill() {
+        swift.checked = checked
+        swift.enabled = enabled
+        swift.checkedChangeHandler = { next -> if (enabled) onCheckedChange?.invoke(next) }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+}
+
+internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchCheckboxNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_CHECKBOX)
+
+    private fun fill() {
+        swift.checked = checked
+        swift.enabled = enabled
+        swift.checkedChangeHandler = { next -> if (enabled) onCheckedChange?.invoke(next) }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+}
+
+internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : BirchRadioButtonNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_RADIO_BUTTON)
+
+    private fun fill() {
+        swift.selected = selected
+        swift.enabled = enabled
+        swift.clickHandler = { if (enabled) onClick?.invoke() }
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+}
+
 internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_SLOT)
 
@@ -557,6 +608,9 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun lazyList(): BirchLazyListNode = SwiftUILazyListPeer(bridge)
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
+    override fun switch(): BirchSwitchNode = SwiftUISwitchPeer(bridge)
+    override fun checkbox(): BirchCheckboxNode = SwiftUICheckboxPeer(bridge)
+    override fun radioButton(): BirchRadioButtonNode = SwiftUIRadioButtonPeer(bridge)
     override fun spacer(): BirchSpacerNode = SwiftUISpacerPeer(bridge)
     override fun host(): BirchHostNode = SwiftUIHostPeer(bridge)
 }

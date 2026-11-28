@@ -154,6 +154,42 @@ private class RecordingDirectRenderer : BirchDirectRenderer {
 
     @Composable
     @BirchComposable
+    override fun Switch(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        calls += "Switch"
+    }
+
+    @Composable
+    @BirchComposable
+    override fun Checkbox(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        calls += "Checkbox"
+    }
+
+    @Composable
+    @BirchComposable
+    override fun RadioButton(
+        selected: Boolean,
+        onClick: (() -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    ) {
+        calls += "RadioButton"
+    }
+
+    @Composable
+    @BirchComposable
     override fun Spacer(modifier: Modifier) {
         calls += "Spacer"
     }

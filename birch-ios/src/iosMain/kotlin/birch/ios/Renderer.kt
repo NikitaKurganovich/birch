@@ -4,14 +4,17 @@ package birch.ios
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchStackNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.alignOf
@@ -55,6 +58,7 @@ import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
 import platform.UIKit.UIControlEventTouchUpInside
+import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIControlStateNormal
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIFont
@@ -67,6 +71,8 @@ import platform.UIKit.UIFontWeightRegular
 import platform.UIKit.UIFontWeightSemibold
 import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
+import platform.UIKit.UIImage
+import platform.UIKit.UIImageSymbolConfiguration
 import platform.UIKit.UILabel
 import platform.UIKit.UILayoutConstraintAxisHorizontal
 import platform.UIKit.UILayoutConstraintAxisVertical
@@ -82,12 +88,14 @@ import platform.UIKit.UIStackViewAlignmentTop
 import platform.UIKit.UIStackViewAlignmentTrailing
 import platform.UIKit.UIStackViewDistributionEqualSpacing
 import platform.UIKit.UIStackViewDistributionFill
+import platform.UIKit.UISwitch
 import platform.UIKit.UITextAlignment
 import platform.UIKit.UITextAlignmentCenter
 import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIView
 import platform.UIKit.labelColor
+import platform.UIKit.secondaryLabelColor
 import platform.UIKit.systemBlueColor
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
@@ -912,6 +920,174 @@ internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
     override fun onUpdated() = sync()
 }
 
+internal class UIKitSwitchNode : BirchSwitchNode(), UIKitPeer {
+    private val uiSwitch = UISwitch()
+    private val changeSink = ChangeSink()
+    private var syncing = false
+    private var hasSynced = false
+
+    inner class ChangeSink : NSObject() {
+        @ObjCAction
+        fun valueChanged() {
+            if (syncing) return
+            val next = uiSwitch.isOn()
+            syncing = true
+            try {
+                uiSwitch.setOn(checked, animated = false)
+            } finally {
+                syncing = false
+            }
+            if (enabled) {
+                onCheckedChange?.invoke(next)
+            }
+        }
+    }
+
+    init {
+        uiSwitch.addTarget(
+            target = changeSink,
+            action = sel_registerName("valueChanged"),
+            forControlEvents = UIControlEventValueChanged,
+        )
+    }
+
+    override val view: UIView get() = uiSwitch
+
+    private fun sync() {
+        applyStyle(uiSwitch, style)
+        uiSwitch.onTintColor = style.foreground?.toUIColor()
+        applySizeConstraints()
+        uiSwitch.setEnabled(enabled)
+        if (!hasSynced || uiSwitch.isOn() != checked) {
+            syncing = true
+            try {
+                uiSwitch.setOn(checked, animated = hasSynced)
+            } finally {
+                syncing = false
+            }
+        }
+        hasSynced = true
+        applyScale(uiSwitch, this)
+        applyMarginsAndSafeArea(uiSwitch)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        uiSwitch.removeTarget(
+            target = changeSink,
+            action = sel_registerName("valueChanged"),
+            forControlEvents = UIControlEventValueChanged,
+        )
+        super.onRemoved()
+    }
+}
+
+private val symbolConfig: UIImageSymbolConfiguration by lazy {
+    UIImageSymbolConfiguration.configurationWithPointSize(22.0)
+}
+
+internal class UIKitCheckboxNode : BirchCheckboxNode(), UIKitPeer {
+    private val button = UIButton.buttonWithType(UIButtonTypeSystem)
+    private val tapSink = TapSink()
+
+    inner class TapSink : NSObject() {
+        @ObjCAction
+        fun tap() {
+            if (enabled) onCheckedChange?.invoke(!checked)
+        }
+    }
+
+    init {
+        button.addTarget(
+            target = tapSink,
+            action = sel_registerName("tap"),
+            forControlEvents = UIControlEventTouchUpInside,
+        )
+    }
+
+    override val view: UIView get() = button
+
+    private fun sync() {
+        val symbol = if (checked) "checkmark.square.fill" else "square"
+        button.setImage(UIImage.systemImageNamed(symbol, withConfiguration = symbolConfig), forState = UIControlStateNormal)
+        button.tintColor = if (checked) {
+            style.foreground?.toUIColor() ?: UIColor.systemBlueColor
+        } else {
+            UIColor.secondaryLabelColor
+        }
+        applyStyle(button, style)
+        applySizeConstraints()
+        button.setSelected(checked)
+        button.setEnabled(enabled)
+        applyScale(button, this)
+        applyMarginsAndSafeArea(button)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        button.removeTarget(
+            target = tapSink,
+            action = sel_registerName("tap"),
+            forControlEvents = UIControlEventTouchUpInside,
+        )
+        super.onRemoved()
+    }
+}
+
+internal class UIKitRadioButtonNode : BirchRadioButtonNode(), UIKitPeer {
+    private val button = UIButton.buttonWithType(UIButtonTypeSystem)
+    private val tapSink = TapSink()
+
+    inner class TapSink : NSObject() {
+        @ObjCAction
+        fun tap() {
+            if (enabled) onClick?.invoke()
+        }
+    }
+
+    init {
+        button.addTarget(
+            target = tapSink,
+            action = sel_registerName("tap"),
+            forControlEvents = UIControlEventTouchUpInside,
+        )
+    }
+
+    override val view: UIView get() = button
+
+    private fun sync() {
+        val symbol = if (selected) "largecircle.fill.circle" else "circle"
+        button.setImage(UIImage.systemImageNamed(symbol, withConfiguration = symbolConfig), forState = UIControlStateNormal)
+        button.tintColor = if (selected) {
+            style.foreground?.toUIColor() ?: UIColor.systemBlueColor
+        } else {
+            UIColor.secondaryLabelColor
+        }
+        applyStyle(button, style)
+        applySizeConstraints()
+        button.setSelected(selected)
+        button.setEnabled(enabled)
+        applyScale(button, this)
+        applyMarginsAndSafeArea(button)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        button.removeTarget(
+            target = tapSink,
+            action = sel_registerName("tap"),
+            forControlEvents = UIControlEventTouchUpInside,
+        )
+        super.onRemoved()
+    }
+}
+
 internal class UIKitWidgetFactory(
     internal val slotRegistry: UIKitSlotRegistry = UIKitSlotRegistry(),
 ) : WidgetFactory {
@@ -925,6 +1101,9 @@ internal class UIKitWidgetFactory(
     override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
     override fun text(): BirchTextNode = UIKitTextNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
+    override fun switch(): BirchSwitchNode = UIKitSwitchNode()
+    override fun checkbox(): BirchCheckboxNode = UIKitCheckboxNode()
+    override fun radioButton(): BirchRadioButtonNode = UIKitRadioButtonNode()
     override fun spacer(): BirchSpacerNode = UIKitSpacerNode()
     override fun host(): BirchHostNode = UIKitHostNode(slotRegistry)
 }

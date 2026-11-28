@@ -2,13 +2,16 @@ package birch.web
 
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
 import birch.core.alignOf
@@ -34,6 +37,7 @@ import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
 import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
 import kotlin.math.roundToInt
 
 /**
@@ -513,6 +517,121 @@ internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), Dom
     override fun onUpdated() = sync()
 }
 
+internal class DomSwitchNode(private val peer: DomPeer) : BirchSwitchNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+    private val input = peer.el as HTMLInputElement
+
+    init {
+        input.type = "checkbox"
+        input.setAttribute("switch", "")
+        input.setAttribute("role", "switch")
+        if (supportsNativeHtmlSwitch()) {
+            input.classList.add("birch-switch-native")
+        }
+        input.addEventListener("click", { event ->
+            event.preventDefault()
+            if (enabled) onCheckedChange?.invoke(!checked)
+        })
+        input.addEventListener("change", {
+            if (input.checked != checked) {
+                val next = input.checked
+                input.checked = checked
+                if (enabled) onCheckedChange?.invoke(next)
+            }
+        })
+    }
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        val fg = style.foreground
+        if (fg != null) {
+            val css = cssColor(fg)
+            peer.set("accent-color", css)
+            peer.set("--_birch-switch-accent", css)
+        } else {
+            peer.clear("accent-color")
+            peer.clear("--_birch-switch-accent")
+        }
+        input.checked = checked
+        input.disabled = !enabled
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+}
+
+internal class DomCheckboxNode(private val peer: DomPeer) : BirchCheckboxNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+    private val input = peer.el as HTMLInputElement
+
+    init {
+        input.type = "checkbox"
+        input.addEventListener("click", { event ->
+            event.preventDefault()
+            if (enabled) onCheckedChange?.invoke(!checked)
+        })
+        input.addEventListener("change", {
+            if (input.checked != checked) {
+                val next = input.checked
+                input.checked = checked
+                if (enabled) onCheckedChange?.invoke(next)
+            }
+        })
+    }
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        val fg = style.foreground
+        if (fg != null) {
+            peer.set("accent-color", cssColor(fg))
+        } else {
+            peer.clear("accent-color")
+        }
+        input.checked = checked
+        input.disabled = !enabled
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+}
+
+internal class DomRadioButtonNode(private val peer: DomPeer) : BirchRadioButtonNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+    private val input = peer.el as HTMLInputElement
+
+    init {
+        input.type = "radio"
+        input.addEventListener("click", { event ->
+            event.preventDefault()
+            if (enabled) onClick?.invoke()
+        })
+        input.addEventListener("change", {
+            if (input.checked != selected) {
+                input.checked = selected
+                if (enabled) onClick?.invoke()
+            }
+        })
+    }
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        val fg = style.foreground
+        if (fg != null) {
+            peer.set("accent-color", cssColor(fg))
+        } else {
+            peer.clear("accent-color")
+        }
+        input.checked = selected
+        input.disabled = !enabled
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+}
+
 internal class DomWidgetFactory(
     private val embedded: Boolean = false,
     private val sizingClass: String? = null,
@@ -545,6 +664,9 @@ internal class DomWidgetFactory(
     override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
+    override fun switch(): BirchSwitchNode = DomSwitchNode(peer("input", "birch-switch"))
+    override fun checkbox(): BirchCheckboxNode = DomCheckboxNode(peer("input", "birch-checkbox"))
+    override fun radioButton(): BirchRadioButtonNode = DomRadioButtonNode(peer("input", "birch-radio"))
     override fun spacer(): BirchSpacerNode = DomSpacerNode(peer("div", "birch-spacer"))
     override fun host(): BirchHostNode = DomHostNode(
         peer = peer("div", "birch-host"),

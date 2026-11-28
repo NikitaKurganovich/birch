@@ -104,6 +104,7 @@ static void birch_gtk_container_init(BirchGtkContainer *self) {
 typedef struct {
     BirchGtkVoidFn void_fn;
     BirchGtkBoolFn bool_fn;
+    BirchGtkBoolArgFn bool_arg_fn;
     BirchGtkSourceFn source_fn;
     BirchGtkTickFn tick_fn;
     BirchGtkDestroyFn destroy_fn;
@@ -137,6 +138,19 @@ static gboolean birch_on_close_request_trampoline(GtkWindow *window, gpointer us
 
 static void birch_on_clicked_trampoline(GtkButton *button, gpointer user_data) {
     (void)button;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->void_fn) c->void_fn(c->user_data);
+}
+
+static gboolean birch_on_switch_state_set_trampoline(GtkSwitch *sw, gboolean state, gpointer user_data) {
+    (void)sw;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->bool_arg_fn) return c->bool_arg_fn(state ? 1 : 0, c->user_data) ? TRUE : FALSE;
+    return FALSE;
+}
+
+static void birch_on_check_button_toggled_trampoline(GtkCheckButton *btn, gpointer user_data) {
+    (void)btn;
     BirchClosure *c = (BirchClosure *)user_data;
     if (c && c->void_fn) c->void_fn(c->user_data);
 }
@@ -581,6 +595,97 @@ uint64_t birch_gtk_button_on_clicked(
 
 void birch_gtk_button_emit_clicked(GtkWidget *button) {
     if (button) g_signal_emit_by_name(button, "clicked");
+}
+
+GtkWidget *birch_gtk_switch_new(void) {
+    return gtk_switch_new();
+}
+
+void birch_gtk_switch_set_active(GtkWidget *sw, int active) {
+    if (!sw) return;
+    gboolean desired = active ? TRUE : FALSE;
+    if (gtk_switch_get_active(GTK_SWITCH(sw)) != desired) {
+        gtk_switch_set_active(GTK_SWITCH(sw), desired);
+    }
+    if (gtk_switch_get_state(GTK_SWITCH(sw)) != desired) {
+        gtk_switch_set_state(GTK_SWITCH(sw), desired);
+    }
+}
+
+int birch_gtk_switch_get_active(GtkWidget *sw) {
+    return (sw && gtk_switch_get_active(GTK_SWITCH(sw))) ? 1 : 0;
+}
+
+uint64_t birch_gtk_switch_on_state_set(
+    GtkWidget *sw,
+    BirchGtkBoolArgFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!sw) {
+        if (destroy) destroy(user_data);
+        return 0ULL;
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->bool_arg_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    return (uint64_t)g_signal_connect_data(
+        sw,
+        "state-set",
+        G_CALLBACK(birch_on_switch_state_set_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+}
+
+GtkWidget *birch_gtk_check_button_new(void) {
+    return gtk_check_button_new();
+}
+
+void birch_gtk_check_button_set_active(GtkWidget *btn, int active) {
+    if (!btn) return;
+    gboolean desired = active ? TRUE : FALSE;
+    if (gtk_check_button_get_active(GTK_CHECK_BUTTON(btn)) != desired) {
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(btn), desired);
+    }
+}
+
+int birch_gtk_check_button_get_active(GtkWidget *btn) {
+    return (btn && gtk_check_button_get_active(GTK_CHECK_BUTTON(btn))) ? 1 : 0;
+}
+
+void birch_gtk_check_button_set_group(GtkWidget *btn, GtkWidget *group) {
+    if (!btn) return;
+    gtk_check_button_set_group(
+        GTK_CHECK_BUTTON(btn),
+        group ? GTK_CHECK_BUTTON(group) : NULL
+    );
+}
+
+uint64_t birch_gtk_check_button_on_toggled(
+    GtkWidget *btn,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!btn) {
+        if (destroy) destroy(user_data);
+        return 0ULL;
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->void_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    return (uint64_t)g_signal_connect_data(
+        btn,
+        "toggled",
+        G_CALLBACK(birch_on_check_button_toggled_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
 }
 
 GtkWidget *birch_gtk_hbox_new(int spacing) {

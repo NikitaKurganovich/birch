@@ -5,12 +5,15 @@ import androidx.compose.runtime.ReusableComposeNode
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
+import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchHostNode
+import birch.core.BirchRadioButtonNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
+import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.LocalBirchDirectRenderer
 import birch.core.LocalWidgetFactory
@@ -216,6 +219,104 @@ public fun Button(
             set(effective) { this.style = it }
         },
         content = content,
+    )
+}
+
+/**
+ * Two-state toggle switch. Uses native toolkit controls on every renderer.
+ * Only `style.foreground` (accent tint), `style.opacity`, and structural [modifier]
+ * are guaranteed to apply across native switch controls.
+ */
+@Composable
+@BirchComposable
+public fun Switch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: StyleSpec? = null,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Switch, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Switch(checked, onCheckedChange, modifier, enabled, effective)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchSwitchNode, BirchApplier>(
+        factory = { factory.switch() },
+        update = {
+            set(checked) { this.checked = it }
+            set(onCheckedChange) { this.onCheckedChange = it }
+            set(enabled) { this.enabled = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+    )
+}
+
+/**
+ * Two-state checkbox. Uses native toolkit controls on every renderer.
+ * Only `style.foreground` (checked accent tint), `style.opacity`, and structural
+ * [modifier] are guaranteed to apply across native checkbox controls.
+ */
+@Composable
+@BirchComposable
+public fun Checkbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: StyleSpec? = null,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Checkbox, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Checkbox(checked, onCheckedChange, modifier, enabled, effective)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchCheckboxNode, BirchApplier>(
+        factory = { factory.checkbox() },
+        update = {
+            set(checked) { this.checked = it }
+            set(onCheckedChange) { this.onCheckedChange = it }
+            set(enabled) { this.enabled = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+    )
+}
+
+/**
+ * Single radio button representing one mutually-exclusive option. Manage group
+ * state in the caller by passing `selected = (current == option)` and `onClick = { current = option }`.
+ */
+@Composable
+@BirchComposable
+public fun RadioButton(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: StyleSpec? = null,
+) {
+    val effective = componentStyle(DefaultStyleKeys.RadioButton, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.RadioButton(selected, onClick, modifier, enabled, effective)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchRadioButtonNode, BirchApplier>(
+        factory = { factory.radioButton() },
+        update = {
+            set(selected) { this.selected = it }
+            set(onClick) { this.onClick = it }
+            set(enabled) { this.enabled = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
     )
 }
 

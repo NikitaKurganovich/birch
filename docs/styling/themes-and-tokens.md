@@ -62,7 +62,7 @@ val MyTheme = birchTheme {
 Rules to know:
 - **Declare tokens before reading them:** Calling `token(key)` before registering it throws immediately with the token name.
 - **Fail-loud lookups:** Reading `theme[key]` for an undeclared token throws; use `theme.getOrNull(key)` when a token is optional.
-- **Built-in style slots (`DefaultStyleKeys`):** Birch's built-in widgets automatically read `DefaultStyleKeys.Button`, `DefaultStyleKeys.Text`, and `DefaultStyleKeys.Surface` (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`) when no inline `style` is passed.
+- **Built-in style slots (`DefaultStyleKeys`):** Birch's built-in widgets automatically read `DefaultStyleKeys.Button`, `DefaultStyleKeys.Text`, `DefaultStyleKeys.Surface` (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Host`), `DefaultStyleKeys.Switch`, `DefaultStyleKeys.Checkbox`, and `DefaultStyleKeys.RadioButton` when no inline `style` is passed. `BirchPresetThemes` leaves `Switch`, `Checkbox`, and `RadioButton` unset so native platform controls retain their native appearance while still supporting opt-in theme overrides.
 
 ## 3. Provide and consume the theme
 

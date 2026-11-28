@@ -95,6 +95,36 @@ public interface BirchDirectRenderer {
 
     @Composable
     @BirchComposable
+    public fun Switch(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    )
+
+    @Composable
+    @BirchComposable
+    public fun Checkbox(
+        checked: Boolean,
+        onCheckedChange: ((Boolean) -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    )
+
+    @Composable
+    @BirchComposable
+    public fun RadioButton(
+        selected: Boolean,
+        onClick: (() -> Unit)?,
+        modifier: Modifier,
+        enabled: Boolean,
+        style: StyleSpec,
+    )
+
+    @Composable
+    @BirchComposable
     public fun Spacer(modifier: Modifier)
 
     @Composable

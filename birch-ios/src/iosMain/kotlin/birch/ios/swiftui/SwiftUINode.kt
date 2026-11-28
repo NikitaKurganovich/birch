@@ -29,6 +29,9 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_LAZY_SLOT: Int = 9
         public const val KIND_HOST: Int = 10
         public const val KIND_SLOT: Int = 11
+        public const val KIND_SWITCH: Int = 12
+        public const val KIND_CHECKBOX: Int = 13
+        public const val KIND_RADIO_BUTTON: Int = 14
 
         public const val ORIENTATION_VERTICAL: Int = 0
         public const val ORIENTATION_HORIZONTAL: Int = 1
@@ -70,6 +73,8 @@ public class SwiftUINode public constructor(public val kind: Int) {
 
     public var grow: Double = 0.0
     public var enabled: Boolean = true
+    public var checked: Boolean = false
+    public var selected: Boolean = false
     public var padding: Double = 0.0            // uniform inset (scaffold approximation)
 
     public var orientation: Int = ORIENTATION_VERTICAL
@@ -83,13 +88,19 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var slotName: String? = null
 
     internal var clickHandler: (() -> Unit)? = null
+    internal var checkedChangeHandler: ((Boolean) -> Unit)? = null
     internal var lazyKeyProvider: ((Int) -> String)? = null
     internal var lazyAcquireHandler: ((Int) -> SwiftUINode?)? = null
     internal var lazyReleaseHandler: ((String) -> Unit)? = null
 
-    /** Called by the Swift renderer when the user taps a Button node. */
+    /** Called by the Swift renderer when the user taps a Button or RadioButton node. */
     public fun performClick() {
         clickHandler?.invoke()
+    }
+
+    /** Called by the Swift renderer when the user toggles a Switch or Checkbox node. */
+    public fun performCheckedChange(value: Boolean) {
+        checkedChangeHandler?.invoke(value)
     }
 
     /** Returns a stable string identifier for lazy item [index]. */
