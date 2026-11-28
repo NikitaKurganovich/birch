@@ -38,8 +38,6 @@ internal object BirchFonts {
     private var attempted = false
     private var refCount = 0
 
-    internal val activeRefCount: Int get() = refCount
-
     internal fun acquire() {
         refCount++
     }

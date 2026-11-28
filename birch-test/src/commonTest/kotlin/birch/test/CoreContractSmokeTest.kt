@@ -17,151 +17,24 @@ import birch.core.lazy.LazyItemSlot
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-private interface SmokeTrackedNode {
-    val isDisposed: Boolean
-    val disposeCount: Int
-    fun dispose()
-}
-
-private class SmokeTracker {
-    var activeCount = 0
-}
-
-private class SmokeState(private val tracker: SmokeTracker) {
-    var isDisposed = false
-    var disposeCount = 0
-
-    init {
-        tracker.activeCount++
-    }
-
-    fun dispose(onDispose: () -> Unit = {}) {
-        if (isDisposed) return
-        isDisposed = true
-        disposeCount++
-        tracker.activeCount--
-        onDispose()
-    }
-}
-
-private class SmokeRootNode(t: SmokeTracker) : BirchRootNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeBoxNode(t: SmokeTracker) : BirchBoxNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeColumnNode(t: SmokeTracker) : BirchColumnNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeRowNode(t: SmokeTracker) : BirchRowNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeScrollNode(t: SmokeTracker) : BirchScrollNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeLazySlotNode(t: SmokeTracker) : BirchLazySlotNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeLazyListNode(private val t: SmokeTracker) : BirchLazyListNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun createSlotNode(): BirchLazySlotNode = SmokeLazySlotNode(t)
-    override fun onSlotDisposed(slot: LazyItemSlot) {
-        (slot.root as? SmokeTrackedNode)?.dispose()
-    }
-    override fun onRemoved() {
-        dispose()
-        super.onRemoved()
-    }
-    override fun dispose() = s.dispose { slotManager.disposeAll() }
-}
-
-private class SmokeTextNode(t: SmokeTracker) : BirchTextNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeButtonNode(t: SmokeTracker) : BirchButtonNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    fun simulateClick() {
-        if (!isDisposed && enabled) onClick()
-    }
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose { onClick = {} }
-}
-
-private class SmokeSpacerNode(t: SmokeTracker) : BirchSpacerNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose()
-}
-
-private class SmokeHostNode(t: SmokeTracker) : BirchHostNode(), SmokeTrackedNode {
-    private val s = SmokeState(t)
-    override val isDisposed get() = s.isDisposed
-    override val disposeCount get() = s.disposeCount
-    override fun onRemoved() = dispose()
-    override fun dispose() = s.dispose { spec = null }
-}
-
-private class SmokeFactory(private val t: SmokeTracker) : WidgetFactory {
-    override fun root(): BirchRootNode = SmokeRootNode(t)
-    override fun box(): BirchBoxNode = SmokeBoxNode(t)
-    override fun column(): BirchColumnNode = SmokeColumnNode(t)
-    override fun row(): BirchRowNode = SmokeRowNode(t)
-    override fun scrollColumn(): BirchScrollNode = SmokeScrollNode(t)
-    override fun lazyList(): BirchLazyListNode = SmokeLazyListNode(t)
-    override fun text(): BirchTextNode = SmokeTextNode(t)
-    override fun button(): BirchButtonNode = SmokeButtonNode(t)
-    override fun spacer(): BirchSpacerNode = SmokeSpacerNode(t)
-    override fun host(): BirchHostNode = SmokeHostNode(t)
-}
-
+/**
+ * Self-test for [RendererContractTest] backed by an in-memory [WidgetFactory].
+ *
+ * Inherits and executes all 4 shared contract `@Test` methods from [RendererContractTest]
+ * across every Kotlin Multiplatform target (including JVM, which has no standalone
+ * `WidgetFactory` renderer):
+ * - `contractDynamicListReorderMiddleInsertBoundaryRemovalsAndConditionals`
+ * - `contractButtonClosureUpdatesAcrossRecompositionAndDisconnectsOnUnmount`
+ * - `contractExtremeConstraintsNanHugeStringsAndLazyListAreSafe`
+ * - `contractNavigationSwapDisposesExitedScreensAndKeepsActiveResponsive`
+ */
 class CoreContractSmokeTest : RendererContractTest() {
     override fun createHarness(): RendererContractHarness {
         val tracker = SmokeTracker()
         return StandaloneRendererHarness(
-            factory = SmokeFactory(tracker),
+            factory = InMemorySmokeFactory(tracker),
             onClickButton = { (it as SmokeButtonNode).simulateClick() },
-            nodeDisposedState = { (it as? SmokeTrackedNode)?.isDisposed },
+            nodeDisposedState = { tracker.isDisposed(it) },
             nativeChildTextsVerifier = { container, expected ->
                 assertEquals(expected.size, container.childCount)
                 expected.forEachIndexed { idx, txt ->
@@ -172,12 +45,122 @@ class CoreContractSmokeTest : RendererContractTest() {
                 }
             },
             detachedVerifier = { node ->
-                assertTrue((node as SmokeTrackedNode).isDisposed)
-                assertEquals(1, node.disposeCount)
+                assertTrue(tracker.isDisposed(node))
+                assertEquals(1, tracker.disposeCount(node))
             },
             afterDisposeHook = {
                 assertEquals(0, tracker.activeCount)
             },
         )
     }
+}
+
+private class SmokeTracker {
+    var activeCount = 0
+        private set
+    private val disposeCounts = mutableMapOf<BirchNode, Int>()
+
+    fun <T : BirchNode> track(node: T): T {
+        activeCount++
+        return node
+    }
+
+    fun isDisposed(node: BirchNode): Boolean = (disposeCounts[node] ?: 0) > 0
+
+    fun disposeCount(node: BirchNode): Int = disposeCounts[node] ?: 0
+
+    fun dispose(node: BirchNode, cleanup: () -> Unit = {}) {
+        if (isDisposed(node)) return
+        disposeCounts[node] = 1
+        activeCount--
+        cleanup()
+    }
+}
+
+private class SmokeButtonNode(private val tracker: SmokeTracker) : BirchButtonNode() {
+    fun simulateClick() {
+        if (!tracker.isDisposed(this) && enabled) onClick()
+    }
+
+    override fun onRemoved() {
+        tracker.dispose(this) { onClick = {} }
+        super.onRemoved()
+    }
+}
+
+private class SmokeLazyListNode(private val tracker: SmokeTracker) : BirchLazyListNode() {
+    override fun createSlotNode(): BirchLazySlotNode = tracker.track(
+        object : BirchLazySlotNode() {
+            override fun onRemoved() {
+                tracker.dispose(this)
+                super.onRemoved()
+            }
+        },
+    )
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        slot.root.onRemoved()
+    }
+
+    override fun onRemoved() {
+        tracker.dispose(this) { slotManager.disposeAll() }
+        super.onRemoved()
+    }
+}
+
+private class InMemorySmokeFactory(private val tracker: SmokeTracker) : WidgetFactory {
+    override fun root(): BirchRootNode = tracker.track(
+        object : BirchRootNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun box(): BirchBoxNode = tracker.track(
+        object : BirchBoxNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun column(): BirchColumnNode = tracker.track(
+        object : BirchColumnNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun row(): BirchRowNode = tracker.track(
+        object : BirchRowNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun scrollColumn(): BirchScrollNode = tracker.track(
+        object : BirchScrollNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun lazyList(): BirchLazyListNode = tracker.track(SmokeLazyListNode(tracker))
+
+    override fun text(): BirchTextNode = tracker.track(
+        object : BirchTextNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun button(): BirchButtonNode = tracker.track(SmokeButtonNode(tracker))
+
+    override fun spacer(): BirchSpacerNode = tracker.track(
+        object : BirchSpacerNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
+
+    override fun host(): BirchHostNode = tracker.track(
+        object : BirchHostNode() {
+            override fun onRemoved() {
+                tracker.dispose(this) { spec = null }
+                super.onRemoved()
+            }
+        },
+    )
 }

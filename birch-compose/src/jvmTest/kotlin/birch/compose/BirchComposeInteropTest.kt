@@ -576,4 +576,41 @@ class BirchComposeInteropTest {
         assertEquals(1, disposeCounts["column"])
         assertEquals(0, linked.rootNode.childCount)
     }
+
+    @Test
+    fun extremeSpacedByAndLargePaddingDoNotOverflowLayout(): Unit = runComposeUiTest {
+        val padded = BirchModifier
+            .padding(Float.MAX_VALUE.dp)
+            .padding(Float.MAX_VALUE.dp)
+            .contentPaddingOrNull()!!
+        assertEquals(Float.MAX_VALUE.composeDp, padded.calculateLeftPadding(LayoutDirection.Ltr))
+        assertEquals(Float.MAX_VALUE.composeDp, padded.calculateTopPadding())
+        assertEquals(Float.MAX_VALUE.composeDp, padded.calculateRightPadding(LayoutDirection.Ltr))
+        assertEquals(Float.MAX_VALUE.composeDp, padded.calculateBottomPadding())
+
+        setContent {
+            MaterialTheme {
+                BirchView(
+                    modifier = ComposeModifier
+                        .composeWidth(200.composeDp)
+                        .composeHeight(120.composeDp)
+                        .testTag("extreme-spaced-col"),
+                ) {
+                    BirchColumn(arrangement = Arrangement.spacedBy(Int.MAX_VALUE.dp)) {
+                        BirchText("First")
+                        BirchText("Second")
+                        BirchText("Third")
+                    }
+                }
+            }
+        }
+
+        // SpacedBy(Int.MAX_VALUE.dp) across 3 items overflows 32-bit Int if multiplied/subtracted
+        // directly (wrapping negative to -2 and leaving bogus space); saturating Long math leaves
+        // 0 remaining main space while preserving the container's bounded dimensions without crashing.
+        onNodeWithText("First").assertExists()
+        onNodeWithTag("extreme-spaced-col")
+            .assertWidthIsEqualTo(200.composeDp)
+            .assertHeightIsEqualTo(120.composeDp)
+    }
 }

@@ -181,16 +181,10 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
 
 class IosMemoryLeakTest {
 
-    private fun clobberStack(): Long {
-        val buf = LongArray(256) { it.toLong() }
-        return buf.sum()
-    }
-
     private fun awaitCollectedWithObjCInterop(refs: List<WeakReference<*>>, label: String) {
         // Two passes handle Obj-C interop: cycle 1 sweeps unreachable Kotlin nodes and enqueues
         // their Obj-C peers for release, which can unroot weak/target wrappers swept in cycle 2.
         repeat(2) {
-            clobberStack()
             GC.collect()
             if (refs.all { it.get() == null }) return
         }

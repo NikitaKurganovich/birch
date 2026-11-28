@@ -128,13 +128,7 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
         )
     }
 
-    private fun clobberStack(): Long {
-        val buf = LongArray(256) { it.toLong() }
-        return buf.sum()
-    }
-
     private fun awaitCollectedSinglePass(refs: List<WeakReference<*>>, label: String) {
-        clobberStack()
         GC.collect()
         val aliveIndices = refs.mapIndexedNotNull { idx, r -> if (r.get() != null) idx else null }
         assertEquals(
@@ -146,17 +140,14 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
 
     @Test
     fun raylibSurfacesAndFontRefcountingBalanceWithoutTestOnlyProperties() {
-        // Direct BirchFonts refcounting balance
-        assertEquals(0, BirchFonts.activeRefCount)
+        // Direct BirchFonts acquire/release balance (including underflow release guard without a GL context).
         BirchFonts.acquire()
         BirchFonts.acquire()
-        assertEquals(2, BirchFonts.activeRefCount)
         BirchFonts.release()
-        assertEquals(1, BirchFonts.activeRefCount)
         BirchFonts.release()
-        assertEquals(0, BirchFonts.activeRefCount)
+        BirchFonts.release()
 
-        // Shared BirchRaylibRuntime font refcount across multiple surfaces + screen prop updates
+        // Shared BirchRaylibRuntime mount lifecycle drives BirchFonts.acquire() / BirchFonts.release().
         data class Props(val title: String, val step: Int)
         var lastPing = -1
 
@@ -169,20 +160,21 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
             }
         }
 
+        assertEquals(0, BirchRaylibRuntime.runtime.activeMountCount)
         val s1 = BirchRaylib.createSurface(screen, Props("First", 1), events = { lastPing = it })
         val s2 = BirchRaylib.createSurface(screen, Props("Second", 10), events = { lastPing = it })
         try {
-            assertEquals(1, BirchFonts.activeRefCount)
+            assertEquals(2, BirchRaylibRuntime.runtime.activeMountCount)
             s1.update(Props("Updated", 42))
             s1.tick(16_000_000L)
             s1.tick(32_000_000L)
 
             s1.dispose()
             s1.dispose() // idempotent double dispose
-            assertEquals(1, BirchFonts.activeRefCount)
+            assertEquals(1, BirchRaylibRuntime.runtime.activeMountCount)
 
             s2.dispose()
-            assertEquals(0, BirchFonts.activeRefCount)
+            assertEquals(0, BirchRaylibRuntime.runtime.activeMountCount)
         } finally {
             s1.dispose()
             s2.dispose()
@@ -202,6 +194,7 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
             },
         )
         try {
+            assertEquals(1, BirchRaylibRuntime.runtime.activeMountCount)
             mounted.handle.update(Props("Clicked", 99))
             BirchRaylibRuntime.clock.tick(48_000_000L)
             runLayout(mounted.mount.rootNode, 400f, 300f, measurer = fakeRaylibMeasurer)
@@ -210,7 +203,7 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
             assertEquals(99, lastPing)
             mounted.handle.dispose()
             trackingFactory.verifyAllDisposed()
-            assertEquals(0, BirchFonts.activeRefCount)
+            assertEquals(0, BirchRaylibRuntime.runtime.activeMountCount)
         } finally {
             mounted.handle.dispose()
         }

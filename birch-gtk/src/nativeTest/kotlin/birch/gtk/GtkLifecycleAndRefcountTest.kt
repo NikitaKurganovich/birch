@@ -249,11 +249,6 @@ class GtkLifecycleAndRefcountTest {
         }
     }
 
-    private fun clobberStack(): Long {
-        val buf = LongArray(256) { it.toLong() }
-        return buf.sum()
-    }
-
     private fun scheduleCancelledTimeoutAndReturnWeakRunnable(
         dispatcher: GlibMainDispatcher,
         onRun: () -> Unit,
@@ -274,7 +269,6 @@ class GtkLifecycleAndRefcountTest {
         var ran = false
         val weakRunnable = scheduleCancelledTimeoutAndReturnWeakRunnable(dispatcher) { ran = true }
         drainMainLoop()
-        clobberStack()
         GC.collect()
         assertEquals(false, ran)
         assertNull(weakRunnable.get(), "Expected GLib GDestroyNotify to dispose StableRef after handle.dispose()")

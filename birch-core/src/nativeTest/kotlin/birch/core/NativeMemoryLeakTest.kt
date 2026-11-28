@@ -26,13 +26,7 @@ import kotlin.test.assertTrue
 
 class NativeMemoryLeakTest {
 
-    private fun clobberStack(): Long {
-        val buf = LongArray(256) { it.toLong() }
-        return buf.sum()
-    }
-
     private fun awaitCollected(refs: List<WeakReference<*>>, label: String) {
-        clobberStack()
         GC.collect()
         val alive = refs.count { it.get() != null }
         assertEquals(0, alive, "$label: expected all WeakReferences to be collected, $alive still alive")

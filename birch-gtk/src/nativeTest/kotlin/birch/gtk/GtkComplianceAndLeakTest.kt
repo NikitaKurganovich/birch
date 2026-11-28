@@ -111,15 +111,9 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
         return GtkContractHarness(styleSheets, hostContext, trackingFactory)
     }
 
-    private fun clobberStack(): Long {
-        val buf = LongArray(256) { it.toLong() }
-        return buf.sum()
-    }
-
     private fun awaitCollectedSinglePass(refs: List<WeakReference<*>>, label: String) {
         // Drain GLib idle/destroy notifications so GDestroyNotify disposes native StableRefs first.
         drainGtkLoop()
-        clobberStack()
         GC.collect()
         val aliveIndices = refs.mapIndexedNotNull { idx, r -> if (r.get() != null) idx else null }
         assertEquals(

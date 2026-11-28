@@ -251,11 +251,7 @@ internal fun BirchLinearLayout(
                 val effAlign = effectiveAlignment(arrangement, alignment)
                 val fillCross = effAlign == Alignment.Fill
                 val gapPx = gapPx(arrangement)
-                val totalGap = if (measurables.size > 1) {
-                    (gapPx.toLong() * (measurables.size - 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                } else {
-                    0
-                }
+                val totalGap = saturatingGapTotal(gapPx, measurables.size)
 
                 val datas = measurables.map { it.parentData as? BirchChildLayoutData }
                 val weights = FloatArray(measurables.size) { i ->
@@ -310,13 +306,13 @@ internal fun BirchLinearLayout(
                             val availMain = if (mainMax == Constraints.Infinity) {
                                 Constraints.Infinity
                             } else {
-                                (mainMax - totalGap - fixedMainSum).coerceAtLeast(0)
+                                remainingMainSpace(mainMax, totalGap, fixedMainSum)
                             }
                             val p = measurables[i].measure(
                                 makeChildConstraints(0, availMain, 0, crossMax),
                             )
                             placeables[i] = p
-                            fixedMainSum += p.mainSize()
+                            fixedMainSum = fixedMainSum.saturatingPlus(p.mainSize())
                             maxMeasuredCross = max(maxMeasuredCross, p.crossSize())
                         }
                     }
@@ -331,7 +327,7 @@ internal fun BirchLinearLayout(
                                 measurables[i].maxIntrinsicWidth(Constraints.Infinity)
                             } else {
                                 val forWidth = if (mainMax != Constraints.Infinity) {
-                                    (mainMax - totalGap - fixedMainSum).coerceAtLeast(0)
+                                    remainingMainSpace(mainMax, totalGap, fixedMainSum)
                                 } else {
                                     Constraints.Infinity
                                 }
@@ -356,19 +352,19 @@ internal fun BirchLinearLayout(
                     val availMain = if (mainMax == Constraints.Infinity) {
                         Constraints.Infinity
                     } else {
-                        (mainMax - totalGap - fixedMainSum).coerceAtLeast(0)
+                        remainingMainSpace(mainMax, totalGap, fixedMainSum)
                     }
                     val p = measurables[i].measure(
                         makeChildConstraints(0, availMain, childCrossMin, crossMax),
                     )
                     placeables[i] = p
-                    fixedMainSum += p.mainSize()
+                    fixedMainSum = fixedMainSum.saturatingPlus(p.mainSize())
                     maxMeasuredCross = max(maxMeasuredCross, p.crossSize())
                 }
 
                 // Phase 3: Measure weighted children once each, splitting remaining main space.
                 val remainingMain = if (canDistributeWeight) {
-                    (mainMax - totalGap - fixedMainSum).coerceAtLeast(0)
+                    remainingMainSpace(mainMax, totalGap, fixedMainSum)
                 } else {
                     0
                 }
@@ -403,7 +399,7 @@ internal fun BirchLinearLayout(
                         val unboundMax = if (isScrollable || mainMax == Constraints.Infinity) {
                             Constraints.Infinity
                         } else {
-                            (mainMax - totalGap - fixedMainSum).coerceAtLeast(0)
+                            remainingMainSpace(mainMax, totalGap, fixedMainSum)
                         }
                         0 to unboundMax
                     }
@@ -415,9 +411,9 @@ internal fun BirchLinearLayout(
                 }
 
                 var childrenMainTotal = 0
-                for (p in placeables) childrenMainTotal += p?.mainSize() ?: 0
+                for (p in placeables) childrenMainTotal = childrenMainTotal.saturatingPlus(p?.mainSize() ?: 0)
 
-                val containerMain = max(mainMin, childrenMainTotal + totalGap).coerceIn(mainMin, mainMax)
+                val containerMain = max(mainMin, childrenMainTotal.saturatingPlus(totalGap)).coerceIn(mainMin, mainMax)
                 val containerCross = max(crossMin, maxMeasuredCross).coerceIn(crossMin, crossMax)
 
                 val outWidth = if (isVertical) containerCross else containerMain
@@ -488,6 +484,19 @@ private fun Density.gapPx(arrangement: Arrangement): Int {
     return ComposeDp(raw).roundToPx().coerceAtLeast(0)
 }
 
+private fun Int.saturatingPlus(other: Int): Int =
+    (this.toLong() + other.toLong()).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+private fun saturatingGapTotal(gapPx: Int, itemCount: Int): Int =
+    if (itemCount > 1 && gapPx > 0) {
+        (gapPx.toLong() * (itemCount - 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    } else {
+        0
+    }
+
+private fun remainingMainSpace(mainMax: Int, totalGap: Int, fixedMainSum: Int): Int =
+    (mainMax.toLong() - totalGap.toLong() - fixedMainSum.toLong()).coerceAtLeast(0L).toInt()
+
 private inline fun safeMaxIntrinsic(
     measurables: List<IntrinsicMeasurable>,
     query: (IntrinsicMeasurable) -> Int,
@@ -514,11 +523,10 @@ private inline fun linearIntrinsic(
         val data = m.parentData as? BirchChildLayoutData
         if (data?.isForeignHost == true) continue
         val v = runCatching { query(m) }.getOrNull() ?: 0
-        if (summingMain) acc += v else if (v > acc) acc = v
+        if (summingMain) acc = acc.saturatingPlus(v) else if (v > acc) acc = v
     }
     if (summingMain && measurables.size > 1) {
-        val totalGap = (gapPx.toLong() * (measurables.size - 1)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        acc = (acc.toLong() + totalGap.toLong()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        acc = acc.saturatingPlus(saturatingGapTotal(gapPx, measurables.size))
     }
     acc
 }
@@ -542,7 +550,7 @@ private fun computeMainAxisPositions(
             var cursor = 0
             for (i in 0 until count) {
                 positions[i] = cursor
-                cursor += mainSizes[i] + gapPx
+                cursor = cursor.saturatingPlus(mainSizes[i]).saturatingPlus(gapPx)
             }
         }
         is Arrangement.Start -> {

@@ -140,26 +140,26 @@ internal fun visualLayer(modifier: BirchModifier, style: StyleSpec): ComposeModi
 
 /** Extracts summed [PaddingElement]s as [PaddingValues] for Material Button contentPadding. */
 internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
-    var left = 0.0
-    var top = 0.0
-    var right = 0.0
-    var bottom = 0.0
+    var left = 0f
+    var top = 0f
+    var right = 0f
+    var bottom = 0f
     var hasPadding = false
     for (element in elements()) {
         if (element is PaddingElement) {
-            left += element.padding.left.toSafeNonNegativeComposeDp().value.toDouble()
-            top += element.padding.top.toSafeNonNegativeComposeDp().value.toDouble()
-            right += element.padding.right.toSafeNonNegativeComposeDp().value.toDouble()
-            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value.toDouble()
+            left += element.padding.left.toSafeNonNegativeComposeDp().value
+            top += element.padding.top.toSafeNonNegativeComposeDp().value
+            right += element.padding.right.toSafeNonNegativeComposeDp().value
+            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value
             hasPadding = true
         }
     }
     return if (hasPadding) {
         PaddingValues(
-            start = left.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
-            top = top.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
-            end = right.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
-            bottom = bottom.coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat().dp,
+            start = left.coerceAtMost(Float.MAX_VALUE).dp,
+            top = top.coerceAtMost(Float.MAX_VALUE).dp,
+            end = right.coerceAtMost(Float.MAX_VALUE).dp,
+            bottom = bottom.coerceAtMost(Float.MAX_VALUE).dp,
         )
     } else {
         null
