@@ -33,19 +33,19 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 
 | Priority | Plan | Status | Complexity / Late-Change Risk | Project Need | Sequencing |
 |---|---|---|---|---|---|
-| **P1** | [Compose Multiplatform Interop (`compose-interop.md`)](compose-interop.md) | Proposed Design | **Very High / Critical** | **Very High** — eliminates Android mirror overhead, resolves `#12` & `#17`, unblocks `#15` (plain-field `BirchNode`), and unlocks CMP/Material3 escape hatches via `ComposeView` | Execute **Phase 1** first; co-schedule **Phases 2–3** with `native-interop.md` Phase I0 |
-| **P2** | [Native Interoperability (`native-interop.md`)](native-interop.md) | Planned (Split Execution) | **Very High / High (Layer 0 & Layer 2)** | **High** — multi-root `BirchRuntime` fixes `#10`, embed-safe isolation across all renderers, Direct SwiftUI Mode addresses `#11`, brownfield adoption | Pull **Phase I0** forward right after P1 Phase 1 (co-designed with P1 Phases 2–3); run **Phases I1–I3** after core interactive widgets & iOS parity; **Phase I4** (KSP) last in this track |
-| **P3** | [Preview Tooling (`previews.md`)](previews.md) | Planned (Split Execution) | **Medium (Phases 0–1) / Low** | **Medium–High (CI) / Low (IDE plugin)** — Phases 0–1 address `#13` visual/renderer regression CI coverage via `FlexLiteLayoutEngine`; Phase 2 has high IDE-SDK maintenance & zero lock-in penalty | Execute **Phases 0–1** after P1 Phase 1 & P2 Phase I0 settle core nodes/SPI; defer **Phase 2** (IntelliJ/Android Studio plugin) to last |
-| **P4** | [GTK Desktop Renderer (`gtk-renderer.md`)](gtk-renderer.md) | Linux Shipped (G3–G4 Remaining) | **Low–Medium / Low** | **Low (Polish & Bring-up)** — Linux `linuxX64`, `FlexLiteLayoutEngine`, and `LazyColumn`/`LazyRow` are already shipped; G3 macOS/Windows gets easier after `#13` CI work; G4 Accerciser audit is more valuable after form widgets land | Execute **G3–G4** after core interactive widgets & CI land (multi-mount GTK4 CSS/ID isolation is pulled into P2 Phases I0/I3) |
+| **P1** | [Compose Multiplatform Interop (`compose-interop.md`)](compose-interop.md) | Implemented (`PR #28`) | **Very High / Critical** | **Very High** — eliminates Android mirror overhead, resolves `#12` & `#17`, unblocks `#15` (plain-field `BirchNode`), and unlocks CMP/Material3 escape hatches via `ComposeView` | Shipped |
+| **P2** | [Native Interoperability (`native-interop.md`)](native-interop.md) | Core Implemented (`PR #30`; KSP/Polish Remaining) | **Very High / High (Layer 0 & Layer 2)** | **High** — multi-root `BirchRuntime` fixes `#10`, embed-safe isolation across all renderers, Direct SwiftUI Mode addresses `#11`, brownfield adoption | Shipped core runtime & showcase; finish parity & `@BirchExport` KSP after core interactive widgets |
+| **P3** | [Preview Tooling (`previews.md`)](previews.md) | Planned (Split Execution) | **Medium (Phases 0–1) / Low** | **Medium–High (CI) / Low (IDE plugin)** — Phases 0–1 address `#13` visual/renderer regression CI coverage via `FlexLiteLayoutEngine`; Phase 2 has high IDE-SDK maintenance & zero lock-in penalty | Execute **Phases 0–1** after core hardening settles; defer **Phase 2** (IntelliJ/Android Studio plugin) to last |
+| **P3.5** | [Native-First Resource System (`resources.md`)](resources.md) | Planned (Design Proposal) | **High / Medium (Core SPI)** | **Medium–High** — provides native platform resources (`R.*`, `.bundle` + Swift, CSS/ESM, `GResource`, `.rodata` blobs) across all targets including `linuxX64`/`mingwX64` with zero Skiko; resolves `#19` | Lock `ImageSource` / `FontSource` / `DeviceLocale` SPI alongside `Image` + custom `Font` widgets; execute Phases **R0–R6** after core hardening & CI previews |
+| **P4** | [GTK Desktop Renderer (`gtk-renderer.md`)](gtk-renderer.md) | Linux Shipped (G3–G4 Remaining) | **Low–Medium / Low** | **Low (Polish & Bring-up)** — Linux `linuxX64`, `FlexLiteLayoutEngine`, and `LazyColumn`/`LazyRow` are already shipped; G3 macOS/Windows gets easier after `#13` CI work; G4 Accerciser audit is more valuable after form widgets land | Execute **G3–G4** after core interactive widgets & CI land |
 
 ### Recommended Execution Sequence
 
-1. **P1a (`compose-interop.md` Phase 1):** Core SPI (`@BirchComposable`, `BirchDirectRenderer` extended for `LazyColumn`/`LazyRow`, unified `BirchHostNode`), CMP/Compose Runtime bump, `:birch-compose` + `:birch-android` facade.
-2. **P2a (`native-interop.md` Phase I0) + P1b (`compose-interop.md` Phases 2–3):** Shared multi-root `BirchRuntime` + embed-safe Web/iOS/GTK4/raylib isolation (refactored once across both plans, resolving `#10`).
-3. **Core Hardening & Missing Interactive Widgets (parallel/prerequisite before P2b):** Core API/semantics fixes (`#3`–`#7`), plain-field `BirchNode` (`#15`, unlocked by P1a), out-of-tree DevTools (`#26`), interactive primitives (`TextInput`, `Image`, `Toggle`, clickable/focus modifiers), and iOS parity (`UIScrollView` for `ScrollableColumn`, SwiftUI scaffold modifiers).
-4. **P3a (`previews.md` Phases 0–1):** Headless JVM renderer + `@BirchPreview` Gradle golden-image CI checks (addressing `#13`).
-5. **P2b–P2c (`native-interop.md` Phases I1–I4):** `BirchScreen`, Web Components, Apple Direct SwiftUI, Desktop C-ABI, then `@BirchExport` KSP codegen.
-6. **P4 (`gtk-renderer.md` G3–G4) & P3b (`previews.md` Phase 2):** macOS/Windows GTK4 bring-up, Accerciser AT-SPI audit, and IntelliJ/Android Studio plugin last.
+1. **P1a (`compose-interop.md`) & P2a (`native-interop.md` core):** Shipped in PR `#28` and PR `#30` (`@BirchComposable`, `BirchDirectRenderer`, `BirchHostNode`, `:birch-compose`, `:birch-interop`, multi-root `BirchRuntime`, showcase demos).
+2. **Core Hardening & Missing Interactive Widgets:** Core API/semantics fixes (`#3`–`#7`), plain-field `BirchNode` (`#15`), out-of-tree DevTools (`#26`), interactive primitives (`TextInput`, `Image` with neutral `ImageSource`/`FontSource` SPI from `resources.md` Phase R0, `Toggle`, clickable/focus modifiers), and iOS parity (`UIScrollView` for `ScrollableColumn`, SwiftUI scaffold modifiers).
+3. **P3a (`previews.md` Phases 0–1):** Headless JVM renderer + `@BirchPreview` Gradle golden-image CI checks (addressing `#13`).
+4. **P2b–P2c (`native-interop.md` remaining polish & `@BirchExport` KSP) & Native-First Resource System (`resources.md` Phases R1–R6):** Complete remaining native interop polish and build `:birch-resources-core`, `:birch-resources`, and `dev.birch.resources` Gradle plugin (native Android `res/`, Apple `.bundle` + `BirchRes.swift`, Web CSS/TS + hybrid i18n, GTK4 `GResource`, and raylib `.rodata` embedding resolving `#19`).
+5. **P4 (`gtk-renderer.md` G3–G4) & P3b (`previews.md` Phase 2):** macOS/Windows GTK4 bring-up, Accerciser AT-SPI audit, and IntelliJ/Android Studio plugin last.
 
 ## Upcoming work (v1.2 / v2)
 
@@ -56,10 +56,11 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 - **Layout & animation expansions:**
   - Eager horizontal / bidirectional scrolling (`ScrollableRow` or axis option; virtualized horizontal scrolling is already shipped via `LazyRow`).
   - `Modifier.offset` to unlock slide/expand transitions in `AnimatedVisibility`.
-- **Interoperability, tooling & remaining platform bring-up:**
-  - **P1:** Bidirectional Compose Multiplatform interop & direct `UiApplier` renderer — see [Compose Multiplatform Interop Plan](compose-interop.md).
-  - **P2 (Phase I0 early; Phases I1–I4 after core widgets):** Brownfield native interoperability (Web/Angular, Android Compose, iOS UIKit/SwiftUI, Desktop GTK4/raylib) — see [Native Interoperability Plan](native-interop.md).
+- **Interoperability, resources, tooling & remaining platform bring-up:**
+  - **P1 (Shipped in PR #28):** Bidirectional Compose Multiplatform interop & direct `UiApplier` renderer — see [Compose Multiplatform Interop Plan](compose-interop.md).
+  - **P2 (Core shipped in PR #30; remaining polish & KSP queued):** Brownfield native interoperability (Web/Angular, Android Compose, iOS UIKit/SwiftUI, Desktop GTK4/raylib) — see [Native Interoperability Plan](native-interop.md).
   - **P3 (Phases 0–1 for CI; Phase 2 IDE plugin last):** Headless JVM preview renderer & IDE plugin — see [Preview Tooling Plan](previews.md).
+  - **P3.5 (Planned; SPI locked with `Image`/custom `Font`):** Native-first opt-in resource system (`birch-resources-core`, `birch-resources`, `dev.birch.resources`) with native platform bundles and generated Swift/TS/C facades — see [Native-First Resource System Plan](resources.md).
   - **P4 (G3–G4 remaining bring-up & audit):** Remaining macOS/Windows GTK4 bring-up and Accerciser audit for `birch-gtk` (Linux `linuxX64` is already shipped) — see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) and [GTK Desktop Renderer Plan](gtk-renderer.md).
 
 ## Key files & symbols
@@ -69,3 +70,4 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 - `docs/plans/gtk-renderer.md` — Detailed GTK4 renderer plan
 - `docs/plans/previews.md` — Detailed preview tooling plan
 - `docs/plans/native-interop.md` — Detailed cross-platform native interoperability architecture & API plan
+- `docs/plans/resources.md` — Detailed native-first multiplatform resource system plan (`birch-resources`)

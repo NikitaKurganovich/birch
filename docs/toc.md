@@ -67,3 +67,4 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — Implemented on Linux (`linuxX64`) using `BirchGtkContainer` + `FlexLiteLayoutEngine`; tracks remaining macOS/Windows bring-up (G3) and accessibility audit (G4).
 - [Preview Tooling Plan](plans/previews.md) — Planned headless JVM renderer (`birch-preview`), `@BirchPreview` PNG generation, and IntelliJ/Android Studio plugin.
 - [Native Interoperability Plan](plans/native-interop.md) — Planned brownfield screen embedding (`birch-interop`), sole-DOM Web/Angular integration, Android Compose hosting, and cross-platform iOS/Desktop interop.
+- [Native-First Resource System Plan](plans/resources.md) — Planned opt-in resource modules (`birch-resources-core`, `birch-resources`) and Gradle plugin exporting native Android `res/`, Apple `.bundle` + Swift facades, Web CSS/TS, GTK4 `GResource`, and zero-copy Desktop binary assets.
