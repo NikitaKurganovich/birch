@@ -2,6 +2,7 @@ package birch.interop
 
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -10,6 +11,7 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
+import birch.core.BirchNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -18,6 +20,7 @@ import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
+import birch.core.FramePulseClock
 import birch.core.WidgetFactory
 import birch.core.lazy.BirchLazyListNode
 import birch.core.style.BirchPresetThemes
@@ -36,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private class InteropManualFrameClock : MonotonicFrameClock {
@@ -76,11 +80,226 @@ private class InteropTestWidgetFactory : WidgetFactory {
     override fun host(): BirchHostNode = TestHost()
 }
 
+private class InteropBudgetClock : FramePulseClock() {
+    private var nanos = 0L
+    val hasPendingWaiter: Boolean get() = hasWaiters
+
+    fun pumpFrames(maxFrames: Int = 10): Int {
+        var count = 0
+        while (hasWaiters) {
+            if (count >= maxFrames) {
+                throw AssertionError("Interop recomposition exceeded frame budget ($maxFrames)")
+            }
+            nanos += 16_000_000L
+            pulse(nanos)
+            count++
+        }
+        return count
+    }
+}
+
+private class InteropTrackingBackend {
+    var activeHandles: Int = 0
+    val disposalOrder: MutableList<String> = mutableListOf()
+    private var seq = 1
+    fun nextTag(kind: String): String = "$kind#${seq++}"
+}
+
+private interface InteropTrackedNode {
+    val tag: String
+    val isDisposed: Boolean
+    val disposeCount: Int
+    val listenersConnected: Boolean
+    fun disposePeer()
+}
+
+private class InteropNodeLifecycle(
+    private val backend: InteropTrackingBackend,
+    val tag: String,
+    hasListener: Boolean = false,
+) {
+    var isDisposed: Boolean = false
+        private set
+    var disposeCount: Int = 0
+        private set
+    var listenersConnected: Boolean = hasListener
+        private set
+
+    init {
+        backend.activeHandles++
+    }
+
+    fun dispose(extra: (() -> Unit)? = null) {
+        if (isDisposed) return
+        isDisposed = true
+        disposeCount++
+        listenersConnected = false
+        backend.activeHandles--
+        backend.disposalOrder += tag
+        extra?.invoke()
+    }
+}
+
+private class TrackedRoot(backend: InteropTrackingBackend) : BirchRootNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Root"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedBox(backend: InteropTrackingBackend) : BirchBoxNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Box"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedCol(backend: InteropTrackingBackend) : BirchColumnNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Col"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedRow(backend: InteropTrackingBackend) : BirchRowNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Row"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedScroll(backend: InteropTrackingBackend) : BirchScrollNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Scroll"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedLazy(backend: InteropTrackingBackend) : BirchLazyListNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Lazy"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+    override fun disposePeer() = life.dispose { slotManager.disposeAll() }
+}
+
+private class TrackedText(backend: InteropTrackingBackend) : BirchTextNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Text"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedBtn(backend: InteropTrackingBackend) : BirchButtonNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Btn"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    fun simulateClick(): Boolean {
+        if (isDisposed || !listenersConnected || !enabled) return false
+        onClick()
+        return true
+    }
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onClick = {} }
+}
+
+private class TrackedSwitch(backend: InteropTrackingBackend) : BirchSwitchNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Switch"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class TrackedCheckbox(backend: InteropTrackingBackend) : BirchCheckboxNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Checkbox"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onCheckedChange = null }
+}
+
+private class TrackedRadioButton(backend: InteropTrackingBackend) : BirchRadioButtonNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("RadioButton"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { onClick = null }
+}
+
+private class TrackedSpacer(backend: InteropTrackingBackend) : BirchSpacerNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Spacer"))
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose()
+}
+
+private class TrackedHost(backend: InteropTrackingBackend) : BirchHostNode(), InteropTrackedNode {
+    private val life = InteropNodeLifecycle(backend, backend.nextTag("Host"), hasListener = true)
+    override val tag: String get() = life.tag
+    override val isDisposed: Boolean get() = life.isDisposed
+    override val disposeCount: Int get() = life.disposeCount
+    override val listenersConnected: Boolean get() = life.listenersConnected
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() = life.dispose { spec = null }
+}
+
+private class TrackedWidgetFactory(val backend: InteropTrackingBackend) : WidgetFactory {
+    override fun root(): BirchRootNode = TrackedRoot(backend)
+    override fun box(): BirchBoxNode = TrackedBox(backend)
+    override fun column(): BirchColumnNode = TrackedCol(backend)
+    override fun row(): BirchRowNode = TrackedRow(backend)
+    override fun scrollColumn(): BirchScrollNode = TrackedScroll(backend)
+    override fun lazyList(): BirchLazyListNode = TrackedLazy(backend)
+    override fun text(): BirchTextNode = TrackedText(backend)
+    override fun button(): BirchButtonNode = TrackedBtn(backend)
+    override fun switch(): BirchSwitchNode = TrackedSwitch(backend)
+    override fun checkbox(): BirchCheckboxNode = TrackedCheckbox(backend)
+    override fun radioButton(): BirchRadioButtonNode = TrackedRadioButton(backend)
+    override fun spacer(): BirchSpacerNode = TrackedSpacer(backend)
+    override fun host(): BirchHostNode = TrackedHost(backend)
+}
+
 private data class SampleProps(
     val title: String,
     val slotName: String,
     val confirmOpen: Boolean,
     val innerBackEnabled: Boolean = true,
+    val count: Int = 0,
 )
 
 private interface SampleEvents {
@@ -206,4 +425,135 @@ class BirchScreenTest {
         mounted.handle.dispose()
         assertFalse(mounted.handle.dispatchBack())
     }
+
+    @Test
+    fun staleClosuresAcrossPropUpdatesObserveLatestState() = runTest {
+        val clock = InteropBudgetClock()
+        val backend = InteropTrackingBackend()
+        val factory = TrackedWidgetFactory(backend)
+        val runtime = BirchRuntime(Dispatchers.Unconfined, clock)
+
+        var observedButtonCount = -1
+        var observedBackCount = -1
+        val screen = BirchScreen<SampleProps, SampleEvents>("closure-test") { props, _ ->
+            BackHandler(enabled = true) {
+                observedBackCount = props.count
+            }
+            Button(onClick = { observedButtonCount = props.count }) {
+                Text("${props.title}:${props.count}")
+            }
+        }
+
+        val mounted = runtime.mountScreen(
+            screen = screen,
+            widgetFactory = factory,
+            initialProps = SampleProps(title = "S", slotName = "slot", confirmOpen = false, count = 0),
+            events = object : SampleEvents { override fun onAction() {} },
+            onDispose = { (mountedRootOrNull(factory, mountedRootRef = null)) },
+        )
+        val root = mounted.mount.rootNode as TrackedRoot
+        val initialBtn = root.childAt(0) as TrackedBtn
+
+        mounted.handle.update(SampleProps(title = "S", slotName = "slot", confirmOpen = false, count = 1))
+        assertEquals(1, clock.pumpFrames())
+        mounted.handle.update(SampleProps(title = "S", slotName = "slot", confirmOpen = false, count = 2))
+        assertEquals(1, clock.pumpFrames())
+
+        assertSame(initialBtn, root.childAt(0))
+        assertTrue(initialBtn.simulateClick())
+        assertEquals(2, observedButtonCount)
+        assertTrue(mounted.handle.dispatchBack())
+        assertEquals(2, observedBackCount)
+
+        mounted.handle.dispose()
+        mounted.handle.dispose()
+        root.disposePeer()
+        assertFalse(initialBtn.simulateClick())
+        assertEquals(0, backend.activeHandles)
+    }
+
+    @Test
+    fun navigationSwapCyclesAndExtremePropsMaintainInvariantsAndDisposeZeroLeaks() = runTest {
+        val clock = InteropBudgetClock()
+        val backend = InteropTrackingBackend()
+        val factory = TrackedWidgetFactory(backend)
+        val runtime = BirchRuntime(Dispatchers.Unconfined, clock)
+
+        val screen = BirchScreen<SampleProps, SampleEvents>("swap-test") { props, events ->
+            BackHandler(enabled = props.confirmOpen) {
+                events.onAction()
+            }
+            Column {
+                key(props.slotName) {
+                    if (props.confirmOpen) {
+                        Column(modifier = Modifier.padding(props.count.dp)) {
+                            Text(props.title)
+                            Button(onClick = { events.onAction() }) { Text("Confirm") }
+                            NativeSlot(props.slotName)
+                        }
+                    } else {
+                        Text("Closed:${props.title}")
+                    }
+                }
+            }
+        }
+
+        var actionCalls = 0
+        val mounted = runtime.mountScreen(
+            screen = screen,
+            widgetFactory = factory,
+            initialProps = SampleProps(title = "A", slotName = "slotA", confirmOpen = true, count = 0),
+            events = object : SampleEvents { override fun onAction() { actionCalls++ } },
+        )
+        val root = mounted.mount.rootNode as TrackedRoot
+        val outerCol = root.childAt(0) as TrackedCol
+        val allSeen = mutableListOf<InteropTrackedNode>()
+
+        fun captureTree(node: BirchNode) {
+            if (node is InteropTrackedNode) allSeen += node
+            for (c in node.children) captureTree(c)
+        }
+        captureTree(outerCol)
+
+        val extremes = listOf(
+            SampleProps(title = "", slotName = "s1", confirmOpen = false, count = -10),
+            SampleProps(title = "X".repeat(15_000), slotName = "s2", confirmOpen = true, count = Int.MAX_VALUE),
+            SampleProps(title = "Y", slotName = "s3", confirmOpen = false, count = 0),
+            SampleProps(title = "Z", slotName = "s4", confirmOpen = true, count = 1),
+            SampleProps(title = "Final", slotName = "s5", confirmOpen = true, count = 2),
+        )
+        for (p in extremes) {
+            mounted.handle.update(p)
+            assertEquals(1, clock.pumpFrames())
+            assertEquals(1, outerCol.childCount)
+            captureTree(outerCol)
+        }
+
+        assertTrue(mounted.handle.dispatchBack())
+        assertEquals(1, actionCalls)
+
+        val liveNow = mutableSetOf<InteropTrackedNode>()
+        fun collectLive(node: BirchNode) {
+            if (node is InteropTrackedNode) liveNow += node
+            for (c in node.children) collectLive(c)
+        }
+        collectLive(root)
+        for (n in allSeen) {
+            if (n !in liveNow) {
+                assertTrue(n.isDisposed)
+                assertEquals(1, n.disposeCount)
+                assertFalse(n.listenersConnected)
+            }
+        }
+
+        mounted.handle.dispose()
+        mounted.handle.dispose()
+        root.disposePeer()
+        root.disposePeer()
+        assertEquals(0, backend.activeHandles)
+    }
+}
+
+private fun mountedRootOrNull(factory: TrackedWidgetFactory, mountedRootRef: TrackedRoot?) {
+    mountedRootRef?.disposePeer()
 }

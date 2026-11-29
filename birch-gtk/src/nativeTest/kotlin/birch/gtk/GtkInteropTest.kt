@@ -74,7 +74,7 @@ class GtkInteropTest {
 
     @Test
     fun multiMountIsolationNativeSlotMeasurementAndLifecycle() {
-        if (birch_gtk_init_check() == 0) return
+        if (!requireGtkDisplay()) return
         val display = birch_gtk_display_get_default()
 
         val nativeSlotLabel = birch_gtk_label_new("Native GTK4 Slot Content")!!
@@ -165,11 +165,14 @@ class GtkInteropTest {
             drainGlib()
             assertEquals(0, sharedEmbeddedBaseRefCount(display))
             assertEquals(0, BirchGtkRuntime.runtime.activeMountCount)
+            assertEquals(1u, birch_gtk_object_ref_count(nativeSlotLabel))
+            assertEquals(1u, birch_gtk_object_ref_count(replacementSlotLabel))
         } finally {
             host1.dispose()
             host2.dispose()
             birch_gtk_object_unref(nativeSlotLabel)
             birch_gtk_object_unref(replacementSlotLabel)
+            drainGlib()
         }
     }
 }

@@ -485,12 +485,18 @@ internal class DomTextNode(private val peer: DomPeer) : BirchTextNode(), DomWidg
 internal class DomButtonNode(private val peer: DomPeer) : BirchButtonNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
 
+    private var disposed = false
+    private val clickListener: (org.w3c.dom.events.Event) -> Unit = {
+        if (!disposed && enabled) onClick()
+    }
+
     init {
         el.setAttribute("type", "button")
-        el.addEventListener("click", { if (enabled) onClick() })
+        el.addEventListener("click", clickListener)
     }
 
     private fun sync() {
+        if (disposed) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         if (enabled) el.removeAttribute("disabled") else el.setAttribute("disabled", "disabled")
@@ -503,6 +509,14 @@ internal class DomButtonNode(private val peer: DomPeer) : BirchButtonNode(), Dom
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        el.removeEventListener("click", clickListener)
+        onClick = {}
+        super.onRemoved()
+    }
 }
 
 internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), DomWidgetNode {
@@ -520,6 +534,20 @@ internal class DomSpacerNode(private val peer: DomPeer) : BirchSpacerNode(), Dom
 internal class DomSwitchNode(private val peer: DomPeer) : BirchSwitchNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
     private val input = peer.el as HTMLInputElement
+    private var disposed = false
+
+    private val clickListener: (org.w3c.dom.events.Event) -> Unit = { event ->
+        event.preventDefault()
+        if (!disposed && enabled) onCheckedChange?.invoke(!checked)
+    }
+
+    private val changeListener: (org.w3c.dom.events.Event) -> Unit = {
+        if (!disposed && input.checked != checked) {
+            val next = input.checked
+            input.checked = checked
+            if (enabled) onCheckedChange?.invoke(next)
+        }
+    }
 
     init {
         input.type = "checkbox"
@@ -528,20 +556,12 @@ internal class DomSwitchNode(private val peer: DomPeer) : BirchSwitchNode(), Dom
         if (supportsNativeHtmlSwitch()) {
             input.classList.add("birch-switch-native")
         }
-        input.addEventListener("click", { event ->
-            event.preventDefault()
-            if (enabled) onCheckedChange?.invoke(!checked)
-        })
-        input.addEventListener("change", {
-            if (input.checked != checked) {
-                val next = input.checked
-                input.checked = checked
-                if (enabled) onCheckedChange?.invoke(next)
-            }
-        })
+        input.addEventListener("click", clickListener)
+        input.addEventListener("change", changeListener)
     }
 
     private fun sync() {
+        if (disposed) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         val fg = style.foreground
@@ -559,28 +579,43 @@ internal class DomSwitchNode(private val peer: DomPeer) : BirchSwitchNode(), Dom
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        input.removeEventListener("click", clickListener)
+        input.removeEventListener("change", changeListener)
+        onCheckedChange = null
+        super.onRemoved()
+    }
 }
 
 internal class DomCheckboxNode(private val peer: DomPeer) : BirchCheckboxNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
     private val input = peer.el as HTMLInputElement
+    private var disposed = false
+
+    private val clickListener: (org.w3c.dom.events.Event) -> Unit = { event ->
+        event.preventDefault()
+        if (!disposed && enabled) onCheckedChange?.invoke(!checked)
+    }
+
+    private val changeListener: (org.w3c.dom.events.Event) -> Unit = {
+        if (!disposed && input.checked != checked) {
+            val next = input.checked
+            input.checked = checked
+            if (enabled) onCheckedChange?.invoke(next)
+        }
+    }
 
     init {
         input.type = "checkbox"
-        input.addEventListener("click", { event ->
-            event.preventDefault()
-            if (enabled) onCheckedChange?.invoke(!checked)
-        })
-        input.addEventListener("change", {
-            if (input.checked != checked) {
-                val next = input.checked
-                input.checked = checked
-                if (enabled) onCheckedChange?.invoke(next)
-            }
-        })
+        input.addEventListener("click", clickListener)
+        input.addEventListener("change", changeListener)
     }
 
     private fun sync() {
+        if (disposed) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         val fg = style.foreground
@@ -595,27 +630,42 @@ internal class DomCheckboxNode(private val peer: DomPeer) : BirchCheckboxNode(),
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        input.removeEventListener("click", clickListener)
+        input.removeEventListener("change", changeListener)
+        onCheckedChange = null
+        super.onRemoved()
+    }
 }
 
 internal class DomRadioButtonNode(private val peer: DomPeer) : BirchRadioButtonNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
     private val input = peer.el as HTMLInputElement
+    private var disposed = false
+
+    private val clickListener: (org.w3c.dom.events.Event) -> Unit = { event ->
+        event.preventDefault()
+        if (!disposed && enabled) onClick?.invoke()
+    }
+
+    private val changeListener: (org.w3c.dom.events.Event) -> Unit = {
+        if (!disposed && input.checked != selected) {
+            input.checked = selected
+            if (enabled) onClick?.invoke()
+        }
+    }
 
     init {
         input.type = "radio"
-        input.addEventListener("click", { event ->
-            event.preventDefault()
-            if (enabled) onClick?.invoke()
-        })
-        input.addEventListener("change", {
-            if (input.checked != selected) {
-                input.checked = selected
-                if (enabled) onClick?.invoke()
-            }
-        })
+        input.addEventListener("click", clickListener)
+        input.addEventListener("change", changeListener)
     }
 
     private fun sync() {
+        if (disposed) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         val fg = style.foreground
@@ -630,6 +680,15 @@ internal class DomRadioButtonNode(private val peer: DomPeer) : BirchRadioButtonN
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        input.removeEventListener("click", clickListener)
+        input.removeEventListener("change", changeListener)
+        onClick = null
+        super.onRemoved()
+    }
 }
 
 internal class DomWidgetFactory(

@@ -16,6 +16,7 @@ import birch.core.WidgetFactory
 import birch.core.layout.LayoutSize
 import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.BirchLazySlotNode
+import birch.core.lazy.LazyItemSlot
 import birch.core.lazy.LazyListState
 import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
@@ -88,41 +89,98 @@ internal class RaylibSlotRegistry(
     }
 }
 
+internal class RaylibLifecycleState {
+    var isDisposed: Boolean = false
+        private set
+
+    fun dispose(onDispose: (() -> Unit)? = null) {
+        if (isDisposed) return
+        isDisposed = true
+        onDispose?.invoke()
+    }
+}
+
 /**
  * Marker shared by all raylib-backed widget nodes.
  */
 internal interface RaylibSceneNode {
     var bounds: Frame
+    val isDisposed: Boolean
+    fun dispose()
 }
 
 internal class RaylibRootNode : BirchRootNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibBoxNode : BirchBoxNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibColumnNode : BirchColumnNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
     internal var contentHeight: Float = 0f
     internal var scrollY: Float = 0f
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibLazySlotNode : BirchLazySlotNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     internal val viewport = LazyViewportWindow()
     private var scrollDriver: LazyScrollDriver? = null
@@ -130,6 +188,10 @@ internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
     internal var needsRebind: Boolean = true
 
     override fun createSlotNode(): BirchLazySlotNode = RaylibLazySlotNode()
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        (slot.root as? RaylibLazySlotNode)?.dispose()
+    }
 
     override fun onCommitted() {
         needsRebind = true
@@ -159,42 +221,104 @@ internal class RaylibLazyListNode : BirchLazyListNode(), RaylibSceneNode {
         }
     }
 
-    override fun onRemoved() {
+    override fun dispose() = lifecycle.dispose {
         attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
         attachedState = null
         scrollDriver = null
+        slotManager.disposeAll()
+    }
+
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        dispose()
         super.onRemoved()
     }
 }
 
 internal class RaylibTextNode : BirchTextNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onClick = {}
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibSwitchNode : BirchSwitchNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onCheckedChange = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibCheckboxNode : BirchCheckboxNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onCheckedChange = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose {
+        onClick = null
+    }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
 }
 
 internal class RaylibHostNode(
     private val slotRegistry: RaylibSlotRegistry,
 ) : BirchHostNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private var cachedSpec: RaylibHostSpec? = null
     private var cachedSpecSlot: RaylibNativeSlot? = null
@@ -211,9 +335,18 @@ internal class RaylibHostNode(
         else -> null
     }
 
-    override fun onRemoved() {
+    override fun dispose() = lifecycle.dispose {
         cachedSpec = null
         cachedSpecSlot = null
+    }
+
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        dispose()
         super.onRemoved()
     }
 }

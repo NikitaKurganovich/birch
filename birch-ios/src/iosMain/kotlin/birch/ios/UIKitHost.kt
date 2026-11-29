@@ -216,8 +216,10 @@ public class BirchHostContainerView : UIView(frame = cValue<CGRect> {}) {
 internal class UIKitHostNode(
     private val slotRegistry: UIKitSlotRegistry? = null,
 ) : BirchHostNode(), UIKitPeer {
+    private val lifecycle = IosLifecycleState()
     private val container = BirchHostContainerView()
     override val view: UIView get() = container
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
@@ -320,17 +322,19 @@ internal class UIKitHostNode(
         }
     }
 
-    override fun onRelease() {
+    override fun disposePeer() = lifecycle.dispose {
         disposed = true
         unmountActiveDelegate()
         unmountActiveSlot()
+    }
+
+    override fun onRelease() {
+        disposePeer()
         super.onRelease()
     }
 
     override fun onRemoved() {
-        disposed = true
-        unmountActiveDelegate()
-        unmountActiveSlot()
+        disposePeer()
         super.onRemoved()
     }
 }

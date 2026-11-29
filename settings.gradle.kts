@@ -33,6 +33,7 @@ dependencyResolutionManagement {
 rootProject.name = "birch"
 
 include(":birch-core")
+include(":birch-test")
 include(":birch-interop")
 include(":birch-animation")
 include(":birch-web")

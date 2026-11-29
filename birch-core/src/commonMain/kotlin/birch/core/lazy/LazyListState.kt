@@ -105,7 +105,7 @@ public class LazyListState(
     /** Instantly scrolls so item [index] sits at [scrollOffset] dp past the viewport start. */
     public suspend fun scrollToItem(index: Int, scrollOffset: Float = 0f) {
         val targetIndex = index.coerceAtLeast(0)
-        val targetOffset = scrollOffset.coerceAtLeast(0f)
+        val targetOffset = if (scrollOffset.isFinite()) scrollOffset.coerceAtLeast(0f) else 0f
         beginScrollAnimation()
         setScrollInProgress(false)
         val activeDriver = driver

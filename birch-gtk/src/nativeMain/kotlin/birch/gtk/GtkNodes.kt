@@ -326,6 +326,15 @@ internal class GtkHostContext(
         rootWidget = widget
     }
 
+    fun clearLayoutCache() {
+        layoutResult = LayoutResult(emptyMap(), emptyMap())
+    }
+
+    fun detachRootWidget() {
+        rootWidget = null
+        clearLayoutCache()
+    }
+
     fun registerScrollPane(pane: CPointer<GtkWidget>) {
         scrollPanes.add(pane)
     }
@@ -521,6 +530,7 @@ private class GtkContainerHelper(
             }
         }
         attachedChildren.subList(index, end).clear()
+        ctx.clearLayoutCache()
         ctx.markDirty()
     }
 
@@ -549,7 +559,7 @@ private class GtkContainerHelper(
         }
         attachedChildren.clear()
         birch_gtk_widget_unparent(widget)
-        delegateRef?.dispose()
+        delegateRef?.let { it.dispose() }
         delegateRef = null
         birch_gtk_object_unref(widget)
     }
@@ -578,8 +588,11 @@ internal class GtkRootNode(private val ctx: GtkHostContext) : BirchRootNode(), G
     override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
     override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
-    override fun onRemoved() = helper.disposePeer()
-    override fun disposePeer() = helper.disposePeer()
+    override fun onRemoved() = disposePeer()
+    override fun disposePeer() {
+        ctx.detachRootWidget()
+        helper.disposePeer()
+    }
 }
 
 internal class GtkBoxNode(private val ctx: GtkHostContext) : BirchBoxNode(), GtkWidgetNode {
@@ -722,6 +735,7 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
             }
         }
         attachedChildren.subList(index, end).clear()
+        ctx.clearLayoutCache()
         ctx.markDirty()
     }
 
@@ -753,7 +767,7 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
         }
         attachedChildren.clear()
         birch_gtk_scrolled_window_set_child(widget, null)
-        paneRef?.dispose()
+        paneRef?.let { it.dispose() }
         paneRef = null
         birch_gtk_object_unref(contentPane)
         birch_gtk_widget_unparent(widget)
@@ -1027,6 +1041,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
         (slot.root as? GtkLazySlotNode)?.disposePeer()
+        ctx.clearLayoutCache()
     }
 
     override fun onInserted() {
@@ -1240,9 +1255,10 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
         ctx.styleSheets.setNodeRule(nodeId, null)
         detachDriver()
         slotManager.disposeAll()
+        ctx.clearLayoutCache()
         birch_gtk_container_clear_callbacks(contentPane)
         birch_gtk_scrolled_window_set_child(widget, null)
-        paneRef?.dispose()
+        paneRef?.let { it.dispose() }
         paneRef = null
         birch_gtk_object_unref(contentPane)
         birch_gtk_widget_unparent(widget)
@@ -1446,6 +1462,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
     override fun disposePeer() {
         if (disposed) return
         disposed = true
+        onClick = {}
         ctx.styleSheets.setNodeRule(nodeId, null)
         if (clickHandlerId != 0uL) {
             birch_gtk_signal_disconnect(widget, clickHandlerId)
@@ -1568,6 +1585,7 @@ internal class GtkSwitchNode(private val ctx: GtkHostContext) : BirchSwitchNode(
     override fun disposePeer() {
         if (disposed) return
         disposed = true
+        onCheckedChange = null
         ctx.styleSheets.setNodeRule(nodeId, null)
         if (stateSetHandlerId != 0uL) {
             birch_gtk_signal_disconnect(widget, stateSetHandlerId)
@@ -1639,6 +1657,7 @@ internal class GtkCheckboxNode(private val ctx: GtkHostContext) : BirchCheckboxN
     override fun disposePeer() {
         if (disposed) return
         disposed = true
+        onCheckedChange = null
         ctx.styleSheets.setNodeRule(nodeId, null)
         if (toggledHandlerId != 0uL) {
             birch_gtk_signal_disconnect(widget, toggledHandlerId)
@@ -1718,6 +1737,7 @@ internal class GtkRadioButtonNode(private val ctx: GtkHostContext) : BirchRadioB
     override fun disposePeer() {
         if (disposed) return
         disposed = true
+        onClick = null
         ctx.styleSheets.setNodeRule(nodeId, null)
         if (toggledHandlerId != 0uL) {
             birch_gtk_signal_disconnect(widget, toggledHandlerId)
@@ -1845,7 +1865,9 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
             }
             birch_gtk_widget_insert_after(next, widget, null)
         }
-        birch_gtk_widget_queue_resize(widget)
+        if (!disposed) {
+            birch_gtk_widget_queue_resize(widget)
+        }
     }
 
     private fun sync() {
@@ -1939,7 +1961,7 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
         ctx.styleSheets.setNodeRule(nodeId, null)
         birch_gtk_container_clear_callbacks(widget)
         birch_gtk_widget_unparent(widget)
-        delegateRef?.dispose()
+        delegateRef?.let { it.dispose() }
         delegateRef = null
         birch_gtk_object_unref(widget)
     }

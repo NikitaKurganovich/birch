@@ -8,6 +8,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.snapshots.Snapshot
 import birch.core.devtools.BirchDevTools
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
@@ -91,6 +92,8 @@ public class BirchRuntime(
             root.clearChildren()
             onDispose?.invoke()
             releaseEngine()
+            // Flush GlobalSnapshot.modified so failed-mount teardown does not retain cleared nodes.
+            Snapshot.sendApplyNotifications()
             throw t
         }
         return MountImpl(
@@ -163,6 +166,10 @@ public class BirchRuntime(
                 rootNode.clearChildren()
                 onDisposeHook?.invoke()
                 runtime.releaseEngine()
+                // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
+                // when active mounts drop to zero the observer/scope are cancelled, so unflushed
+                // StateRecords otherwise keep the disposed subtree strongly rooted in the global snapshot.
+                Snapshot.sendApplyNotifications()
             }
         }
     }

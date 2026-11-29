@@ -17,8 +17,24 @@ kotlin {
             jvmTarget = JvmTarget.JVM_21
         }
     }
-    js(IR) { browser() }
-    wasmJs { browser() }
+    js(IR) {
+        browser {
+            testTask {
+                useKarma {
+                    useChromeHeadlessNoSandbox()
+                }
+            }
+        }
+    }
+    wasmJs {
+        browser {
+            testTask {
+                useKarma {
+                    useChromeHeadlessNoSandbox()
+                }
+            }
+        }
+    }
     iosArm64()
     iosSimulatorArm64()
     macosArm64()

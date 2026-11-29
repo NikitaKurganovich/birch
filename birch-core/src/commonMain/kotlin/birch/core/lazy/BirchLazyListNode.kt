@@ -126,6 +126,8 @@ public abstract class BirchLazyListNode : BirchStackNode() {
         if (bound != null) {
             onStateUnbound(bound)
         }
+        parentCompositionContext = null
+        itemProvider = LazyItemProvider.Empty
         super.onRelease()
     }
 
@@ -135,6 +137,8 @@ public abstract class BirchLazyListNode : BirchStackNode() {
         if (bound != null) {
             onStateUnbound(bound)
         }
+        parentCompositionContext = null
+        itemProvider = LazyItemProvider.Empty
         super.onRemoved()
     }
 

@@ -10,6 +10,7 @@ import birch.gtk.cinterop.birch_gtk_frame_clock_get_frame_time_nanos
 import birch.gtk.cinterop.birch_gtk_idle_add
 import birch.gtk.cinterop.birch_gtk_monotonic_time_nanos
 import birch.gtk.cinterop.birch_gtk_signal_disconnect
+import birch.gtk.cinterop.birch_gtk_source_remove
 import birch.gtk.cinterop.birch_gtk_widget_add_tick_callback
 import birch.gtk.cinterop.birch_gtk_widget_get_mapped
 import birch.gtk.cinterop.birch_gtk_widget_on_map
@@ -83,6 +84,7 @@ internal class GtkFrameClock(
 ) : FramePulseClock() {
 
     private var tickId: UInt = 0u
+    private var idleSourceId: UInt = 0u
     private var lastFrameNanos: Long = -1L
     private val stopped = AtomicBoolean(false)
     private val tickActive = AtomicBoolean(false)
@@ -104,10 +106,11 @@ internal class GtkFrameClock(
         if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
         val ref = StableRef.create(this)
-        birch_gtk_idle_add(ensureTickIdleCallback, ref.asCPointer(), tickDisposeCallback)
+        idleSourceId = birch_gtk_idle_add(ensureTickIdleCallback, ref.asCPointer(), tickDisposeCallback)
     }
 
     internal fun ensureTickScheduledOnMain() {
+        idleSourceId = 0u
         idleScheduled.store(false)
         if (stopped.load() || tickId != 0u) return
         if (!hasWaiters && !dirtyRequested.load()) return
@@ -161,6 +164,12 @@ internal class GtkFrameClock(
         stopped.store(true)
         dirtyRequested.store(false)
         tickActive.store(false)
+        idleScheduled.store(false)
+        val pendingIdle = idleSourceId
+        idleSourceId = 0u
+        if (pendingIdle != 0u) {
+            birch_gtk_source_remove(pendingIdle)
+        }
         if (tickId != 0u) {
             val id = tickId
             tickId = 0u
@@ -197,6 +206,7 @@ internal class SharedGtkFrameClock : FramePulseClock() {
     private val widgets = mutableListOf<WidgetEntry>()
     private var tickEntry: WidgetEntry? = null
     private var tickId: UInt = 0u
+    private var idleSourceId: UInt = 0u
     private var lastFrameNanos: Long = -1L
     private val stopped = AtomicBoolean(false)
     private val tickActive = AtomicBoolean(false)
@@ -289,10 +299,11 @@ internal class SharedGtkFrameClock : FramePulseClock() {
         if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
         val ref = StableRef.create(this)
-        birch_gtk_idle_add(sharedEnsureIdleCallback, ref.asCPointer(), tickDisposeCallback)
+        idleSourceId = birch_gtk_idle_add(sharedEnsureIdleCallback, ref.asCPointer(), tickDisposeCallback)
     }
 
     internal fun ensureScheduledOnMain() {
+        idleSourceId = 0u
         idleScheduled.store(false)
         if (stopped.load() || tickId != 0u) return
         if (!hasWorkPending()) return
@@ -405,6 +416,12 @@ internal class SharedGtkFrameClock : FramePulseClock() {
 
     fun stop() {
         stopped.store(true)
+        idleScheduled.store(false)
+        val pendingIdle = idleSourceId
+        idleSourceId = 0u
+        if (pendingIdle != 0u) {
+            birch_gtk_source_remove(pendingIdle)
+        }
         detachTick()
         for (entry in widgets.toList()) {
             unregisterWidget(entry)

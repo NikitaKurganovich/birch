@@ -32,6 +32,7 @@ import birch.core.ui.TextStyle
 import birch.core.ui.elements
 import birch.interop.BirchNativeSlotSpec
 import birch.ios.BirchHostContainerView
+import birch.ios.IosLifecycleState
 import birch.ios.UIKitHostDelegate
 import birch.ios.UIKitHostSpec
 import kotlin.reflect.KClass
@@ -116,6 +117,8 @@ internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Trip
 /** Marker for peers whose snapshot the applier bridges into SwiftUI models. */
 internal interface SwiftUIPeerOwner {
     val swift: SwiftUINode
+    val isDisposed: Boolean
+    fun disposePeer()
 }
 
 private fun BirchNode.swiftChild(child: BirchNode): SwiftUINode? =
@@ -126,7 +129,9 @@ private fun BirchNode.swiftChild(child: BirchNode): SwiftUINode? =
  * the factory reports its creation explicitly.
  */
 internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_ROOT)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     override fun onUpdated() {
         fillStyleInto(swift)
@@ -143,10 +148,18 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColumnNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_COLUMN)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
@@ -167,10 +180,17 @@ internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColum
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIRowPeer(private val bridge: SwiftUIBridge) : BirchRowNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_ROW)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
@@ -191,10 +211,17 @@ internal class SwiftUIRowPeer(private val bridge: SwiftUIBridge) : BirchRowNode(
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIScrollPeer(private val bridge: SwiftUIBridge) : BirchScrollNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_SCROLL)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
@@ -215,10 +242,17 @@ internal class SwiftUIScrollPeer(private val bridge: SwiftUIBridge) : BirchScrol
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIBoxPeer(private val bridge: SwiftUIBridge) : BirchBoxNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_BOX)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.boxAnchor = alignment.ordinal
@@ -236,10 +270,17 @@ internal class SwiftUIBoxPeer(private val bridge: SwiftUIBridge) : BirchBoxNode(
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_TEXT)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.text = text
@@ -255,15 +296,22 @@ internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNod
 
     override fun onInserted() { fill(); bridge.didCreate(swift) }
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButtonNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_BUTTON)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.enabled = enabled
         // SwiftUI Button action calls back into Kotlin through the snapshot.
-        swift.clickHandler = { if (enabled) onClick() }
+        swift.clickHandler = { if (!lifecycle.isDisposed && enabled) onClick() }
         fillStyleInto(swift)
         fillPaddingInto(swift)
         fillGrowInto(swift)
@@ -278,10 +326,22 @@ internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButto
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.clickHandler = null
+        onClick = {}
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpacerNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_SPACER)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         fillStyleInto(swift)
@@ -291,15 +351,22 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
 
     override fun onInserted() { fill(); bridge.didCreate(swift) }
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitchNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_SWITCH)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.checked = checked
         swift.enabled = enabled
-        swift.checkedChangeHandler = { next -> if (enabled) onCheckedChange?.invoke(next) }
+        swift.checkedChangeHandler = { next -> if (!lifecycle.isDisposed && enabled) onCheckedChange?.invoke(next) }
         fillStyleInto(swift)
         fillPaddingInto(swift)
         fillGrowInto(swift)
@@ -307,15 +374,27 @@ internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitc
 
     override fun onInserted() { fill(); bridge.didCreate(swift) }
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.checkedChangeHandler = null
+        onCheckedChange = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchCheckboxNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_CHECKBOX)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.checked = checked
         swift.enabled = enabled
-        swift.checkedChangeHandler = { next -> if (enabled) onCheckedChange?.invoke(next) }
+        swift.checkedChangeHandler = { next -> if (!lifecycle.isDisposed && enabled) onCheckedChange?.invoke(next) }
         fillStyleInto(swift)
         fillPaddingInto(swift)
         fillGrowInto(swift)
@@ -323,15 +402,27 @@ internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchChe
 
     override fun onInserted() { fill(); bridge.didCreate(swift) }
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.checkedChangeHandler = null
+        onCheckedChange = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : BirchRadioButtonNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_RADIO_BUTTON)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
         swift.selected = selected
         swift.enabled = enabled
-        swift.clickHandler = { if (enabled) onClick?.invoke() }
+        swift.clickHandler = { if (!lifecycle.isDisposed && enabled) onClick?.invoke() }
         fillStyleInto(swift)
         fillPaddingInto(swift)
         fillGrowInto(swift)
@@ -339,10 +430,22 @@ internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : Birch
 
     override fun onInserted() { fill(); bridge.didCreate(swift) }
     override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        swift.clickHandler = null
+        onClick = null
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_SLOT)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
@@ -358,10 +461,18 @@ internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLaz
         bridge.didMoveChildren(swift, from, to, count)
         super.onChildrenMoved(from, to, count)
     }
+
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
 }
 
 internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLazyListNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_LIST)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
     private val slotKeyMapping = mutableMapOf<String, Any>()
     private var attachedState: LazyListState? = null
     private var scrollDriver: LazyScrollDriver? = null
@@ -399,6 +510,7 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
     }
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
+        (slot.root as? SwiftUILazySlotPeer)?.disposePeer()
         val entries = slotKeyMapping.entries.iterator()
         while (entries.hasNext()) {
             if (entries.next().value == slot.key) entries.remove()
@@ -478,16 +590,32 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
         }
     }
 
-    override fun onRemoved() {
+    override fun disposePeer() = lifecycle.dispose {
+        swift.lazyKeyProvider = null
+        swift.lazyAcquireHandler = null
+        swift.lazyReleaseHandler = null
+        slotKeyMapping.clear()
         attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
         attachedState = null
         scrollDriver = null
+        slotManager.disposeAll()
+    }
+
+    override fun onRelease() {
+        disposePeer()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        disposePeer()
         super.onRemoved()
     }
 }
 
 internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_HOST)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
     private val container = BirchHostContainerView()
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
@@ -564,21 +692,21 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
         }
     }
 
-    override fun onRelease() {
+    override fun disposePeer() = lifecycle.dispose {
         disposed = true
         unmountActive()
         swift.slotName = null
         swift.hostView = null
         swift.hostController = null
+    }
+
+    override fun onRelease() {
+        disposePeer()
         super.onRelease()
     }
 
     override fun onRemoved() {
-        disposed = true
-        unmountActive()
-        swift.slotName = null
-        swift.hostView = null
-        swift.hostController = null
+        disposePeer()
         super.onRemoved()
     }
 }

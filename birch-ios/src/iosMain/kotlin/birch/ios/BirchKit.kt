@@ -87,7 +87,10 @@ public object BirchKit {
         val mount: BirchMount = try {
             BirchIosRuntime.runtime.mount(
                 widgetFactory = factory,
-                onDispose = { traitObserver.removeFromSuperview() },
+                onDispose = {
+                    traitObserver.removeFromSuperview()
+                    factory.rootNode.disposePeer()
+                },
             ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
                     content()
@@ -95,6 +98,7 @@ public object BirchKit {
             }
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
+            factory.rootNode.disposePeer()
             throw t
         }
         return BirchKitHost(factory.rootNode.view) {
@@ -132,6 +136,7 @@ public object BirchKit {
                 onDispose = {
                     traitObserver.removeFromSuperview()
                     slotRegistry.clear()
+                    factory.rootNode.disposePeer()
                 },
                 wrapContent = { body ->
                     CompositionLocalProvider(LocalDeviceTheme provides traitTheme.value) {
@@ -142,6 +147,7 @@ public object BirchKit {
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
             slotRegistry.clear()
+            factory.rootNode.disposePeer()
             throw t
         }
         return BirchIosHost(
@@ -169,7 +175,10 @@ public object BirchKit {
         val mount: BirchMount = try {
             BirchIosRuntime.runtime.mount(
                 widgetFactory = factory,
-                onDispose = { traitObserver.removeFromSuperview() },
+                onDispose = {
+                    traitObserver.removeFromSuperview()
+                    factory.rootNode.disposePeer()
+                },
             ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
                     content()
@@ -177,6 +186,7 @@ public object BirchKit {
             }
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
+            factory.rootNode.disposePeer()
             throw t
         }
         return BirchKitHost(containerView) {
@@ -204,6 +214,7 @@ public object BirchKit {
             events = events,
             initialTheme = theme,
             initialDeviceTheme = deviceTheme,
+            onDispose = { factory.rootNode.disposePeer() },
         )
         return mounted.handle
     }

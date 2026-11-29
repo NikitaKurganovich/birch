@@ -7,7 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -25,7 +25,7 @@ class AnimatableTest {
     }
 
     @Test
-    fun tweenCompletesAtTargetAfterEnoughFrames() = runBlocking {
+    fun tweenCompletesAtTargetAfterEnoughFrames() = runTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
         val done = CompletableDeferred<Unit>()
@@ -45,7 +45,7 @@ class AnimatableTest {
     }
 
     @Test
-    fun interruptionAnimatesFromCurrentValueToNewTarget() = runBlocking {
+    fun interruptionAnimatesFromCurrentValueToNewTarget() = runTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
 
@@ -84,7 +84,7 @@ class AnimatableTest {
     }
 
     @Test
-    fun springSettlesAtTarget() = runBlocking {
+    fun springSettlesAtTarget() = runTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
         val job = launch(Dispatchers.Unconfined + clock) {
@@ -100,7 +100,7 @@ class AnimatableTest {
     }
 
     @Test
-    fun defaultSpringRemainsStableAcrossDroppedFrames() = runBlocking {
+    fun defaultSpringRemainsStableAcrossDroppedFrames() = runTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
         val job = launch(Dispatchers.Unconfined + clock) {
@@ -124,7 +124,7 @@ class AnimatableTest {
     }
 
     @Test
-    fun snapToWhileSuspendedIsNotOverwrittenOnNextFrame() = runBlocking {
+    fun snapToWhileSuspendedIsNotOverwrittenOnNextFrame() = runTest {
         val clock = ScriptedClock()
         val anim = Animatable(0f, FloatToVector)
         val job = launch(Dispatchers.Unconfined + clock) {

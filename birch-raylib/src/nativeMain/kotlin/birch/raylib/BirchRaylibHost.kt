@@ -176,11 +176,16 @@ public object BirchRaylib {
         BirchFonts.acquire()
 
         var root: BirchRoot? = null
+        val factory = RaylibWidgetFactory()
         try {
             val clock = RaylibFrameClock()
-            val factory = RaylibWidgetFactory()
             val scissors = RaylibScissorStack()
-            root = BirchComposition(factory, Dispatchers.Unconfined, clock) {
+            root = BirchComposition(
+                widgetFactory = factory,
+                mainDispatcher = Dispatchers.Unconfined,
+                frameClock = clock,
+                onDispose = { factory.rootNode.dispose() },
+            ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme) {
                     content()
                 }
@@ -231,7 +236,10 @@ public object BirchRaylib {
             events = events,
             initialTheme = theme,
             initialDeviceTheme = deviceTheme,
-            onDispose = { slotRegistry.clear() },
+            onDispose = {
+                factory.rootNode.dispose()
+                slotRegistry.clear()
+            },
         )
         return BirchRaylibSurface(
             rootNode = mounted.mount.rootNode,
@@ -286,11 +294,19 @@ private val raylibMeasurer = object : LayoutMeasurer {
     }
 }
 
-internal fun runLayout(root: BirchRootNode, width: Float, height: Float) {
-    applyLayoutResult(layoutEngine.layout(root, width, height, raylibMeasurer))
+internal fun runLayout(
+    root: BirchRootNode,
+    width: Float,
+    height: Float,
+    measurer: LayoutMeasurer = raylibMeasurer,
+) {
+    applyLayoutResult(layoutEngine.layout(root, width, height, measurer), measurer)
 }
 
-private fun applyLayoutResult(result: LayoutResult) {
+private fun applyLayoutResult(
+    result: LayoutResult,
+    measurer: LayoutMeasurer = raylibMeasurer,
+) {
     val lazyLists = mutableListOf<Pair<RaylibLazyListNode, LayoutRect>>()
     for ((node, rect) in result.bounds) {
         (node as? RaylibSceneNode)?.bounds = Frame(rect.x, rect.y, rect.width, rect.height)
@@ -306,11 +322,15 @@ private fun applyLayoutResult(result: LayoutResult) {
         raylibScroll.scrollY = raylibScroll.scrollY.coerceIn(0f, max(0f, contentHeight - innerHeight))
     }
     for ((lazyNode, rect) in lazyLists) {
-        layoutLazyList(lazyNode, rect)
+        layoutLazyList(lazyNode, rect, measurer)
     }
 }
 
-private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
+private fun layoutLazyList(
+    node: RaylibLazyListNode,
+    bounds: LayoutRect,
+    measurer: LayoutMeasurer = raylibMeasurer,
+) {
     val pad = node.modifier.toLayoutSpec().padding
     val inner = LayoutRect(
         x = bounds.x + pad.left,
@@ -344,7 +364,7 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
 
     fun measureActiveSlots() {
         for (slot in node.activeSlotsInOrder()) {
-            val measured = layoutEngine.measureOuterSize(slot.root, raylibMeasurer)
+            val measured = layoutEngine.measureOuterSize(slot.root, measurer)
             val mainSize = if (isVertical) measured.height else measured.width
             node.viewport.recordMeasurementAndAnchor(slot.index, mainSize)
         }
@@ -362,7 +382,7 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
     node.viewport.updateTrackedKeys(active)
 
     for (slot in active) {
-        val size = layoutEngine.measureOuterSize(slot.root, raylibMeasurer)
+        val size = layoutEngine.measureOuterSize(slot.root, measurer)
         val mainOffset = node.viewport.offsetOf(slot.index)
         val mainSize = if (isVertical) size.height else size.width
         val crossChild = if (isVertical) size.width else size.height
@@ -377,7 +397,7 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
         } else {
             LayoutRect(inner.x + mainOffset, inner.y + crossOffset, mainSize, crossSize)
         }
-        applyLayoutResult(layoutEngine.layoutSubtree(slot.root, slotRect, raylibMeasurer))
+        applyLayoutResult(layoutEngine.layoutSubtree(slot.root, slotRect, measurer), measurer)
     }
 
     node.needsRebind = false
@@ -395,10 +415,11 @@ private fun layoutLazyList(node: RaylibLazyListNode, bounds: LayoutRect) {
 
 @OptIn(ExperimentalForeignApi::class)
 internal fun cColor(color: Color, alphaMultiplier: Float = 1f) = cValue<raylib.Color> {
+    val safeAlpha = if (alphaMultiplier.isFinite()) alphaMultiplier else 1f
     r = (color.red * 255f).roundToInt().coerceIn(0, 255).toUByte()
     g = (color.green * 255f).roundToInt().coerceIn(0, 255).toUByte()
     b = (color.blue * 255f).roundToInt().coerceIn(0, 255).toUByte()
-    a = (color.alpha * alphaMultiplier * 255f).roundToInt().coerceIn(0, 255).toUByte()
+    a = (color.alpha * safeAlpha * 255f).roundToInt().coerceIn(0, 255).toUByte()
 }
 
 private fun flattenGradient(paint: Paint.Gradient): Color {
@@ -429,9 +450,12 @@ private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
     else -> null
 }
 
-private fun roundnessOf(bounds: Frame, cornerRadius: Dp?): Float {
-    val minDim = minOf(bounds.width, bounds.height)
-    val radius = cornerRadius?.value ?: 0f
+internal fun roundnessOf(bounds: Frame, cornerRadius: Dp?): Float {
+    val w = if (bounds.width.isFinite() && bounds.width > 0f) bounds.width else 0f
+    val h = if (bounds.height.isFinite() && bounds.height > 0f) bounds.height else 0f
+    val minDim = minOf(w, h)
+    val rawRadius = cornerRadius?.value ?: 0f
+    val radius = if (rawRadius.isFinite() && rawRadius > 0f) rawRadius else 0f
     return if (minDim > 0f && radius > 0f) (2f * radius / minDim).coerceIn(0f, 1f) else 0f
 }
 
@@ -882,13 +906,14 @@ private fun RaylibHostNode.innerBounds(): Frame {
     )
 }
 
-private fun dispatchScroll(
+internal fun dispatchScroll(
     node: BirchNode,
     x: Float,
     y: Float,
     wx: Float,
     wy: Float,
 ): Boolean {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
         for (slot in node.activeSlotsInOrder().asReversed()) {
@@ -936,7 +961,8 @@ private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): Hi
     )
 }
 
-private fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
+internal fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
         for (slot in node.activeSlotsInOrder().asReversed()) {
@@ -985,6 +1011,7 @@ private fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
 }
 
 private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolean {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
         for (slot in node.activeSlotsInOrder().asReversed()) {
