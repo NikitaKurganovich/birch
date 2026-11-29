@@ -37,6 +37,7 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 | **P2** | [Native Interoperability (`native-interop.md`)](native-interop.md) | Core Implemented (`PR #30`; KSP/Polish Remaining) | **Very High / High (Layer 0 & Layer 2)** | **High** — multi-root `BirchRuntime` fixes `#10`, embed-safe isolation across all renderers, Direct SwiftUI Mode addresses `#11`, brownfield adoption | Shipped core runtime & showcase; finish parity & `@BirchExport` KSP after core interactive widgets |
 | **P3** | [Preview Tooling (`previews.md`)](previews.md) | Planned (Split Execution) | **Medium (Phases 0–1) / Low** | **Medium–High (CI) / Low (IDE plugin)** — Phases 0–1 address `#13` visual/renderer regression CI coverage via `FlexLiteLayoutEngine`; Phase 2 has high IDE-SDK maintenance & zero lock-in penalty | Execute **Phases 0–1** after core hardening settles; defer **Phase 2** (IntelliJ/Android Studio plugin) to last |
 | **P3.5** | [Native-First Resource System (`resources.md`)](resources.md) | Planned (Design Proposal) | **High / Medium (Core SPI)** | **Medium–High** — provides native platform resources (`R.*`, `.bundle` + Swift, CSS/ESM, `GResource`, `.rodata` blobs) across all targets including `linuxX64`/`mingwX64` with zero Skiko; resolves `#19` | Lock `ImageSource` / `FontSource` / `DeviceLocale` SPI alongside `Image` + custom `Font` widgets; execute Phases **R0–R6** after core hardening & CI previews |
+| **P3.6** | [Multiplatform Navigation (`navigation.md`)](navigation.md) | Planned (Design Proposal) | **Medium–High / Low–Medium (Host SPI)** | **High** — opt-in zero-Skia adapters (`:birch-decompose` for rich component/slot/Web-history workflows & `:birch-navigation3` for Compose-first + `mingwX64` parity) over shared `BirchBackDispatcher` & `BirchLifecycleOwner` SPI | Land Phase **N0** (host back/lifecycle SPI unifying `BackHandlerRegistry`, plus full-bounds `Crossfade`) alongside core hardening, then **N1** (`:birch-decompose`), **N2** (`:birch-navigation3`), and **N3–N5** (**N4** gated on `Modifier.offset`) |
 | **P4** | [GTK Desktop Renderer (`gtk-renderer.md`)](gtk-renderer.md) | Linux Shipped (G3–G4 Remaining) | **Low–Medium / Low** | **Low (Polish & Bring-up)** — Linux `linuxX64`, `FlexLiteLayoutEngine`, and `LazyColumn`/`LazyRow` are already shipped; G3 macOS/Windows gets easier after `#13` CI work; G4 Accerciser audit is more valuable after form widgets land | Execute **G3–G4** after core interactive widgets & CI land |
 
 ### Recommended Execution Sequence
@@ -45,7 +46,8 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 2. **Core Hardening & Missing Interactive Widgets:** Core API/semantics fixes (`#3`–`#7`), plain-field `BirchNode` (`#15`), out-of-tree DevTools (`#26`), interactive primitives (`TextInput`, `Image` with neutral `ImageSource`/`FontSource` SPI from `resources.md` Phase R0, `Toggle`, clickable/focus modifiers), and iOS parity (`UIScrollView` for `ScrollableColumn`, SwiftUI scaffold modifiers).
 3. **P3a (`previews.md` Phases 0–1):** Headless JVM renderer + `@BirchPreview` Gradle golden-image CI checks (addressing `#13`).
 4. **P2b–P2c (`native-interop.md` remaining polish & `@BirchExport` KSP) & Native-First Resource System (`resources.md` Phases R1–R6):** Complete remaining native interop polish and build `:birch-resources-core`, `:birch-resources`, and `dev.birch.resources` Gradle plugin (native Android `res/`, Apple `.bundle` + `BirchRes.swift`, Web CSS/TS + hybrid i18n, GTK4 `GResource`, and raylib `.rodata` embedding resolving `#19`).
-5. **P4 (`gtk-renderer.md` G3–G4) & P3b (`previews.md` Phase 2):** macOS/Windows GTK4 bring-up, Accerciser AT-SPI audit, and IntelliJ/Android Studio plugin last.
+5. **P3.6 (`navigation.md` Phases N0–N5):** Wire shared host `BirchBackDispatcher` / `BirchLifecycleOwner` SPI + full-bounds transitions (**N0**), ship `:birch-decompose` (**N1**) and `:birch-navigation3` (**N2**), add Web URL history (**N3**), then predictive-back transitions (**N4**, after `Modifier.offset`) and showcase/CI (**N5**).
+6. **P4 (`gtk-renderer.md` G3–G4) & P3b (`previews.md` Phase 2):** macOS/Windows GTK4 bring-up, Accerciser AT-SPI audit, and IntelliJ/Android Studio plugin last.
 
 ## Upcoming work (v1.2 / v2)
 
@@ -61,6 +63,7 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
   - **P2 (Core shipped in PR #30; remaining polish & KSP queued):** Brownfield native interoperability (Web/Angular, Android Compose, iOS UIKit/SwiftUI, Desktop GTK4/raylib) — see [Native Interoperability Plan](native-interop.md).
   - **P3 (Phases 0–1 for CI; Phase 2 IDE plugin last):** Headless JVM preview renderer & IDE plugin — see [Preview Tooling Plan](previews.md).
   - **P3.5 (Planned; SPI locked with `Image`/custom `Font`):** Native-first opt-in resource system (`birch-resources-core`, `birch-resources`, `dev.birch.resources`) with native platform bundles and generated Swift/TS/C facades — see [Native-First Resource System Plan](resources.md).
+  - **P3.6 (Planned):** Dual-backend opt-in navigation (`:birch-decompose` & `:birch-navigation3`) over shared host `BirchBackDispatcher` / `BirchLifecycleOwner` SPI — see [Multiplatform Navigation Plan](navigation.md).
   - **P4 (G3–G4 remaining bring-up & audit):** Remaining macOS/Windows GTK4 bring-up and Accerciser audit for `birch-gtk` (Linux `linuxX64` is already shipped) — see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) and [GTK Desktop Renderer Plan](gtk-renderer.md).
 
 ## Key files & symbols
@@ -71,3 +74,4 @@ Plans below are prioritized **complex and high-lock-in architectural work first*
 - `docs/plans/previews.md` — Detailed preview tooling plan
 - `docs/plans/native-interop.md` — Detailed cross-platform native interoperability architecture & API plan
 - `docs/plans/resources.md` — Detailed native-first multiplatform resource system plan (`birch-resources`)
+- `docs/plans/navigation.md` — Detailed dual-backend multiplatform navigation plan (`birch-decompose` & `birch-navigation3`)
