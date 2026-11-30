@@ -89,10 +89,12 @@ public class BirchAndroidView @JvmOverloads constructor(
         }
         var disposed = false
         return object : BirchScreenHandle<Props> {
+            /** Updates props independently; ordering a prop update with setTheme does not discard either change. */
             override fun update(props: Props) {
                 if (!disposed && activeScreenState === state) state.updateProps(props)
             }
 
+            /** Updates this active screen's theme; does not mutate props or replace [state]. */
             override fun setTheme(theme: BirchTheme?) {
                 if (!disposed && activeScreenState === state) {
                     themeState = theme

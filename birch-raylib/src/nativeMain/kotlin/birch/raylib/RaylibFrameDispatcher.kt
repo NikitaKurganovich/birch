@@ -7,7 +7,11 @@ import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
 
-/** Single-threaded dispatcher whose queue is drained by the raylib frame thread. */
+/**
+ * Single-threaded dispatcher whose queue is drained by the raylib frame thread.
+ * Producers may dispatch concurrently, but every drained task runs on the caller;
+ * callers must invoke drain and rendering on the same owner frame thread.
+ */
 public class RaylibFrameDispatcher : CoroutineDispatcher() {
     private val queue = AtomicReference<List<Runnable>>(emptyList())
 

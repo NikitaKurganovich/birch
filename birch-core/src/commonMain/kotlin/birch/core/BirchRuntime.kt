@@ -144,6 +144,7 @@ public class BirchRuntime(
         return created
     }
 
+    // Cleanup is intentionally nested try/finally; runCatching would swallow cancellation and change exception precedence.
     private fun releaseEngine() {
         if (activeMounts <= 0) return
         activeMounts--

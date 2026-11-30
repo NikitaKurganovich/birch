@@ -61,6 +61,7 @@ public fun startGlobalSnapshotNotifications(scope: CoroutineScope): ObserverHand
  * Android's mirror host composes through its own [androidx.compose.runtime.CompositionContext]
  * instead and therefore does not use this class.
  */
+// Nested finally intentionally attempts every cleanup step. runCatching would swallow cancellation and change exception precedence.
 public class BirchRoot private constructor(
     public val rootNode: BirchRootNode,
     private val disposeBlock: () -> Unit,
