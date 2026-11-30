@@ -209,7 +209,7 @@ internal fun applyStyle(view: UIView, spec: StyleSpec) {
         view.clipsToBounds = true
     } else {
         view.layer.cornerRadius = 0.0
-        view.clipsToBounds = false
+        view.clipsToBounds = view is UIScrollView
     }
     view.alpha = (spec.opacity ?: 1f).safeOpacityDouble()
     val borderWidthPx = spec.borderWidth?.value?.safeNonNegativeDouble() ?: 0.0
@@ -483,23 +483,52 @@ internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
     }
 }
 
-/**
- * Scroll container stub for iOS: rendered as a vertical stack exactly like
- * [UIKitColumnNode] so the full content is laid out.
- * TODO(roadmap v1.2): real scrolling (UIScrollView). Renders full content, no clipping yet.
- */
+/** Vertical scrolling container backed by a native `UIScrollView`. */
 internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
+    private val scrollView = UIScrollView(frame = kotlinx.cinterop.cValue<CGRect> {}).apply {
+        clipsToBounds = true
+        alwaysBounceVertical = true
+    }
     private val stack: UIStackView = stackOf(vertical = true)
-    override val view: UIView get() = stack
+    override val view: UIView get() = scrollView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
+    init {
+        scrollView.addSubview(stack)
+    }
+
+    private fun sync() {
+        stackSync(scrollView)
+        scrollView.clipsToBounds = true
+        syncContentSize()
+    }
+
+    private fun syncContentSize() {
+        stack.intrinsicContentSize.useContents {
+            stack.setFrame(CGRectMake(0.0, 0.0, width, height))
+            scrollView.setContentSize(CGSizeMake(width, height))
+        }
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        stackInsert(stack, child, index)
+        syncContentSize()
+    }
+    override fun onChildUpdated(child: BirchNode) {
+        syncStackChild(child)
+        syncContentSize()
+    }
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        stackRemove(stack, index, count)
+        syncContentSize()
+    }
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        stackMove(stack, from, to, count)
+        syncContentSize()
+    }
     override fun disposePeer() = lifecycle.dispose()
     override fun onRemoved() {
         disposePeer()
@@ -967,15 +996,18 @@ internal class UIKitTextNode : BirchTextNode(), UIKitPeer {
     }
 }
 
-/**
- * v1 UIKit button: only Text children are rendered (joined into the button title);
- * any other child (icon, nested layout) is NOT displayed, because UIButton cannot
- * host subviews the way the DOM/raylib/Android renderers can. Host richer button
- * content via a styled Box instead until a content-stack-backed Button lands.
- */
+/** Native `UIButton` with arbitrary Birch content in a non-interactive stack. */
 internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     internal val button: UIButton = UIButton.buttonWithType(UIButtonTypeSystem)
+    private val contentStack = UIStackView().apply {
+        axis = UILayoutConstraintAxisHorizontal
+        distribution = UIStackViewDistributionFill
+        alignment = UIStackViewAlignmentFill
+        layoutMarginsRelativeArrangement = true
+        userInteractionEnabled = false
+        translatesAutoresizingMaskIntoConstraints = false
+    }
     internal val tapSink = TapSink()
 
     inner class TapSink : NSObject() {
@@ -986,6 +1018,15 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
     }
 
     init {
+        button.addSubview(contentStack)
+        NSLayoutConstraint.activateConstraints(
+            listOf(
+                contentStack.leadingAnchor.constraintEqualToAnchor(button.leadingAnchor),
+                contentStack.trailingAnchor.constraintEqualToAnchor(button.trailingAnchor),
+                contentStack.topAnchor.constraintEqualToAnchor(button.topAnchor),
+                contentStack.bottomAnchor.constraintEqualToAnchor(button.bottomAnchor),
+            ),
+        )
         button.addTarget(
             target = tapSink,
             action = sel_registerName("tap"),
@@ -997,10 +1038,7 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun sync() {
-        button.setTitle(
-            children.filterIsInstance<BirchTextNode>().joinToString("") { it.text },
-            forState = UIControlStateNormal,
-        )
+        button.setTitle("", forState = UIControlStateNormal)
         button.setTitleColor(
             style.foreground?.toUIColor() ?: button.tintColor ?: UIColor.systemBlueColor,
             forState = UIControlStateNormal,
@@ -1014,10 +1052,22 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
-    override fun onChildInserted(index: Int, child: BirchNode) = sync()
-    override fun onChildUpdated(child: BirchNode) = sync()
-    override fun onChildrenRemoved(index: Int, count: Int) = sync()
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = sync()
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        stackInsert(contentStack, child, index)
+        sync()
+    }
+    override fun onChildUpdated(child: BirchNode) {
+        syncStackChild(child)
+        sync()
+    }
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        stackRemove(contentStack, index, count)
+        sync()
+    }
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        stackMove(contentStack, from, to, count)
+        sync()
+    }
 
     override fun disposePeer() = lifecycle.dispose {
         button.removeTarget(

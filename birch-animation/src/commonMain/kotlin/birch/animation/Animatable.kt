@@ -3,8 +3,6 @@ package birch.animation
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -16,9 +14,10 @@ import kotlin.math.sqrt
 /**
  * Single-animatable primitive (ROADMAP E1): drives [value] from the initial value
  * to a target through an [AnimationSpec], one frame at a time, via the host's
- * [MonotonicFrameClock]. Interruption is cancellation-based with Compose
- * semantics: a new `animateTo` supersedes a running one at the next frame
- * boundary, from the current value (and preserved velocity for springs).
+ * [MonotonicFrameClock]. Interruption is generation-based cooperative
+ * cancellation: a new `animateTo` supersedes a running one at the next frame
+ * boundary, from the current value (and preserved velocity for springs),
+ * without cancelling the caller's job.
  *
  * [value] is snapshot state, so renderers observing it recompose per frame.
  */
@@ -41,31 +40,19 @@ public class Animatable<T>(initialValue: T, private val converter: TwoWayConvert
     /** Active velocity vector preserved across mid-flight interruptions. */
     private var velocityVector: AnimationVector? = null
 
-    /** Job of the currently running animation, if any. */
-    private var activeJob: Job? = null
-
-    private fun supersede(myJob: Job?): Int {
-        val token = ++generation
-        val prev = activeJob
-        activeJob = myJob
-        if (prev != null && prev !== myJob) {
-            prev.cancel(CancellationException("Animation superseded"))
-        }
-        return token
-    }
+    private fun supersede(): Int = ++generation
 
     public suspend fun animateTo(target: T, spec: AnimationSpec<T> = tween()) {
-        targetValue = target
-        val myJob = currentCoroutineContext()[Job]
-        val token = supersede(myJob)
-        val clock = currentCoroutineContext()[MonotonicFrameClock]
-            ?: error("Animatable requires a MonotonicFrameClock; every Birch host provides one.")
-        val from = converter.convertToVector(state.value)
-        val to = converter.convertToVector(target)
-        val vel = velocityVector?.takeIf { it.size == from.size }?.copy() ?: from.zeroed()
-        velocityVector = vel
+        val token = supersede()
         isRunning = true
         try {
+            val clock = currentCoroutineContext()[MonotonicFrameClock]
+                ?: error("Animatable requires a MonotonicFrameClock; every Birch host provides one.")
+            val from = converter.convertToVector(state.value)
+            val to = converter.convertToVector(target)
+            val vel = velocityVector?.takeIf { it.size == from.size }?.copy() ?: from.zeroed()
+            velocityVector = vel
+            targetValue = target
             when (spec) {
                 is SnapSpec -> {
                     if (spec.delayMillis > 0) delay(spec.delayMillis.toLong())
@@ -158,17 +145,16 @@ public class Animatable<T>(initialValue: T, private val converter: TwoWayConvert
                 }
             }
         } finally {
-            // Only the most recent animation owns the running flag and job slot.
+            // Only the most recent animation owns the running flag.
             if (token == generation) {
                 isRunning = false
-                activeJob = null
             }
         }
     }
 
     /** Jumps to [target] immediately, cancelling any running animation. */
     public suspend fun snapTo(target: T) {
-        supersede(null)
+        supersede()
         isRunning = false
         velocityVector = null
         targetValue = target
@@ -177,7 +163,7 @@ public class Animatable<T>(initialValue: T, private val converter: TwoWayConvert
 
     /** Cancels the running animation, leaving [value] where it is. */
     public suspend fun stop() {
-        supersede(null)
+        supersede()
         isRunning = false
         velocityVector = null
     }

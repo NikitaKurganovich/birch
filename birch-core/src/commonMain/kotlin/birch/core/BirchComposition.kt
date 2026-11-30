@@ -14,6 +14,7 @@ import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineName
@@ -24,6 +25,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+
+/** Maps recomposition failures to [onError], rethrowing when no handler is installed. */
+internal fun birchCoroutineExceptionHandler(onError: ((Throwable) -> Unit)?): CoroutineExceptionHandler =
+    CoroutineExceptionHandler { _, throwable ->
+        if (throwable is CancellationException) throw throwable
+        if (onError == null) throw throwable
+        onError(throwable)
+    }
 
 /**
  * Installs the global-snapshot write observer that converts writes made outside an
@@ -67,19 +76,37 @@ public class BirchRoot private constructor(
     ) : this(
         rootNode = rootNode,
         disposeBlock = {
-            notifications.dispose()
-            devObserver?.dispose()
             try {
-                composition.dispose()
+                notifications.dispose()
             } finally {
-                recomposer.cancel()
-                scope.cancel()
-                rootNode.clearChildren()
-                onDisposeHook?.invoke()
-                // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
-                // once Birch's write observer and scope are cancelled, unflushed StateRecords keep the
-                // disposed subtree strongly rooted in Compose's global snapshot.
-                Snapshot.sendApplyNotifications()
+                try {
+                    devObserver?.dispose()
+                } finally {
+                    try {
+                        try {
+                            composition.dispose()
+                        } finally {
+                            recomposer.cancel()
+                        }
+                    } finally {
+                        try {
+                            scope.cancel()
+                        } finally {
+                            try {
+                                rootNode.clearChildren()
+                            } finally {
+                                try {
+                                    onDisposeHook?.invoke()
+                                } finally {
+                                    // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
+                                    // once Birch's write observer and scope are cancelled, unflushed StateRecords keep the
+                                    // disposed subtree strongly rooted in Compose's global snapshot.
+                                    Snapshot.sendApplyNotifications()
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
     )
@@ -163,12 +190,11 @@ public fun BirchComposition(
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
     onDispose: (() -> Unit)? = null,
+    onError: ((Throwable) -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
 ): BirchRoot {
     val root = widgetFactory.root()
-    val errorHandler = CoroutineExceptionHandler { _, throwable ->
-        println("BirchRecomposer: uncaught exception during recomposition: ${throwable.stackTraceToString()}")
-    }
+    val errorHandler = birchCoroutineExceptionHandler(onError)
     val scope = CoroutineScope(
         SupervisorJob() + mainDispatcher + frameClock + errorHandler + CoroutineName("birch-recomposer"),
     )
@@ -189,15 +215,36 @@ public fun BirchComposition(
             }
         }
     } catch (t: Throwable) {
-        notifications.dispose()
-        devObserver.dispose()
-        runCatching { composition.dispose() }
-        recomposer.cancel()
-        scope.cancel()
-        root.clearChildren()
-        onDispose?.invoke()
-        // Flush GlobalSnapshot.modified so failed-init teardown does not retain cleared nodes.
-        Snapshot.sendApplyNotifications()
+        try {
+            notifications.dispose()
+        } finally {
+            try {
+                devObserver.dispose()
+            } finally {
+                try {
+                    try {
+                        composition.dispose()
+                    } finally {
+                        recomposer.cancel()
+                    }
+                } finally {
+                    try {
+                        scope.cancel()
+                    } finally {
+                        try {
+                            root.clearChildren()
+                        } finally {
+                            try {
+                                onDispose?.invoke()
+                            } finally {
+                                // Flush GlobalSnapshot.modified so failed-init teardown does not retain cleared nodes.
+                                Snapshot.sendApplyNotifications()
+                            }
+                        }
+                    }
+                }
+            }
+        }
         throw t
     }
     return BirchRoot(root, composition, recomposer, scope, notifications, devObserver, onDispose)
@@ -215,8 +262,9 @@ public fun BirchComposition(
     mainDispatcher: CoroutineDispatcher,
     frameClock: MonotonicFrameClock,
     onDispose: (() -> Unit)? = null,
+    onError: ((Throwable) -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
-): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock, onDispose) {
+): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock, onDispose, onError) {
     CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
         content()
     }

@@ -122,13 +122,17 @@ public class BirchGtkHost<Props : Any> internal constructor(
 
     internal val sessionId: Long get() = styleSheets.sessionId
 
+    private var disposed = false
+
     /** Dynamically mounts or replaces a native `GtkWidget*` in Birch `NativeSlot(name)`. */
     public fun setSlot(name: String, widget: CPointer<GtkWidget>?) {
+        if (disposed) return
         slotRegistry.setSlot(name, widget)
         context.flushPendingUpdates()
     }
 
     override fun setDeviceTheme(theme: DeviceTheme?) {
+        if (disposed) return
         setDeviceThemeOverrideFlag(theme)
         styleSheets.updateDeviceTheme(theme ?: BirchGtkRuntime.currentDeviceTheme)
         handle.setDeviceTheme(theme)
@@ -136,16 +140,30 @@ public class BirchGtkHost<Props : Any> internal constructor(
     }
 
     override fun setTheme(theme: BirchTheme?) {
+        if (disposed) return
         handle.setTheme(theme)
         context.flushPendingUpdates()
     }
 
     override fun update(props: Props) {
+        if (disposed) return
         handle.update(props)
     }
 
+    override fun dispatchBack(): Boolean = if (disposed) false else handle.dispatchBack()
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+        try {
+            handle.dispose()
+        } finally {
+            slotRegistry.clear()
+        }
+    }
+
     /** Flushes pending CSS and layout updates synchronously (useful for tests/C-ABI callers). */
-    public fun flushPendingUpdates(): Boolean = context.flushPendingUpdates()
+    public fun flushPendingUpdates(): Boolean = !disposed && context.flushPendingUpdates()
 }
 
 /**

@@ -90,7 +90,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
     internal var clickHandler: (() -> Unit)? = null
     internal var checkedChangeHandler: ((Boolean) -> Unit)? = null
     internal var lazyKeyProvider: ((Int) -> String)? = null
-    internal var lazyAcquireHandler: ((Int) -> SwiftUINode?)? = null
+    internal var lazyAcquireHandler: ((Int) -> SwiftUILazySlotAcquisition?)? = null
     internal var lazyReleaseHandler: ((String) -> Unit)? = null
 
     /** Called by the Swift renderer when the user taps a Button or RadioButton node. */
@@ -107,10 +107,16 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public fun lazyItemKey(index: Int): String = lazyKeyProvider?.invoke(index) ?: index.toString()
 
     /** Acquires or updates the composed slot node for lazy item [index]. */
-    public fun lazyAcquireSlot(index: Int): SwiftUINode? = lazyAcquireHandler?.invoke(index)
+    public fun lazyAcquireSlot(index: Int): SwiftUILazySlotAcquisition? = lazyAcquireHandler?.invoke(index)
 
     /** Releases a previously acquired slot node identified by [key]. */
     public fun lazyReleaseSlot(key: String) {
         lazyReleaseHandler?.invoke(key)
     }
 }
+
+/** Opaque lazy-slot acquisition; only [token] should be passed back to release. */
+public class SwiftUILazySlotAcquisition(
+    public val node: SwiftUINode,
+    public val token: String,
+)

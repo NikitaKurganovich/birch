@@ -495,11 +495,23 @@ public struct BirchLazyListView: View {
     }
 
     private var lazyItems: some View {
-        ForEach(0..<max(model.lazyItemCount, 0), id: \.self) { index in
-            BirchLazySlotHostView(listModel: model, index: index)
-                .id(index)
+        let count = max(model.lazyItemCount, 0)
+        let items = (0..<count).map { index in
+            BirchLazyItemID(
+                index: index,
+                key: model.kotlinNode.lazyItemKey(index: Int32(index))
+            )
+        }
+        return ForEach(items) { item in
+            BirchLazySlotHostView(listModel: model, index: item.index)
+                .id(item.key)
         }
     }
+}
+
+private struct BirchLazyItemID: Hashable {
+    let index: Int
+    let key: String
 }
 
 private struct BirchLazySlotHostView: View {
@@ -532,19 +544,24 @@ private struct BirchLazySlotHostView: View {
     }
 
     private func acquire() {
+        release()
         let idx32 = Int32(index)
-        guard let slotKotlin = listModel.kotlinNode.lazyAcquireSlot(index: idx32),
-              let resolved = listModel.bridge?.model(for: slotKotlin) else { return }
-        acquiredToken = listModel.kotlinNode.lazyItemKey(index: idx32)
+        guard let acquisition = listModel.kotlinNode.lazyAcquireSlot(index: idx32) else { return }
+        guard let resolved = listModel.bridge?.model(for: acquisition.node) else {
+            listModel.kotlinNode.lazyReleaseSlot(key: acquisition.token)
+            return
+        }
+        acquiredToken = acquisition.token
         slotModel = resolved
     }
 
     private func release() {
-        if let token = acquiredToken {
-            listModel.kotlinNode.lazyReleaseSlot(key: token)
-            acquiredToken = nil
-        }
+        let token = acquiredToken
+        acquiredToken = nil
         slotModel = nil
+        if let token {
+            listModel.kotlinNode.lazyReleaseSlot(key: token)
+        }
     }
 }
 

@@ -353,15 +353,6 @@ internal fun buildScopedThemeTokensCss(
     """.trimIndent()
 }
 
-private fun TextStyle.merge(over: TextStyle): TextStyle = TextStyle(
-    fontSize = if (over.fontSize.isSpecified) over.fontSize else fontSize,
-    fontWeight = over.fontWeight ?: fontWeight,
-    fontFamily = over.fontFamily ?: fontFamily,
-    color = over.color ?: color,
-    textAlign = over.textAlign ?: textAlign,
-    lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
-)
-
 /**
  * Generates an inline CSS rule `#birch-n<nodeId> { ... }` for a single node, or
  * `null` when the node has no CSS declarations (letting base/user CSS apply).

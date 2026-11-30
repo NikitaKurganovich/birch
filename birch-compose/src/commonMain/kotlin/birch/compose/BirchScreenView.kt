@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
@@ -35,27 +36,32 @@ public fun <Props : Any, Events : Any> BirchScreenView(
     renderMode: BirchRenderMode = BirchRenderMode.ComposeDirect,
     slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
     onBackDispatcherReady: ((() -> Boolean) -> Unit)? = null,
-    backRegistry: BackHandlerRegistry = remember { BackHandlerRegistry() },
+    backRegistry: BackHandlerRegistry? = null,
 ) {
-    val scope = remember(backRegistry) { BirchScreenScopeImpl(backRegistry) }
+    val ownedRegistry = remember { BackHandlerRegistry() }
+    val registry = backRegistry ?: ownedRegistry
+    val ownsRegistry = backRegistry == null
+    val scope = remember(registry) { BirchScreenScopeImpl(registry) }
     SideEffect {
-        onBackDispatcherReady?.invoke(backRegistry::dispatch)
+        onBackDispatcherReady?.invoke(registry::dispatch)
     }
-    DisposableEffect(backRegistry) {
+    DisposableEffect(registry, ownsRegistry) {
         onDispose {
-            backRegistry.clear()
+            if (ownsRegistry) registry.clear()
         }
     }
 
-    BirchView(
-        modifier = modifier,
-        renderMode = renderMode,
-        theme = theme,
-        slots = slots,
-    ) {
-        val effectiveDeviceTheme = deviceTheme ?: LocalDeviceTheme.current
-        CompositionLocalProvider(LocalDeviceTheme provides effectiveDeviceTheme) {
-            screen.content(scope, props, events)
+    key(screen) {
+        BirchView(
+            modifier = modifier,
+            renderMode = renderMode,
+            theme = theme,
+            slots = slots,
+        ) {
+            val effectiveDeviceTheme = deviceTheme ?: LocalDeviceTheme.current
+            CompositionLocalProvider(LocalDeviceTheme provides effectiveDeviceTheme) {
+                screen.content(scope, props, events)
+            }
         }
     }
 }

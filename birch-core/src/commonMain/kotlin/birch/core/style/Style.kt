@@ -46,7 +46,11 @@ public data class StyleSpec(
         cornerRadius = over.cornerRadius ?: cornerRadius,
         borderWidth = over.borderWidth ?: borderWidth,
         borderColor = over.borderColor ?: borderColor,
-        textStyle = over.textStyle ?: textStyle,
+        textStyle = when {
+            textStyle == null -> over.textStyle
+            over.textStyle == null -> textStyle
+            else -> textStyle.merge(over.textStyle)
+        },
         opacity = over.opacity ?: opacity,
     )
 }

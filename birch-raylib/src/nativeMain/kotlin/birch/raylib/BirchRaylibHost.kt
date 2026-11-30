@@ -52,7 +52,6 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.useContents
-import kotlinx.coroutines.Dispatchers
 import raylib.*
 import kotlin.math.max
 import kotlin.math.min
@@ -65,8 +64,9 @@ import kotlin.time.TimeSource
  */
 internal object BirchRaylibRuntime {
     val clock = RaylibFrameClock()
+    val dispatcher = RaylibFrameDispatcher()
     val runtime = BirchRuntime(
-        mainDispatcher = Dispatchers.Unconfined,
+        mainDispatcher = dispatcher,
         frameClock = clock,
         deviceTheme = mutableStateOf(DeviceTheme.Light),
         onStart = { BirchFonts.acquire() },
@@ -94,6 +94,7 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
     /** Drains Compose recompositions and animations for this frame timestamp. */
     public fun tick(nowNanos: Long) {
         if (disposed) return
+        BirchRaylibRuntime.dispatcher.drain()
         BirchRaylibRuntime.clock.tick(nowNanos)
     }
 
@@ -179,10 +180,11 @@ public object BirchRaylib {
         val factory = RaylibWidgetFactory()
         try {
             val clock = RaylibFrameClock()
+            val dispatcher = RaylibFrameDispatcher()
             val scissors = RaylibScissorStack()
             root = BirchComposition(
                 widgetFactory = factory,
-                mainDispatcher = Dispatchers.Unconfined,
+                mainDispatcher = dispatcher,
                 frameClock = clock,
                 onDispose = { factory.rootNode.dispose() },
             ) {
@@ -198,6 +200,7 @@ public object BirchRaylib {
                     FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
                 }
                 lastFrameNanos = nowNanos
+                dispatcher.drain()
                 clock.tick(nowNanos)
                 handleInputForRoot(factory.rootNode, viewport = null)
                 runLayout(factory.rootNode, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())

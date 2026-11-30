@@ -90,32 +90,33 @@ public class BirchAndroidView @JvmOverloads constructor(
         var disposed = false
         return object : BirchScreenHandle<Props> {
             override fun update(props: Props) {
-                if (!disposed) state.updateProps(props)
+                if (!disposed && activeScreenState === state) state.updateProps(props)
             }
 
             override fun setTheme(theme: BirchTheme?) {
-                if (!disposed) {
+                if (!disposed && activeScreenState === state) {
                     themeState = theme
                     state.setTheme(theme)
                 }
             }
 
             override fun setDeviceTheme(theme: DeviceTheme?) {
-                if (!disposed) state.setDeviceTheme(theme)
+                if (!disposed && activeScreenState === state) state.setDeviceTheme(theme)
             }
 
             override fun dispatchBack(): Boolean =
-                if (disposed) false else state.dispatchBack()
+                if (disposed || activeScreenState !== state) false else state.dispatchBack()
 
             override fun dispose() {
                 if (disposed) return
                 disposed = true
-                if (activeScreenState === state) {
+                val isCurrent = activeScreenState === state
+                if (isCurrent) {
                     activeScreenState = null
                     contentState = null
                 }
                 state.clear()
-                disposeComposition()
+                if (isCurrent) disposeComposition()
             }
         }
     }
