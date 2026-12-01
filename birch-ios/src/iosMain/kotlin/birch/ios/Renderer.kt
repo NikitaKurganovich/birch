@@ -47,6 +47,8 @@ import birch.core.ui.elements
 import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
 import kotlinx.cinterop.ObjCAction
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGFloat
@@ -1084,6 +1086,73 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
     }
 }
 
+
+/** Native `UIImageView`. */
+internal class UIKitImageNode : birch.core.image.BirchImageNode(), UIKitPeer {
+    private val lifecycle = IosLifecycleState()
+    private val imageView = platform.UIKit.UIImageView()
+
+    override val view: UIView get() = imageView
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private var generation = 0
+
+    private fun sync() {
+        if (lifecycle.isDisposed) return
+        applyStyle(imageView, style)
+        applySizeConstraints()
+        imageView.contentMode = contentMode(contentScale)
+        // Accessibility
+        imageView.isAccessibilityElement = !contentDescription.isNullOrEmpty()
+        imageView.accessibilityLabel = contentDescription
+        applyScale(imageView, this)
+        applyMarginsAndSafeArea(imageView)
+        applySource()
+    }
+
+    private fun contentMode(scale: birch.core.image.ContentScale): Long = when (scale) {
+        birch.core.image.ContentScale.Fit -> platform.UIKit.UIViewContentModeScaleAspectFit
+        birch.core.image.ContentScale.Crop -> platform.UIKit.UIViewContentModeScaleAspectFill
+        birch.core.image.ContentScale.FillBounds -> platform.UIKit.UIViewContentModeScaleToFill
+        birch.core.image.ContentScale.Inside -> platform.UIKit.UIViewContentModeScaleAspectFit
+        birch.core.image.ContentScale.None -> platform.UIKit.UIViewContentModeCenter
+    }
+
+    private fun applySource() {
+        val myGen = ++generation
+        when (val src = source) {
+            is birch.core.image.ImageSource.LocalFile ->
+                imageView.image = platform.UIKit.UIImage(contentsOfFile = src.path)
+            is birch.core.image.ImageSource.Bytes ->
+                imageView.image = nsDataFromBytes(src.bytes)?.let { platform.UIKit.UIImage(data = it) }
+            is birch.core.image.ImageSource.Remote -> {
+                scope.launch {
+                    try {
+                        val bytes = birch.core.image.fetchRemoteImageBytes(src, networkEngine)
+                        if (lifecycle.isDisposed || myGen != generation) return@launch
+                        imageView.image = nsDataFromBytes(bytes)?.let { platform.UIKit.UIImage(data = it) }
+                    } catch (_: Throwable) {
+                        if (!lifecycle.isDisposed && myGen == generation) imageView.image = null
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun disposePeer() = lifecycle.dispose {
+        generation++
+        scope.cancel()
+        imageView.image = null
+    }
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
 internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     override val view: UIView = UIView()
@@ -1309,6 +1378,7 @@ internal class UIKitWidgetFactory(
     override fun scrollColumn(): BirchScrollNode = UIKitScrollNode()
     override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
     override fun text(): BirchTextNode = UIKitTextNode()
+    override fun image(): birch.core.image.BirchImageNode = UIKitImageNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
     override fun switch(): BirchSwitchNode = UIKitSwitchNode()
     override fun checkbox(): BirchCheckboxNode = UIKitCheckboxNode()
@@ -1330,4 +1400,19 @@ public class UIKitEmbeddedRoot(
 public fun createUIKitEmbeddedRoot(): UIKitEmbeddedRoot {
     val factory = UIKitWidgetFactory()
     return UIKitEmbeddedRoot(factory, factory.rootNode.view)
+}
+
+private fun nsDataFromBytes(bytes: ByteArray): platform.Foundation.NSData? {
+    if (bytes.isEmpty()) return null
+    return kotlinx.cinterop.memScoped {
+        val pinned = bytes.pin()
+        try {
+            platform.Foundation.NSData.create(
+                bytes = pinned.addressOf(0),
+                length = bytes.size.toULong(),
+            )
+        } finally {
+            pinned.unpin()
+        }
+    }
 }

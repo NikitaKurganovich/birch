@@ -39,6 +39,7 @@ public enum BirchKind {
     public static let switchControl = 12
     public static let checkbox = 13
     public static let radioButton = 14
+    public static let image = 15
 }
 
 public enum BirchOrientation {
@@ -97,6 +98,11 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var lazyVersion = 0
     @Published public var scrollToTargetIndex = -1
     @Published public var scrollToVersion = 0
+    @Published public var imagePath = ""
+    @Published public var imageDataBase64 = ""
+    @Published public var imageURL = ""
+    @Published public var contentScaleIndex = 0
+    @Published public var imageDescription: String?
     @Published public var hostView: UIView?
     @Published public var hostController: UIViewController?
     @Published public var slotName: String?
@@ -233,6 +239,8 @@ public struct BirchNodeView: View {
             BirchCheckboxView(model: model)
         case BirchKind.radioButton:
             BirchRadioButtonView(model: model)
+        case BirchKind.image:
+            BirchImageView(model: model)
         default:
             Color.clear
         }
@@ -898,5 +906,45 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
     private func purge(_ model: BirchNodeModel) {
         models.removeValue(forKey: ObjectIdentifier(model.kotlinNode))
         model.children.forEach(purge)
+    }
+}
+
+
+// MARK: - Image
+
+public struct BirchImageView: View {
+    @ObservedObject public var model: BirchNodeModel
+
+    public init(model: BirchNodeModel) { self.model = model }
+
+    private var resolvedImage: Image? {
+        if let data = Data(base64Encoded: model.imageDataBase64), !data.isEmpty,
+           let ui = UIImage(data: data) {
+            return Image(uiImage: ui)
+        }
+        if !model.imagePath.isEmpty, let ui = UIImage(contentsOfFile: model.imagePath) {
+            return Image(uiImage: ui)
+        }
+        return nil
+    }
+
+    public var body: some View {
+        if let image = resolvedImage {
+            image
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+                .accessibilityLabel(model.imageDescription ?? "")
+                .accessibilityHidden(model.imageDescription == nil || model.imageDescription!.isEmpty)
+        } else {
+            Color.clear
+        }
+    }
+
+    private var contentMode: ContentMode {
+        // 0 Fit, 1 Crop, 2 FillBounds, 3 Inside, 4 None (birch ContentScale.ordinal ordering)
+        switch model.contentScaleIndex {
+        case 1: return .fill
+        default: return .fit
+        }
     }
 }

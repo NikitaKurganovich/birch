@@ -2,6 +2,7 @@
 #define BIRCH_GTK_BRIDGE_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 #ifndef BIRCH_GTK_HAS_REAL_TYPES
 typedef struct _GtkWidget GtkWidget;
@@ -115,6 +116,15 @@ void birch_gtk_widget_set_align(GtkWidget *widget, int halign, int valign);
 
 /* Leaf & native widgets */
 GtkWidget *birch_gtk_label_new(const char *text);
+
+/* GtkPicture (native image widget) */
+GtkWidget *birch_gtk_image_new(void);
+void birch_gtk_image_set_from_file(GtkWidget *image, const char *path);
+void birch_gtk_image_set_from_uri(GtkWidget *image, const char *uri);
+void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data, size_t len);
+void birch_gtk_image_clear(GtkWidget *image);
+void birch_gtk_image_set_content_fit(GtkWidget *image, int fit);
+void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text);
 void birch_gtk_label_set_text(GtkWidget *label, const char *text);
 const char *birch_gtk_label_get_text(GtkWidget *label);
 void birch_gtk_label_set_align(GtkWidget *label, int align);

@@ -2,6 +2,7 @@ package birch.core
 
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import birch.core.image.BirchImageNode
 import birch.core.lazy.BirchLazyListNode
 
 /**
@@ -57,6 +58,16 @@ public interface WidgetFactory {
     public fun host(): BirchHostNode =
         throw UnsupportedOperationException(
             "${this::class.simpleName ?: "WidgetFactory"} does not support BirchHostNode.",
+        )
+
+    /**
+     * Creates an image leaf node rendered with the platform's native image view.
+     * Default implementation throws so existing custom and test factories remain
+     * source-compatible until they opt in.
+     */
+    public fun image(): BirchImageNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchImageNode.",
         )
 }
 

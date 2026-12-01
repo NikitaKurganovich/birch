@@ -9,6 +9,7 @@ import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchHostNode
+import birch.core.image.BirchImageNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRowNode
 import birch.core.BirchScrollNode
@@ -16,6 +17,10 @@ import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.LocalBirchDirectRenderer
+import birch.core.image.ContentScale
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.image.LocalBirchImageNetworkEngine
 import birch.core.LocalWidgetFactory
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
@@ -338,6 +343,49 @@ public fun Spacer(modifier: Modifier = Modifier) {
         factory = { factory.spacer() },
         update = {
             set(modifier) { this.modifier = it }
+        },
+    )
+}
+
+/**
+ * Image leaf rendered with each platform's **native** image view.
+ *
+ * [source] accepts a [ImageSource.LocalFile], [ImageSource.Bytes], or
+ * [ImageSource.Remote] link. Remote links are fetched through
+ * [birch.core.image.LocalBirchImageNetworkEngine] / [ImageNetworkEngine] so
+ * callers can plug in Ktor, OkHttp, Retrofit, or a cache; local files and byte
+ * arrays go straight to the native view. [contentScale] maps to the native
+ * scaling mode; [contentDescription] is the accessibility label (`null` =
+ * decorative). Sizing comes from [modifier]; with no explicit size the image's
+ * intrinsic dimensions are used.
+ */
+@Composable
+@BirchComposable
+public fun Image(
+    source: ImageSource,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
+    contentDescription: String? = null,
+    style: StyleSpec? = null,
+    networkEngine: ImageNetworkEngine? = null,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Image, style)
+    val resolvedEngine = networkEngine ?: LocalBirchImageNetworkEngine.current
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Image(source, modifier, contentScale, contentDescription, effective, resolvedEngine)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchImageNode, BirchApplier>(
+        factory = { factory.image() },
+        update = {
+            set(source) { this.source = it }
+            set(contentScale) { this.contentScale = it }
+            set(contentDescription) { this.contentDescription = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+            set(resolvedEngine) { this.networkEngine = it }
         },
     )
 }

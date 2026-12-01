@@ -91,7 +91,12 @@ import birch.gtk.cinterop.birch_gtk_widget_set_sensitive
 import birch.gtk.cinterop.birch_gtk_widget_insert_after
 import birch.gtk.cinterop.birch_gtk_widget_unparent
 import kotlinx.cinterop.COpaquePointer
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.StableRef
@@ -317,6 +322,10 @@ internal class GtkHostContext(
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkRadioButtonNode -> {
+                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                measureGtkWidget(node.widget, explicitW ?: -1)
+            }
+            is GtkImageNode -> {
                 val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
@@ -1490,6 +1499,105 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
     }
 }
 
+
+internal class GtkImageNode(private val ctx: GtkHostContext) : birch.core.image.BirchImageNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    override val widget: CPointer<GtkWidget> = sinkWidget(
+        birch.gtk.cinterop.birch_gtk_image_new(),
+        nodeId,
+        "birch-image",
+    )
+
+    private var disposed = false
+    override val isDisposed: Boolean get() = disposed
+    private var generation = 0
+    private val mainDispatcher = GlibMainDispatcher()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + mainDispatcher)
+
+    private fun sync() {
+        if (disposed) return
+        birch.gtk.cinterop.birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
+        birch.gtk.cinterop.birch_gtk_image_set_content_fit(widget, contentFit(contentScale))
+        birch.gtk.cinterop.birch_gtk_image_set_alternative_text(widget, contentDescription)
+        applySource()
+        val rule = buildNodeRuleCss(
+            nodeId = nodeId,
+            style = style,
+            nodeTextStyle = null,
+            modifier = modifier,
+            emitModifierPadding = true,
+        )
+        ctx.styleSheets.setNodeRule(nodeId, rule)
+        ctx.markDirty()
+    }
+
+    private fun contentFit(scale: birch.core.image.ContentScale): Int = when (scale) {
+        birch.core.image.ContentScale.Fit -> 1       // GTK_CONTENT_FIT_CONTAIN
+        birch.core.image.ContentScale.Crop -> 2      // GTK_CONTENT_FIT_COVER
+        birch.core.image.ContentScale.FillBounds -> 0 // GTK_CONTENT_FIT_FILL
+        birch.core.image.ContentScale.Inside -> 3    // GTK_CONTENT_FIT_SCALE_DOWN
+        birch.core.image.ContentScale.None -> 3
+    }
+
+    private fun applySource() {
+        val myGen = ++generation
+        when (val src = source) {
+            is birch.core.image.ImageSource.LocalFile ->
+                birch.gtk.cinterop.birch_gtk_image_set_from_file(widget, src.path)
+            is birch.core.image.ImageSource.Bytes ->
+                applyBytes(src.bytes)
+            is birch.core.image.ImageSource.Remote -> {
+                val engine = birch.core.image.resolveImageNetworkEngine(networkEngine)
+                if (engine == null) {
+                    // No custom engine + no built-in: native GtkPicture remote via GVFS (`GFile` URI).
+                    birch.gtk.cinterop.birch_gtk_image_set_from_uri(widget, src.url)
+                    ctx.markDirty()
+                } else {
+                    scope.launch {
+                        try {
+                            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                engine.fetch(src.url, src.headers)
+                            }
+                            if (disposed || myGen != generation) return@launch
+                            applyBytes(bytes)
+                            ctx.markDirty()
+                        } catch (_: Throwable) {
+                            if (!disposed && myGen == generation) {
+                                birch.gtk.cinterop.birch_gtk_image_clear(widget)
+                                ctx.markDirty()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyBytes(bytes: ByteArray) {
+        if (bytes.isEmpty()) {
+            birch.gtk.cinterop.birch_gtk_image_clear(widget)
+            return
+        }
+        bytes.usePinned { pinned ->
+            birch.gtk.cinterop.birch_gtk_image_set_from_bytes(widget, pinned.addressOf(0).reinterpret(), bytes.size.toULong())
+        }
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onRemoved() = disposePeer()
+
+    override fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        generation++
+        scope.cancel()
+        ctx.styleSheets.setNodeRule(nodeId, null)
+        birch_gtk_widget_unparent(widget)
+        birch_gtk_object_unref(widget)
+    }
+}
+
 internal class GtkSpacerNode(private val ctx: GtkHostContext) : BirchSpacerNode(), GtkWidgetNode {
     override val nodeId: Long = ctx.nextNodeId()
     override val widget: CPointer<GtkWidget> = sinkWidget(
@@ -2044,4 +2152,5 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun dialog(): BirchDialogNode = GtkDialogNode(ctx)
     override fun bottomSheet(): BirchBottomSheetNode = GtkBottomSheetNode(ctx)
     override fun popup(): BirchPopupNode = GtkPopupNode(ctx)
+    override fun image(): birch.core.image.BirchImageNode = GtkImageNode(ctx)
 }

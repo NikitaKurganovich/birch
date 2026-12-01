@@ -98,6 +98,7 @@ internal class TrackingGtkWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as GtkRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as GtkSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as GtkHostNode)
+    override fun image(): birch.core.image.BirchImageNode = track(delegate.image() as GtkImageNode)
 
     /**
      * Asserts every created GTK node was disposed, unparented, and dropped to `ref_count == 1`

@@ -85,6 +85,7 @@ private class TrackingRaylibWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as RaylibRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as RaylibSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as RaylibHostNode)
+    override fun image(): birch.core.image.BirchImageNode = track(delegate.image() as RaylibImageNode)
 
     fun verifyAllDisposed() {
         for (ref in tracked) {

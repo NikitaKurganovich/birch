@@ -1,6 +1,6 @@
 # Built-in Widgets
 
-`birch-core` ships thirteen built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
+`birch-core` ships thirteen built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one image leaf (`Image`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
 
 ## Quick reference
 
@@ -17,7 +17,49 @@
 | `Checkbox` | `BirchCheckboxNode` | `DefaultStyleKeys.Checkbox` | Two-state checkbox |
 | `RadioButton` | `BirchRadioButtonNode` | `DefaultStyleKeys.RadioButton` | Single mutually-exclusive option selector |
 | `Spacer` | `BirchSpacerNode` | *(none)* | Empty space sized by `Modifier` |
+| `Image` | `BirchImageNode` | `DefaultStyleKeys.Image` | Native image leaf; local file, byte array, or remote link |
 | `Host` | `BirchHostNode` | `DefaultStyleKeys.Surface` | Foreign/platform UI leaf |
+
+## `Image`
+
+Native image leaf. Every renderer shows pixels through the platform's **built-in
+image tool** — Android Compose `Image`, iOS `UIImageView`, SwiftUI
+`Image`, GTK4 `GtkPicture`, web `<img>`, and raylib `DrawTexture` (immediate-mode
+has no image widget; using the texture API is the native path, not a workaround).
+Birch never hand-draws image pixels on top of those native views.
+
+```kotlin
+Image(
+    source = ImageSource.LocalFile("/data/logo.png"),     // local file
+    // source = ImageSource.Bytes(pngOrJpegBytes),        // raw encoded bytes
+    // source = ImageSource.Remote("https://x/y.png", headers = mapOf("Authorization" to "Bearer t")),
+    contentScale = ContentScale.Fit,                      // Fit | Crop | FillBounds | Inside | None
+    contentDescription = "Company logo",                  // accessibility; null = decorative
+    modifier = Modifier.size(Dp(64f), Dp(64f)),
+)
+```
+
+### Remote links + pluggable network engine
+
+Remote `http(s)` links work out of the box. Birch separates *fetching* from
+*displaying*: the native view always renders local data, and remote bytes are
+obtained through [ImageNetworkEngine]. Override it to plug in **Ktor**, **OkHttp**,
+**Retrofit**, a cache, or a test fake:
+
+```kotlin
+CompositionLocalProvider(
+    LocalBirchImageNetworkEngine provides ImageNetworkEngine { url, headers ->
+        myKtorClient.get(url) { headers.forEach { (k, v) -> header(k, v) } }.body()
+    },
+) { /* Image(...) */ }
+```
+
+A per-image `networkEngine = ...` overrides the composition local. The shipped
+[DefaultImageNetworkEngine] uses each platform's native HTTP stack where one
+exists (Android `HttpURLConnection`, JVM `java.net.http`, Apple `NSURLSession`,
+browser `fetch`); pure Kotlin/Native targets without a built-in HTTP client
+require a custom `ImageNetworkEngine`. The web renderer uses native `<img src>`
+remote loading when no custom engine is installed.
 
 ## Containers
 
