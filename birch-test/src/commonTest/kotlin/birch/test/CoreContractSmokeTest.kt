@@ -193,4 +193,10 @@ private class InMemorySmokeFactory(private val tracker: SmokeTracker) : WidgetFa
             }
         },
     )
+
+    override fun image(): birch.core.image.BirchImageNode = tracker.track(
+        object : birch.core.image.BirchImageNode() {
+            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
+        },
+    )
 }

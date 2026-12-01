@@ -34,6 +34,14 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import birch.core.image.ContentScale
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.image.fetchRemoteImageBytes
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -638,5 +646,63 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         }
     }
 
+    @Composable
+    @BirchComposable
+    override fun Image(
+        source: ImageSource,
+        modifier: BirchModifier,
+        contentScale: ContentScale,
+        contentDescription: String?,
+        style: StyleSpec,
+        networkEngine: ImageNetworkEngine?,
+    ) {
+        val painter by produceState<Painter?>(initialValue = null, source, networkEngine) {
+            value = try {
+                resolveImagePainter(source, networkEngine)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val boxModifier = birchBoxModifier(modifier, style)
+        val resolved = painter
+        if (resolved != null) {
+            androidx.compose.foundation.Image(
+                painter = resolved,
+                contentDescription = contentDescription,
+                modifier = boxModifier,
+                contentScale = contentScale.toComposeContentScale(),
+            )
+        } else {
+            androidx.compose.foundation.layout.Spacer(modifier = boxModifier)
+        }
+    }
+
     private val BoxScopeInstance: BoxScope = BoxScope()
 }
+
+/**
+ * Reads raw bytes of a local image file for [ImageSource.LocalFile].
+ * Returns `null` when the platform can't read local storage (browser) or the
+ * file is missing; callers render no pixels.
+ */
+internal expect fun readLocalImageFile(path: String): ByteArray?
+
+private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetworkEngine?): Painter? = when (source) {
+    is ImageSource.Bytes -> decodeImageBitmap(source.bytes)?.let { BitmapPainter(it) }
+    is ImageSource.LocalFile -> readLocalImageFile(source.path)?.let { bytes -> decodeImageBitmap(bytes)?.let { BitmapPainter(it) } }
+    is ImageSource.Remote -> decodeImageBitmap(fetchRemoteImageBytes(source, engine))?.let { BitmapPainter(it) }
+}
+
+private fun ContentScale.toComposeContentScale(): androidx.compose.ui.layout.ContentScale = when (this) {
+    ContentScale.Fit -> androidx.compose.ui.layout.ContentScale.Fit
+    ContentScale.Crop -> androidx.compose.ui.layout.ContentScale.Crop
+    ContentScale.FillBounds -> androidx.compose.ui.layout.ContentScale.FillBounds
+    ContentScale.Inside -> androidx.compose.ui.layout.ContentScale.Inside
+    ContentScale.None -> androidx.compose.ui.layout.ContentScale.None
+}
+
+/**
+ * Decodes raw encoded image bytes (PNG/JPEG/...) into a Compose [ImageBitmap].
+ * Returns `null` on malformed input. Platform-native decoding per target.
+ */
+internal expect fun decodeImageBitmap(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap?

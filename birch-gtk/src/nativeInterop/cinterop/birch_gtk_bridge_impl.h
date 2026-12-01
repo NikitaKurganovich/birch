@@ -538,6 +538,47 @@ GtkWidget *birch_gtk_label_new(const char *text) {
     return gtk_label_new(text ? text : "");
 }
 
+GtkWidget *birch_gtk_image_new(void) {
+    return gtk_picture_new();
+}
+
+void birch_gtk_image_set_from_file(GtkWidget *image, const char *path) {
+    gtk_picture_set_filename(GTK_PICTURE(image), path ? path : "");
+}
+
+void birch_gtk_image_set_from_uri(GtkWidget *image, const char *uri) {
+    GFile *file = g_file_new_for_uri(uri ? uri : "");
+    gtk_picture_set_file(GTK_PICTURE(image), file);
+    if (file) g_object_unref(file);
+}
+
+void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data, size_t len) {
+    GtkPicture *pic = GTK_PICTURE(image);
+    GBytes *bytes = g_bytes_new(data, len);
+    GError *err = NULL;
+    GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &err);
+    g_bytes_unref(bytes);
+    if (tex) {
+        gtk_picture_set_paintable(pic, GDK_PAINTABLE(tex));
+        g_object_unref(tex);
+    } else {
+        gtk_picture_set_paintable(pic, NULL);
+        if (err) g_error_free(err);
+    }
+}
+
+void birch_gtk_image_clear(GtkWidget *image) {
+    gtk_picture_set_paintable(GTK_PICTURE(image), NULL);
+}
+
+void birch_gtk_image_set_content_fit(GtkWidget *image, int fit) {
+    gtk_picture_set_content_fit(GTK_PICTURE(image), (GtkContentFit)fit);
+}
+
+void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text) {
+    gtk_picture_set_alternative_text(GTK_PICTURE(image), text);
+}
+
 void birch_gtk_label_set_text(GtkWidget *label, const char *text) {
     if (label) gtk_label_set_text(GTK_LABEL(label), text ? text : "");
 }

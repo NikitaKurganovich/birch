@@ -338,6 +338,55 @@ internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButto
     }
 }
 
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : birch.core.image.BirchImageNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_IMAGE)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private var generation = 0
+
+    private fun fill() {
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+        swift.contentScaleIndex = contentScale.ordinal
+        swift.imageDescription = contentDescription
+        swift.imagePath = ""
+        swift.imageDataBase64 = ""
+        swift.imageURL = ""
+        val myGen = ++generation
+        when (val src = source) {
+            is birch.core.image.ImageSource.LocalFile -> swift.imagePath = src.path
+            is birch.core.image.ImageSource.Bytes -> swift.imageDataBase64 = kotlin.io.encoding.Base64.Default.encode(src.bytes)
+            is birch.core.image.ImageSource.Remote -> {
+                scope.launch {
+                    try {
+                        val bytes = birch.core.image.fetchRemoteImageBytes(src, networkEngine)
+                        if (lifecycle.isDisposed || myGen != generation) return@launch
+                        swift.imageDataBase64 = kotlin.io.encoding.Base64.Default.encode(bytes)
+                        bridge.didUpdate(swift)
+                    } catch (_: Throwable) { /* leave image empty */ }
+                }
+            }
+        }
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift); bridge.didUpdate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+
+    override fun disposePeer() = lifecycle.dispose {
+        generation++
+        scope.cancel()
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
 internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpacerNode(), SwiftUIPeerOwner {
     private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_SPACER)
@@ -744,4 +793,5 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun radioButton(): BirchRadioButtonNode = SwiftUIRadioButtonPeer(bridge)
     override fun spacer(): BirchSpacerNode = SwiftUISpacerPeer(bridge)
     override fun host(): BirchHostNode = SwiftUIHostPeer(bridge)
+    override fun image(): birch.core.image.BirchImageNode = SwiftUIImagePeer(bridge)
 }

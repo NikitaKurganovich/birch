@@ -7,6 +7,10 @@ import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchDialogNode
 import birch.core.BirchHostNode
+import birch.core.image.BirchImageNode
+import birch.core.image.ContentScale
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
 import birch.core.BirchNode
 import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
@@ -44,7 +48,10 @@ import birch.core.widgets.OverlayDefaults
 import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.resolveVisualTransform
 import kotlinx.browser.document
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
 import kotlin.math.roundToInt
@@ -479,6 +486,89 @@ internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidget
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+}
+
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+    private val img = peer.el as HTMLImageElement
+    private var disposed = false
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+    private var generation = 0
+
+    init {
+        img.style.setProperty("display", "block")
+    }
+
+    private fun sync() {
+        if (disposed) return
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        peer.set("object-fit", objectFit(contentScale))
+        // Avoid emitting broken-image icons for in-flight / undecodable sources.
+        peer.set("max-width", "100%")
+        val desc = contentDescription
+        if (desc.isNullOrEmpty()) {
+            img.setAttribute("alt", "")
+            img.setAttribute("aria-hidden", "true")
+        } else {
+            img.setAttribute("alt", desc)
+            img.removeAttribute("aria-hidden")
+        }
+        applySource()
+    }
+
+    private fun objectFit(scale: ContentScale): String = when (scale) {
+        ContentScale.Fit -> "contain"
+        ContentScale.Crop -> "cover"
+        ContentScale.FillBounds -> "fill"
+        ContentScale.Inside -> "scale-down"
+        ContentScale.None -> "none"
+    }
+
+    private fun applySource() {
+        val myGen = ++generation
+        when (val src = source) {
+            is ImageSource.LocalFile -> {
+                if (img.getAttribute("src") != src.path) img.setAttribute("src", src.path)
+            }
+            is ImageSource.Bytes -> {
+                val url = "data:;base64," + kotlin.io.encoding.Base64.Default.encode(src.bytes)
+                if (img.getAttribute("src") != url) img.setAttribute("src", url)
+            }
+            is ImageSource.Remote -> {
+                val engine = networkEngine
+                if (engine == null) {
+                    // No custom engine: native <img src> remote loading.
+                    if (img.getAttribute("src") != src.url) img.setAttribute("src", src.url)
+                } else {
+                    scope.launch {
+                        try {
+                            val bytes = engine.fetch(src.url, src.headers)
+                            if (disposed || myGen != generation) return@launch
+                            val url = "data:;base64," + kotlin.io.encoding.Base64.Default.encode(bytes)
+                            img.setAttribute("src", url)
+                        } catch (_: Throwable) {
+                            if (!disposed && myGen == generation) img.removeAttribute("src")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        generation++
+        scope.cancel()
+        img.removeAttribute("src")
+        super.onRemoved()
+    }
 }
 
 internal class DomTextNode(private val peer: DomPeer) : BirchTextNode(), DomWidgetNode {
@@ -1063,6 +1153,7 @@ internal class DomWidgetFactory(
     override fun scrollColumn(): BirchScrollNode = DomScrollNode(peer("div", "birch-scroll", "birch-column"))
     override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
+    override fun image(): BirchImageNode = DomImageNode(peer("img", "birch-image"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
     override fun switch(): BirchSwitchNode = DomSwitchNode(peer("input", "birch-switch"))
     override fun checkbox(): BirchCheckboxNode = DomCheckboxNode(peer("input", "birch-checkbox"))

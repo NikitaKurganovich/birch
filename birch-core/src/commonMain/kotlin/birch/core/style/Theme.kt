@@ -38,6 +38,7 @@ public object DefaultStyleKeys {
     public val Dialog: StyleKey = StyleKey("birch.dialog")
     public val BottomSheet: StyleKey = StyleKey("birch.bottomSheet")
     public val Popup: StyleKey = StyleKey("birch.popup")
+    public val Image: StyleKey = StyleKey("birch.image")
 }
 
 /**

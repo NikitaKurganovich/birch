@@ -73,6 +73,7 @@ public class TestSpacerNode : BirchSpacerNode()
 public class TestDialogNode : BirchDialogNode()
 public class TestBottomSheetNode : BirchBottomSheetNode()
 public class TestPopupNode : BirchPopupNode()
+public class TestImageNode : birch.core.image.BirchImageNode()
 
 public class TestWidgetFactory : WidgetFactory {
     override fun root(): BirchRootNode = TestRootNode()
@@ -90,6 +91,7 @@ public class TestWidgetFactory : WidgetFactory {
     override fun dialog(): BirchDialogNode = TestDialogNode()
     override fun bottomSheet(): BirchBottomSheetNode = TestBottomSheetNode()
     override fun popup(): BirchPopupNode = TestPopupNode()
+    override fun image(): birch.core.image.BirchImageNode = TestImageNode()
 }
 
 /** Column that records container hook invocations. */

@@ -32,6 +32,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_SWITCH: Int = 12
         public const val KIND_CHECKBOX: Int = 13
         public const val KIND_RADIO_BUTTON: Int = 14
+        public const val KIND_IMAGE: Int = 15
 
         public const val ORIENTATION_VERTICAL: Int = 0
         public const val ORIENTATION_HORIZONTAL: Int = 1
@@ -82,6 +83,12 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var lazyVersion: Int = 0
     public var scrollToTargetIndex: Int = -1
     public var scrollToVersion: Int = 0
+
+    public var imagePath: String = ""
+    public var imageDataBase64: String = ""
+    public var imageURL: String = ""
+    public var contentScaleIndex: Int = 0
+    public var imageDescription: String? = null
 
     public var hostView: UIView? = null
     public var hostController: UIViewController? = null

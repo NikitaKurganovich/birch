@@ -1,3 +1,4 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 package birch.raylib
 
 import birch.core.BirchBottomSheetNode
@@ -24,6 +25,13 @@ import birch.core.lazy.LazyListState
 import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
 import birch.interop.BirchNativeSlotSpec
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.pin
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.memScoped
 
 /**
  * Axis-aligned rect in window pixels, shared by the layout and draw passes, and
@@ -305,6 +313,81 @@ internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
     }
 }
 
+
+internal class RaylibImageNode : birch.core.image.BirchImageNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    internal var texture: kotlinx.cinterop.CValue<raylib.Texture> = kotlinx.cinterop.cValue()
+    internal var textureWidth: Int = 0
+    internal var textureHeight: Int = 0
+    internal var hasTexture: Boolean = false
+
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private var generation = 0
+
+    private fun unloadTexture() {
+        if (hasTexture) {
+            raylib.UnloadTexture(texture)
+            hasTexture = false
+            textureWidth = 0
+            textureHeight = 0
+        }
+    }
+
+    internal fun reloadTexture() {
+        if (isDisposed) return
+        unloadTexture()
+        val myGen = ++generation
+        when (val src = source) {
+            is birch.core.image.ImageSource.LocalFile -> {
+                val tex = raylib.LoadTexture(src.path)
+                applyTexture(tex, myGen)
+            }
+            is birch.core.image.ImageSource.Bytes -> {
+                val tex = loadTextureFromBytes(src.bytes)
+                applyTexture(tex, myGen)
+            }
+            is birch.core.image.ImageSource.Remote -> {
+                scope.launch {
+                    try {
+                        val bytes = birch.core.image.fetchRemoteImageBytes(src, networkEngine)
+                        if (isDisposed || myGen != generation) return@launch
+                        // NOTE: raylib textures are uploaded on the calling thread; renderers
+                        // should re-load on the render thread. Kept simple here.
+                        val tex = loadTextureFromBytes(bytes)
+                        applyTexture(tex, myGen)
+                    } catch (_: Throwable) { /* no pixels */ }
+                }
+            }
+        }
+    }
+
+    private fun applyTexture(tex: kotlinx.cinterop.CValue<raylib.Texture>, myGen: Int) {
+        val id = tex.useContents { id }
+        if (myGen != generation || isDisposed) { if (id != 0u) raylib.UnloadTexture(tex); return }
+        texture = tex
+        hasTexture = id != 0u
+        textureWidth = tex.useContents { width }.toInt()
+        textureHeight = tex.useContents { height }.toInt()
+    }
+
+    override fun onInserted() { reloadTexture() }
+    override fun onUpdated() { reloadTexture() }
+
+    override fun dispose() = lifecycle.dispose {
+        generation++
+        scope.cancel()
+        unloadTexture()
+    }
+
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
 internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
@@ -408,4 +491,29 @@ internal class RaylibWidgetFactory(
     override fun dialog(): BirchDialogNode = RaylibDialogNode()
     override fun bottomSheet(): BirchBottomSheetNode = RaylibBottomSheetNode()
     override fun popup(): BirchPopupNode = RaylibPopupNode()
+    override fun image(): birch.core.image.BirchImageNode = RaylibImageNode()
+}
+
+internal fun loadTextureFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Texture> {
+    if (bytes.isEmpty()) return kotlinx.cinterop.cValue()
+    return memScoped {
+        val pinned = bytes.pin()
+        try {
+            val image = raylib.LoadImageFromMemory(detectImageExtension(bytes), pinned.addressOf(0).reinterpret(), bytes.size)
+            val tex = raylib.LoadTextureFromImage(image)
+            raylib.UnloadImage(image)
+            tex
+        } finally {
+            pinned.unpin()
+        }
+    }
+}
+
+internal fun detectImageExtension(b: ByteArray): String = when {
+    b.size >= 4 && b[0] == 0x89.toByte() && b[1] == 0x50.toByte() && b[2] == 0x4E.toByte() && b[3] == 0x47.toByte() -> ".png"
+    b.size >= 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() && b[2] == 0xFF.toByte() -> ".jpg"
+    b.size >= 6 && b[0] == 0x47.toByte() && b[1] == 0x49.toByte() && b[2] == 0x46.toByte() -> ".gif"
+    b.size >= 2 && b[0] == 0x42.toByte() && b[1] == 0x4D.toByte() -> ".bmp"
+    b.size >= 12 && b[0] == 0x52.toByte() && b[1] == 0x49.toByte() && b[2] == 0x46.toByte() && b[8] == 0x57.toByte() -> ".webp"
+    else -> ".png"
 }

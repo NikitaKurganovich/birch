@@ -300,6 +300,13 @@ private val raylibMeasurer = object : LayoutMeasurer {
         textSize(node.text, fontSizeOf(node), node.textStyle.fontWeight)
 
     override fun measureNativeOuter(node: BirchNode): LayoutSize? {
+        if (node is RaylibImageNode) {
+            val pad = node.modifier.toLayoutSpec().padding
+            return LayoutSize(
+                width = node.textureWidth + pad.horizontal,
+                height = node.textureHeight + pad.vertical,
+            )
+        }
         if (node !is RaylibHostNode) return null
         val slot = node.activeSlot() ?: return null
         val inner = slot.measure()
@@ -551,6 +558,36 @@ internal class RaylibScissorStack {
 }
 
 @OptIn(ExperimentalForeignApi::class)
+private fun drawRaylibImage(node: RaylibImageNode, bounds: Frame, alpha: Float) {
+    val tw = node.textureWidth.toFloat()
+    val th = node.textureHeight.toFloat()
+    if (tw <= 0f || th <= 0f || bounds.width <= 0f || bounds.height <= 0f) return
+    var dw = bounds.width
+    var dh = bounds.height
+    var dx = bounds.x
+    var dy = bounds.y
+    when (node.contentScale) {
+        birch.core.image.ContentScale.Fit -> {
+            val s = minOf(dw / tw, dh / th); dw = tw * s; dh = th * s
+            dx += (bounds.width - dw) / 2f; dy += (bounds.height - dh) / 2f
+        }
+        birch.core.image.ContentScale.Crop -> {
+            val s = maxOf(dw / tw, dh / th); dw = tw * s; dh = th * s
+            dx += (bounds.width - dw) / 2f; dy += (bounds.height - dh) / 2f
+        }
+        birch.core.image.ContentScale.Inside -> {
+            val s = minOf(1f, minOf(dw / tw, dh / th)); dw = tw * s; dh = th * s
+            dx += (bounds.width - dw) / 2f; dy += (bounds.height - dh) / 2f
+        }
+        birch.core.image.ContentScale.None -> { dw = tw; dh = th }
+        birch.core.image.ContentScale.FillBounds -> { }
+    }
+    val src = cValue<raylib.Rectangle> { x = 0f; y = 0f; width = tw; height = th }
+    val dest = cValue<raylib.Rectangle> { x = dx; y = dy; width = dw; height = dh }
+    val origin = cValue<raylib.Vector2> { x = 0f; y = 0f }
+    DrawTexturePro(node.texture, src, dest, origin, 0f, cColor(Color(0xFFFFFFFFu), alpha))
+}
+
 private fun drawNode(
     node: BirchNode,
     inheritedForeground: Color? = null,
@@ -612,6 +649,12 @@ private fun drawNode(
         is BirchRadioButtonNode -> {
             if (!painted) {
                 drawRadioButton(node, bounds, spec, deviceTheme, alpha)
+            }
+        }
+        is birch.core.image.BirchImageNode -> {
+            if (!painted) {
+                val img = node as? RaylibImageNode
+                if (img != null && img.hasTexture) drawRaylibImage(img, bounds, alpha)
             }
         }
         is BirchTextNode -> {

@@ -34,6 +34,9 @@ import birch.core.widgets.Box
 import birch.core.widgets.Button
 import birch.core.widgets.Column
 import birch.core.widgets.Host
+import birch.core.widgets.Image
+import birch.core.image.ImageSource
+import birch.core.image.BirchImageNode
 import birch.core.widgets.Row
 import birch.core.widgets.Spacer
 import birch.core.widgets.Text
@@ -426,6 +429,49 @@ public abstract class RendererContractTest {
         assertEquals(3, activeClicks)
 
         harness.dispose()
+        harness.dispose()
+        harness.afterDisposeVerify()
+    }
+
+    @Test
+    public fun imageWidgetMutationAndDisposal() {
+        val harness = createHarness() ?: return
+        var show by mutableStateOf(true)
+        var src by mutableStateOf<ImageSource>(ImageSource.Bytes(byteArrayOf(1, 2, 3)))
+        harness.setContent {
+            if (show) {
+                Image(source = src, contentDescription = "logo")
+            } else {
+                Text("no image")
+            }
+        }
+        harness.pump()
+
+        val imageNodes = harness.root.children.filterIsInstance<BirchImageNode>()
+        assertEquals(1, imageNodes.size)
+        val image = imageNodes.single()
+        assertEquals("logo", image.contentDescription)
+        assertTrue(image.source is ImageSource.Bytes)
+
+        // Recompose with a different source + drop; node identity preserved for update.
+        src = ImageSource.LocalFile("/tmp/x.png")
+        assertEquals(1, harness.pump())
+        assertTrue(image.source is ImageSource.LocalFile)
+
+        // Toggle off/on 5 cycles; child counts must not drift.
+        repeat(5) {
+            show = false
+            harness.pump()
+            show = true
+            harness.pump()
+        }
+        assertEquals(1, harness.root.children.count { it is BirchImageNode })
+
+        show = false
+        harness.pump()
+        assertEquals(0, harness.root.children.count { it is BirchImageNode })
+        image.let { harness.isNodeDisposed(it)?.let { d -> assertTrue(d) } }
+
         harness.dispose()
         harness.afterDisposeVerify()
     }

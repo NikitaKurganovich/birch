@@ -3,6 +3,9 @@ package birch.core
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import birch.core.image.ContentScale
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
 import birch.core.lazy.LazyItemProvider
 import birch.core.lazy.LazyListState
 import birch.core.style.StyleSpec
@@ -183,6 +186,22 @@ public interface BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {}
+    /**
+     * Image leaf rendered with the platform's native image view. Default no-op
+     * so existing renderers remain source-compatible; Compose renderers emit a
+     * native `Image`.
+     */
+    @Composable
+    @BirchComposable
+    public fun Image(
+        source: ImageSource,
+        modifier: Modifier,
+        contentScale: ContentScale,
+        contentDescription: String?,
+        style: StyleSpec,
+        networkEngine: ImageNetworkEngine?,
+    ) {}
+
 }
 
 /**
