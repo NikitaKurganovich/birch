@@ -64,7 +64,7 @@ public fun ImageDemo() {
 
         Section("Remote link (custom ImageNetworkEngine pluggable)") {
             Image(
-                source = ImageSource.Remote("https://picsum.photos/120", headers = emptyMap()),
+                source = ImageSource.Remote("https://t4.ftcdn.net/jpg/08/03/03/03/360_F_803030310_pc6jM9cLb97XQX1JeIo2c8AKIgFFat9u.webp", headers = emptyMap()),
                 modifier = Modifier.size(120.dp, 120.dp),
                 contentScale = ContentScale.Crop,
                 contentDescription = "remote image",
