@@ -56,9 +56,9 @@ public fun ImageDemo() {
 
         Section("Local file") {
             Image(
-                source = ImageSource.LocalFile("sample.png"),
+                source = ImageSource.LocalFile("sample.webp"),
                 modifier = Modifier.size(96.dp, 96.dp),
-                contentDescription = "local sample.png if present",
+                contentDescription = "local sample.webp if present",
             )
         }
 
