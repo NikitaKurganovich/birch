@@ -9,10 +9,9 @@ import birch.core.ui.dp
 import birch.core.ui.grow
 import birch.core.ui.height
 import birch.core.ui.padding
-import birch.core.ui.width
+import birch.core.widgets.Column
 import birch.core.widgets.FlowColumn
 import birch.core.widgets.FlowRow
-import birch.core.widgets.ScrollableColumn
 import birch.core.widgets.Text
 
 private val chipColors = listOf(
@@ -45,13 +44,14 @@ private fun Chip(text: String, color: Color, modifier: Modifier = Modifier) {
 /**
  * Flow layout sample: `FlowRow` wraps chips onto new lines and `FlowColumn`
  * wraps onto new columns; spacing maps to `arrangement` + `crossAxisSpacing`.
+ * Containers are bounded by available space (no fixed widths) so nothing
+ * renders out of bounds.
  */
 @Composable
 public fun FlowDemo() {
-    ScrollableColumn(modifier = Modifier.grow(1f), arrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = Modifier.grow(1f), arrangement = Arrangement.spacedBy(12.dp)) {
         Text("FlowRow — tags wrap onto new lines as width shrinks")
         FlowRow(
-            modifier = Modifier.width(480.dp),
             arrangement = Arrangement.spacedBy(8.dp),
             crossAxisSpacing = 8.dp,
         ) {
@@ -62,7 +62,7 @@ public fun FlowDemo() {
 
         Text("FlowColumn — items wrap onto new columns when height is bounded")
         FlowColumn(
-            modifier = Modifier.height(160.dp).width(480.dp),
+            modifier = Modifier.height(160.dp),
             arrangement = Arrangement.spacedBy(8.dp),
             crossAxisSpacing = 8.dp,
         ) {
@@ -70,6 +70,5 @@ public fun FlowDemo() {
                 Chip(tag, chipColors[index % chipColors.size])
             }
         }
-
     }
 }

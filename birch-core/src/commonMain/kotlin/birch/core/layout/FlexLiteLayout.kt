@@ -525,7 +525,7 @@ public class FlexLiteLayoutEngine(
             children.forEachIndexed { index, child ->
                 val main = (if (vertical) grown[index].height else grown[index].width).safeNonNegative()
                 val cross = (if (vertical) grown[index].width else grown[index].height).safeNonNegative()
-                val crossSize = if (alignment == Alignment.Fill) crossAxis else cross
+                val crossSize = clampFlowCross(child, if (alignment == Alignment.Fill) crossAxis else cross, crossAxis)
                 val crossOffset = when (alignment) {
                     Alignment.Fill, Alignment.Start -> 0f
                     Alignment.Center -> (crossAxis - cross) / 2f
@@ -657,7 +657,7 @@ public class FlexLiteLayoutEngine(
                 val size = outerSize(child)
                 if (!first) cursor += gap
                 first = false
-                val crossSize = if (alignment == Alignment.Fill) inner.width else size.width
+                val crossSize = clampFlowCross(child, if (alignment == Alignment.Fill) inner.width else size.width, inner.width)
                 val crossOffset = when (alignment) {
                     Alignment.Fill, Alignment.Start -> 0f
                     Alignment.Center -> (inner.width - size.width) / 2f
@@ -706,6 +706,17 @@ public class FlexLiteLayoutEngine(
             }
         }
     }
+
+    /**
+     * Flow containers wrap rather than overflow: a [BirchFlowRowNode] /
+     * [BirchFlowColumnNode] child never exceeds the available cross-axis space.
+     */
+    private fun clampFlowCross(child: BirchNode, value: Float, available: Float): Float =
+        if (child is BirchFlowRowNode || child is BirchFlowColumnNode) {
+            value.safeNonNegative().coerceAtMost(available.safeNonNegative())
+        } else {
+            value
+        }
 
     private fun gapOf(arrangement: Arrangement): Float =
         ((arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f).safeNonNegative()

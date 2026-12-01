@@ -350,6 +350,14 @@ internal fun DomPeer.applyFlowPlacement(
     // Flow packs items at start; only spacing is taken from [arrangement].
     set("justify-content", "flex-start")
     set("align-content", "flex-start")
+    // A wrapping flex container can't exceed available space on its wrapping axis.
+    set("min-width", "0")
+    set("min-height", "0")
+    if (vertical) {
+        set("max-height", "100%")
+    } else {
+        set("max-width", "100%")
+    }
     // CSS gap: <row-gap> <column-gap>. FlowRow main=column, FlowColumn main=row.
     if (vertical) {
         set("gap", "${mainGap}px ${lineGap}px")

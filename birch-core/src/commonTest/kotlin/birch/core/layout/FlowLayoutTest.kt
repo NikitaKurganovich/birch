@@ -114,6 +114,22 @@ class FlowLayoutTest {
         assertEquals(20f, result.rectOf(small).y)
     }
 
+    @Test
+    fun flowRowDoesNotOverflowParentWhenParentAlignmentIsNotFill() {
+        val root = TestRootNode()
+        val col = birch.core.TestColumnNode().apply { alignment = Alignment.Start }
+        val flow = TestFlowRowNode()
+        attach(flow, spacer(60f, 20f), spacer(60f, 20f), spacer(60f, 20f))
+        col.insertChildAt(0, flow)
+        root.insertChildAt(0, col)
+
+        val result = engine.layout(root, 100f, 100f, fakeMeasurer)
+
+        // flow is clamped to available width (100) and wraps, not overflowing at 180.
+        assertTrue(result.rectOf(flow).width <= 100f + 0.01f, "flow width ${result.rectOf(flow).width} exceeds 100")
+        assertEquals(100f, result.rectOf(flow).width)
+    }
+
     // ---- FlowColumn ----
 
     @Test
