@@ -70,6 +70,9 @@ public class TestSwitchNode : BirchSwitchNode()
 public class TestCheckboxNode : BirchCheckboxNode()
 public class TestRadioButtonNode : BirchRadioButtonNode()
 public class TestSpacerNode : BirchSpacerNode()
+public class TestDialogNode : BirchDialogNode()
+public class TestBottomSheetNode : BirchBottomSheetNode()
+public class TestPopupNode : BirchPopupNode()
 
 public class TestWidgetFactory : WidgetFactory {
     override fun root(): BirchRootNode = TestRootNode()
@@ -84,6 +87,9 @@ public class TestWidgetFactory : WidgetFactory {
     override fun checkbox(): BirchCheckboxNode = TestCheckboxNode()
     override fun radioButton(): BirchRadioButtonNode = TestRadioButtonNode()
     override fun spacer(): BirchSpacerNode = TestSpacerNode()
+    override fun dialog(): BirchDialogNode = TestDialogNode()
+    override fun bottomSheet(): BirchBottomSheetNode = TestBottomSheetNode()
+    override fun popup(): BirchPopupNode = TestPopupNode()
 }
 
 /** Column that records container hook invocations. */
@@ -413,6 +419,9 @@ public class RecordingWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = RecordingRadioButtonFake(backend)
     override fun spacer(): BirchSpacerNode = RecordingSpacerFake(backend)
     override fun host(): BirchHostNode = RecordingHostFake(backend)
+    override fun dialog(): BirchDialogNode = TestDialogNode()
+    override fun bottomSheet(): BirchBottomSheetNode = TestBottomSheetNode()
+    override fun popup(): BirchPopupNode = TestPopupNode()
 }
 
 /**

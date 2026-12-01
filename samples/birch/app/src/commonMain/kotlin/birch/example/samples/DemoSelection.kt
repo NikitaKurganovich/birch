@@ -42,16 +42,20 @@ public fun DemoSelection(){
             Button(onClick = { currentType = Types.SCROLL }) {
                 Text("Scroll")
             }
+            Button(onClick = { currentType = Types.DIALOGS }) {
+                Text("Dialogs")
+            }
         }
         when (currentType) {
             Types.COUNTER -> CounterApp()
             Types.ANIMATION -> AnimationDemo()
             Types.LAYOUT -> LayoutGallery()
             Types.SCROLL -> ScrollDemo()
+            Types.DIALOGS -> DialogsDemo()
         }
     }
 }
 
 private enum class Types {
-    COUNTER, ANIMATION, LAYOUT, SCROLL
+    COUNTER, ANIMATION, LAYOUT, SCROLL, DIALOGS
 }

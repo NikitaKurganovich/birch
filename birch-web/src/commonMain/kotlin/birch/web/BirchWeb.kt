@@ -211,6 +211,94 @@ internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
             opacity: 0.5;
             cursor: default;
         }
+        .birch-dialog,
+        .birch-bottom-sheet {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            max-width: 100vw;
+            max-height: 100vh;
+            margin: 0;
+            padding: 16px;
+            border: none;
+            background: transparent;
+            color: inherit;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        .birch-bottom-sheet {
+            padding: 0;
+        }
+        .birch-dialog:not([open]),
+        .birch-bottom-sheet:not([open]) {
+            display: none;
+        }
+        .birch-dialog[open],
+        .birch-bottom-sheet[open] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-dialog::backdrop,
+        .birch-bottom-sheet::backdrop {
+            background: var(--_birch-scrim, transparent);
+        }
+        .birch-dialog-surface {
+            display: flex;
+            flex-direction: column;
+            max-width: min(480px, calc(100vw - 32px));
+            max-height: calc(100vh - 32px);
+            overflow: auto;
+            box-sizing: border-box;
+        }
+        .birch-bottom-sheet-surface {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            max-width: 640px;
+            max-height: 90vh;
+            overflow: auto;
+            align-self: end;
+            justify-self: center;
+            box-sizing: border-box;
+        }
+        .birch-popup {
+            display: none;
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            max-width: 100vw;
+            max-height: 100vh;
+            margin: 0;
+            padding: 8px;
+            border: none;
+            background: transparent;
+            color: inherit;
+            pointer-events: none;
+            overflow: visible;
+            box-sizing: border-box;
+        }
+        .birch-popup[data-birch-open="true"] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-popup:popover-open {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-popup-surface {
+            display: flex;
+            flex-direction: column;
+            pointer-events: auto;
+            max-width: calc(100vw - 16px);
+            max-height: calc(100vh - 16px);
+            overflow: auto;
+            box-sizing: border-box;
+        }
         .birch-spacer { flex: 0 0 auto; }
     """.trimIndent()
 }

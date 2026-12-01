@@ -24,6 +24,33 @@ public interface WidgetFactory {
     public fun spacer(): BirchSpacerNode
 
     /**
+     * Creates a top-layer dialog overlay node. Default throws so existing custom
+     * and test factories remain source-compatible until they opt in.
+     */
+    public fun dialog(): BirchDialogNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchDialogNode.",
+        )
+
+    /**
+     * Creates a top-layer bottom-sheet overlay node. Default throws so existing
+     * custom and test factories remain source-compatible until they opt in.
+     */
+    public fun bottomSheet(): BirchBottomSheetNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchBottomSheetNode.",
+        )
+
+    /**
+     * Creates a top-layer popup overlay node. Default throws so existing custom
+     * and test factories remain source-compatible until they opt in.
+     */
+    public fun popup(): BirchPopupNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchPopupNode.",
+        )
+
+    /**
      * Creates a foreign host leaf node. Default implementation throws so existing
      * custom and test factories remain source-compatible until they opt in.
      */

@@ -1,11 +1,14 @@
 package birch.web
 
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchDialogNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -17,6 +20,7 @@ import birch.core.WidgetFactory
 import birch.core.alignOf
 import birch.core.growWeight
 import birch.core.lazy.BirchLazyListNode
+import birch.core.style.DeviceTheme
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
@@ -35,9 +39,14 @@ import birch.core.ui.TextStyle
 import birch.core.ui.elements
 import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
+import birch.core.widgets.BottomSheetDetent
+import birch.core.widgets.OverlayDefaults
+import birch.core.widgets.OverlayDismissReason
+import birch.core.widgets.resolveVisualTransform
 import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.events.Event
 import kotlin.math.roundToInt
 
 /**
@@ -243,6 +252,11 @@ internal interface DomWidgetNode {
     val el: HTMLElement
 }
 
+/** Marker for top-layer DOM overlay nodes that need post-attach presentation sync. */
+internal interface DomOverlayNode {
+    fun syncPresentation()
+}
+
 private fun insertChildElement(parent: HTMLElement, index: Int, child: HTMLElement) {
     parent.insertBefore(child, parent.children.item(index) as? org.w3c.dom.Node)
 }
@@ -330,8 +344,10 @@ internal fun resetChildPlacement(el: HTMLElement) {
 internal class DomRootNode(peer: DomPeer) : BirchRootNode(), DomWidgetNode {
     override val el: HTMLElement = peer.el
 
-    override fun onChildInserted(index: Int, child: BirchNode) =
+    override fun onChildInserted(index: Int, child: BirchNode) {
         insertChildElement(el, index, (child as DomWidgetNode).el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
@@ -352,6 +368,7 @@ internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), Dom
         // A child previously under a Box may carry stale grid/overlay placement.
         resetChildPlacement((child as DomWidgetNode).el)
         insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -372,6 +389,7 @@ internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidget
     override fun onChildInserted(index: Int, child: BirchNode) {
         resetChildPlacement((child as DomWidgetNode).el)
         insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -395,6 +413,7 @@ internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), Dom
         // A child previously under a Box may carry stale grid/overlay placement.
         resetChildPlacement((child as DomWidgetNode).el)
         insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -405,6 +424,7 @@ internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidget
     override val el: HTMLElement get() = peer.el
 
     private fun syncChildPlacement(child: BirchNode) {
+        if (child is DomOverlayNode) return
         val ce = (child as DomWidgetNode).el
         ce.style.setProperty("grid-area", "1 / 1")
         // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
@@ -454,6 +474,7 @@ internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidget
     override fun onChildInserted(index: Int, child: BirchNode) {
         insertChildElement(el, index, (child as DomWidgetNode).el)
         syncChildPlacement(child)
+        if (child is DomOverlayNode) child.syncPresentation()
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
@@ -682,6 +703,335 @@ internal class DomRadioButtonNode(private val peer: DomPeer) : BirchRadioButtonN
     }
 }
 
+private fun DomPeer.applyOverlayAlignment(alignment: Alignment2D, offsetX: Float = 0f, offsetY: Float = 0f) {
+    set("grid-area", "1 / 1")
+    set(
+        "justify-self",
+        when (alignment.horizontalRank) {
+            0 -> "start"
+            1 -> "center"
+            else -> "end"
+        },
+    )
+    set(
+        "align-self",
+        when (alignment.verticalRank) {
+            0 -> "start"
+            1 -> "center"
+            else -> "end"
+        },
+    )
+    if (offsetX != 0f || offsetY != 0f) {
+        set("translate", "${offsetX}px ${offsetY}px")
+    } else {
+        clear("translate")
+    }
+}
+
+private fun DomPeer.applyOverlayVisual(
+    style: StyleSpec,
+    alpha: Float,
+    scale: Float,
+    slideYFraction: Float,
+) {
+    val baseOpacity = style.opacity ?: 1f
+    set("opacity", (baseOpacity * alpha).coerceIn(0f, 1f).toString())
+    if (scale != 1f || slideYFraction != 0f) {
+        val translatePart = if (slideYFraction != 0f) "translateY(${slideYFraction * 100f}%) " else ""
+        val scalePart = if (scale != 1f) "scale($scale)" else ""
+        set("transform", (translatePart + scalePart).trim())
+    } else {
+        clear("transform")
+    }
+}
+
+private fun resolveScrimCss(scrimColor: Color?, deviceTheme: DeviceTheme, alphaMultiplier: Float): String {
+    val base = scrimColor ?: OverlayDefaults.scrimColor(deviceTheme)
+    val effective = base.copy(alpha = (base.alpha * alphaMultiplier).coerceIn(0f, 1f))
+    return cssColor(effective)
+}
+
+internal class DomDialogNode(private val peer: DomPeer) : BirchDialogNode(), DomWidgetNode, DomOverlayNode {
+    override val el: HTMLElement get() = peer.el
+    internal val surfaceEl: HTMLElement = (document.createElement("div") as HTMLElement).apply {
+        classList.add("birch-dialog-surface")
+    }
+    private val surfacePeer = DomPeer(surfaceEl)
+    private var disposed = false
+
+    private val cancelListener: (Event) -> Unit = { event ->
+        event.preventDefault()
+        if (!disposed && dismissOnEscape) {
+            onDismissRequest?.invoke(OverlayDismissReason.EscapeOrBack)
+        }
+    }
+
+    private val backdropClickListener: (Event) -> Unit = { event ->
+        if (!disposed && dismissOnOutsideClick && eventTargetNode(event) === el) {
+            onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+        }
+    }
+
+    init {
+        el.appendChild(surfaceEl)
+        el.addEventListener("cancel", cancelListener)
+        el.addEventListener("click", backdropClickListener)
+    }
+
+    override fun syncPresentation() {
+        if (disposed) return
+        val shouldBeOpen = presented || animationProgress > 0f
+        if (shouldBeOpen) {
+            if (!isDialogOpen(el)) {
+                val opened = if (modal) showModalDialog(el) else showNonModalDialog(el)
+                if (!opened) {
+                    el.setAttribute("open", "")
+                    peer.set("z-index", "2147483647")
+                } else {
+                    peer.clear("z-index")
+                }
+            }
+        } else if (isDialogOpen(el)) {
+            closeDialog(el)
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val visual = animation.resolveVisualTransform(
+            progress = animationProgress,
+            defaultInitialScale = 0.92f,
+        )
+        surfacePeer.applyStyle(style)
+        surfacePeer.applyModifier(modifier)
+        surfacePeer.applyOverlayAlignment(alignment)
+        surfacePeer.applyOverlayVisual(style, visual.alpha, visual.scale, visual.slideYFraction)
+        if (modal) {
+            peer.set("--_birch-scrim", resolveScrimCss(scrimColor, BirchWebRuntime.deviceTheme.value, visual.alpha))
+            peer.clear("pointer-events")
+        } else {
+            peer.set("--_birch-scrim", "transparent")
+            peer.set("pointer-events", "none")
+            surfacePeer.set("pointer-events", "auto")
+        }
+        syncPresentation()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(surfaceEl, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(surfaceEl, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(surfaceEl, from, to, count)
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        el.removeEventListener("cancel", cancelListener)
+        el.removeEventListener("click", backdropClickListener)
+        closeDialog(el)
+        onDismissRequest = null
+        super.onRemoved()
+    }
+}
+
+internal class DomBottomSheetNode(private val peer: DomPeer) : BirchBottomSheetNode(), DomWidgetNode, DomOverlayNode {
+    override val el: HTMLElement get() = peer.el
+    internal val surfaceEl: HTMLElement = (document.createElement("div") as HTMLElement).apply {
+        classList.add("birch-bottom-sheet-surface")
+    }
+    private val surfacePeer = DomPeer(surfaceEl)
+    private var disposed = false
+
+    private val cancelListener: (Event) -> Unit = { event ->
+        event.preventDefault()
+        if (!disposed && dismissOnEscape) {
+            onDismissRequest?.invoke(OverlayDismissReason.EscapeOrBack)
+        }
+    }
+
+    private val backdropClickListener: (Event) -> Unit = { event ->
+        if (!disposed && dismissOnOutsideClick && eventTargetNode(event) === el) {
+            onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+        }
+    }
+
+    init {
+        el.appendChild(surfaceEl)
+        el.addEventListener("cancel", cancelListener)
+        el.addEventListener("click", backdropClickListener)
+    }
+
+    override fun syncPresentation() {
+        if (disposed) return
+        val shouldBeOpen = presented || animationProgress > 0f
+        if (shouldBeOpen) {
+            if (!isDialogOpen(el)) {
+                val opened = showModalDialog(el)
+                if (!opened) {
+                    el.setAttribute("open", "")
+                    peer.set("z-index", "2147483647")
+                } else {
+                    peer.clear("z-index")
+                }
+            }
+        } else if (isDialogOpen(el)) {
+            closeDialog(el)
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val visual = animation.resolveVisualTransform(
+            progress = animationProgress,
+            defaultSlideYFraction = 1f,
+        )
+        surfacePeer.applyStyle(style)
+        surfacePeer.applyModifier(modifier)
+        when (detent) {
+            BottomSheetDetent.FitContent -> Unit
+            BottomSheetDetent.Half -> surfacePeer.set("height", "50vh")
+            BottomSheetDetent.Expanded -> surfacePeer.set("height", "90vh")
+        }
+        surfacePeer.set("grid-area", "1 / 1")
+        surfacePeer.set("justify-self", "center")
+        surfacePeer.set("align-self", "end")
+        surfacePeer.applyOverlayVisual(style, visual.alpha, visual.scale, visual.slideYFraction)
+        peer.set("--_birch-scrim", resolveScrimCss(scrimColor, BirchWebRuntime.deviceTheme.value, visual.alpha))
+        syncPresentation()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(surfaceEl, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(surfaceEl, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(surfaceEl, from, to, count)
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        el.removeEventListener("cancel", cancelListener)
+        el.removeEventListener("click", backdropClickListener)
+        closeDialog(el)
+        onDismissRequest = null
+        super.onRemoved()
+    }
+}
+
+internal class DomPopupNode(private val peer: DomPeer) : BirchPopupNode(), DomWidgetNode, DomOverlayNode {
+    override val el: HTMLElement get() = peer.el
+    internal val surfaceEl: HTMLElement = (document.createElement("div") as HTMLElement).apply {
+        classList.add("birch-popup-surface")
+    }
+    private val surfacePeer = DomPeer(surfaceEl)
+    private var disposed = false
+    private var docListenersAttached = false
+
+    private val keyDownListener: (Event) -> Unit = { event ->
+        if (!disposed && presented && dismissOnEscape && isEscapeKeyEvent(event)) {
+            onDismissRequest?.invoke(OverlayDismissReason.EscapeOrBack)
+        }
+    }
+
+    private val outsidePointerListener: (Event) -> Unit = { event ->
+        if (!disposed && presented && dismissOnOutsideClick && !eventPathContains(event, surfaceEl)) {
+            onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+        }
+    }
+
+    init {
+        el.setAttribute("popover", "manual")
+        el.appendChild(surfaceEl)
+    }
+
+    private fun attachDocumentListeners() {
+        if (docListenersAttached) return
+        docListenersAttached = true
+        document.addEventListener("keydown", keyDownListener)
+        document.addEventListener("pointerdown", outsidePointerListener)
+    }
+
+    private fun detachDocumentListeners() {
+        if (!docListenersAttached) return
+        docListenersAttached = false
+        document.removeEventListener("keydown", keyDownListener)
+        document.removeEventListener("pointerdown", outsidePointerListener)
+    }
+
+    override fun syncPresentation() {
+        if (disposed) return
+        val shouldBeOpen = presented || animationProgress > 0f
+        if (shouldBeOpen) {
+            val topLayerOk = showPopoverTopLayer(el)
+            el.setAttribute("data-birch-open", "true")
+            if (!topLayerOk) {
+                peer.set("z-index", "2147483647")
+            } else {
+                peer.clear("z-index")
+            }
+            attachDocumentListeners()
+        } else {
+            hidePopoverTopLayer(el)
+            detachDocumentListeners()
+        }
+    }
+
+    private fun sync() {
+        if (disposed) return
+        val visual = animation.resolveVisualTransform(
+            progress = animationProgress,
+            defaultInitialScale = 0.95f,
+        )
+        surfacePeer.applyStyle(style)
+        surfacePeer.applyModifier(modifier)
+        val ox = if (offsetX.isSpecified && offsetX.value.isFinite()) offsetX.value else 0f
+        val oy = if (offsetY.isSpecified && offsetY.value.isFinite()) offsetY.value else 0f
+        surfacePeer.applyOverlayAlignment(alignment, ox, oy)
+        surfacePeer.applyOverlayVisual(style, visual.alpha, visual.scale, visual.slideYFraction)
+        val sc = scrimColor
+        if (sc != null) {
+            peer.set("background", cssColor(sc.copy(alpha = (sc.alpha * visual.alpha).coerceIn(0f, 1f))))
+            peer.set("pointer-events", "auto")
+        } else {
+            peer.clear("background")
+            peer.set("pointer-events", "none")
+        }
+        syncPresentation()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(surfaceEl, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(surfaceEl, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(surfaceEl, from, to, count)
+
+    override fun onRemoved() {
+        if (disposed) return
+        disposed = true
+        detachDocumentListeners()
+        hidePopoverTopLayer(el)
+        onDismissRequest = null
+        super.onRemoved()
+    }
+}
+
 internal class DomWidgetFactory(
     private val embedded: Boolean = false,
     private val sizingClass: String? = null,
@@ -718,6 +1068,9 @@ internal class DomWidgetFactory(
     override fun checkbox(): BirchCheckboxNode = DomCheckboxNode(peer("input", "birch-checkbox"))
     override fun radioButton(): BirchRadioButtonNode = DomRadioButtonNode(peer("input", "birch-radio"))
     override fun spacer(): BirchSpacerNode = DomSpacerNode(peer("div", "birch-spacer"))
+    override fun dialog(): BirchDialogNode = DomDialogNode(peer("dialog", "birch-dialog"))
+    override fun bottomSheet(): BirchBottomSheetNode = DomBottomSheetNode(peer("dialog", "birch-bottom-sheet"))
+    override fun popup(): BirchPopupNode = DomPopupNode(peer("div", "birch-popup"))
     override fun host(): BirchHostNode = DomHostNode(
         peer = peer("div", "birch-host"),
         slotRegistry = slotRegistry,

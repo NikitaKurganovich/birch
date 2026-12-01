@@ -2,12 +2,15 @@
 
 package birch.gtk
 
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
+import birch.core.BirchDialogNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -1967,6 +1970,61 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
     }
 }
 
+/**
+ * Top-layer dialog overlay on GTK4. Renders a themed custom container; presented
+ * overlays are excluded from normal flow layout. See `docs` overlay checklist for
+ * native `GtkWindow` presentation status.
+ */
+internal class GtkDialogNode(private val ctx: GtkHostContext) : BirchDialogNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-dialog")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
+    override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
+/** Bottom-sheet overlay on GTK4 (custom container; native `GtkRevealer`/sheet is a follow-up). */
+internal class GtkBottomSheetNode(private val ctx: GtkHostContext) : BirchBottomSheetNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-bottom-sheet")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
+    override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
+/** Anchored popup overlay on GTK4 (custom container; native `GtkPopover` is a follow-up). */
+internal class GtkPopupNode(private val ctx: GtkHostContext) : BirchPopupNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-popup")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
+    override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
 internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory {
     val rootNode: GtkRootNode = GtkRootNode(ctx)
 
@@ -1983,4 +2041,7 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun radioButton(): BirchRadioButtonNode = GtkRadioButtonNode(ctx)
     override fun spacer(): BirchSpacerNode = GtkSpacerNode(ctx)
     override fun host(): BirchHostNode = GtkHostNode(ctx)
+    override fun dialog(): BirchDialogNode = GtkDialogNode(ctx)
+    override fun bottomSheet(): BirchBottomSheetNode = GtkBottomSheetNode(ctx)
+    override fun popup(): BirchPopupNode = GtkPopupNode(ctx)
 }
