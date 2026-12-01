@@ -1,6 +1,6 @@
 # Built-in Widgets
 
-`birch-core` ships thirteen built-in composables — four eager containers (`Box`, `Column`, `Row`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one image leaf (`Image`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
+`birch-core` ships fifteen built-in composables — six eager containers (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one image leaf (`Image`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
 
 ## Quick reference
 
@@ -9,6 +9,8 @@
 | `Box` | `BirchBoxNode` | `DefaultStyleKeys.Surface` | Overlay stack; later children paint on top |
 | `Column` | `BirchColumnNode` | `DefaultStyleKeys.Surface` | Vertical stack |
 | `Row` | `BirchRowNode` | `DefaultStyleKeys.Surface` | Horizontal stack |
+| `FlowRow` | `BirchFlowRowNode` | `DefaultStyleKeys.Surface` | Horizontal stack that wraps onto new lines |
+| `FlowColumn` | `BirchFlowColumnNode` | `DefaultStyleKeys.Surface` | Vertical stack that wraps onto new columns |
 | `ScrollableColumn` | `BirchScrollNode` | `DefaultStyleKeys.Surface` | Vertically scrolling stack |
 | `LazyColumn` / `LazyRow` | `BirchLazyListNode` | `DefaultStyleKeys.Surface` | Virtualized lazy scrolling lists |
 | `Text` | `BirchTextNode` | `DefaultStyleKeys.Text` | Styled text display |
@@ -86,6 +88,25 @@ Row(
 ```
 
 Notice that `alignment` defaults to `Alignment.Fill`, stretching children along the cross axis unless you pick `Start`, `Center`, or `End`. See [Arrangement & Alignment](../layout/arrangement-and-alignment.md).
+
+### `FlowRow` and `FlowColumn`
+
+Flow containers lay out like `Row`/`Column` but **wrap**: `FlowRow` moves overflowing children onto new lines when they outgrow the inner width; `FlowColumn` wraps onto new columns when they outgrow the inner height. `arrangement` spaces items along each line/column (`Arrangement.spacedBy`); `crossAxisSpacing` separates stacked lines/columns; `alignment` aligns items within each line (default `Alignment.Start`, no cross stretching). Bound the container on the wrapping axis (e.g. `Modifier.width(...)` / `Modifier.grow(1f)`) for wrapping to engage. `BirchFlowRowNode`/`BirchFlowColumnNode` extend `BirchRowNode`/`BirchColumnNode`, so renderers without flow support degrade to a plain stack; renderers with native flow (web flex-wrap, Compose `FlowRow`/`FlowColumn`, core `FlexLiteLayoutEngine` on desktop) wrap.
+
+```kotlin
+FlowRow(
+    modifier = Modifier.width(320.dp),
+    arrangement = Arrangement.spacedBy(8.dp),
+    alignment = Alignment.Center,
+    crossAxisSpacing = 8.dp,
+) { /* chips, tags, ... */ }
+
+FlowColumn(
+    modifier = Modifier.height(240.dp),
+    arrangement = Arrangement.spacedBy(8.dp),
+    crossAxisSpacing = 8.dp,
+) { /* ... */ }
+```
 
 ### `ScrollableColumn`
 

@@ -5,6 +5,8 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchContainerNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchNode
 import birch.core.BirchOverlayNode
 import birch.core.BirchRadioButtonNode
@@ -296,6 +298,16 @@ public class FlexLiteLayoutEngine(
             is BirchSwitchNode -> LayoutSize(switchWidth, switchHeight)
             is BirchCheckboxNode -> LayoutSize(checkboxSize, checkboxSize)
             is BirchRadioButtonNode -> LayoutSize(radioButtonSize, radioButtonSize)
+            is BirchFlowColumnNode -> measureStackIntrinsic(
+                children = node.children,
+                gap = gapOf(node.arrangement),
+                vertical = true,
+            )
+            is BirchFlowRowNode -> measureStackIntrinsic(
+                children = node.children,
+                gap = gapOf(node.arrangement),
+                vertical = false,
+            )
             is BirchColumnNode, is BirchScrollNode -> measureStackIntrinsic(
                 children = node.children,
                 gap = gapOf(node.arrangement),
@@ -382,6 +394,8 @@ public class FlexLiteLayoutEngine(
             bounds[node] = rect
             when (node) {
                 is BirchOverlayNode -> bounds[node] = LayoutRect.Zero
+                is BirchFlowColumnNode -> layoutFlow(node, rect, horizontal = false)
+                is BirchFlowRowNode -> layoutFlow(node, rect, horizontal = true)
                 is BirchColumnNode -> layoutLinear(node, rect, vertical = true)
                 is BirchRowNode -> layoutLinear(node, rect, vertical = false)
                 is BirchLazySlotNode -> layoutLinear(node, rect, vertical = node.orientation == Orientation.Vertical)
@@ -511,7 +525,7 @@ public class FlexLiteLayoutEngine(
             children.forEachIndexed { index, child ->
                 val main = (if (vertical) grown[index].height else grown[index].width).safeNonNegative()
                 val cross = (if (vertical) grown[index].width else grown[index].height).safeNonNegative()
-                val crossSize = if (alignment == Alignment.Fill) crossAxis else cross
+                val crossSize = clampFlowCross(child, if (alignment == Alignment.Fill) crossAxis else cross, crossAxis)
                 val crossOffset = when (alignment) {
                     Alignment.Fill, Alignment.Start -> 0f
                     Alignment.Center -> (crossAxis - cross) / 2f
@@ -524,6 +538,98 @@ public class FlexLiteLayoutEngine(
                 }
                 layoutNode(child, childRect)
                 cursor += main + gap
+            }
+        }
+
+        /**
+         * Flow layout: children pack along the main axis into lines; when the next
+         * child would outgrow the inner main extent a new line starts. Lines stack
+         * on the cross axis separated by [BirchFlowRowNode.crossAxisSpacing] /
+         * [BirchFlowColumnNode.crossAxisSpacing]; items are spaced by
+         * [Arrangement.SpacedBy] gap (other arrangements pack at start) and align
+         * within each line per [BirchStackNode.alignment]
+         * ([Alignment.Fill] behaves as [Alignment.Start]; no cross stretching).
+         * Overlay children are excluded.
+         */
+        private fun layoutFlow(container: BirchContainerNode, rect: LayoutRect, horizontal: Boolean) {
+            val rawPad = container.modifier.toLayoutSpec().padding
+            val padL = rawPad.left.safeNonNegative()
+            val padT = rawPad.top.safeNonNegative()
+            val padH = rawPad.horizontal.safeNonNegative()
+            val padV = rawPad.vertical.safeNonNegative()
+            val inner = LayoutRect(
+                x = rect.x.safeFinite() + padL,
+                y = rect.y.safeFinite() + padT,
+                width = (rect.width.safeNonNegative() - padH).safeNonNegative(),
+                height = (rect.height.safeNonNegative() - padV).safeNonNegative(),
+            )
+            val children = mutableListOf<BirchNode>()
+            for (c in container.children) {
+                if (c is BirchOverlayNode) {
+                    bounds[c] = LayoutRect.Zero
+                } else {
+                    children += c
+                }
+            }
+            if (children.isEmpty()) return
+
+            val stackNode = container as? BirchStackNode
+            val arrangement = stackNode?.arrangement ?: Arrangement.Start
+            val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment
+                ?: stackNode?.alignment
+                ?: Alignment.Start
+            val mainGap = gapOf(arrangement)
+            val lineGap = when (container) {
+                is BirchFlowRowNode -> container.crossAxisSpacing.value.safeNonNegative()
+                is BirchFlowColumnNode -> container.crossAxisSpacing.value.safeNonNegative()
+                else -> 0f
+            }
+            val mainAxis = if (horizontal) inner.width else inner.height
+            val sizes = children.map { outerSize(it) }
+
+            // Pack children into lines; a child always keeps at least its own slot.
+            val lines = mutableListOf<MutableList<Int>>()
+            var current = mutableListOf<Int>()
+            var currentMain = 0f
+            for (index in children.indices) {
+                val childMain = (if (horizontal) sizes[index].width else sizes[index].height).safeNonNegative()
+                val needed = if (current.isEmpty()) childMain else currentMain + mainGap + childMain
+                if (current.isNotEmpty() && needed > mainAxis && mainAxis > 0f) {
+                    lines += current
+                    current = mutableListOf()
+                    currentMain = 0f
+                }
+                current += index
+                currentMain = if (current.size == 1) childMain else currentMain + mainGap + childMain
+            }
+            if (current.isNotEmpty()) lines += current
+
+            var lineCursor = if (horizontal) inner.y else inner.x
+            for (line in lines) {
+                var lineCross = 0f
+                for (index in line) {
+                    val cross = (if (horizontal) sizes[index].height else sizes[index].width).safeNonNegative()
+                    if (cross > lineCross) lineCross = cross
+                }
+                var mainCursor = if (horizontal) inner.x else inner.y
+                for (index in line) {
+                    val child = children[index]
+                    val main = (if (horizontal) sizes[index].width else sizes[index].height).safeNonNegative()
+                    val cross = (if (horizontal) sizes[index].height else sizes[index].width).safeNonNegative()
+                    val crossOffset = when (alignment) {
+                        Alignment.Fill, Alignment.Start -> 0f
+                        Alignment.Center -> (lineCross - cross) / 2f
+                        Alignment.End -> lineCross - cross
+                    }
+                    val childRect = if (horizontal) {
+                        LayoutRect(mainCursor.safeFinite(), (lineCursor + crossOffset).safeFinite(), main, cross)
+                    } else {
+                        LayoutRect((lineCursor + crossOffset).safeFinite(), mainCursor.safeFinite(), cross, main)
+                    }
+                    layoutNode(child, childRect)
+                    mainCursor = mainCursor.safePositiveSum(main).safePositiveSum(mainGap)
+                }
+                lineCursor = lineCursor.safePositiveSum(lineCross).safePositiveSum(lineGap)
             }
         }
 
@@ -551,7 +657,7 @@ public class FlexLiteLayoutEngine(
                 val size = outerSize(child)
                 if (!first) cursor += gap
                 first = false
-                val crossSize = if (alignment == Alignment.Fill) inner.width else size.width
+                val crossSize = clampFlowCross(child, if (alignment == Alignment.Fill) inner.width else size.width, inner.width)
                 val crossOffset = when (alignment) {
                     Alignment.Fill, Alignment.Start -> 0f
                     Alignment.Center -> (inner.width - size.width) / 2f
@@ -600,6 +706,17 @@ public class FlexLiteLayoutEngine(
             }
         }
     }
+
+    /**
+     * Flow containers wrap rather than overflow: a [BirchFlowRowNode] /
+     * [BirchFlowColumnNode] child never exceeds the available cross-axis space.
+     */
+    private fun clampFlowCross(child: BirchNode, value: Float, available: Float): Float =
+        if (child is BirchFlowRowNode || child is BirchFlowColumnNode) {
+            value.safeNonNegative().coerceAtMost(available.safeNonNegative())
+        } else {
+            value
+        }
 
     private fun gapOf(arrangement: Arrangement): Float =
         ((arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f).safeNonNegative()

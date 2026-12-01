@@ -46,6 +46,8 @@ public class TestRootNode : BirchRootNode()
 public class TestBoxNode : BirchBoxNode()
 public class TestColumnNode : BirchColumnNode()
 public class TestRowNode : BirchRowNode()
+public class TestFlowRowNode : BirchFlowRowNode()
+public class TestFlowColumnNode : BirchFlowColumnNode()
 public class TestScrollNode : BirchScrollNode()
 public class TestLazyListNode : BirchLazyListNode() {
     public val attachedKeys: MutableList<Any> = mutableListOf()
@@ -81,6 +83,8 @@ public class TestWidgetFactory : WidgetFactory {
     override fun column(): BirchColumnNode = TestColumnNode()
     override fun row(): BirchRowNode = TestRowNode()
     override fun scrollColumn(): BirchScrollNode = TestScrollNode()
+    override fun flowRow(): BirchFlowRowNode = TestFlowRowNode()
+    override fun flowColumn(): BirchFlowColumnNode = TestFlowColumnNode()
     override fun lazyList(): BirchLazyListNode = TestLazyListNode()
     override fun text(): BirchTextNode = TestTextNode()
     override fun button(): BirchButtonNode = TestButtonNode()
@@ -413,6 +417,8 @@ public class RecordingWidgetFactory(
     override fun column(): BirchColumnNode = RecordingColumnFake(backend)
     override fun row(): BirchRowNode = RecordingRowFake(backend)
     override fun scrollColumn(): BirchScrollNode = RecordingScrollFake(backend)
+    override fun flowRow(): BirchFlowRowNode = object : BirchFlowRowNode() {}
+    override fun flowColumn(): BirchFlowColumnNode = object : BirchFlowColumnNode() {}
     override fun lazyList(): BirchLazyListNode = RecordingLazyListFake(backend)
     override fun text(): BirchTextNode = RecordingTextFake(backend)
     override fun button(): BirchButtonNode = RecordingButtonFake(backend)

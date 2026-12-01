@@ -8,6 +8,8 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchDialogNode
 import birch.core.BirchColumnNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchPopupNode
@@ -642,6 +644,38 @@ internal class GtkColumnNode(private val ctx: GtkHostContext) : BirchColumnNode(
 internal class GtkRowNode(private val ctx: GtkHostContext) : BirchRowNode(), GtkWidgetNode {
     override val nodeId: Long = ctx.nextNodeId()
     private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-row")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
+    override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
+internal class GtkFlowRowNode(private val ctx: GtkHostContext) : BirchFlowRowNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-flow-row")
+    override val widget: CPointer<GtkWidget> get() = helper.widget
+    override val isDisposed: Boolean get() = helper.isDisposed
+
+    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
+    override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
+    override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
+    override fun onRemoved() = helper.disposePeer()
+    override fun disposePeer() = helper.disposePeer()
+}
+
+internal class GtkFlowColumnNode(private val ctx: GtkHostContext) : BirchFlowColumnNode(), GtkWidgetNode {
+    override val nodeId: Long = ctx.nextNodeId()
+    private val helper = GtkContainerHelper(this, isRoot = false, ctx = ctx, nodeId = nodeId, "birch-flow-column")
     override val widget: CPointer<GtkWidget> get() = helper.widget
     override val isDisposed: Boolean get() = helper.isDisposed
 
@@ -2141,6 +2175,8 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun column(): BirchColumnNode = GtkColumnNode(ctx)
     override fun row(): BirchRowNode = GtkRowNode(ctx)
     override fun scrollColumn(): BirchScrollNode = GtkScrollNode(ctx)
+    override fun flowRow(): BirchFlowRowNode = GtkFlowRowNode(ctx)
+    override fun flowColumn(): BirchFlowColumnNode = GtkFlowColumnNode(ctx)
     override fun lazyList(): BirchLazyListNode = GtkLazyListNode(ctx)
     override fun text(): BirchTextNode = GtkTextNode(ctx)
     override fun button(): BirchButtonNode = GtkButtonNode(ctx)

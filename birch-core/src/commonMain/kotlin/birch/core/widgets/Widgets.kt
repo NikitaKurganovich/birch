@@ -8,6 +8,8 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.image.BirchImageNode
 import birch.core.BirchRadioButtonNode
@@ -105,6 +107,79 @@ public fun Column(
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Horizontal flow. Children lay out like [Row] and **wrap onto new lines** when
+ * they outgrow the container's inner width. [arrangement] spaces items along
+ * each line (a [Arrangement.SpacedBy] gap; other arrangements degrade to packed
+ * start); [alignment] aligns items within each line on the cross axis, default
+ * [Alignment.Start]; [crossAxisSpacing] separates stacked lines.
+ */
+@Composable
+@BirchComposable
+public fun FlowRow(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Start,
+    crossAxisSpacing: Dp = Dp.Zero,
+    style: StyleSpec? = null,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.FlowRow(modifier, arrangement, alignment, crossAxisSpacing, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchFlowRowNode, BirchApplier>(
+        factory = { factory.flowRow() },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(crossAxisSpacing) { this.crossAxisSpacing = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Vertical flow. Children lay out like [Column] and **wrap onto new columns**
+ * when they outgrow the container's inner height. [arrangement] spaces items
+ * along each column; [alignment] aligns items within each column on the cross
+ * axis, default [Alignment.Start]; [crossAxisSpacing] separates stacked columns.
+ */
+@Composable
+@BirchComposable
+public fun FlowColumn(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero),
+    alignment: Alignment = Alignment.Start,
+    crossAxisSpacing: Dp = Dp.Zero,
+    style: StyleSpec? = null,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.FlowColumn(modifier, arrangement, alignment, crossAxisSpacing, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchFlowColumnNode, BirchApplier>(
+        factory = { factory.flowColumn() },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(crossAxisSpacing) { this.crossAxisSpacing = it }
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },

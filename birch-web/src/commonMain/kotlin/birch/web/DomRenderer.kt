@@ -6,6 +6,8 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchDialogNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.image.BirchImageNode
 import birch.core.image.ContentScale
@@ -32,6 +34,7 @@ import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
 import birch.core.ui.Color
 import birch.core.ui.FontFamily
+import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.GrowElement
 import birch.core.ui.Modifier
@@ -331,6 +334,39 @@ internal fun DomPeer.applyStackPlacement(
 }
 
 /**
+ * Flow placement: [applyStackPlacement] + `flex-wrap`, with `gap` split into
+ * `<crossGap> <mainGap>` (CSS `row-gap` `column-gap`); lines pack at start.
+ */
+internal fun DomPeer.applyFlowPlacement(
+    vertical: Boolean,
+    arrangement: Arrangement,
+    alignment: Alignment,
+    crossAxisSpacing: Dp,
+) {
+    applyStackPlacement(vertical = vertical, arrangement = arrangement, alignment = alignment)
+    val mainGap = ((arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f).let { if (it.isFinite() && it > 0f) it else 0f }
+    val lineGap = crossAxisSpacing.value.let { if (it.isFinite() && it > 0f) it else 0f }
+    set("flex-wrap", "wrap")
+    // Flow packs items at start; only spacing is taken from [arrangement].
+    set("justify-content", "flex-start")
+    set("align-content", "flex-start")
+    // A wrapping flex container can't exceed available space on its wrapping axis.
+    set("min-width", "0")
+    set("min-height", "0")
+    if (vertical) {
+        set("max-height", "100%")
+    } else {
+        set("max-width", "100%")
+    }
+    // CSS gap: <row-gap> <column-gap>. FlowRow main=column, FlowColumn main=row.
+    if (vertical) {
+        set("gap", "${mainGap}px ${lineGap}px")
+    } else {
+        set("gap", "${lineGap}px ${mainGap}px")
+    }
+}
+
+/**
  * Removes overlay placement a Box may have written on an element earlier, so a
  * child that moves into a Row/Column/Scroll participates in normal flex flow.
  * Box placement is a single-cell grid now (older builds used absolute insets).
@@ -389,6 +425,53 @@ internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidget
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyStackPlacement(vertical = false, arrangement, alignment)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+}
+
+/**
+ * Flow row: flex-wrap lets children wrap onto new lines; CSS `gap` takes
+ * `<lineGap> <itemGap>`, `align-content` packs lines at start.
+ */
+internal class DomFlowRowNode(private val peer: DomPeer) : BirchFlowRowNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        peer.applyFlowPlacement(vertical = false, arrangement, alignment, crossAxisSpacing)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+}
+
+/** Flow column: flex-wrap lets children wrap onto new columns. */
+internal class DomFlowColumnNode(private val peer: DomPeer) : BirchFlowColumnNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        peer.applyFlowPlacement(vertical = true, arrangement, alignment, crossAxisSpacing)
     }
 
     override fun onInserted() = sync()
@@ -1151,6 +1234,8 @@ internal class DomWidgetFactory(
     override fun column(): BirchColumnNode = DomColumnNode(peer("div", "birch-column"))
     override fun row(): BirchRowNode = DomRowNode(peer("div", "birch-row"))
     override fun scrollColumn(): BirchScrollNode = DomScrollNode(peer("div", "birch-scroll", "birch-column"))
+    override fun flowRow(): BirchFlowRowNode = DomFlowRowNode(peer("div", "birch-flow-row", "birch-row"))
+    override fun flowColumn(): BirchFlowColumnNode = DomFlowColumnNode(peer("div", "birch-flow-column", "birch-column"))
     override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun image(): BirchImageNode = DomImageNode(peer("img", "birch-image"))

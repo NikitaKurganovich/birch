@@ -13,7 +13,7 @@ import birch.core.ui.padding
 import birch.core.ui.safeArea
 import birch.core.widgets.Button
 import birch.core.widgets.Column
-import birch.core.widgets.Row
+import birch.core.widgets.FlowRow
 import birch.core.widgets.Text
 
 private enum class ViewsTab {
@@ -22,6 +22,7 @@ private enum class ViewsTab {
     BIRCH_VIEWS,
     OVERLAYS,
     IMAGES,
+    FLOW,
 }
 
 /**
@@ -37,7 +38,7 @@ public fun ViewsShowcaseApp() {
         modifier = Modifier.safeArea().padding(8.dp).grow(1f),
         arrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(arrangement = Arrangement.SpaceAround) {
+        FlowRow(arrangement = Arrangement.spacedBy(8.dp), crossAxisSpacing = 8.dp) {
             Button(onClick = { activeTab = ViewsTab.LAZY }) {
                 Text("Lazy Lists")
             }
@@ -53,6 +54,9 @@ public fun ViewsShowcaseApp() {
             Button(onClick = { activeTab = ViewsTab.IMAGES }) {
                 Text("Images")
             }
+            Button(onClick = { activeTab = ViewsTab.FLOW }) {
+                Text("Flow")
+            }
         }
         when (activeTab) {
             ViewsTab.LAZY -> LazyDemo()
@@ -60,6 +64,7 @@ public fun ViewsShowcaseApp() {
             ViewsTab.BIRCH_VIEWS -> BirchViewsDemo()
             ViewsTab.OVERLAYS -> OverlaysDemo()
             ViewsTab.IMAGES -> ImageDemo()
+            ViewsTab.FLOW -> FlowDemo()
         }
     }
 }
