@@ -18,7 +18,9 @@ import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalBirchTheme
 import birch.core.style.LocalDeviceTheme
-import birch.core.ui.Alignment2D
+import birch.core.ui.Alignment
+import birch.core.ui.Arrangement
+import birch.core.ui.Dp
 
 internal val LocalNativeSlots: ProvidableCompositionLocal<Map<String, @Composable @UiComposable () -> Unit>> =
     staticCompositionLocalOf { emptyMap() }
@@ -90,9 +92,11 @@ internal fun BirchDirectContent(
     }
 
     val resolvedTheme = theme ?: LocalBirchTheme.current
-    BirchBoxLayout(
+    BirchLinearLayout(
+        isVertical = true,
+        arrangement = Arrangement.spacedBy(Dp.Zero),
+        alignment = Alignment.Fill,
         modifier = modifier,
-        alignment = Alignment2D.TopStart,
     ) {
         CompositionLocalProvider(
             LocalBirchDirectRenderer provides ComposeDirectRenderer,

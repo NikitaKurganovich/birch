@@ -207,15 +207,6 @@ internal class DomPeer(val el: HTMLElement) {
     }
 }
 
-private fun TextStyle.merge(over: TextStyle): TextStyle = TextStyle(
-    fontSize = if (over.fontSize.isSpecified) over.fontSize else fontSize,
-    fontWeight = over.fontWeight ?: fontWeight,
-    fontFamily = over.fontFamily ?: fontFamily,
-    color = over.color ?: color,
-    textAlign = over.textAlign ?: textAlign,
-    lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
-)
-
 internal fun cssColor(c: Color): String =
     "rgba(${(c.red * 255).roundToInt()}, ${(c.green * 255).roundToInt()}, ${(c.blue * 255).roundToInt()}, ${c.alpha})"
 

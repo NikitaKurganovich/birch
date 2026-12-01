@@ -73,7 +73,17 @@ public data class TextStyle(
     public val color: Color? = null,
     public val textAlign: TextAlign? = null,
     public val lineHeight: Dp = Dp.Unspecified,
-)
+) {
+    /** Merges [over] onto this style; set fields win and unspecified fields inherit. */
+    public fun merge(over: TextStyle): TextStyle = copy(
+        fontSize = if (over.fontSize.isSpecified) over.fontSize else fontSize,
+        fontWeight = over.fontWeight ?: fontWeight,
+        fontFamily = over.fontFamily ?: fontFamily,
+        color = over.color ?: color,
+        textAlign = over.textAlign ?: textAlign,
+        lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
+    )
+}
 
 /** Structural insets — layout, not paint; the strict counterpart of [birch.core.ui.Modifier.padding]. */
 @Immutable

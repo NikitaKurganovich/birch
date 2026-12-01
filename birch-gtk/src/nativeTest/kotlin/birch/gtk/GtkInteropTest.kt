@@ -175,4 +175,35 @@ class GtkInteropTest {
             drainGlib()
         }
     }
+
+    @Test
+    fun postDisposalSetSlotDoesNotAcquireNativeRef() {
+        if (!requireGtkDisplay()) return
+        val display = birch_gtk_display_get_default()
+        val nativeLabel = birch_gtk_label_new("stale")!!
+        birch_gtk_object_ref_sink(nativeLabel)
+        val screen = BirchScreen<GtkInteropProps, GtkInteropEvents>("stale-slot") { _, _ -> }
+        val events = object : GtkInteropEvents { override fun onAction() {} }
+        val host = BirchGtk.mountWidget(
+            screen = screen,
+            initialProps = GtkInteropProps("x", confirmOpen = false),
+            events = events,
+            display = display,
+        )
+        val refCountBefore = birch_gtk_object_ref_count(nativeLabel)
+
+        try {
+            host.dispose()
+            drainGlib()
+            host.setSlot("native-widget", nativeLabel)
+            drainGlib()
+
+            assertEquals(refCountBefore, birch_gtk_object_ref_count(nativeLabel))
+            assertNull(birch_gtk_widget_get_parent(nativeLabel))
+        } finally {
+            host.dispose()
+            birch_gtk_object_unref(nativeLabel)
+            drainGlib()
+        }
+    }
 }

@@ -491,7 +491,10 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
                 val slot = acquireSlot(index)
                 val token = "slot:${slot.key}:${slot.key.hashCode()}"
                 slotKeyMapping[token] = slot.key
-                (slot.root as SwiftUILazySlotPeer).swift
+                SwiftUILazySlotAcquisition(
+                    node = (slot.root as SwiftUILazySlotPeer).swift,
+                    token = token,
+                )
             } else {
                 null
             }

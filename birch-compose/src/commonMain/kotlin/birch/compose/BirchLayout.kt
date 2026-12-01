@@ -1,6 +1,7 @@
 package birch.compose
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -116,7 +117,7 @@ internal fun BirchBoxLayout(
     Layout(
         content = content,
         modifier = modifier,
-        measurePolicy = object : MeasurePolicy {
+        measurePolicy = remember(alignment) { object : MeasurePolicy {
             override fun MeasureScope.measure(
                 measurables: List<Measurable>,
                 constraints: Constraints,
@@ -209,7 +210,7 @@ internal fun BirchBoxLayout(
                 measurables: List<IntrinsicMeasurable>,
                 width: Int,
             ): Int = safeMaxIntrinsic(measurables) { it.maxIntrinsicHeight(width) }
-        },
+        } },
     )
 }
 
@@ -232,7 +233,7 @@ internal fun BirchLinearLayout(
     Layout(
         content = content,
         modifier = modifier,
-        measurePolicy = object : MeasurePolicy {
+        measurePolicy = remember(isVertical, arrangement, alignment, isScrollable) { object : MeasurePolicy {
             override fun MeasureScope.measure(
                 measurables: List<Measurable>,
                 constraints: Constraints,
@@ -473,7 +474,7 @@ internal fun BirchLinearLayout(
             ): Int = linearIntrinsic(isVertical, queryingWidth = false, gapPx = gapPx(arrangement)) { m ->
                 m.maxIntrinsicHeight(width)
             }(measurables)
-        },
+        } },
     )
 }
 

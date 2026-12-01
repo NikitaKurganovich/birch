@@ -1,10 +1,13 @@
 package birch.core.ui
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Main-axis placement of a Row's or Column's children. [SpacedBy] carries a fixed
  * gap; the free-space modes own all leftover space along the axis and imply no
  * extra gap of their own.
  */
+@Immutable
 public sealed interface Arrangement {
     /**
      * Fixed gap between every pair of children; leftover space stays at the end.

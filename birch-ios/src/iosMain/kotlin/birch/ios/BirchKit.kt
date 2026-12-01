@@ -139,7 +139,11 @@ public object BirchKit {
                     factory.rootNode.disposePeer()
                 },
                 wrapContent = { body ->
-                    CompositionLocalProvider(LocalDeviceTheme provides traitTheme.value) {
+                    if (deviceTheme == null) {
+                        CompositionLocalProvider(LocalDeviceTheme provides traitTheme.value) {
+                            body()
+                        }
+                    } else {
                         body()
                     }
                 },

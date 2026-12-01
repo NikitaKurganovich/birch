@@ -34,7 +34,12 @@ import birch.core.ui.TextStyle
 internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
     val theme = LocalBirchTheme.current
     LocalBirchThemeSync.current?.invoke(theme)
-    return inline ?: theme.style(key) ?: StyleSpec()
+    val base = theme.style(key)
+    return when {
+        base == null -> inline ?: StyleSpec()
+        inline == null -> base
+        else -> base.merge(inline)
+    }
 }
 
 /**

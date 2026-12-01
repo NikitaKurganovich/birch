@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import birch.core.style.DeviceTheme
 import birch.core.style.LocalDeviceTheme
 import birch.core.widgets.Text
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -78,6 +79,15 @@ class BirchRuntimeTest {
     }
 
     @Test
+    fun cancellationIsNeverSwallowedByErrorPolicy() {
+        val handler = birchCoroutineExceptionHandler { }
+
+        assertFailsWith<CancellationException> {
+            handler.handleException(kotlin.coroutines.EmptyCoroutineContext, CancellationException("cancelled"))
+        }
+    }
+
+    @Test
     fun initialCompositionFailureCleansUpEngineAndInvokesOnDispose() {
         val clock = ManualFrameClock()
         var starts = 0
@@ -100,5 +110,55 @@ class BirchRuntimeTest {
         assertEquals(1, stops)
         assertEquals(1, disposed)
         assertEquals(0, runtime.activeMountCount)
+    }
+
+    @Test
+    fun disposalHookFailureStillReleasesSharedEngineAndIsIdempotent() = runTest {
+        val clock = ManualFrameClock()
+        var stops = 0
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onStop = { stops++ },
+        )
+        val mount = runtime.mount(
+            TestWidgetFactory(),
+            onDispose = { throw IllegalStateException("dispose hook") },
+        ) { Text("A") }
+
+        assertFailsWith<IllegalStateException> { mount.dispose() }
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(1, stops)
+
+        mount.dispose() // A failed disposal is not repeated.
+        assertEquals(1, stops)
+
+        val remounted = runtime.mount(TestWidgetFactory()) { Text("B") }
+        assertEquals(1, runtime.activeMountCount)
+        remounted.dispose()
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(2, stops)
+    }
+
+    @Test
+    fun recompositionFailureIsReportedWithoutBeingPrintedAndSwallowed() = runTest {
+        val clock = ManualFrameClock()
+        var fail by mutableStateOf(false)
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        val mount = runtime.mount(TestWidgetFactory()) {
+            if (fail) error("recomposition boom") else Text("ok")
+        }
+
+        fail = true
+        clock.sendFrame()
+
+        assertEquals(1, errors.size)
+        assertEquals("recomposition boom", errors.single().message)
+        mount.dispose()
     }
 }

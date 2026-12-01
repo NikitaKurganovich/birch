@@ -15,7 +15,6 @@ import birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -46,6 +45,7 @@ public class BirchRuntime(
     public val deviceTheme: State<DeviceTheme> = mutableStateOf(DeviceTheme.Light),
     private val onStart: (() -> Unit)? = null,
     private val onStop: (() -> Unit)? = null,
+    private val onError: ((Throwable) -> Unit)? = null,
 ) {
     private class EngineState(
         val scope: CoroutineScope,
@@ -88,12 +88,24 @@ public class BirchRuntime(
                 }
             }
         } catch (t: Throwable) {
-            runCatching { composition.dispose() }
-            root.clearChildren()
-            onDispose?.invoke()
-            releaseEngine()
-            // Flush GlobalSnapshot.modified so failed-mount teardown does not retain cleared nodes.
-            Snapshot.sendApplyNotifications()
+            try {
+                try {
+                    composition.dispose()
+                } finally {
+                    root.clearChildren()
+                }
+            } finally {
+                try {
+                    onDispose?.invoke()
+                } finally {
+                    try {
+                        releaseEngine()
+                    } finally {
+                        // Flush GlobalSnapshot.modified so failed-mount teardown does not retain cleared nodes.
+                        Snapshot.sendApplyNotifications()
+                    }
+                }
+            }
             throw t
         }
         return MountImpl(
@@ -111,9 +123,7 @@ public class BirchRuntime(
             return current
         }
         onStart?.invoke()
-        val errorHandler = CoroutineExceptionHandler { _, throwable ->
-            println("BirchRuntime: uncaught exception during recomposition: ${throwable.stackTraceToString()}")
-        }
+        val errorHandler = birchCoroutineExceptionHandler(onError)
         val scope = CoroutineScope(
             SupervisorJob() + mainDispatcher + frameClock + errorHandler + CoroutineName("birch-runtime"),
         )
@@ -134,19 +144,29 @@ public class BirchRuntime(
         return created
     }
 
+    // Cleanup is intentionally nested try/finally; runCatching would swallow cancellation and change exception precedence.
     private fun releaseEngine() {
         if (activeMounts <= 0) return
         activeMounts--
         if (activeMounts > 0) return
         val current = engine ?: return
         engine = null
-        current.notifications.dispose()
-        current.devObserver.dispose()
         try {
-            current.recomposer.cancel()
+            current.notifications.dispose()
         } finally {
-            current.scope.cancel()
-            onStop?.invoke()
+            try {
+                current.devObserver.dispose()
+            } finally {
+                try {
+                    current.recomposer.cancel()
+                } finally {
+                    try {
+                        current.scope.cancel()
+                    } finally {
+                        onStop?.invoke()
+                    }
+                }
+            }
         }
     }
 
@@ -161,15 +181,24 @@ public class BirchRuntime(
         override fun dispose() {
             if (disposed.exchange(true)) return
             try {
-                composition.dispose()
+                try {
+                    composition.dispose()
+                } finally {
+                    rootNode.clearChildren()
+                }
             } finally {
-                rootNode.clearChildren()
-                onDisposeHook?.invoke()
-                runtime.releaseEngine()
-                // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
-                // when active mounts drop to zero the observer/scope are cancelled, so unflushed
-                // StateRecords otherwise keep the disposed subtree strongly rooted in the global snapshot.
-                Snapshot.sendApplyNotifications()
+                try {
+                    onDisposeHook?.invoke()
+                } finally {
+                    try {
+                        runtime.releaseEngine()
+                    } finally {
+                        // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps;
+                        // when active mounts drop to zero the observer/scope are cancelled, so unflushed
+                        // StateRecords otherwise keep the disposed subtree strongly rooted in the global snapshot.
+                        Snapshot.sendApplyNotifications()
+                    }
+                }
             }
         }
     }

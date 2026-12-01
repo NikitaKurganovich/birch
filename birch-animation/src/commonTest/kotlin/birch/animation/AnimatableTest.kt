@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -63,7 +64,7 @@ class AnimatableTest {
         val second = launch(Dispatchers.Unconfined + clock) {
             anim.animateTo(0f, TweenSpec(durationMillis = 100))
         }
-        assertTrue(first.isCancelled)
+        assertFalse(first.isCancelled, "superseding an animation must not cancel its caller")
         assertEquals(0f, anim.targetValue)
 
         var t = 216_000_000L
@@ -81,6 +82,56 @@ class AnimatableTest {
         assertTrue(sawIntermediate, "expected smooth intermediate value in (0, $mid)")
         assertFalse(anim.isRunning)
         assertEquals(0f, anim.value, 0.0001f)
+    }
+
+    @Test
+    fun supersedingAnimationDoesNotCancelOuterCallerJob() = runTest {
+        val clock = ScriptedClock()
+        val anim = Animatable(0f, FloatToVector)
+        var callerContinued = false
+        val first = launch(Dispatchers.Unconfined + clock) {
+            anim.animateTo(10f, TweenSpec(durationMillis = 1_000))
+            callerContinued = true
+        }
+
+        clock.sendFrame(0L)
+        anim.snapTo(42f)
+        clock.sendFrame(16_000_000L)
+        first.join()
+
+        assertFalse(first.isCancelled, "library supersession must not cancel the caller")
+        assertTrue(first.isCompleted)
+        assertTrue(callerContinued, "code after animateTo must still run")
+        assertEquals(42f, anim.value)
+        assertFalse(anim.isRunning)
+    }
+
+    @Test
+    fun setupFailureClearsRunning() = runTest {
+        val anim = Animatable(0f, FloatToVector)
+
+        assertFailsWith<IllegalStateException> {
+            anim.animateTo(1f)
+        }
+
+        assertFalse(anim.isRunning)
+    }
+
+    @Test
+    fun externalCancellationClearsRunning() = runTest {
+        val clock = ScriptedClock()
+        val anim = Animatable(0f, FloatToVector)
+        val job = launch(Dispatchers.Unconfined + clock) {
+            anim.animateTo(1f, TweenSpec(durationMillis = 1_000))
+        }
+        clock.sendFrame(0L)
+        assertTrue(anim.isRunning)
+
+        job.cancel()
+        job.join()
+
+        assertFalse(anim.isRunning)
+        assertTrue(job.isCancelled, "caller cancellation itself must remain cancellation")
     }
 
     @Test
