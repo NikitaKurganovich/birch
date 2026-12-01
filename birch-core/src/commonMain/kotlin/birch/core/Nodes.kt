@@ -78,6 +78,41 @@ public abstract class BirchStackNode : BirchContainerNode() {
 
 public abstract class BirchColumnNode : BirchStackNode()
 
+public abstract class BirchRowNode : BirchStackNode()
+
+/**
+ * Flow container extending [BirchRowNode]: children lay out horizontally and
+ * **wrap onto new lines** when they outgrow the container's inner width.
+ * [arrangement] spaces items along each line (a [Arrangement.SpacedBy] gap;
+ * other arrangements degrade to packed start); [alignment] aligns items within
+ * each line on the cross axis; [crossAxisSpacing] separates stacked lines.
+ * Renderers without flow support render it as a plain [BirchRowNode].
+ */
+public abstract class BirchFlowRowNode : BirchRowNode() {
+    private val crossAxisSpacingProp = NodeProp(this, Dp.Zero) { onUpdated() }
+
+    /** Gap between wrapped lines (cross axis). */
+    public open var crossAxisSpacing: Dp
+        get() = crossAxisSpacingProp.value
+        set(value) { crossAxisSpacingProp.value = value }
+}
+
+/**
+ * Flow container extending [BirchColumnNode]: children lay out vertically and
+ * **wrap onto new columns** when they outgrow the container's inner height.
+ * [arrangement] spaces items along each column; [alignment] aligns items within
+ * each column on the cross axis; [crossAxisSpacing] separates stacked columns.
+ * Renderers without flow support render it as a plain [BirchColumnNode].
+ */
+public abstract class BirchFlowColumnNode : BirchColumnNode() {
+    private val crossAxisSpacingProp = NodeProp(this, Dp.Zero) { onUpdated() }
+
+    /** Gap between wrapped columns (cross axis). */
+    public open var crossAxisSpacing: Dp
+        get() = crossAxisSpacingProp.value
+        set(value) { crossAxisSpacingProp.value = value }
+}
+
 /**
  * Vertical scroll container. Children stack like [BirchColumnNode] inside a
  * viewport: content taller than the node's own height scrolls. Renderers own
@@ -85,8 +120,6 @@ public abstract class BirchColumnNode : BirchStackNode()
  * clipping + wheel); the node itself carries only the layout properties.
  */
 public abstract class BirchScrollNode : BirchStackNode()
-
-public abstract class BirchRowNode : BirchStackNode()
 
 public abstract class BirchTextNode : BirchNode() {
     private val textProp = NodeProp(this, "") { onUpdated() }

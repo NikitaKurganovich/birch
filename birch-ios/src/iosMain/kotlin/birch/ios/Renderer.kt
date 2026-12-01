@@ -9,6 +9,8 @@ import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRadioButtonNode
@@ -467,6 +469,52 @@ private fun stackOf(vertical: Boolean): UIStackView = UIStackView().apply {
 }
 
 internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
+    private val lifecycle = IosLifecycleState()
+    private val stack: UIStackView = stackOf(vertical = true)
+    override val view: UIView get() = stack
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    override fun onInserted() = stackSync(stack)
+    override fun onUpdated() = stackSync(stack)
+    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
+    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+/**
+ * Flow row. `UIStackView` cannot wrap, so this renders as a horizontal stack;
+ * `crossAxisSpacing` is accepted for API parity and applies on wrapping renderers.
+ */
+internal class UIKitFlowRowNode : BirchFlowRowNode(), UIKitPeer {
+    private val lifecycle = IosLifecycleState()
+    private val stack: UIStackView = stackOf(vertical = false)
+    override val view: UIView get() = stack
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    override fun onInserted() = stackSync(stack)
+    override fun onUpdated() = stackSync(stack)
+    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
+    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+/**
+ * Flow column. `UIStackView` cannot wrap, so this renders as a vertical stack;
+ * `crossAxisSpacing` is accepted for API parity and applies on wrapping renderers.
+ */
+internal class UIKitFlowColumnNode : BirchFlowColumnNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     private val stack: UIStackView = stackOf(vertical = true)
     override val view: UIView get() = stack
@@ -1376,6 +1424,8 @@ internal class UIKitWidgetFactory(
     override fun column(): BirchColumnNode = UIKitColumnNode()
     override fun row(): BirchRowNode = UIKitRowNode()
     override fun scrollColumn(): BirchScrollNode = UIKitScrollNode()
+    override fun flowRow(): BirchFlowRowNode = UIKitFlowRowNode()
+    override fun flowColumn(): BirchFlowColumnNode = UIKitFlowColumnNode()
     override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
     override fun text(): BirchTextNode = UIKitTextNode()
     override fun image(): birch.core.image.BirchImageNode = UIKitImageNode()

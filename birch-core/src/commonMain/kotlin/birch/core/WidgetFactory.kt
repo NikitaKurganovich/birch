@@ -16,6 +16,28 @@ public interface WidgetFactory {
     public fun column(): BirchColumnNode
     public fun row(): BirchRowNode
     public fun scrollColumn(): BirchScrollNode
+
+    /**
+     * Creates a flow-row container (children wrap onto new lines). Default
+     * implementation throws so existing custom and test factories remain
+     * source-compatible until they opt in; renderers without flow support can
+     * return a plain [row] subclass.
+     */
+    public fun flowRow(): BirchFlowRowNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchFlowRowNode.",
+        )
+
+    /**
+     * Creates a flow-column container (children wrap onto new columns). Default
+     * implementation throws so existing custom and test factories remain
+     * source-compatible until they opt in; renderers without flow support can
+     * return a plain [column] subclass.
+     */
+    public fun flowColumn(): BirchFlowColumnNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchFlowColumnNode.",
+        )
     public fun lazyList(): BirchLazyListNode
     public fun text(): BirchTextNode
     public fun button(): BirchButtonNode

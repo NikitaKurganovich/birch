@@ -59,6 +59,40 @@ public interface BirchDirectRenderer {
         content: @Composable @BirchComposable () -> Unit,
     )
 
+    /**
+     * Horizontal flow with wrapping. Default renders as [Row]; renderers with
+     * native flow support override. [crossAxisSpacing] separates wrapped lines.
+     */
+    @Composable
+    @BirchComposable
+    public fun FlowRow(
+        modifier: Modifier,
+        arrangement: Arrangement,
+        alignment: Alignment,
+        crossAxisSpacing: Dp,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        Row(modifier, arrangement, alignment, style, content)
+    }
+
+    /**
+     * Vertical flow with wrapping. Default renders as [Column]; renderers with
+     * native flow support override. [crossAxisSpacing] separates wrapped columns.
+     */
+    @Composable
+    @BirchComposable
+    public fun FlowColumn(
+        modifier: Modifier,
+        arrangement: Arrangement,
+        alignment: Alignment,
+        crossAxisSpacing: Dp,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        Column(modifier, arrangement, alignment, style, content)
+    }
+
     @Composable
     @BirchComposable
     public fun ScrollableColumn(

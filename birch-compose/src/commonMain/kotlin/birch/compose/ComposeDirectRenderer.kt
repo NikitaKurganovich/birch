@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box as ComposeBox
+import androidx.compose.foundation.layout.FlowColumn as ComposeFlowColumn
+import androidx.compose.foundation.layout.FlowRow as ComposeFlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -149,6 +151,56 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
             alignment = alignment,
             modifier = birchBoxModifier(modifier, style),
             content = content,
+        )
+    }
+
+    @Composable
+    @BirchComposable
+    override fun FlowRow(
+        modifier: BirchModifier,
+        arrangement: Arrangement,
+        alignment: Alignment,
+        crossAxisSpacing: Dp,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        val mainGap = (arrangement as? Arrangement.SpacedBy)?.space?.toComposeDp()
+            ?: 0.composeDp
+        ComposeFlowRow(
+            modifier = birchBoxModifier(modifier, style),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(mainGap),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(crossAxisSpacing.toComposeDp()),
+            itemVerticalAlignment = when (alignment) {
+                Alignment.Center -> androidx.compose.ui.Alignment.CenterVertically
+                Alignment.End -> androidx.compose.ui.Alignment.Bottom
+                Alignment.Start, Alignment.Fill -> androidx.compose.ui.Alignment.Top
+            },
+            content = { content() },
+        )
+    }
+
+    @Composable
+    @BirchComposable
+    override fun FlowColumn(
+        modifier: BirchModifier,
+        arrangement: Arrangement,
+        alignment: Alignment,
+        crossAxisSpacing: Dp,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        val mainGap = (arrangement as? Arrangement.SpacedBy)?.space?.toComposeDp()
+            ?: 0.composeDp
+        ComposeFlowColumn(
+            modifier = birchBoxModifier(modifier, style),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(mainGap),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(crossAxisSpacing.toComposeDp()),
+            itemHorizontalAlignment = when (alignment) {
+                Alignment.Center -> androidx.compose.ui.Alignment.CenterHorizontally
+                Alignment.End -> androidx.compose.ui.Alignment.End
+                Alignment.Start, Alignment.Fill -> androidx.compose.ui.Alignment.Start
+            },
+            content = { content() },
         )
     }
 

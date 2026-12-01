@@ -22,6 +22,7 @@ private enum class ViewsTab {
     BIRCH_VIEWS,
     OVERLAYS,
     IMAGES,
+    FLOW,
 }
 
 /**
@@ -53,6 +54,9 @@ public fun ViewsShowcaseApp() {
             Button(onClick = { activeTab = ViewsTab.IMAGES }) {
                 Text("Images")
             }
+            Button(onClick = { activeTab = ViewsTab.FLOW }) {
+                Text("Flow")
+            }
         }
         when (activeTab) {
             ViewsTab.LAZY -> LazyDemo()
@@ -60,6 +64,7 @@ public fun ViewsShowcaseApp() {
             ViewsTab.BIRCH_VIEWS -> BirchViewsDemo()
             ViewsTab.OVERLAYS -> OverlaysDemo()
             ViewsTab.IMAGES -> ImageDemo()
+            ViewsTab.FLOW -> FlowDemo()
         }
     }
 }

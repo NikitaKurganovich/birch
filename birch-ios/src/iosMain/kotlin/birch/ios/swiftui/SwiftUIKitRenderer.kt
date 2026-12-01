@@ -4,6 +4,8 @@ import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchRadioButtonNode
@@ -190,6 +192,68 @@ internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColum
 internal class SwiftUIRowPeer(private val bridge: SwiftUIBridge) : BirchRowNode(), SwiftUIPeerOwner {
     private val lifecycle = IosLifecycleState()
     override val swift = SwiftUINode(SwiftUINode.KIND_ROW)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private fun fill() {
+        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
+        swift.arrangement = kind
+        swift.gap = gap
+        swift.crossAlignment = cross
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+    }
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        bridge.didRemoveChildren(swift, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+internal class SwiftUIFlowRowPeer(private val bridge: SwiftUIBridge) : BirchFlowRowNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_ROW)
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+
+    private fun fill() {
+        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
+        swift.arrangement = kind
+        swift.gap = gap
+        swift.crossAlignment = cross
+        fillStyleInto(swift)
+        fillPaddingInto(swift)
+        fillGrowInto(swift)
+    }
+
+    override fun onInserted() { fill(); bridge.didCreate(swift) }
+    override fun onUpdated() { fill(); bridge.didUpdate(swift) }
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+    }
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        bridge.didRemoveChildren(swift, index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        bridge.didMoveChildren(swift, from, to, count)
+    override fun disposePeer() = lifecycle.dispose()
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+internal class SwiftUIFlowColumnPeer(private val bridge: SwiftUIBridge) : BirchFlowColumnNode(), SwiftUIPeerOwner {
+    private val lifecycle = IosLifecycleState()
+    override val swift = SwiftUINode(SwiftUINode.KIND_COLUMN)
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private fun fill() {
@@ -785,6 +849,9 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun column(): BirchColumnNode = SwiftUIColumnPeer(bridge)
     override fun row(): BirchRowNode = SwiftUIRowPeer(bridge)
     override fun scrollColumn(): BirchScrollNode = SwiftUIScrollPeer(bridge)
+    // SwiftUI has no native wrapping container; flow kinds render as plain stacks.
+    override fun flowRow(): BirchFlowRowNode = SwiftUIFlowRowPeer(bridge)
+    override fun flowColumn(): BirchFlowColumnNode = SwiftUIFlowColumnPeer(bridge)
     override fun lazyList(): BirchLazyListNode = SwiftUILazyListPeer(bridge)
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
