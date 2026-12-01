@@ -9,6 +9,7 @@ import birch.core.BirchDialogNode
 import birch.core.BirchFlowColumnNode
 import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
+import birch.core.BirchLayoutNode
 import birch.core.image.BirchImageNode
 import birch.core.image.ContentScale
 import birch.core.image.ImageNetworkEngine
@@ -463,6 +464,154 @@ internal class DomFlowRowNode(private val peer: DomPeer) : BirchFlowRowNode(), D
     override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
 }
+
+
+/**
+ * Custom-layout container (`birch.core.widgets.Layout`). DOM children are
+ * measured intrinsic (natural flow), the [birch.core.layout.LayoutPolicy] runs,
+ * children are absolutely positioned per its placements inside this element's
+ * content box, and own size comes from the policy (clamped by explicit size
+ * modifiers; padding adds outside). Scrollable custom layouts are handled by a
+ * wrapping scroll node.
+ */
+internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), DomWidgetNode {
+    override val el: HTMLElement get() = peer.el
+
+    private fun sync() {
+        peer.applyStyle(style)
+        peer.applyModifier(modifier)
+        peer.set("position", "relative")
+        relayout()
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+
+    override fun onChildInserted(index: Int, child: BirchNode) {
+        resetChildPlacement((child as DomWidgetNode).el)
+        insertChildElement(el, index, child.el)
+        if (child is DomOverlayNode) child.syncPresentation()
+        relayout()
+    }
+
+    override fun onChildrenRemoved(index: Int, count: Int) {
+        removeChildElements(el, index, count)
+        relayout()
+    }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        moveChildElements(el, from, to, count)
+        relayout()
+    }
+
+    override fun onChildUpdated(child: BirchNode) = relayout()
+
+    private fun relayout() {
+        val children = mutableListOf<BirchNode>()
+        for (c in _childrenView()) {
+            if (c !is DomOverlayNode) children += c
+        }
+
+        // 1. restore natural flow to measure intrinsic sizes
+        for (child in children) {
+            val ce = (child as DomWidgetNode).el
+            ce.style.removeProperty("left")
+            ce.style.removeProperty("top")
+            ce.style.position = ""
+            // don't let our applied width/height skew intrinsic measure
+            ce.style.removeProperty("width")
+            ce.style.removeProperty("height")
+            // re-apply child's own explicit size from its modifier
+            applyChildExplicitSize(child, ce)
+        }
+
+        val padLeft = cssPx(el.style.paddingLeft)
+        val padTop = cssPx(el.style.paddingTop)
+
+        // 2. intrinsic measure
+        val intrinsic = children.map { child ->
+            val ce = (child as DomWidgetNode).el
+            val r = ce.getBoundingClientRect()
+            birch.core.layout.LayoutSize(r.width.toFloat(), r.height.toFloat())
+        }
+
+        // 3. run policy
+        val placements = mutableListOf<DomPlacement>()
+        val measurables = children.mapIndexed { i, child ->
+            val intrinsicSize = intrinsic[i]
+            birch.core.layout.BirchMeasurable(
+                node = child,
+                intrinsicSize = intrinsicSize,
+                measureBlock = { constraints ->
+                    val w = constraints.constrainWidth(intrinsicSize.width)
+                    val h = constraints.constrainHeight(intrinsicSize.height)
+                    birch.core.layout.BirchPlaceable(
+                        width = w,
+                        height = h,
+                        placeBlock = { px, py, pw, ph ->
+                            placements += DomPlacement(child, px, py, pw, ph)
+                        },
+                    )
+                },
+            )
+        }
+
+        val viewportW = el.clientWidth.toFloat()
+        val viewportH = el.clientHeight.toFloat()
+        val constraints = birch.core.layout.LayoutConstraints(
+            minWidth = 0f,
+            maxWidth = viewportW,
+            minHeight = 0f,
+            maxHeight = viewportH,
+        )
+        val result = layoutPolicy.measure(measurables, constraints)
+        val scope = birch.core.layout.BirchPlacementScope()
+        scope.width = result.width
+        scope.height = result.height
+        result.placement.invoke(scope)
+
+        // 4. own size (don't override explicit size modifiers)
+        if (!hasExplicitWidth()) peer.set("width", "${result.width + padLeft + cssPx(el.style.paddingRight)}px")
+        if (!hasExplicitHeight()) peer.set("height", "${result.height + padTop + cssPx(el.style.paddingBottom)}px")
+
+        // 5. absolutely place children inside content box
+        for (placement in placements) {
+            val ce = (placement.child as DomWidgetNode).el
+            ce.style.position = "absolute"
+            ce.style.left = "${padLeft + placement.x}px"
+            ce.style.top = "${padTop + placement.y}px"
+            ce.style.width = "${placement.width}px"
+            ce.style.height = "${placement.height}px"
+        }
+    }
+
+    private fun _childrenView(): List<BirchNode> = children
+
+    private fun hasExplicitWidth(): Boolean =
+        modifier.elements().any { it is SizeElement && it.width.isSpecified }
+
+    private fun hasExplicitHeight(): Boolean =
+        modifier.elements().any { it is SizeElement && it.height.isSpecified }
+
+    private fun applyChildExplicitSize(child: BirchNode, ce: HTMLElement) {
+        for (element in child.modifier.elements()) {
+            if (element is SizeElement) {
+                if (element.width.isSpecified) ce.style.width = "${element.width.value}px"
+                if (element.height.isSpecified) ce.style.height = "${element.height.value}px"
+            }
+        }
+    }
+}
+
+private data class DomPlacement(
+    val child: BirchNode,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+)
+
+private fun cssPx(v: String): Float = v.removeSuffix("px").toFloatOrNull() ?: 0f
 
 /** Flow column: flex-wrap lets children wrap onto new columns. */
 internal class DomFlowColumnNode(private val peer: DomPeer) : BirchFlowColumnNode(), DomWidgetNode {
@@ -1234,6 +1383,7 @@ internal class DomWidgetFactory(
     override fun column(): BirchColumnNode = DomColumnNode(peer("div", "birch-column"))
     override fun row(): BirchRowNode = DomRowNode(peer("div", "birch-row"))
     override fun scrollColumn(): BirchScrollNode = DomScrollNode(peer("div", "birch-scroll", "birch-column"))
+    override fun layout(): BirchLayoutNode = DomLayoutNode(peer("div", "birch-layout"))
     override fun flowRow(): BirchFlowRowNode = DomFlowRowNode(peer("div", "birch-flow-row", "birch-row"))
     override fun flowColumn(): BirchFlowColumnNode = DomFlowColumnNode(peer("div", "birch-flow-column", "birch-column"))
     override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))

@@ -125,3 +125,35 @@ public fun Modifier.scale(scaleX: Float, scaleY: Float = scaleX): Modifier =
     if (scaleX > 0f && scaleY > 0f && (scaleX != 1f || scaleY != 1f))
         then(ScaleElement(scaleX, scaleY))
     else this
+
+/**
+ * Requests a scrollable viewport around this node's laid-out content
+ * (Compose `Modifier.verticalScroll` analogue). Content is measured with an
+ * unbounded main axis; the renderer clips to this node's own bounds and lets
+ * the user scroll when content overflows.
+ *
+ * **Scope in Birch:** currently consumed by [birch.core.widgets.Layout] /
+ * [birch.core.widgets.ScrollableLayout], which wrap the custom content in a
+ * scrollable viewport (on Compose renderers it maps to `verticalScroll`; on
+ * [birch.core] node-tree renderers it wraps in a scroll node; renderers
+ * without scroll support lay out normally — scrolling mechanics are
+ * renderer-owned). Applied to a non-custom-layout node it has no effect on
+ * renderers that don't read this element; use `ScrollableColumn` /
+ * `ScrollableLayout` for guaranteed scrolling. Birch's native scrollables
+ * are vertical; [Orientation.Horizontal] requires renderer support.
+ */
+@Immutable
+public data class ScrollableElement(
+    val orientation: Orientation = Orientation.Vertical,
+) : Modifier.Element
+
+/** Makes this node's content scrollable along [orientation]. See [ScrollableElement]. */
+public fun Modifier.scrollable(orientation: Orientation = Orientation.Vertical): Modifier =
+    then(ScrollableElement(orientation))
+
+/** Returns a copy of this modifier without any [ScrollableElement]s. */
+public fun Modifier.withoutScrollableElements(): Modifier =
+    rebuild(elements().filterNot { it is ScrollableElement })
+
+private fun rebuild(elements: List<Modifier.Element>): Modifier =
+    elements.fold(Modifier.None as Modifier) { acc, element -> acc.then(element) }

@@ -204,6 +204,26 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         )
     }
 
+
+    @Composable
+    @BirchComposable
+    override fun Layout(
+        modifier: BirchModifier,
+        measurePolicy: birch.core.layout.LayoutPolicy,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        BirchCustomLayout(
+            birchModifier = modifier,
+            modifier = birchBoxModifier(modifier, style)
+                .birchChildLayoutData(modifier)
+                .then(modifier.toComposeSizeModifier())
+                .then(modifier.toComposeInsetModifier()),
+            measurePolicy = measurePolicy,
+            content = { content() },
+        )
+    }
+
     @Composable
     @BirchComposable
     override fun ScrollableColumn(

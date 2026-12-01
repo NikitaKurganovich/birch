@@ -10,6 +10,7 @@ import birch.core.BirchColumnNode
 import birch.core.BirchFlowColumnNode
 import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
+import birch.core.BirchLayoutNode
 import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
@@ -156,6 +157,18 @@ internal class RaylibColumnNode : BirchColumnNode(), RaylibSceneNode {
 }
 
 internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose()
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
+
+internal class RaylibLayoutNode : BirchLayoutNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
@@ -504,6 +517,7 @@ internal class RaylibWidgetFactory(
     override fun column(): BirchColumnNode = RaylibColumnNode()
     override fun row(): BirchRowNode = RaylibRowNode()
     override fun scrollColumn(): BirchScrollNode = RaylibScrollNode()
+    override fun layout(): BirchLayoutNode = RaylibLayoutNode()
     override fun flowRow(): BirchFlowRowNode = RaylibFlowRowNode()
     override fun flowColumn(): BirchFlowColumnNode = RaylibFlowColumnNode()
     override fun lazyList(): BirchLazyListNode = RaylibLazyListNode()

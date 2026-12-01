@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import birch.core.image.ContentScale
 import birch.core.image.ImageNetworkEngine
 import birch.core.image.ImageSource
+import birch.core.layout.LayoutPolicy
 import birch.core.lazy.LazyItemProvider
 import birch.core.lazy.LazyListState
 import birch.core.style.StyleSpec
@@ -91,6 +92,25 @@ public interface BirchDirectRenderer {
         content: @Composable @BirchComposable () -> Unit,
     ) {
         Column(modifier, arrangement, alignment, style, content)
+    }
+
+    /**
+     * Custom layout (`birch.core.widgets.Layout`). Default throws
+     * `UnsupportedOperationException`: renderers that can't measure + place
+     * custom layouts must not silently invent placements; override to support
+     * custom measure/place (Compose renderers map to `Layout`).
+     */
+    @Composable
+    @BirchComposable
+    public fun Layout(
+        modifier: Modifier,
+        measurePolicy: LayoutPolicy,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "BirchDirectRenderer"} does not support custom Layout.",
+        )
     }
 
     @Composable

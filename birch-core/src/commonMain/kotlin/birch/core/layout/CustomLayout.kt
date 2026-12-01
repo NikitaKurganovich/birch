@@ -1,0 +1,189 @@
+package birch.core.layout
+
+import androidx.compose.runtime.Immutable
+import birch.core.BirchNode
+
+/**
+ * Constraints handed to a [LayoutPolicy], in renderer logical units (dp on
+ * Compose hosts, px on DOM/desktop renderers). `Float.POSITIVE_INFINITY` means
+ * unbounded on that side; `min <= max` always holds.
+ *
+ * This is Birch's small analogue of Compose's `Constraints`: it is *not* a full
+ * constraints-solving system — Birch renderers measure intrinsic size first and
+ * then place children; a policy reports its own size and child rects.
+ */
+@Immutable
+public class LayoutConstraints(
+    public val minWidth: Float = 0f,
+    public val maxWidth: Float = Float.POSITIVE_INFINITY,
+    public val minHeight: Float = 0f,
+    public val maxHeight: Float = Float.POSITIVE_INFINITY,
+) {
+    public val hasBoundedWidth: Boolean get() = maxWidth != Float.POSITIVE_INFINITY
+    public val hasBoundedHeight: Boolean get() = maxHeight != Float.POSITIVE_INFINITY
+
+    /** Clamp [width] into `[minWidth, maxWidth]`. */
+    public fun constrainWidth(width: Float): Float =
+        width.safe().coerceIn(minWidth.safe(), maxWidth.safeMax())
+
+    /** Clamp [height] into `[minHeight, maxHeight]`. */
+    public fun constrainHeight(height: Float): Float =
+        height.safe().coerceIn(minHeight.safe(), maxHeight.safeMax())
+
+    /** Constraints with both axes bounded above and no minimum. */
+    public fun copy(
+        minWidth: Float = this.minWidth,
+        maxWidth: Float = this.maxWidth,
+        minHeight: Float = this.minHeight,
+        maxHeight: Float = this.maxHeight,
+    ): LayoutConstraints = LayoutConstraints(minWidth, maxWidth, minHeight, maxHeight)
+
+    override fun toString(): String =
+        "LayoutConstraints(minWidth=$minWidth, maxWidth=$maxWidth, minHeight=$minHeight, maxHeight=$maxHeight)"
+
+    public companion object {
+        /** Nothing bounded, no minimum. */
+        public val Unbounded: LayoutConstraints = LayoutConstraints()
+
+        /** No minimum; bounded above on both axes. */
+        public fun atMost(maxWidth: Float, maxHeight: Float): LayoutConstraints =
+            LayoutConstraints(maxWidth = maxWidth, maxHeight = maxHeight)
+
+        /** Exactly [width] x [height]. */
+        public fun fixed(width: Float, height: Float): LayoutConstraints =
+            LayoutConstraints(width.safe(), width.safe(), height.safe(), height.safe())
+    }
+}
+
+private fun Float.safe(): Float = if (isNaN()) 0f else this
+private fun Float.safeMax(): Float = if (isNaN() || this < 0f) 0f else this
+
+/**
+ * A child handed to a [LayoutPolicy]: the underlying [BirchNode] plus its
+ * intrinsic (unconstrained) measured size. [measure] clamps the child's
+ * intrinsic size into the given constraints and returns a [BirchPlaceable];
+ * the child's own subtree is (re)laid out inside the rect it is finally
+ * placed with.
+ */
+@Immutable
+public class BirchMeasurable public constructor(
+    /**
+     * The composed child node, when the renderer has a [BirchNode] tree.
+     * `null` on renderers that emit directly into another toolkit's applier.
+     */
+    public val node: BirchNode?,
+    /** Intrinsic outer size (including the child's own padding/size modifiers). */
+    public val intrinsicSize: LayoutSize,
+    private val measureBlock: (LayoutConstraints) -> BirchPlaceable,
+) {
+    public val intrinsicWidth: Float get() = intrinsicSize.width
+    public val intrinsicHeight: Float get() = intrinsicSize.height
+
+    /**
+     * Measure this child under [constraints]. Birch clamps the child's
+     * intrinsic size into the constraints; calling [BirchPlaceable.place]
+     * on the result inside [BirchLayoutResult]'s placement block attaches it.
+     */
+    public fun measure(constraints: LayoutConstraints = LayoutConstraints.Unbounded): BirchPlaceable =
+        measureBlock(constraints)
+
+    /** Measure with no bounds; same as [measure] with [LayoutConstraints.Unbounded]. */
+    public fun measureIntrinsic(): BirchPlaceable = measureBlock(LayoutConstraints.Unbounded)
+}
+
+/**
+ * A measured child ready to be placed. [width]/[height] are the sizes after
+ * constraint clamping (or an explicit override passed to [place]).
+ */
+public class BirchPlaceable public constructor(
+    public val width: Float,
+    public val height: Float,
+    private val placeBlock: (x: Float, y: Float, width: Float, height: Float) -> Unit,
+) {
+    /** Place at ([x], [y]) relative to the custom layout's content origin. */
+    public fun place(x: Float, y: Float) {
+        placeBlock(x, y, width, height)
+    }
+
+    /** Place at ([x], [y]) with an explicit [width]/[height] override. */
+    public fun place(x: Float, y: Float, width: Float, height: Float) {
+        placeBlock(x, y, width.safeNonNegative(), height.safeNonNegative())
+    }
+}
+
+/** Receiver for the placement block of [BirchLayoutResult]. */
+public class BirchPlacementScope public constructor() {
+    /** This layout's reported width. */
+    public var width: Float = 0f
+
+    /** This layout's reported height. */
+    public var height: Float = 0f
+}
+
+/** Result of a [LayoutPolicy]: own size + child placements. */
+public class BirchLayoutResult public constructor(
+    public val width: Float,
+    public val height: Float,
+    public val placement: BirchPlacementScope.() -> Unit,
+)
+
+/**
+ * Build a [BirchLayoutResult]: report own [width]/[height] and place measured
+ * children inside [placementBlock] (Compose `layout(w, h) { place... }` shape).
+ */
+public fun layout(
+    width: Float,
+    height: Float,
+    placementBlock: BirchPlacementScope.() -> Unit = {},
+): BirchLayoutResult = BirchLayoutResult(
+    width = width.safeNonNegative(),
+    height = height.safeNonNegative(),
+    placement = placementBlock,
+)
+
+/** One child placement recorded during a policy's placement block. */
+public class ChildPlacement internal constructor(
+    public val node: BirchNode,
+    public val x: Float,
+    public val y: Float,
+    public val width: Float,
+    public val height: Float,
+)
+
+/**
+ * Custom layout policy — Birch's analogue of Compose `MeasurePolicy`.
+ *
+ * Called with the composed [BirchMeasurable]s and [LayoutConstraints]; measure
+ * children, then return [layout]. Policies may run more than once per frame
+ * (intrinsic sizing pass + placement pass), so keep them pure.
+ */
+public fun interface LayoutPolicy {
+    public fun measure(measurables: List<BirchMeasurable>, constraints: LayoutConstraints): BirchLayoutResult
+
+    public companion object {
+        /**
+         * Fallback policy: children stacked... no — overlay at top-start; own
+         * size is the largest child; children keep intrinsic size (Compose
+         * `Box`-like without alignment). Used when no policy is provided.
+         */
+        public val Default: LayoutPolicy = LayoutPolicy { measurables, constraints ->
+            var w = 0f
+            var h = 0f
+            val placeables = measurables.map { m ->
+                val p = m.measure(constraints)
+                if (p.width > w) w = p.width
+                if (p.height > h) h = p.height
+                p
+            }
+            val outW = constraints.constrainWidth(w)
+            val outH = constraints.constrainHeight(h)
+            layout(outW, outH) {
+                placeables.forEach { it.place(0f, 0f) }
+            }
+        }
+    }
+}
+
+// (Scroll orientation uses [birch.core.ui.Orientation]; see [birch.core.ui.scrollable].)
+
+private fun Float.safeNonNegative(): Float = if (isNaN() || isInfinite() || this < 0f) 0f else this
