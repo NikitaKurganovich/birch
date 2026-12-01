@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
@@ -14,6 +15,8 @@ import birch.core.BirchComposable
 import birch.core.BirchComposition
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchOverlayNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRoot
 import birch.core.BirchRootNode
@@ -32,6 +35,9 @@ import birch.core.layout.LayoutResult
 import birch.core.layout.LayoutSize
 import birch.core.layout.scaleElement
 import birch.core.layout.toLayoutSpec
+import birch.core.widgets.BottomSheetDetent
+import birch.core.widgets.OverlayDefaults
+import birch.core.widgets.resolveVisualTransform
 import birch.core.lazy.BirchLazyListNode
 import birch.core.style.BirchTheme
 import birch.core.style.DeviceTheme
@@ -39,7 +45,10 @@ import birch.core.style.LocalDeviceTheme
 import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
 import birch.core.ui.Arrangement
+import birch.core.ui.horizontalRank
+import birch.core.ui.verticalRank
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.FontWeight
@@ -127,6 +136,7 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
             painter = nodePainter,
             scissors = scissors,
         )
+        drawOverlays(rootNode, viewport, currentDeviceTheme, nodePainter, scissors)
         scissors.pop()
     }
 
@@ -204,7 +214,11 @@ public object BirchRaylib {
                 BeginDrawing()
                 ClearBackground(cColor(RaylibDefaults.windowBackground(deviceTheme)))
                 scissors.clear()
+                val frameViewport = Frame(0f, 0f, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())
+                scissors.push(frameViewport)
                 drawNode(factory.rootNode, deviceTheme = deviceTheme, painter = nodePainter, scissors = scissors)
+                drawOverlays(factory.rootNode, frameViewport, deviceTheme, nodePainter, scissors)
+                scissors.pop()
                 EndDrawing()
             }
         } finally {
@@ -544,6 +558,7 @@ private fun drawNode(
     xOffset: Float = 0f,
     scissors: RaylibScissorStack,
 ) {
+    if (node is BirchOverlayNode) return
     val spec = styleOf(node)
     val laid = node as RaylibSceneNode
     val bounds = Frame(laid.bounds.x + xOffset, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
@@ -1033,4 +1048,98 @@ private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolea
         }
     }
     return false
+}
+
+// ---------------------------------------------------------------------------
+// Top-layer overlays (dialogs, bottom sheets, popups)
+// ---------------------------------------------------------------------------
+
+private fun collectOverlays(node: BirchNode, out: MutableList<BirchOverlayNode>) {
+    if (node is BirchOverlayNode && (node.presented || node.animationProgress > 0f)) {
+        out += node
+    }
+    node.children.forEach { collectOverlays(it, out) }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun drawOverlays(
+    root: BirchNode,
+    viewport: Frame,
+    deviceTheme: DeviceTheme,
+    painter: NodePainter?,
+    scissors: RaylibScissorStack,
+) {
+    val overlays = mutableListOf<BirchOverlayNode>()
+    collectOverlays(root, overlays)
+    for (overlay in overlays) {
+        val progress = if (overlay.animationProgress.isFinite()) overlay.animationProgress.coerceIn(0f, 1f) else 0f
+        if (progress <= 0f && !overlay.presented) continue
+        val scrimBase = overlay.scrimColor ?: OverlayDefaults.scrimColor(deviceTheme)
+        val scrimAlpha = (scrimBase.alpha * progress).coerceIn(0f, 1f)
+        DrawRectangleRec(
+            cValue<raylib.Rectangle> {
+                x = viewport.x
+                y = viewport.y
+                width = viewport.width
+                height = viewport.height
+            },
+            cColor(scrimBase, scrimAlpha),
+        )
+
+        val surface = overlaySurfaceRect(overlay, viewport)
+        applyLayoutResult(layoutEngine.layoutOverlayContent(overlay, surface, raylibMeasurer))
+
+        val spec = styleOf(overlay) ?: StyleSpec()
+        val alpha = progress * (spec.opacity ?: 1f)
+        // overlay surface background
+        drawBackground(
+            Frame(surface.x, surface.y, surface.width, surface.height),
+            spec.background,
+            spec.cornerRadius,
+            alpha,
+        )
+        scissors.push(Frame(surface.x, surface.y, surface.width, surface.height))
+        overlay.children.forEach {
+            drawNode(it, spec.foreground, alpha, deviceTheme, painter, yOffset = 0f, xOffset = 0f, scissors = scissors)
+        }
+        scissors.pop()
+    }
+}
+
+private fun overlaySurfaceRect(overlay: BirchOverlayNode, viewport: Frame): LayoutRect {
+    val measured = layoutEngine.measureOverlayContent(overlay, raylibMeasurer, viewport.width, viewport.height)
+    val w = measured.width.coerceIn(0f, viewport.width)
+    val h = measured.height.coerceIn(0f, viewport.height)
+    return when (overlay) {
+        is BirchBottomSheetNode -> {
+            val sheetH = when (overlay.detent) {
+                BottomSheetDetent.Expanded -> viewport.height * 0.9f
+                BottomSheetDetent.Half -> viewport.height * 0.5f
+                BottomSheetDetent.FitContent -> h
+            }.coerceAtMost(viewport.height)
+            LayoutRect(viewport.x, viewport.y + viewport.height - sheetH, viewport.width, sheetH)
+        }
+        is BirchPopupNode -> {
+            val align = overlay.alignment
+            val ox = if (overlay.offsetX.isSpecified && overlay.offsetX.value.isFinite()) overlay.offsetX.value else 0f
+            val oy = if (overlay.offsetY.isSpecified && overlay.offsetY.value.isFinite()) overlay.offsetY.value else 0f
+            val baseX = when (align.horizontalRank) {
+                0 -> viewport.x
+                1 -> viewport.x + (viewport.width - w) / 2f
+                else -> viewport.x + viewport.width - w
+            }
+            val baseY = when (align.verticalRank) {
+                0 -> viewport.y
+                1 -> viewport.y + (viewport.height - h) / 2f
+                else -> viewport.y + viewport.height - h
+            }
+            LayoutRect(baseX + ox, baseY + oy, w, h)
+        }
+        else -> {
+            // dialog centered
+            val dw = minOf(w, viewport.width * 0.9f).coerceAtLeast(0f)
+            val dh = minOf(h, viewport.height * 0.9f).coerceAtLeast(0f)
+            LayoutRect(viewport.x + (viewport.width - dw) / 2f, viewport.y + (viewport.height - dh) / 2f, dw, dh)
+        }
+    }
 }

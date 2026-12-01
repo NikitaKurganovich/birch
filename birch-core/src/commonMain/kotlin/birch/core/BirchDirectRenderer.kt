@@ -13,7 +13,13 @@ import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.Orientation
 import birch.core.ui.TextStyle
+import birch.core.widgets.BottomSheetDetent
+import birch.core.widgets.BottomSheetProperties
 import birch.core.widgets.BoxScope
+import birch.core.widgets.DialogProperties
+import birch.core.widgets.OverlayAnimation
+import birch.core.widgets.OverlayDismissReason
+import birch.core.widgets.PopupProperties
 
 /**
  * Optional fast-path renderer that executes Birch widgets directly against an
@@ -134,6 +140,49 @@ public interface BirchDirectRenderer {
         style: StyleSpec,
         spec: Any?,
     )
+
+    @Composable
+    @BirchComposable
+    public fun Dialog(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: DialogProperties,
+        modifier: Modifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {}
+
+    @Composable
+    @BirchComposable
+    public fun BottomSheet(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        detent: BottomSheetDetent,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: BottomSheetProperties,
+        modifier: Modifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {}
+
+    @Composable
+    @BirchComposable
+    public fun Popup(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        alignment: Alignment2D,
+        offsetX: Dp,
+        offsetY: Dp,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: PopupProperties,
+        modifier: Modifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {}
 }
 
 /**

@@ -35,6 +35,9 @@ public object DefaultStyleKeys {
     public val Switch: StyleKey = StyleKey("birch.switch")
     public val Checkbox: StyleKey = StyleKey("birch.checkbox")
     public val RadioButton: StyleKey = StyleKey("birch.radioButton")
+    public val Dialog: StyleKey = StyleKey("birch.dialog")
+    public val BottomSheet: StyleKey = StyleKey("birch.bottomSheet")
+    public val Popup: StyleKey = StyleKey("birch.popup")
 }
 
 /**
@@ -143,6 +146,27 @@ public object BirchPresetThemes {
         style(DefaultStyleKeys.Text) {
             foreground = token(OnSurface)
         }
+        style(DefaultStyleKeys.Dialog) {
+            background = SolidColor(token(Surface))
+            foreground = token(OnSurface)
+            cornerRadius = 16.dp
+            borderWidth = 1.dp
+            borderColor = Color(0x1F000000u)
+        }
+        style(DefaultStyleKeys.BottomSheet) {
+            background = SolidColor(token(Surface))
+            foreground = token(OnSurface)
+            cornerRadius = 20.dp
+            borderWidth = 1.dp
+            borderColor = Color(0x18000000u)
+        }
+        style(DefaultStyleKeys.Popup) {
+            background = SolidColor(token(Surface))
+            foreground = token(OnSurface)
+            cornerRadius = token(Radius)
+            borderWidth = 1.dp
+            borderColor = Color(0x22000000u)
+        }
     }
 
     public val Dark: BirchTheme = birchTheme {
@@ -163,6 +187,27 @@ public object BirchPresetThemes {
         }
         style(DefaultStyleKeys.Text) {
             foreground = token(OnSurface)
+        }
+        style(DefaultStyleKeys.Dialog) {
+            background = SolidColor(Color(0xFF23262Eu))
+            foreground = token(OnSurface)
+            cornerRadius = 16.dp
+            borderWidth = 1.dp
+            borderColor = Color(0x28FFFFFFu)
+        }
+        style(DefaultStyleKeys.BottomSheet) {
+            background = SolidColor(Color(0xFF23262Eu))
+            foreground = token(OnSurface)
+            cornerRadius = 20.dp
+            borderWidth = 1.dp
+            borderColor = Color(0x22FFFFFFu)
+        }
+        style(DefaultStyleKeys.Popup) {
+            background = SolidColor(Color(0xFF262A33u))
+            foreground = token(OnSurface)
+            cornerRadius = token(Radius)
+            borderWidth = 1.dp
+            borderColor = Color(0x2CFFFFFFu)
         }
     }
 

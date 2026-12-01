@@ -4,28 +4,52 @@ package birch.compose
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box as ComposeBox
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults as MaterialBottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp as composeDp
+import androidx.compose.ui.window.Dialog as ComposeDialog
+import androidx.compose.ui.window.DialogProperties as ComposeDialogProperties
+import androidx.compose.ui.window.Popup as ComposePopup
+import androidx.compose.ui.window.PopupProperties as ComposePopupProperties
 import birch.core.BirchComposable
 import birch.core.BirchDirectRenderer
 import birch.core.LocalBirchDirectRenderer
@@ -33,6 +57,8 @@ import birch.core.lazy.LazyItemProvider
 import birch.core.lazy.LazyListState
 import birch.core.style.DefaultStyleKeys
 import birch.core.style.LocalBirchTheme
+import birch.core.style.LocalDeviceTheme
+import birch.core.style.Paint
 import birch.core.style.StyleSpec
 import birch.core.ui.Alignment
 import birch.core.ui.Alignment2D
@@ -41,8 +67,17 @@ import birch.core.ui.Dp
 import birch.core.ui.Modifier as BirchModifier
 import birch.core.ui.Orientation
 import birch.core.ui.TextStyle
+import birch.core.widgets.BottomSheetDetent
+import birch.core.widgets.BottomSheetProperties
 import birch.core.widgets.BoxScope
+import birch.core.widgets.DialogProperties
+import birch.core.widgets.OverlayAnimation
+import birch.core.widgets.OverlayDefaults
+import birch.core.widgets.OverlayDismissReason
+import birch.core.widgets.PopupProperties
+import birch.core.widgets.resolveVisualTransform
 import birch.interop.BirchNativeSlotSpec
+import kotlin.math.roundToInt
 
 private val LocalButtonContentColor = compositionLocalOf<ComposeColor?> { null }
 
@@ -361,6 +396,245 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    @BirchComposable
+    override fun Dialog(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: DialogProperties,
+        modifier: BirchModifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        val deviceTheme = LocalDeviceTheme.current
+        val visual = animation.resolveVisualTransform(
+            progress = animationProgress,
+            defaultInitialScale = 0.92f,
+        )
+        val rawScrim = properties.scrimColor ?: OverlayDefaults.scrimColor(deviceTheme)
+        val effectiveScrim = if (properties.modal) {
+            rawScrim.copy(alpha = rawScrim.alpha * visual.alpha).toComposeColor()
+        } else {
+            ComposeColor.Transparent
+        }
+        val surfaceModifier = ComposeModifier
+            .then(visualLayer(modifier, style))
+            .graphicsLayer {
+                alpha *= visual.alpha
+                scaleX *= visual.scale
+                scaleY *= visual.scale
+                translationY = visual.slideYFraction * size.height
+            }
+            .then(modifier.toComposeSizeModifier())
+            .then(style.paintModifier())
+            .then(modifier.toComposeInsetModifier())
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+
+        ComposeDialog(
+            onDismissRequest = {
+                onDismissRequest?.invoke(OverlayDismissReason.EscapeOrBack)
+            },
+            properties = ComposeDialogProperties(
+                dismissOnBackPress = properties.dismissOnEscape,
+                // Outside-click dismissal is handled by the scrim overlay below
+                // to emit OverlayDismissReason.OutsideClick precisely.
+                dismissOnClickOutside = false,
+                usePlatformDefaultWidth = false,
+            ),
+        ) {
+            ComposeBox(
+                modifier = ComposeModifier
+                    .fillMaxSize()
+                    .background(effectiveScrim)
+                    .padding(16.composeDp),
+                contentAlignment = properties.alignment.toComposeAlignment(),
+            ) {
+                if (properties.modal && properties.dismissOnOutsideClick) {
+                    ComposeBox(
+                        modifier = ComposeModifier
+                            .fillMaxSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+                                },
+                            ),
+                    )
+                }
+                BirchLinearLayout(
+                    isVertical = true,
+                    arrangement = Arrangement.Start,
+                    alignment = Alignment.Fill,
+                    modifier = surfaceModifier,
+                    content = content,
+                )
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    @BirchComposable
+    override fun BottomSheet(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        detent: BottomSheetDetent,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: BottomSheetProperties,
+        modifier: BirchModifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        val deviceTheme = LocalDeviceTheme.current
+        val skipPartial = detent != BottomSheetDetent.Half &&
+            BottomSheetDetent.Half !in properties.allowedDetents
+        val sheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = skipPartial,
+            confirmValueChange = { next ->
+                if (next == SheetValue.Hidden) properties.dismissOnSwipe else true
+            },
+        )
+        LaunchedEffect(presented) {
+            if (!presented && sheetState.isVisible) {
+                runCatching { sheetState.hide() }
+            }
+        }
+        LaunchedEffect(presented, detent) {
+            if (presented) {
+                when (detent) {
+                    BottomSheetDetent.Half -> if (sheetState.hasPartiallyExpandedState) {
+                        runCatching { sheetState.partialExpand() }
+                    }
+                    BottomSheetDetent.Expanded -> runCatching { sheetState.expand() }
+                    BottomSheetDetent.FitContent -> Unit
+                }
+            }
+        }
+
+        val nativeChrome = properties.showNativeDragHandle
+        val containerColor = if (nativeChrome) {
+            (style.background as? Paint.Solid)?.color?.toComposeColor()
+                ?: MaterialTheme.colorScheme.surface
+        } else {
+            ComposeColor.Transparent
+        }
+        val sheetShape = if (nativeChrome) {
+            RoundedCornerShape((style.cornerRadius ?: birch.core.ui.Dp(20f)).toSafeNonNegativeComposeDp())
+        } else {
+            RectangleShape
+        }
+        val scrimColor = (properties.scrimColor ?: OverlayDefaults.scrimColor(deviceTheme)).toComposeColor()
+
+        val detentModifier = when (detent) {
+            BottomSheetDetent.Expanded -> ComposeModifier.fillMaxWidth().fillMaxHeight(0.9f)
+            BottomSheetDetent.Half -> ComposeModifier.fillMaxWidth().fillMaxHeight(0.5f)
+            BottomSheetDetent.FitContent -> ComposeModifier.fillMaxWidth()
+        }
+        val contentModifier = ComposeModifier
+            .then(detentModifier)
+            .then(visualLayer(modifier, style))
+            .then(modifier.toComposeSizeModifier())
+            .then(if (nativeChrome) ComposeModifier else style.paintModifier())
+            .then(modifier.toComposeInsetModifier())
+
+        ModalBottomSheet(
+            onDismissRequest = {
+                onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+            },
+            sheetState = sheetState,
+            sheetGesturesEnabled = properties.dismissOnSwipe,
+            shape = sheetShape,
+            containerColor = containerColor,
+            tonalElevation = 0.composeDp,
+            scrimColor = scrimColor,
+            dragHandle = if (nativeChrome) {
+                { MaterialBottomSheetDefaults.DragHandle() }
+            } else {
+                null
+            },
+            properties = ModalBottomSheetProperties(
+                shouldDismissOnBackPress = properties.dismissOnEscape,
+                shouldDismissOnClickOutside = properties.dismissOnOutsideClick,
+            ),
+        ) {
+            BirchLinearLayout(
+                isVertical = true,
+                arrangement = Arrangement.Start,
+                alignment = Alignment.Fill,
+                modifier = contentModifier,
+                content = content,
+            )
+        }
+    }
+
+    @Composable
+    @BirchComposable
+    override fun Popup(
+        presented: Boolean,
+        animationProgress: Float,
+        animation: OverlayAnimation,
+        alignment: Alignment2D,
+        offsetX: Dp,
+        offsetY: Dp,
+        onDismissRequest: ((OverlayDismissReason) -> Unit)?,
+        properties: PopupProperties,
+        modifier: BirchModifier,
+        style: StyleSpec,
+        content: @Composable @BirchComposable () -> Unit,
+    ) {
+        val density = LocalDensity.current
+        val offsetPx = with(density) {
+            IntOffset(
+                x = if (offsetX.isSpecified && offsetX.value.isFinite()) offsetX.toComposeDp().roundToPx() else 0,
+                y = if (offsetY.isSpecified && offsetY.value.isFinite()) offsetY.toComposeDp().roundToPx() else 0,
+            )
+        }
+        val visual = animation.resolveVisualTransform(
+            progress = animationProgress,
+            defaultInitialScale = 0.95f,
+        )
+        val popupModifier = ComposeModifier
+            .then(visualLayer(modifier, style))
+            .graphicsLayer {
+                alpha *= visual.alpha
+                scaleX *= visual.scale
+                scaleY *= visual.scale
+                translationY = visual.slideYFraction * size.height
+            }
+            .then(modifier.toComposeSizeModifier())
+            .then(style.paintModifier())
+            .then(modifier.toComposeInsetModifier())
+
+        ComposePopup(
+            alignment = alignment.toComposeAlignment(),
+            offset = offsetPx,
+            onDismissRequest = {
+                onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+            },
+            properties = ComposePopupProperties(
+                focusable = properties.focusable,
+                dismissOnBackPress = properties.dismissOnEscape,
+                dismissOnClickOutside = properties.dismissOnOutsideClick,
+            ),
+        ) {
+            BirchLinearLayout(
+                isVertical = true,
+                arrangement = Arrangement.Start,
+                alignment = Alignment.Fill,
+                modifier = popupModifier,
+                content = content,
+            )
         }
     }
 

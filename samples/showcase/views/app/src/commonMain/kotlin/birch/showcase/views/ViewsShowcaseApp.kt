@@ -20,6 +20,7 @@ private enum class ViewsTab {
     LAZY,
     GRIDS,
     BIRCH_VIEWS,
+    OVERLAYS,
 }
 
 /**
@@ -45,11 +46,15 @@ public fun ViewsShowcaseApp() {
             Button(onClick = { activeTab = ViewsTab.BIRCH_VIEWS }) {
                 Text("Birch Views")
             }
+            Button(onClick = { activeTab = ViewsTab.OVERLAYS }) {
+                Text("Overlays")
+            }
         }
         when (activeTab) {
             ViewsTab.LAZY -> LazyDemo()
             ViewsTab.GRIDS -> GridDemo()
             ViewsTab.BIRCH_VIEWS -> BirchViewsDemo()
+            ViewsTab.OVERLAYS -> OverlaysDemo()
         }
     }
 }

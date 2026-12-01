@@ -14,6 +14,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 - [Mental Model](core/mental-model.md) — High-level tour of how composables become native platform UI, with links to deep dives.
 - [Built-in Widgets](core/widgets.md) — Reference for `Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, and `Host`.
+- [Dialogs, Bottom Sheets & Popups](core/overlays.md) — Top-layer overlays: `BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup`; `OverlayState`, `OverlayAnimation`, dismissal control, native-backend mapping, and a checklist of views still missing for minimal app readiness.
 - [Units & Typography](core/units-and-typography.md) — Density-independent `Dp`, `Color`, `Padding`, `TextStyle`, `FontWeight`, `FontFamily`, and `TextAlign`.
 - [DevTools & Performance Overlay](core/devtools.md) — Drop-in `DevOverlay`, `FrameMonitor`, `BirchDevTools`, and per-node mutation counters.
 

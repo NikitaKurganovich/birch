@@ -1,6 +1,8 @@
 package birch.web
 
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.Node
+import org.w3c.dom.events.Event
 
 /**
  * Attaches an open `ShadowRoot` onto [container] (reusing any existing one),
@@ -19,3 +21,23 @@ internal expect fun attachShadowRootHost(
  * (e.g. Safari 17.4+ / WebKit).
  */
 internal expect fun supportsNativeHtmlSwitch(): Boolean
+
+internal expect fun isElementConnected(el: HTMLElement): Boolean
+
+internal expect fun showModalDialog(el: HTMLElement): Boolean
+
+internal expect fun showNonModalDialog(el: HTMLElement): Boolean
+
+internal expect fun closeDialog(el: HTMLElement)
+
+internal expect fun isDialogOpen(el: HTMLElement): Boolean
+
+internal expect fun showPopoverTopLayer(el: HTMLElement): Boolean
+
+internal expect fun hidePopoverTopLayer(el: HTMLElement)
+
+internal expect fun isEscapeKeyEvent(event: Event): Boolean
+
+internal expect fun eventTargetNode(event: Event): Node?
+
+internal expect fun eventPathContains(event: Event, container: HTMLElement): Boolean

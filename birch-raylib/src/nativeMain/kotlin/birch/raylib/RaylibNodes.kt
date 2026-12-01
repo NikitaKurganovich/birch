@@ -1,10 +1,13 @@
 package birch.raylib
 
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
+import birch.core.BirchDialogNode
 import birch.core.BirchColumnNode
 import birch.core.BirchHostNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -351,6 +354,39 @@ internal class RaylibHostNode(
     }
 }
 
+internal class RaylibDialogNode : BirchDialogNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
+internal class RaylibBottomSheetNode : BirchBottomSheetNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
+internal class RaylibPopupNode : BirchPopupNode(), RaylibSceneNode {
+    private val lifecycle = RaylibLifecycleState()
+    override var bounds: Frame = Frame.Zero
+    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRemoved() {
+        dispose()
+        super.onRemoved()
+    }
+}
+
 internal class RaylibWidgetFactory(
     internal val slotRegistry: RaylibSlotRegistry = RaylibSlotRegistry(),
 ) : WidgetFactory {
@@ -369,4 +405,7 @@ internal class RaylibWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = RaylibRadioButtonNode()
     override fun spacer(): BirchSpacerNode = RaylibSpacerNode()
     override fun host(): BirchHostNode = RaylibHostNode(slotRegistry)
+    override fun dialog(): BirchDialogNode = RaylibDialogNode()
+    override fun bottomSheet(): BirchBottomSheetNode = RaylibBottomSheetNode()
+    override fun popup(): BirchPopupNode = RaylibPopupNode()
 }

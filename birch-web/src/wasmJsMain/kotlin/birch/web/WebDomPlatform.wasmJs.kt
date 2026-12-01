@@ -5,6 +5,7 @@ package birch.web
 import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.Node
+import org.w3c.dom.events.Event
 
 private fun ensureShadowRootAndCss(
     container: HTMLElement,
@@ -63,3 +64,93 @@ private fun supportsNativeSwitchJs(): Boolean = js(
 )
 
 internal actual fun supportsNativeHtmlSwitch(): Boolean = supportsNativeSwitchJs()
+
+private fun isElementConnectedJs(el: HTMLElement): Boolean = js("Boolean(el && el.isConnected)")
+
+private fun showModalDialogJs(el: HTMLElement): Boolean = js(
+    """(() => {
+        if (!el || !el.isConnected || typeof el.showModal !== 'function') return false;
+        try {
+            if (!el.open) el.showModal();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    })()"""
+)
+
+private fun showNonModalDialogJs(el: HTMLElement): Boolean = js(
+    """(() => {
+        if (!el || !el.isConnected || typeof el.show !== 'function') return false;
+        try {
+            if (!el.open) el.show();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    })()"""
+)
+
+private fun closeDialogJs(el: HTMLElement): Unit = js(
+    """(() => {
+        if (!el) return;
+        try {
+            if (typeof el.close === 'function' && el.open) el.close();
+        } catch (e) {}
+        el.removeAttribute('open');
+    })()"""
+)
+
+private fun isDialogOpenJs(el: HTMLElement): Boolean = js("Boolean(el && (el.open || el.hasAttribute('open')))")
+
+private fun showPopoverTopLayerJs(el: HTMLElement): Boolean = js(
+    """(() => {
+        if (!el || !el.isConnected || typeof el.showPopover !== 'function') return false;
+        try {
+            if (!el.matches(':popover-open')) el.showPopover();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    })()"""
+)
+
+private fun hidePopoverTopLayerJs(el: HTMLElement): Unit = js(
+    """(() => {
+        if (!el) return;
+        try {
+            if (typeof el.hidePopover === 'function' && el.matches(':popover-open')) el.hidePopover();
+        } catch (e) {}
+        el.removeAttribute('data-birch-open');
+    })()"""
+)
+
+private fun isEscapeKeyJs(e: Event): Boolean = js("Boolean(e && (e.key === 'Escape' || e.keyCode === 27))")
+
+private fun eventTargetJs(e: Event): Node? = js("(e && e.target) ? e.target : null")
+
+private fun eventPathContainsJs(e: Event, container: HTMLElement): Boolean = js(
+    """(() => {
+        if (!e || !container) return false;
+        if (typeof e.composedPath === 'function') {
+            const path = e.composedPath();
+            for (let i = 0; i < path.length; i++) {
+                if (path[i] === container) return true;
+            }
+            return false;
+        }
+        return Boolean(e.target && container.contains && container.contains(e.target));
+    })()"""
+)
+
+internal actual fun isElementConnected(el: HTMLElement): Boolean = isElementConnectedJs(el)
+internal actual fun showModalDialog(el: HTMLElement): Boolean = showModalDialogJs(el)
+internal actual fun showNonModalDialog(el: HTMLElement): Boolean = showNonModalDialogJs(el)
+internal actual fun closeDialog(el: HTMLElement) = closeDialogJs(el)
+internal actual fun isDialogOpen(el: HTMLElement): Boolean = isDialogOpenJs(el)
+internal actual fun showPopoverTopLayer(el: HTMLElement): Boolean = showPopoverTopLayerJs(el)
+internal actual fun hidePopoverTopLayer(el: HTMLElement) = hidePopoverTopLayerJs(el)
+internal actual fun isEscapeKeyEvent(event: Event): Boolean = isEscapeKeyJs(event)
+internal actual fun eventTargetNode(event: Event): Node? = eventTargetJs(event)
+internal actual fun eventPathContains(event: Event, container: HTMLElement): Boolean =
+    eventPathContainsJs(event, container)
