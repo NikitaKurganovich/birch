@@ -3,7 +3,6 @@ package birch.core.lazy
 import androidx.compose.runtime.CompositionContext
 import birch.core.BirchNode
 import birch.core.BirchStackNode
-import birch.core.NodeProp
 import birch.core.ui.Dp
 import birch.core.ui.Orientation
 import birch.core.ui.dp
@@ -16,39 +15,56 @@ import birch.core.ui.dp
  * through [slotManager] over [itemProvider].
  */
 public abstract class BirchLazyListNode : BirchStackNode() {
-    private val orientationProp = NodeProp(this, Orientation.Vertical) { onUpdated() }
-    private val overscanProp = NodeProp(this, 2) { onUpdated() }
-    private val estimatedItemSizeProp = NodeProp(this, 48.dp) { onUpdated() }
-
     /** Main-axis layout direction ([Orientation.Vertical] or [Orientation.Horizontal]). */
-    public open var orientation: Orientation
-        get() = orientationProp.value
-        set(value) { orientationProp.value = value }
+    public open var orientation: Orientation = Orientation.Vertical
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
 
     /** Number of extra off-screen items on each side of the viewport to keep composed. */
-    public open var overscan: Int
-        get() = overscanProp.value
-        set(value) { overscanProp.value = value.coerceAtLeast(0) }
+    public open var overscan: Int = 2
+        set(value) {
+            val clamped = value.coerceAtLeast(0)
+            if (field != clamped) {
+                field = clamped
+                notifyPropertyChanged()
+            }
+        }
 
     /** Initial extent hint in dp used for unmeasured items before any items are measured. */
-    public open var estimatedItemSize: Dp
-        get() = estimatedItemSizeProp.value
-        set(value) { estimatedItemSizeProp.value = value }
+    public open var estimatedItemSize: Dp = 48.dp
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    private var boundState: LazyListState? = null
+    private var deactivated: Boolean = false
 
     /** Scroll state bound to this lazy list node. */
     public var state: LazyListState? = null
         internal set(value) {
             if (field !== value) {
-                val previous = field
                 field = value
-                if (previous != null) onStateUnbound(previous)
-                if (value != null) onStateBound(value)
+                if (!deactivated) {
+                    syncBoundState(value)
+                }
             }
         }
 
     /** Current item provider snapshot produced by the parent composition. */
     public var itemProvider: LazyItemProvider = LazyItemProvider.Empty
-        internal set
+        internal set(value) {
+            if (field !== value) {
+                field = value
+                providerVersion++
+            }
+        }
 
     /** Monotonically increasing parent composition revision for the current [itemProvider]. */
     public var providerVersion: Int = 0
@@ -58,6 +74,14 @@ public abstract class BirchLazyListNode : BirchStackNode() {
 
     /** Slot manager handling subcomposition lifecycle and `contentType`-keyed pooling. */
     public val slotManager: LazySlotManager = LazySlotManager(this)
+
+    private fun syncBoundState(target: LazyListState?) {
+        val prev = boundState
+        if (prev === target) return
+        boundState = target
+        if (prev != null) onStateUnbound(prev)
+        if (target != null) onStateBound(target)
+    }
 
     /** Binds active slots to match [range] using [slotManager]. */
     public fun bindWindow(range: IntRange) {
@@ -115,30 +139,45 @@ public abstract class BirchLazyListNode : BirchStackNode() {
      */
     public open fun onCommitted() {}
 
+    internal fun dispatchCommitted() {
+        if (!deactivated) {
+            syncBoundState(state)
+        }
+        onCommitted()
+    }
+
     override fun onDeactivate() {
+        deactivated = true
         slotManager.deactivateAll()
+        syncBoundState(null)
         super.onDeactivate()
     }
 
-    override fun onRelease() {
-        val bound = state
+    override fun onReuse() {
+        deactivated = false
+        super.onReuse()
+    }
+
+    private fun disposeLazyNode() {
+        deactivated = true
         slotManager.disposeAll()
-        if (bound != null) {
-            onStateUnbound(bound)
+        val prev = boundState
+        boundState = null
+        state = null
+        if (prev != null) {
+            onStateUnbound(prev)
         }
         parentCompositionContext = null
         itemProvider = LazyItemProvider.Empty
+    }
+
+    override fun onRelease() {
+        disposeLazyNode()
         super.onRelease()
     }
 
     override fun onRemoved() {
-        val bound = state
-        slotManager.disposeAll()
-        if (bound != null) {
-            onStateUnbound(bound)
-        }
-        parentCompositionContext = null
-        itemProvider = LazyItemProvider.Empty
+        disposeLazyNode()
         super.onRemoved()
     }
 

@@ -3,6 +3,8 @@ package birch.core.lazy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReusableComposeNode
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import birch.core.BirchApplier
@@ -91,7 +93,12 @@ internal fun LazyList(
     content: LazyListScope.() -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val provider = LazyListScopeImpl().apply(content).build()
+    val providerState = remember(content) {
+        derivedStateOf(referentialEqualityPolicy()) {
+            LazyListScopeImpl().apply(content).build()
+        }
+    }
+    val provider = providerState.value
     val clampedOverscan = overscan.coerceAtLeast(0)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
@@ -110,13 +117,12 @@ internal fun LazyList(
     }
     val factory = LocalWidgetFactory.current
     val parentContext = rememberCompositionContext()
-    val versionRef = remember { IntArray(1) }
-    val version = ++versionRef[0]
     val nodeRef = remember { arrayOfNulls<BirchLazyListNode>(1) }
 
     ReusableComposeNode<BirchLazyListNode, BirchApplier>(
         factory = { factory.lazyList() },
         update = {
+            set(nodeRef) { it[0] = this }
             set(orientation) { this.orientation = it }
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -126,17 +132,12 @@ internal fun LazyList(
             set(effective) { this.style = it }
             set(state) { this.state = it }
             set(parentContext) { this.parentCompositionContext = it }
-            // Always update provider + version after composition context and state
-            // so the deferred SideEffect sees a consistent snapshot.
-            set(version) {
-                this.itemProvider = provider
-                this.providerVersion = it
-                nodeRef[0] = this
-            }
+            // Update itemProvider after context and state so SideEffect sees a consistent snapshot.
+            set(provider) { this.itemProvider = it }
         },
     )
 
     SideEffect {
-        nodeRef[0]?.onCommitted()
+        nodeRef[0]?.dispatchCommitted()
     }
 }

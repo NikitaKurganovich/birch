@@ -30,6 +30,7 @@ internal class DomLazySlotNode(
         val childEl = (child as DomWidgetNode).el
         resetChildPlacement(childEl)
         el.insertBefore(childEl, el.children.item(index) as? Node)
+        if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         super.onChildInserted(index, child)
     }
 
@@ -54,6 +55,7 @@ internal class DomLazySlotNode(
 
 internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
+    override val domPeer: DomPeer get() = peer
 
     private val canvas: HTMLElement = (document.createElement("div") as HTMLElement).apply {
         classList.add("birch-lazy-canvas")
@@ -63,12 +65,14 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
     private var scrollDriver: LazyScrollDriver? = null
     private var attachedState: LazyListState? = null
     private var disposed = false
+    private var deactivated = false
+    private var listenersAttached = false
     private var applyingProgrammaticScroll = false
     private var rafMeasurePending = false
     private var remainingMeasurePasses = 0
 
     private val scrollListener: (Event) -> Unit = {
-        if (!disposed && !applyingProgrammaticScroll) {
+        if (!disposed && !deactivated && !applyingProgrammaticScroll) {
             val raw = if (orientation == Orientation.Vertical) el.scrollTop else el.scrollLeft
             viewport.setScrollOffset(raw.toFloat())
             bindAndRender()
@@ -77,7 +81,7 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
     }
 
     private val resizeListener: (Event) -> Unit = {
-        if (!disposed) {
+        if (!disposed && !deactivated) {
             configureViewport()
             bindAndRender()
             scheduleMeasure(passes = 2)
@@ -86,8 +90,21 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
 
     init {
         el.appendChild(canvas)
+        attachListeners()
+    }
+
+    private fun attachListeners() {
+        if (listenersAttached || disposed) return
+        listenersAttached = true
         el.addEventListener("scroll", scrollListener)
         window.addEventListener("resize", resizeListener)
+    }
+
+    private fun detachListeners() {
+        if (!listenersAttached) return
+        listenersAttached = false
+        el.removeEventListener("scroll", scrollListener)
+        window.removeEventListener("resize", resizeListener)
     }
 
     override fun createSlotNode(): BirchLazySlotNode {
@@ -140,14 +157,36 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
         }
     }
 
-    override fun onRemoved() {
+    private fun disposePeer() {
+        if (disposed) return
         disposed = true
         rafMeasurePending = false
-        el.removeEventListener("scroll", scrollListener)
-        window.removeEventListener("resize", resizeListener)
+        detachListeners()
         attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
         attachedState = null
         scrollDriver = null
+    }
+
+    override fun onDeactivate() {
+        deactivated = true
+        rafMeasurePending = false
+        detachListeners()
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        deactivated = false
+        attachListeners()
+        super.onReuse()
+    }
+
+    override fun onRelease() {
+        disposePeer()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        disposePeer()
         super.onRemoved()
     }
 
@@ -247,11 +286,11 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
 
     private fun scheduleMeasure(passes: Int) {
         if (passes > remainingMeasurePasses) remainingMeasurePasses = passes
-        if (rafMeasurePending || disposed) return
+        if (rafMeasurePending || disposed || deactivated) return
         rafMeasurePending = true
         window.requestAnimationFrame {
             rafMeasurePending = false
-            if (!disposed) {
+            if (!disposed && !deactivated) {
                 measureAndAnchorPass()
             }
         }

@@ -1,10 +1,15 @@
 package birch.core
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import birch.core.layout.FlexLiteLayoutEngine
 import birch.core.layout.LayoutConstraints
 import birch.core.layout.LayoutMeasurer
-import birch.core.layout.LayoutSize
 import birch.core.layout.LayoutPolicy
+import birch.core.layout.LayoutRect
+import birch.core.layout.LayoutSize
 import birch.core.layout.layout
 import birch.core.ui.Modifier
 import birch.core.ui.Orientation
@@ -20,6 +25,7 @@ import birch.core.widgets.Text
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -242,6 +248,103 @@ class CustomLayoutTest {
             // content origin inset by padding
             assertEquals(10f, result.rectOf(child).x - result.rectOf(node).x)
             assertEquals(10f, result.rectOf(child).y - result.rectOf(node).y)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun scrollableGridLayoutReceivesBoundedWidthAndUnplacedChildrenGetZeroRect() = runTest {
+        val harness = RecompositionBudgetHarness()
+        try {
+            val gridPolicy = LayoutPolicy { measurables, constraints ->
+                val availableWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else 0f
+                val gap = 8f
+                val cols = 3
+                val cellW = ((availableWidth - gap * (cols - 1)) / cols).coerceAtLeast(0f)
+                // Place only the first 4 items; leave the 5th unplaced.
+                val placedCount = (measurables.size - 1).coerceAtLeast(0)
+                val ps = measurables.take(placedCount).map {
+                    it.measure(LayoutConstraints(minWidth = cellW, maxWidth = cellW, minHeight = 0f, maxHeight = Float.POSITIVE_INFINITY))
+                }
+                val rows = (ps.size + cols - 1) / cols
+                val totalH = rows * 30f + ((rows - 1).coerceAtLeast(0) * gap)
+                layout(availableWidth, totalH) {
+                    ps.forEachIndexed { idx, p ->
+                        val r = idx / cols
+                        val c = idx % cols
+                        p.place(c * (cellW + gap), r * (30f + gap), cellW, 30f)
+                    }
+                }
+            }
+            harness.setContent {
+                ScrollableLayout(
+                    modifier = Modifier.size(300.dp, 100.dp),
+                    measurePolicy = gridPolicy,
+                ) {
+                    repeat(5) { idx -> Text("item-$idx") }
+                }
+            }
+            harness.pumpFrames()
+            val engine = FlexLiteLayoutEngine()
+            val result = engine.layout(harness.root, 500f, 500f, measurer)
+            val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
+            val layoutNode = assertIs<BirchLayoutNode>(scroll.childAt(0))
+            // 4 placed items in 3 columns = 2 rows * 30 + 8 = 68f (would be 0f if width was Infinity!)
+            assertEquals(68f, result.contentHeightOf(scroll))
+            val fifthChild = layoutNode.childAt(4)
+            assertEquals(LayoutRect.Zero, result.rectOf(fifthChild))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun layoutConstraintsNormalizeInvalidAndNanBoundsAndDynamicScrollablePreservesState() = runTest {
+        val inverted = LayoutConstraints(minWidth = 50f, maxWidth = 20f, minHeight = Float.NaN, maxHeight = -5f)
+        assertEquals(50f, inverted.minWidth)
+        assertEquals(50f, inverted.maxWidth)
+        assertEquals(0f, inverted.minHeight)
+        assertEquals(0f, inverted.maxHeight)
+        assertEquals(50f, inverted.constrainWidth(10f))
+        assertEquals(0f, inverted.constrainHeight(Float.NaN))
+
+        val harness = RecompositionBudgetHarness()
+        try {
+            var isScrollable by mutableStateOf(false)
+            var counter = 0
+            val tokens = mutableListOf<Int>()
+            harness.setContent {
+                Layout(
+                    modifier = Modifier.size(120.dp, 80.dp).let {
+                        if (isScrollable) it.scrollable(Orientation.Vertical) else it
+                    },
+                ) {
+                    val token = remember { ++counter }
+                    tokens += token
+                    Text("tok-$token")
+                }
+            }
+            harness.pumpFrames()
+            assertEquals(listOf(1), tokens)
+            assertIs<BirchLayoutNode>(harness.root.childAt(0))
+
+            isScrollable = true
+            harness.pumpFrames()
+            assertIs<BirchScrollNode>(harness.root.childAt(0))
+            assertEquals(1, tokens.last())
+
+            // Horizontal scrollable layout must fail fast while unsupported.
+            assertFailsWith<IllegalArgumentException> {
+                val bad = RecompositionBudgetHarness()
+                try {
+                    bad.setContent {
+                        ScrollableLayout(orientation = Orientation.Horizontal) { Text("x") }
+                    }
+                } finally {
+                    bad.dispose()
+                }
+            }
         } finally {
             harness.dispose()
         }

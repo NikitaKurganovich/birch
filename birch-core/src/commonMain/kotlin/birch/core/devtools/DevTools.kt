@@ -62,10 +62,14 @@ public fun BirchNode.devStats(): BirchNodeStats {
 @OptIn(ExperimentalAtomicApi::class)
 public object BirchDevTools {
 
+    private class ObserverState(
+        val count: Int,
+        val handle: ObserverHandle?,
+    )
+
     private val applyPassesCount = AtomicInt(0)
     private val changedObjectsCount = AtomicInt(0)
-    private val activeObservers = AtomicInt(0)
-    private val globalHandle = AtomicReference<ObserverHandle?>(null)
+    private val observerState = AtomicReference(ObserverState(0, null))
 
     /** Completed apply passes since process start. */
     public val applyPasses: Int get() = applyPassesCount.load()
@@ -74,22 +78,52 @@ public object BirchDevTools {
     public val changedObjects: Int get() = changedObjectsCount.load()
 
     public fun installObserver(): ObserverHandle {
-        if (activeObservers.fetchAndAdd(1) == 0) {
-            val handle = Snapshot.registerApplyObserver { changed, _ ->
-                if (activeObservers.load() > 0) {
+        var needInstall = false
+        while (true) {
+            val cur = observerState.load()
+            val next = ObserverState(cur.count + 1, cur.handle)
+            if (observerState.compareAndSet(cur, next)) {
+                needInstall = (cur.handle == null)
+                break
+            }
+        }
+        if (needInstall) {
+            val candidate = Snapshot.registerApplyObserver { changed, _ ->
+                if (observerState.load().count > 0) {
                     applyPassesCount.fetchAndAdd(1)
                     changedObjectsCount.fetchAndAdd(changed.size)
                 }
             }
-            if (!globalHandle.compareAndSet(null, handle)) {
-                handle.dispose()
+            while (true) {
+                val cur = observerState.load()
+                if (cur.count == 0 || cur.handle != null) {
+                    candidate.dispose()
+                    break
+                }
+                if (observerState.compareAndSet(cur, ObserverState(cur.count, candidate))) {
+                    break
+                }
             }
         }
         val disposed = AtomicBoolean(false)
         return ObserverHandle {
             if (!disposed.exchange(true)) {
-                if (activeObservers.addAndFetch(-1) == 0) {
-                    globalHandle.exchange(null)?.dispose()
+                var toDispose: ObserverHandle? = null
+                while (true) {
+                    val cur = observerState.load()
+                    if (cur.count <= 0) break
+                    val nextCount = cur.count - 1
+                    val next = if (nextCount == 0) {
+                        toDispose = cur.handle
+                        ObserverState(0, null)
+                    } else {
+                        toDispose = null
+                        ObserverState(nextCount, cur.handle)
+                    }
+                    if (observerState.compareAndSet(cur, next)) {
+                        toDispose?.dispose()
+                        break
+                    }
                 }
             }
         }
@@ -158,5 +192,15 @@ public object FrameMonitor {
         val sorted = ring.slice(0 until count).sorted()
         val index = ((sorted.size - 1) * p).toInt().coerceIn(0, sorted.size - 1)
         return sorted[index] / 1_000_000.0
+    }
+
+    /** Test helper: clears recorded frame timings. */
+    internal fun reset() {
+        ring.fill(0L)
+        head = 0
+        count = 0
+        windowNanos = 0L
+        tickValue = 0
+        lastBump = TimeSource.Monotonic.markNow()
     }
 }

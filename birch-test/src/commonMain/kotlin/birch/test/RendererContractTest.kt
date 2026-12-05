@@ -180,8 +180,6 @@ public open class StandaloneRendererHarness(
             scope.cancel()
             applier.clear()
             onDisposeRoot(root)
-            // Flush GlobalSnapshot.modified after teardown clears snapshot-backed _children/NodeProps.
-            Snapshot.sendApplyNotifications()
         }
     }
 }

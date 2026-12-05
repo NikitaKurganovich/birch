@@ -17,6 +17,11 @@ import birch.core.ui.Arrangement
 import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.Orientation
+import birch.core.ui.dp
+import birch.core.ui.padding
+import birch.core.style.SolidColor
+import birch.core.style.style
+import birch.core.ui.Color
 import birch.core.ui.TextStyle
 import birch.core.widgets.Box
 import birch.core.widgets.BoxScope
@@ -431,6 +436,74 @@ class ApplierInvariantsAndLifecycleTest {
             assertEquals(0, navHarness.backend.activeNativeHandles)
         } finally {
             navHarness.dispose()
+        }
+    }
+
+    @Test
+    fun initialMountBatchesPropertiesWithoutRedundantOnUpdatedOrOnChildUpdated() = runTest {
+        var boxUpdated = 0
+        var boxChildUpdated = 0
+        var textUpdated = 0
+        var boxInserted = 0
+        var textInserted = 0
+
+        val countingFactory = object : WidgetFactory {
+            private val delegate = TestWidgetFactory()
+            override fun root(): BirchRootNode = delegate.root()
+            override fun box(): BirchBoxNode = object : BirchBoxNode() {
+                override fun onInserted() { boxInserted++ }
+                override fun onUpdated() { boxUpdated++ }
+                override fun onChildUpdated(child: BirchNode) { boxChildUpdated++ }
+            }
+            override fun column(): BirchColumnNode = delegate.column()
+            override fun row(): BirchRowNode = delegate.row()
+            override fun scrollColumn(): BirchScrollNode = delegate.scrollColumn()
+            override fun lazyList(): birch.core.lazy.BirchLazyListNode = delegate.lazyList()
+            override fun text(): BirchTextNode = object : BirchTextNode() {
+                override fun onInserted() { textInserted++ }
+                override fun onUpdated() { textUpdated++ }
+            }
+            override fun button(): BirchButtonNode = delegate.button()
+            override fun switch(): BirchSwitchNode = delegate.switch()
+            override fun checkbox(): BirchCheckboxNode = delegate.checkbox()
+            override fun radioButton(): BirchRadioButtonNode = delegate.radioButton()
+            override fun spacer(): BirchSpacerNode = delegate.spacer()
+            override fun host(): BirchHostNode = delegate.host()
+        }
+
+        val clock = BudgetFrameClock()
+        val runtime = BirchRuntime(
+            mainDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            frameClock = clock,
+        )
+        var label by mutableStateOf("hi")
+        var pad by mutableStateOf(4.dp)
+        val mount = runtime.mount(countingFactory) {
+            Box {
+                Text(
+                    text = label,
+                    modifier = Modifier.padding(pad),
+                    style = style { background = SolidColor(Color(0xFFFF0000u)) },
+                )
+            }
+        }
+        try {
+            assertEquals(1, boxInserted)
+            assertEquals(1, textInserted)
+            assertTrue(textUpdated <= 1, "mount textUpdated=$textUpdated")
+            assertTrue(boxChildUpdated <= 1, "mount boxChildUpdated=$boxChildUpdated")
+            assertEquals(0, boxUpdated)
+            assertEquals(0, textUpdated)
+            assertEquals(0, boxChildUpdated)
+
+            // Updating two properties in one recomposition pass must flush <= 1 onUpdated / onChildUpdated.
+            label = "bye"
+            pad = 8.dp
+            clock.pulseNextFrame()
+            assertEquals(1, textUpdated)
+            assertEquals(1, boxChildUpdated)
+        } finally {
+            mount.dispose()
         }
     }
 }

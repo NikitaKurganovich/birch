@@ -107,6 +107,8 @@ typedef struct {
     BirchGtkBoolArgFn bool_arg_fn;
     BirchGtkSourceFn source_fn;
     BirchGtkTickFn tick_fn;
+    BirchGtkClickFn click_fn;
+    BirchGtkKeyFn key_fn;
     BirchGtkDestroyFn destroy_fn;
     void *user_data;
 } BirchClosure;
@@ -184,6 +186,34 @@ static gboolean birch_tick_trampoline(GtkWidget *widget, GdkFrameClock *clock, g
     BirchClosure *c = (BirchClosure *)user_data;
     if (c && c->tick_fn) return c->tick_fn(widget, clock, c->user_data) ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
     return G_SOURCE_REMOVE;
+}
+
+static void birch_on_gesture_pressed_trampoline(
+    GtkGestureClick *gesture,
+    gint n_press,
+    gdouble x,
+    gdouble y,
+    gpointer user_data
+) {
+    (void)n_press;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->click_fn) c->click_fn((double)x, (double)y, c->user_data);
+}
+
+static gboolean birch_on_key_pressed_trampoline(
+    GtkEventControllerKey *controller,
+    guint keyval,
+    guint keycode,
+    GdkModifierType state,
+    gpointer user_data
+) {
+    (void)controller;
+    (void)keycode;
+    (void)state;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->key_fn) return c->key_fn((uint32_t)keyval, c->user_data) ? TRUE : FALSE;
+    return FALSE;
 }
 
 /* -------------------------------------------------------------------------
@@ -1074,6 +1104,91 @@ uint64_t birch_gtk_settings_on_theme_change(
     );
     g_free(signal_name);
     return (uint64_t)id;
+}
+
+void birch_gtk_widget_set_visible(GtkWidget *widget, int visible) {
+    if (widget) gtk_widget_set_visible(widget, visible ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target) {
+    if (widget) gtk_widget_set_can_target(widget, can_target ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable) {
+    if (widget) gtk_widget_set_focusable(widget, focusable ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_grab_focus(GtkWidget *widget) {
+    if (widget) gtk_widget_grab_focus(widget);
+}
+
+void *birch_gtk_widget_add_click_controller(
+    GtkWidget *widget,
+    BirchGtkClickFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!widget) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    GtkGesture *gesture = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture), 0);
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->click_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    g_signal_connect_data(
+        gesture,
+        "pressed",
+        G_CALLBACK(birch_on_gesture_pressed_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+    gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(gesture));
+    return (void *)gesture;
+}
+
+void *birch_gtk_widget_add_key_controller(
+    GtkWidget *widget,
+    int capture,
+    BirchGtkKeyFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!widget) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    GtkEventController *ctrl = gtk_event_controller_key_new();
+    if (capture) {
+        gtk_event_controller_set_propagation_phase(ctrl, GTK_PHASE_CAPTURE);
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->key_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    g_signal_connect_data(
+        ctrl,
+        "key-pressed",
+        G_CALLBACK(birch_on_key_pressed_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+    gtk_widget_add_controller(widget, ctrl);
+    return (void *)ctrl;
+}
+
+void birch_gtk_widget_remove_controller(GtkWidget *widget, void *controller) {
+    if (widget && controller) {
+        gtk_widget_remove_controller(widget, GTK_EVENT_CONTROLLER(controller));
+    }
+}
+
+uint32_t birch_gtk_key_escape(void) {
+    return (uint32_t)GDK_KEY_Escape;
 }
 
 #endif

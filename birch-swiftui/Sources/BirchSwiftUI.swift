@@ -40,6 +40,9 @@ public enum BirchKind {
     public static let checkbox = 13
     public static let radioButton = 14
     public static let image = 15
+    public static let dialog = 16
+    public static let bottomSheet = 17
+    public static let popup = 18
 }
 
 public enum BirchOrientation {
@@ -93,6 +96,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var checked = false
     @Published public var selected = false
     @Published public var padding: CGFloat = 0
+    @Published public var width: CGFloat = -1
+    @Published public var height: CGFloat = -1
     @Published public var orientation = BirchOrientation.vertical
     @Published public var lazyItemCount = 0
     @Published public var lazyVersion = 0
@@ -103,6 +108,19 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var imageURL = ""
     @Published public var contentScaleIndex = 0
     @Published public var imageDescription: String?
+    @Published public var decodedImage: UIImage?
+    @Published public var overlayPresented = false
+    @Published public var overlayProgress: Double = 0
+    @Published public var overlayModal = true
+    @Published public var overlayDismissOnOutsideClick = true
+    @Published public var overlayScrimArgb: Int64 = -1
+    @Published public var overlayAlignment = 4
+    @Published public var overlayDetent = 0
+    @Published public var overlayOffsetX: CGFloat = 0
+    @Published public var overlayOffsetY: CGFloat = 0
+    @Published public var overlayTransformAlpha: Double = 1
+    @Published public var overlayTransformScale: CGFloat = 1
+    @Published public var overlayTransformSlideY: CGFloat = 0
     @Published public var hostView: UIView?
     @Published public var hostController: UIViewController?
     @Published public var slotName: String?
@@ -111,10 +129,22 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     weak var bridge: BirchSwiftUIBridge?
     var onTap: (() -> Void)?
     var onCheckedChange: ((Bool) -> Void)?
+    private var imageDecodeWorkItem: DispatchWorkItem?
+
+    var isOverlayKind: Bool {
+        kind == BirchKind.dialog || kind == BirchKind.bottomSheet || kind == BirchKind.popup
+    }
+
+    var overlayScrimColor: Color? { color(overlayScrimArgb) }
 
     init(kind: Int, kotlinNode: SwiftUINode) {
         self.kind = kind
         self.kotlinNode = kotlinNode
+    }
+
+    func cancelPendingImageDecode() {
+        imageDecodeWorkItem?.cancel()
+        imageDecodeWorkItem = nil
     }
 
     /// Copies the Kotlin peer's snapshot into the published properties, only
@@ -149,6 +179,10 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if selected != node.selected { selected = node.selected }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
+        let nextWidth = CGFloat(node.width)
+        if width != nextWidth { width = nextWidth }
+        let nextHeight = CGFloat(node.height)
+        if height != nextHeight { height = nextHeight }
         let nextOrientation = Int(node.orientation)
         if orientation != nextOrientation { orientation = nextOrientation }
         let nextLazyCount = Int(node.lazyItemCount)
@@ -159,9 +193,70 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if scrollToTargetIndex != nextScrollTarget { scrollToTargetIndex = nextScrollTarget }
         let nextScrollVersion = Int(node.scrollToVersion)
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
+
+        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath
+        if imageDataBase64 != node.imageDataBase64 { imageDataBase64 = node.imageDataBase64 }
+        if imagePath != node.imagePath { imagePath = node.imagePath }
+        if imageURL != node.imageURL { imageURL = node.imageURL }
+        let nextContentScale = Int(node.contentScaleIndex)
+        if contentScaleIndex != nextContentScale { contentScaleIndex = nextContentScale }
+        if imageDescription != node.imageDescription { imageDescription = node.imageDescription }
+
+        if imageSourceChanged {
+            cancelPendingImageDecode()
+            let nextB64 = node.imageDataBase64
+            let nextPath = node.imagePath
+            if nextB64.isEmpty && nextPath.isEmpty {
+                if decodedImage != nil { decodedImage = nil }
+            } else {
+                let workItem = DispatchWorkItem { [weak self] in
+                    let decoded: UIImage?
+                    if !nextB64.isEmpty, let data = Data(base64Encoded: nextB64), !data.isEmpty {
+                        decoded = UIImage(data: data)
+                    } else if !nextPath.isEmpty {
+                        decoded = UIImage(contentsOfFile: nextPath)
+                    } else {
+                        decoded = nil
+                    }
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        guard self.imageDataBase64 == nextB64 && self.imagePath == nextPath else { return }
+                        self.decodedImage = decoded
+                    }
+                }
+                imageDecodeWorkItem = workItem
+                DispatchQueue.global(qos: .userInitiated).async(execute: workItem)
+            }
+        }
+
+        if overlayPresented != node.overlayPresented { overlayPresented = node.overlayPresented }
+        if overlayProgress != node.overlayProgress { overlayProgress = node.overlayProgress }
+        if overlayModal != node.overlayModal { overlayModal = node.overlayModal }
+        if overlayDismissOnOutsideClick != node.overlayDismissOnOutsideClick {
+            overlayDismissOnOutsideClick = node.overlayDismissOnOutsideClick
+        }
+        if overlayScrimArgb != node.overlayScrimArgb { overlayScrimArgb = node.overlayScrimArgb }
+        let nextOverlayAlignment = Int(node.overlayAlignment)
+        if overlayAlignment != nextOverlayAlignment { overlayAlignment = nextOverlayAlignment }
+        let nextOverlayDetent = Int(node.overlayDetent)
+        if overlayDetent != nextOverlayDetent { overlayDetent = nextOverlayDetent }
+        let nextOverlayOffsetX = CGFloat(node.overlayOffsetX)
+        if overlayOffsetX != nextOverlayOffsetX { overlayOffsetX = nextOverlayOffsetX }
+        let nextOverlayOffsetY = CGFloat(node.overlayOffsetY)
+        if overlayOffsetY != nextOverlayOffsetY { overlayOffsetY = nextOverlayOffsetY }
+        if overlayTransformAlpha != node.overlayTransformAlpha { overlayTransformAlpha = node.overlayTransformAlpha }
+        let nextScale = CGFloat(node.overlayTransformScale)
+        if overlayTransformScale != nextScale { overlayTransformScale = nextScale }
+        let nextSlideY = CGFloat(node.overlayTransformSlideY)
+        if overlayTransformSlideY != nextSlideY { overlayTransformSlideY = nextSlideY }
+
         if hostView !== node.hostView { hostView = node.hostView }
         if hostController !== node.hostController { hostController = node.hostController }
         if slotName != node.slotName { slotName = node.slotName }
+
+        if isOverlayKind {
+            bridge?.syncOverlays()
+        }
     }
 
     // MARK: style helpers
@@ -202,10 +297,26 @@ public struct BirchNodeView: View {
         self.model = model
     }
 
+    @ViewBuilder
     public var body: some View {
-        content()
-            .birchPadding(model)
-            .birchPaint(model)
+        if model.isOverlayKind {
+            EmptyView()
+        } else if model.kind == BirchKind.root {
+            ZStack {
+                content()
+                    .birchPadding(model)
+                    .birchSize(model)
+                    .birchPaint(model)
+                if let bridge = model.bridge {
+                    BirchRootOverlayLayer(bridge: bridge)
+                }
+            }
+        } else {
+            content()
+                .birchPadding(model)
+                .birchSize(model)
+                .birchPaint(model)
+        }
     }
 
     @ViewBuilder private func content() -> some View {
@@ -230,7 +341,10 @@ public struct BirchNodeView: View {
         case BirchKind.button:
             BirchButtonView(model: model)
         case BirchKind.spacer:
-            Color.clear.frame(width: 0, height: 0)
+            Color.clear.frame(
+                width: model.width >= 0 ? model.width : 0,
+                height: model.height >= 0 ? model.height : 0
+            )
         case BirchKind.host, BirchKind.slot:
             BirchHostView(model: model)
         case BirchKind.switchControl:
@@ -241,8 +355,41 @@ public struct BirchNodeView: View {
             BirchRadioButtonView(model: model)
         case BirchKind.image:
             BirchImageView(model: model)
+        case BirchKind.dialog, BirchKind.bottomSheet, BirchKind.popup:
+            EmptyView()
         default:
             Color.clear
+        }
+    }
+}
+
+private final class BirchDirectScreenOwner: ObservableObject {
+    let bridge = BirchSwiftUIBridge()
+    var handle: BirchScreenHandle?
+    private var isDisposed = false
+
+    func dispose() {
+        guard !isDisposed else { return }
+        isDisposed = true
+        handle?.dispose()
+        handle = nil
+        bridge.reset()
+    }
+
+    deinit {
+        guard !isDisposed else { return }
+        let handleToDispose = handle
+        let bridgeToReset = bridge
+        isDisposed = true
+        handle = nil
+        if Thread.isMainThread {
+            handleToDispose?.dispose()
+            bridgeToReset.reset()
+        } else {
+            DispatchQueue.main.async {
+                handleToDispose?.dispose()
+                bridgeToReset.reset()
+            }
         }
     }
 }
@@ -252,8 +399,7 @@ public struct BirchNodeView: View {
 /// and reverse SwiftUI `slots` (`NativeSlot("...")`).
 public struct BirchDirectScreenView<Props: Equatable>: View {
     @Environment(\.colorScheme) private var colorScheme
-    @StateObject private var bridge = BirchSwiftUIBridge()
-    @State private var handle: BirchScreenHandle?
+    @StateObject private var owner = BirchDirectScreenOwner()
 
     private let props: Props
     private let fillsParent: Bool
@@ -278,6 +424,35 @@ public struct BirchDirectScreenView<Props: Equatable>: View {
     }
 
     public var body: some View {
+        BirchDirectScreenContentView(
+            bridge: owner.bridge,
+            slots: slots
+        )
+        .onAppear {
+            owner.bridge.fillsParent = fillsParent
+            owner.bridge.slots = slots
+            if owner.handle == nil {
+                let mounted = mountAction(owner.bridge, props)
+                mounted.setDeviceTheme(theme: colorScheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
+                owner.handle = mounted
+            }
+        }
+        .onChange(of: props) { next in
+            if let handle = owner.handle {
+                updateAction(handle, next)
+            }
+        }
+        .onChange(of: colorScheme) { scheme in
+            owner.handle?.setDeviceTheme(theme: scheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
+        }
+    }
+}
+
+private struct BirchDirectScreenContentView: View {
+    @ObservedObject var bridge: BirchSwiftUIBridge
+    let slots: [String: AnyView]
+
+    var body: some View {
         Group {
             if let root = bridge.rootModel {
                 BirchNodeView(model: root)
@@ -285,28 +460,6 @@ public struct BirchDirectScreenView<Props: Equatable>: View {
             } else {
                 Color.clear
             }
-        }
-        .onAppear {
-            bridge.fillsParent = fillsParent
-            bridge.slots = slots
-            if handle == nil {
-                let mounted = mountAction(bridge, props)
-                mounted.setDeviceTheme(theme: colorScheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
-                handle = mounted
-            }
-        }
-        .onChange(of: props) { next in
-            if let handle {
-                updateAction(handle, next)
-            }
-        }
-        .onChange(of: colorScheme) { scheme in
-            handle?.setDeviceTheme(theme: scheme == .dark ? DeviceTheme.dark : DeviceTheme.light)
-        }
-        .onDisappear {
-            handle?.dispose()
-            handle = nil
-            bridge.reset()
         }
     }
 }
@@ -388,37 +541,38 @@ public struct BirchStackView: View {
                 )
             )
         }
+        let visibleChildren = model.children.filter { !$0.isOverlayKind }
         switch model.arrangement {
         case BirchArrangement.end:
             spacer()
-            model.children.forEach { child($0) }
+            visibleChildren.forEach { child($0) }
         case BirchArrangement.center:
             spacer()
-            model.children.forEach { child($0) }
+            visibleChildren.forEach { child($0) }
             spacer()
         case BirchArrangement.spaceBetween:
-            model.children.enumerated().forEach { i, m in
+            visibleChildren.enumerated().forEach { i, m in
                 if i > 0 { spacer() }
                 child(m)
             }
         case BirchArrangement.spaceAround:
             spacer()
-            model.children.enumerated().forEach { i, m in
+            visibleChildren.enumerated().forEach { i, m in
                 if i > 0 { spacer() }
                 child(m)
             }
             spacer()
         case BirchArrangement.spaceEvenly:
             spacer()
-            model.children.enumerated().forEach { i, m in
+            visibleChildren.enumerated().forEach { i, m in
                 if i > 0 { spacer() }
                 child(m)
             }
             spacer()
         case BirchArrangement.spacedBy:
-            model.children.forEach { child($0) }
+            visibleChildren.forEach { child($0) }
         default:
-            model.children.forEach { child($0) }
+            visibleChildren.forEach { child($0) }
         }
         return out
     }
@@ -444,8 +598,9 @@ public struct BirchOverlayView: View {
     @ObservedObject var model: BirchNodeModel
 
     public var body: some View {
+        let visibleChildren = model.children.filter { !$0.isOverlayKind }
         ZStack(alignment: birch2DAlignment(model.boxAnchor)) {
-            ForEach(model.children) { child in
+            ForEach(visibleChildren) { child in
                 BirchOverlayChildView(child: child)
             }
         }
@@ -496,7 +651,8 @@ public struct BirchLazyListView: View {
             }
             .onChange(of: model.scrollToVersion) { _ in
                 if model.scrollToTargetIndex >= 0 && model.scrollToTargetIndex < model.lazyItemCount {
-                    proxy.scrollTo(model.scrollToTargetIndex, anchor: vertical ? .top : .leading)
+                    let targetKey = model.kotlinNode.lazyItemKey(index: Int32(model.scrollToTargetIndex))
+                    proxy.scrollTo(targetKey, anchor: vertical ? .top : .leading)
                 }
             }
         }
@@ -512,14 +668,15 @@ public struct BirchLazyListView: View {
         }
         return ForEach(items) { item in
             BirchLazySlotHostView(listModel: model, index: item.index)
-                .id(item.key)
+                .id(item.id)
         }
     }
 }
 
-private struct BirchLazyItemID: Hashable {
+private struct BirchLazyItemID: Identifiable, Hashable {
     let index: Int
     let key: String
+    var id: String { key }
 }
 
 private struct BirchLazySlotHostView: View {
@@ -545,6 +702,7 @@ private struct BirchLazySlotHostView: View {
             }
         }
         .onAppear { acquire() }
+        .onChange(of: index) { _ in acquire() }
         .onChange(of: listModel.lazyVersion) { _ in
             if slotModel != nil { acquire() }
         }
@@ -552,15 +710,24 @@ private struct BirchLazySlotHostView: View {
     }
 
     private func acquire() {
-        release()
+        let previousToken = acquiredToken
         let idx32 = Int32(index)
-        guard let acquisition = listModel.kotlinNode.lazyAcquireSlot(index: idx32) else { return }
+        guard let acquisition = listModel.kotlinNode.lazyAcquireSlot(index: idx32) else {
+            release()
+            return
+        }
         guard let resolved = listModel.bridge?.model(for: acquisition.node) else {
             listModel.kotlinNode.lazyReleaseSlot(key: acquisition.token)
+            if previousToken != nil && previousToken != acquisition.token {
+                release()
+            }
             return
         }
         acquiredToken = acquisition.token
         slotModel = resolved
+        if let prev = previousToken, prev != acquisition.token {
+            listModel.kotlinNode.lazyReleaseSlot(key: prev)
+        }
     }
 
     private func release() {
@@ -782,6 +949,20 @@ extension View {
     }
 
     @ViewBuilder
+    func birchSize(_ model: BirchNodeModel) -> some View {
+        if model.kind == BirchKind.spacer {
+            self
+        } else if model.width >= 0 || model.height >= 0 {
+            self.frame(
+                width: model.width >= 0 ? model.width : nil,
+                height: model.height >= 0 ? model.height : nil
+            )
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
     func birchPaint(_ model: BirchNodeModel) -> some View {
         let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
         let painted = self
@@ -823,6 +1004,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
 
     private var models: [ObjectIdentifier: BirchNodeModel] = [:]
     @Published public var rootModel: BirchNodeModel?
+    @Published public var activeOverlays: [BirchNodeModel] = []
     @Published public var slots: [String: AnyView] = [:]
     public var fillsParent: Bool = true
     private var hostController: UIViewController?
@@ -836,8 +1018,12 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
     }
 
     public func reset() {
+        models.values.forEach { $0.cancelPendingImageDecode() }
         models.removeAll()
         rootModel = nil
+        if !activeOverlays.isEmpty {
+            activeOverlays = []
+        }
     }
 
     public func rootContainerView() -> UIView {
@@ -854,6 +1040,17 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
     }
 
     public func didCreate(node: SwiftUINode) {
+        let key = ObjectIdentifier(node)
+        if let existing = models[key] {
+            existing.refresh(from: node)
+            if existing.kind == BirchKind.root && rootModel !== existing {
+                rootModel = existing
+            }
+            if existing.isOverlayKind {
+                syncOverlays()
+            }
+            return
+        }
         let model = BirchNodeModel(kind: Int(node.kind), kotlinNode: node)
         model.bridge = self
         model.refresh(from: node)
@@ -864,8 +1061,9 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
             let node = node
             model.onCheckedChange = { next in node.performCheckedChange(value: next) }
         }
-        models[ObjectIdentifier(node)] = model
+        models[key] = model
         if model.kind == BirchKind.root { rootModel = model }
+        if model.isOverlayKind { syncOverlays() }
     }
 
     func model(for node: SwiftUINode) -> BirchNodeModel? {
@@ -876,6 +1074,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         guard let p = models[ObjectIdentifier(parent)],
               let c = models[ObjectIdentifier(child)] else { return }
         p.children.insert(c, at: min(Int(index), p.children.count))
+        syncOverlays()
     }
 
     public func didRemoveChildren(parent: SwiftUINode, index: Int32, count: Int32) {
@@ -885,6 +1084,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         let removed = Array(p.children[lo..<hi])
         p.children.removeSubrange(lo..<hi)
         removed.forEach(purge)
+        syncOverlays()
     }
 
     public func didMoveChildren(parent: SwiftUINode, from: Int32, to: Int32, count: Int32) {
@@ -897,18 +1097,146 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         for (offset, m) in moving.enumerated() {
             p.children.insert(m, at: min(target + offset, p.children.count))
         }
+        syncOverlays()
     }
 
     public func didUpdate(node: SwiftUINode) {
         models[ObjectIdentifier(node)]?.refresh(from: node)
     }
 
+    public func didDispose(node: SwiftUINode) {
+        let key = ObjectIdentifier(node)
+        if let removed = models.removeValue(forKey: key) {
+            removed.cancelPendingImageDecode()
+            removed.children.forEach(purge)
+            if rootModel === removed {
+                rootModel = nil
+            }
+        }
+        syncOverlays()
+    }
+
+    func syncOverlays() {
+        var collected: [BirchNodeModel] = []
+        if let root = rootModel {
+            collectActiveOverlays(in: root, into: &collected)
+        }
+        let changed = collected.count != activeOverlays.count ||
+            zip(collected, activeOverlays).contains { ObjectIdentifier($0.0) != ObjectIdentifier($0.1) }
+        if changed {
+            activeOverlays = collected
+        }
+    }
+
+    private func collectActiveOverlays(in node: BirchNodeModel, into output: inout [BirchNodeModel]) {
+        for child in node.children {
+            if child.isOverlayKind && (child.overlayPresented || child.overlayProgress > 0.001) {
+                output.append(child)
+            }
+            collectActiveOverlays(in: child, into: &output)
+        }
+    }
+
     private func purge(_ model: BirchNodeModel) {
+        model.cancelPendingImageDecode()
         models.removeValue(forKey: ObjectIdentifier(model.kotlinNode))
         model.children.forEach(purge)
     }
 }
 
+// MARK: - Root Overlays
+
+private struct BirchOverlayHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct BirchRootOverlayLayer: View {
+    @ObservedObject var bridge: BirchSwiftUIBridge
+
+    var body: some View {
+        ZStack {
+            ForEach(bridge.activeOverlays) { overlay in
+                BirchRootOverlayItemView(overlay: overlay)
+            }
+        }
+    }
+}
+
+private struct BirchRootOverlayItemView: View {
+    @ObservedObject var overlay: BirchNodeModel
+    @State private var measuredHeight: CGFloat = 0
+
+    var body: some View {
+        let alignment = overlay.kind == BirchKind.bottomSheet
+            ? Alignment.bottom
+            : birch2DAlignment(overlay.overlayAlignment)
+        ZStack(alignment: alignment) {
+            if overlay.overlayModal {
+                let baseScrim = overlay.overlayScrimColor ?? Color.black.opacity(0.45)
+                baseScrim
+                    .opacity(overlay.overlayProgress)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if overlay.overlayDismissOnOutsideClick {
+                            overlay.kotlinNode.performDismiss(reasonOrdinal: 1)
+                        }
+                    }
+            }
+
+            overlaySurface
+                .opacity(overlay.overlayTransformAlpha)
+                .scaleEffect(overlay.overlayTransformScale)
+                .offset(
+                    x: overlay.kind == BirchKind.popup ? overlay.overlayOffsetX : 0,
+                    y: (overlay.kind == BirchKind.popup ? overlay.overlayOffsetY : 0) +
+                        (overlay.overlayTransformSlideY * measuredHeight)
+                )
+        }
+    }
+
+    @ViewBuilder
+    private var overlaySurface: some View {
+        let baseContent = ZStack {
+            ForEach(overlay.children) { child in
+                BirchNodeView(model: child)
+            }
+        }
+        .birchPadding(overlay)
+        .birchSize(overlay)
+        .birchPaint(overlay)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: BirchOverlayHeightKey.self, value: proxy.size.height)
+            }
+        )
+        .onPreferenceChange(BirchOverlayHeightKey.self) { nextHeight in
+            if abs(measuredHeight - nextHeight) > 0.5 {
+                measuredHeight = nextHeight
+            }
+        }
+
+        if overlay.kind == BirchKind.bottomSheet {
+            switch overlay.overlayDetent {
+            case 1:
+                baseContent.frame(
+                    maxWidth: .infinity,
+                    minHeight: UIScreen.main.bounds.height * 0.5,
+                    alignment: .top
+                )
+            case 2:
+                baseContent.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            default:
+                baseContent.frame(maxWidth: .infinity, alignment: .top)
+            }
+        } else {
+            baseContent
+        }
+    }
+}
 
 // MARK: - Image
 
@@ -917,22 +1245,9 @@ public struct BirchImageView: View {
 
     public init(model: BirchNodeModel) { self.model = model }
 
-    private var resolvedImage: Image? {
-        if let data = Data(base64Encoded: model.imageDataBase64), !data.isEmpty,
-           let ui = UIImage(data: data) {
-            return Image(uiImage: ui)
-        }
-        if !model.imagePath.isEmpty, let ui = UIImage(contentsOfFile: model.imagePath) {
-            return Image(uiImage: ui)
-        }
-        return nil
-    }
-
     public var body: some View {
-        if let image = resolvedImage {
-            image
-                .resizable()
-                .aspectRatio(contentMode: contentMode)
+        if let ui = model.decodedImage {
+            scaledImage(ui)
                 .accessibilityLabel(model.imageDescription ?? "")
                 .accessibilityHidden(model.imageDescription == nil || model.imageDescription!.isEmpty)
         } else {
@@ -940,11 +1255,38 @@ public struct BirchImageView: View {
         }
     }
 
-    private var contentMode: ContentMode {
+    @ViewBuilder
+    private func scaledImage(_ ui: UIImage) -> some View {
         // 0 Fit, 1 Crop, 2 FillBounds, 3 Inside, 4 None (birch ContentScale.ordinal ordering)
         switch model.contentScaleIndex {
-        case 1: return .fill
-        default: return .fit
+        case 1:
+            Image(uiImage: ui)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .clipped()
+        case 2:
+            Image(uiImage: ui)
+                .resizable()
+        case 3:
+            if #available(iOS 16.0, *) {
+                ViewThatFits(in: .horizontal) {
+                    Image(uiImage: ui)
+                    Image(uiImage: ui)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                }
+            } else {
+                Image(uiImage: ui)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        case 4:
+            Image(uiImage: ui)
+                .clipped()
+        default:
+            Image(uiImage: ui)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
         }
     }
 }

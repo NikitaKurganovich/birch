@@ -41,3 +41,16 @@ internal expect fun isEscapeKeyEvent(event: Event): Boolean
 internal expect fun eventTargetNode(event: Event): Node?
 
 internal expect fun eventPathContains(event: Event, container: HTMLElement): Boolean
+
+internal class ComputedPadding(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+internal expect fun getComputedPadding(el: HTMLElement): ComputedPadding
+
+internal expect fun scheduleMicrotask(block: () -> Unit)
+
+internal expect fun observeElementResize(el: HTMLElement, onResize: () -> Unit): () -> Unit

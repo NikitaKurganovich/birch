@@ -66,6 +66,7 @@ internal class DomHostNode(
     private val useShadowSlotProjection: Boolean = false,
 ) : BirchHostNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
+    override val domPeer: DomPeer get() = peer
 
     private var delegate: DomHostDelegate? = null
     private var mountedSpecClass: KClass<out DomHostSpec>? = null
@@ -73,11 +74,18 @@ internal class DomHostNode(
     private var activeSlotUnsubscribe: (() -> Unit)? = null
     private var mountedSlotChild: HTMLElement? = null
     private var disposed: Boolean = false
+    private var deactivated: Boolean = false
+    private var needsSync: Boolean = false
 
-    private fun sync() {
-        if (disposed) return
+    private fun sync(forceConnectedCheck: Boolean = true) {
+        if (disposed || deactivated) return
         peer.applyStyle(style)
         peer.applyModifier(modifier)
+        if (forceConnectedCheck && !isElementConnected(el)) {
+            needsSync = true
+            return
+        }
+        needsSync = false
 
         when (val currentSpec = spec) {
             is BirchNativeSlotSpec -> {
@@ -101,6 +109,12 @@ internal class DomHostNode(
                 unmountDelegate()
                 unmountNativeSlot()
             }
+        }
+    }
+
+    internal fun ensureMountedIfDeferred(allowDisconnected: Boolean = false) {
+        if (!disposed && !deactivated && needsSync && (allowDisconnected || isElementConnected(el))) {
+            sync(forceConnectedCheck = !allowDisconnected)
         }
     }
 
@@ -169,33 +183,38 @@ internal class DomHostNode(
         el.classList.remove("birch-slot")
     }
 
+    private fun disposePeer() {
+        if (disposed) return
+        disposed = true
+        needsSync = false
+        unmountDelegate()
+        unmountNativeSlot()
+    }
+
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
 
     override fun onDeactivate() {
+        deactivated = true
+        needsSync = false
         unmountDelegate()
         unmountNativeSlot()
         super.onDeactivate()
     }
 
     override fun onReuse() {
+        deactivated = false
+        needsSync = (spec is DomHostSpec || spec is BirchNativeSlotSpec)
         super.onReuse()
-        if (!disposed && (spec is DomHostSpec || spec is BirchNativeSlotSpec)) {
-            sync()
-        }
     }
 
     override fun onRelease() {
-        disposed = true
-        unmountDelegate()
-        unmountNativeSlot()
+        disposePeer()
         super.onRelease()
     }
 
     override fun onRemoved() {
-        disposed = true
-        unmountDelegate()
-        unmountNativeSlot()
+        disposePeer()
         super.onRemoved()
     }
 }

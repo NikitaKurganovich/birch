@@ -1,79 +1,81 @@
 package birch.compose
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import birch.core.layout.BirchLayoutResult
 import birch.core.layout.BirchMeasurable
 import birch.core.layout.BirchPlaceable
 import birch.core.layout.BirchPlacementScope
 import birch.core.layout.LayoutConstraints
 import birch.core.layout.LayoutPolicy
-import birch.core.ui.Modifier as BirchModifier
-import birch.core.ui.Orientation
-import birch.core.ui.ScrollableElement
-import birch.core.ui.elements
+import birch.core.layout.LayoutSize
 import kotlin.math.roundToInt
 
 /**
  * Compose Multiplatform implementation of Birch's custom `Layout`: runs a
- * [LayoutPolicy] as a Compose [MeasurePolicy]. `Modifier.scrollable`
- * ([ScrollableElement]) maps to `Modifier.verticalScroll`.
- *
- * Differences from the BirchNode-renderer semantics (honest, documented):
- *  - sizes are **pixels** (Compose density-independent px), not dp floats;
- *  - `BirchMeasurable.node` is `null` (no BirchNode tree in direct mode);
- *  - `BirchPlaceable.place(x, y, width, height)` — explicit size override is
- *    ignored: a Compose `Placeable`'s measured size is fixed once measured;
- *    measure with explicit constraints to change size;
- *  - Compose `Constraints` min/max are Int px; infinity maps to
- *    [Constraints.Infinity].
+ * [LayoutPolicy] as a remembered Compose [MeasurePolicy] in logical `dp`
+ * (converting physical Compose pixels <-> dp via [LocalDensity]).
  */
 @Composable
 @UiComposable
 internal fun BirchCustomLayout(
-    birchModifier: BirchModifier,
     modifier: ComposeModifier,
     measurePolicy: LayoutPolicy,
     content: @Composable @UiComposable () -> Unit,
 ) {
-    val scrollable = birchModifier.elements().filterIsInstance<ScrollableElement>().firstOrNull()
-    val scrollModifier = if (scrollable != null && scrollable.orientation != Orientation.Horizontal) {
-        modifier.verticalScroll(rememberScrollState())
-    } else modifier
+    val density = LocalDensity.current
+    val composePolicy = remember(measurePolicy, density) {
+        toComposeMeasurePolicy(measurePolicy, density)
+    }
 
     Layout(
-        modifier = scrollModifier,
+        modifier = modifier,
         content = content,
-        measurePolicy = toComposeMeasurePolicy(measurePolicy),
+        measurePolicy = composePolicy,
     )
 }
 
-internal fun toComposeMeasurePolicy(policy: LayoutPolicy): MeasurePolicy = MeasurePolicy { measurables, constraints ->
-    val birchConstraints = constraints.toBirch()
-
+internal fun toComposeMeasurePolicy(
+    policy: LayoutPolicy,
+    density: Density = Density(1f),
+): MeasurePolicy = MeasurePolicy { measurables, constraints ->
+    val d = if (density.density.isFinite() && density.density > 0f) density.density else 1f
+    val birchConstraints = constraints.toBirch(density)
     val captured = mutableListOf<CapturedPlacement>()
 
     val birchMeasurables = measurables.map { cmp ->
+        val intrW = try {
+            cmp.maxIntrinsicWidth(Constraints.Infinity).toFloat() / d
+        } catch (_: IllegalStateException) {
+            0f
+        }
+        val intrH = try {
+            cmp.maxIntrinsicHeight(Constraints.Infinity).toFloat() / d
+        } catch (_: IllegalStateException) {
+            0f
+        }
+        var measuredPlaceable: androidx.compose.ui.layout.Placeable? = null
         BirchMeasurable(
             node = null,
-            intrinsicSize = birch.core.layout.LayoutSize(
-                // intrinsic estimate; measured size comes from measure()
-                width = 0f,
-                height = 0f,
-            ),
+            intrinsicSize = LayoutSize(intrW, intrH),
             measureBlock = { birchC ->
-                val placeable = cmp.measure(birchC.toCompose())
+                val placeable = measuredPlaceable ?: cmp.measure(birchC.toCompose(density)).also {
+                    measuredPlaceable = it
+                }
+                val wDp = birchC.constrainWidth(placeable.width.toFloat() / d)
+                val hDp = birchC.constrainHeight(placeable.height.toFloat() / d)
                 BirchPlaceable(
-                    width = placeable.width.toFloat(),
-                    height = placeable.height.toFloat(),
-                    placeBlock = { px, py, _, _ ->
-                        captured += CapturedPlacement(placeable, px, py)
+                    width = wDp,
+                    height = hDp,
+                    placeBlock = { pxDp, pyDp, _, _ ->
+                        captured += CapturedPlacement(placeable, pxDp * d, pyDp * d)
                     },
                 )
             },
@@ -82,20 +84,32 @@ internal fun toComposeMeasurePolicy(policy: LayoutPolicy): MeasurePolicy = Measu
 
     val result: BirchLayoutResult = policy.measure(birchMeasurables, birchConstraints)
 
-    val outW = result.width.roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-    val outH = result.height.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+    val outW = toClampedPx(result.width, d, constraints.minWidth, constraints.maxWidth)
+    val outH = toClampedPx(result.height, d, constraints.minHeight, constraints.maxHeight)
 
     layout(outW, outH) {
-        // clear + re-collect inside Compose's placement block
         captured.clear()
         val scope = BirchPlacementScope()
         scope.width = result.width
         scope.height = result.height
         result.placement.invoke(scope)
         for (c in captured) {
-            c.placeable.place(c.x.roundToInt(), c.y.roundToInt())
+            val px = if (c.x.isFinite()) c.x.roundToInt() else 0
+            val py = if (c.y.isFinite()) c.y.roundToInt() else 0
+            c.placeable.place(px, py)
         }
     }
+}
+
+private fun toClampedPx(dp: Float, density: Float, minPx: Int, maxPx: Int): Int {
+    if (!dp.isFinite() || dp <= 0f) return minPx
+    val scaled = dp * density
+    val raw = when {
+        !scaled.isFinite() -> maxPx
+        scaled >= Int.MAX_VALUE.toFloat() -> Int.MAX_VALUE
+        else -> scaled.roundToInt()
+    }
+    return raw.coerceIn(minPx, maxPx)
 }
 
 private data class CapturedPlacement(
@@ -104,16 +118,31 @@ private data class CapturedPlacement(
     val y: Float,
 )
 
-internal fun Constraints.toBirch(): LayoutConstraints = LayoutConstraints(
-    minWidth = minWidth.toFloat(),
-    maxWidth = if (maxWidth == Constraints.Infinity) Float.POSITIVE_INFINITY else maxWidth.toFloat(),
-    minHeight = minHeight.toFloat(),
-    maxHeight = if (maxHeight == Constraints.Infinity) Float.POSITIVE_INFINITY else maxHeight.toFloat(),
-)
+internal fun Constraints.toBirch(density: Density = Density(1f)): LayoutConstraints {
+    val d = if (density.density.isFinite() && density.density > 0f) density.density else 1f
+    return LayoutConstraints(
+        minWidth = minWidth.toFloat() / d,
+        maxWidth = if (maxWidth == Constraints.Infinity) Float.POSITIVE_INFINITY else maxWidth.toFloat() / d,
+        minHeight = minHeight.toFloat() / d,
+        maxHeight = if (maxHeight == Constraints.Infinity) Float.POSITIVE_INFINITY else maxHeight.toFloat() / d,
+    )
+}
 
-internal fun LayoutConstraints.toCompose(): Constraints = Constraints(
-    minWidth = minWidth.roundToInt().coerceAtLeast(0),
-    maxWidth = if (maxWidth == Float.POSITIVE_INFINITY) Constraints.Infinity else maxWidth.roundToInt().coerceAtLeast(0),
-    minHeight = minHeight.roundToInt().coerceAtLeast(0),
-    maxHeight = if (maxHeight == Float.POSITIVE_INFINITY) Constraints.Infinity else maxHeight.roundToInt().coerceAtLeast(0),
-)
+internal fun LayoutConstraints.toCompose(density: Density = Density(1f)): Constraints {
+    val d = if (density.density.isFinite() && density.density > 0f) density.density else 1f
+    val maxFinite = Constraints.Infinity - 1
+    fun toPx(dpVal: Float): Int {
+        if (!dpVal.isFinite() || dpVal <= 0f) return 0
+        val scaled = dpVal * d
+        return when {
+            !scaled.isFinite() -> maxFinite
+            scaled >= maxFinite.toFloat() -> maxFinite
+            else -> scaled.roundToInt().coerceIn(0, maxFinite)
+        }
+    }
+    val minW = toPx(minWidth)
+    val maxW = if (maxWidth == Float.POSITIVE_INFINITY) Constraints.Infinity else toPx(maxWidth).coerceAtLeast(minW)
+    val minH = toPx(minHeight)
+    val maxH = if (maxHeight == Float.POSITIVE_INFINITY) Constraints.Infinity else toPx(maxHeight).coerceAtLeast(minH)
+    return Constraints.fitPrioritizingWidth(minW, maxW, minH, maxH)
+}

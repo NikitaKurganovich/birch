@@ -3,7 +3,6 @@ package birch.web
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,6 +141,7 @@ internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
         .birch-lazy-list { position: relative; }
         .birch-lazy-canvas { position: relative; flex-shrink: 0; }
         .birch-lazy-item { position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; }
+        .birch-unplaced { display: none !important; }
         .birch-host { display: block; position: relative; }
         .birch-slot { display: block; position: relative; }
         .birch-text { display: block; }
@@ -394,13 +394,16 @@ public fun ThemeCssSync(
 ) {
     val outerTheme = LocalBirchTheme.current
     val appliedThemeVars = remember(targetElement) { mutableSetOf<String>() }
-    val latestThemeHolder = remember(targetElement) { arrayOf(outerTheme) }
-    latestThemeHolder[0] = outerTheme
+    val lastAppliedHolder = remember(targetElement) { arrayOf<BirchTheme?>(null) }
 
     val onThemeResolved = remember(targetElement) {
         { resolved: BirchTheme ->
-            if (resolved !== BirchTheme.Empty || latestThemeHolder[0] === BirchTheme.Empty) {
-                latestThemeHolder[0] = resolved
+            val current = lastAppliedHolder[0]
+            if ((resolved !== BirchTheme.Empty || current == null || current === BirchTheme.Empty) &&
+                current !== resolved
+            ) {
+                lastAppliedHolder[0] = resolved
+                syncThemeVars(targetElement, resolved, appliedThemeVars)
             }
         }
     }
@@ -411,12 +414,14 @@ public fun ThemeCssSync(
         }
     }
 
-    SideEffect {
-        syncThemeVars(targetElement, latestThemeHolder[0], appliedThemeVars)
+    DisposableEffect(targetElement, outerTheme) {
+        onThemeResolved(outerTheme)
+        onDispose {}
     }
 
     DisposableEffect(targetElement) {
         onDispose {
+            lastAppliedHolder[0] = null
             clearThemeVars(targetElement, appliedThemeVars)
         }
     }

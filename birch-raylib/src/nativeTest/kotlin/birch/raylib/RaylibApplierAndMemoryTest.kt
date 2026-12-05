@@ -9,12 +9,18 @@ package birch.raylib
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchDialogNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
+import birch.core.BirchLayoutNode
 import birch.core.BirchNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -23,21 +29,32 @@ import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
 import birch.core.layout.LayoutMeasurer
 import birch.core.layout.LayoutSize
 import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.LazyColumn
 import birch.core.lazy.items
+import birch.core.style.Paint
+import birch.core.style.StyleSpec
+import birch.core.ui.Alignment2D
 import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.dp
+import birch.core.ui.scale
 import birch.core.ui.size
+import birch.core.widgets.BasicDialog
 import birch.core.widgets.Button
 import birch.core.widgets.Column
+import birch.core.widgets.DialogProperties
 import birch.core.widgets.Host
+import birch.core.widgets.Layout
+import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.Row
 import birch.core.widgets.Text
+import birch.core.widgets.rememberOverlayState
 import birch.interop.BirchScreen
 import birch.interop.mountScreen
 import birch.test.RendererContractHarness
@@ -77,6 +94,9 @@ private class TrackingRaylibWidgetFactory(
     override fun column(): BirchColumnNode = track(delegate.column() as RaylibColumnNode)
     override fun row(): BirchRowNode = track(delegate.row() as RaylibRowNode)
     override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn() as RaylibScrollNode)
+    override fun layout(): BirchLayoutNode = track(delegate.layout() as RaylibLayoutNode)
+    override fun flowRow(): BirchFlowRowNode = track(delegate.flowRow() as RaylibFlowRowNode)
+    override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn() as RaylibFlowColumnNode)
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as RaylibLazyListNode)
     override fun text(): BirchTextNode = track(delegate.text() as RaylibTextNode)
     override fun button(): BirchButtonNode = track(delegate.button() as RaylibButtonNode)
@@ -85,6 +105,9 @@ private class TrackingRaylibWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as RaylibRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as RaylibSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as RaylibHostNode)
+    override fun dialog(): BirchDialogNode = track(delegate.dialog() as RaylibDialogNode)
+    override fun bottomSheet(): BirchBottomSheetNode = track(delegate.bottomSheet() as RaylibBottomSheetNode)
+    override fun popup(): BirchPopupNode = track(delegate.popup() as RaylibPopupNode)
     override fun image(): birch.core.image.BirchImageNode = track(delegate.image() as RaylibImageNode)
 
     fun verifyAllDisposed() {
@@ -294,5 +317,132 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
         } finally {
             harness.dispose()
         }
+    }
+
+    @Test
+    fun raylibPreservesStyleOnLayoutImageAndOverlayNodes() {
+        val harness = createHarness()
+        val expectedBg = Paint.Solid(Color(0xFF112233u))
+        try {
+            harness.setContent {
+                Column {
+                    Layout(style = StyleSpec(background = expectedBg)) { Text("Custom") }
+                    birch.core.widgets.Image(
+                        source = ImageSource.Bytes(byteArrayOf()),
+                        style = StyleSpec(opacity = 0.7f),
+                    )
+                    BasicDialog(
+                        visible = true,
+                        onDismissRequest = {},
+                        style = StyleSpec(background = expectedBg),
+                    ) { Text("Dialog") }
+                }
+            }
+            val col = harness.root.childAt(0)
+            val layoutNode = col.childAt(0) as RaylibLayoutNode
+            val imageNode = col.childAt(1) as RaylibImageNode
+            val dialogNode = col.childAt(2) as RaylibDialogNode
+            assertEquals(expectedBg, layoutNode.style.background)
+            assertEquals(0.7f, imageNode.style.opacity)
+            assertEquals(expectedBg, dialogNode.style.background)
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun raylibModalOverlayBlocksBackgroundClicksDispatchesEscapeAndHonorsAlignment() {
+        val harness = createHarness()
+        var backgroundClicks = 0
+        var dialogButtonClicks = 0
+        val dismissReasons = mutableListOf<OverlayDismissReason>()
+        try {
+            harness.setContent {
+                val state = rememberOverlayState(initiallyVisible = true)
+                Column(modifier = Modifier.size(400.dp, 300.dp)) {
+                    Button(
+                        modifier = Modifier.size(120.dp, 40.dp),
+                        onClick = { backgroundClicks++ },
+                    ) { Text("Bg") }
+                    BasicDialog(
+                        state = state,
+                        properties = DialogProperties(alignment = Alignment2D.BottomEnd),
+                        onDismissRequest = { dismissReasons += it },
+                    ) {
+                        Button(
+                            modifier = Modifier.size(80.dp, 30.dp),
+                            onClick = { dialogButtonClicks++ },
+                        ) { Text("Ok") }
+                    }
+                }
+            }
+            runLayout(harness.root, 400f, 300f, measurer = fakeRaylibMeasurer)
+
+            val col = harness.root.childAt(0)
+            val bgBtn = col.childAt(0) as RaylibButtonNode
+            val dialog = col.childAt(1) as RaylibDialogNode
+            val okBtn = dialog.childAt(0) as RaylibButtonNode
+
+            // Alignment2D.BottomEnd places dialog at right-bottom corner of 400x300 viewport
+            assertTrue(dialog.bounds.x >= 300f, "Expected dialog aligned right, x=${dialog.bounds.x}")
+            assertTrue(dialog.bounds.y >= 250f, "Expected dialog aligned bottom, y=${dialog.bounds.y}")
+
+            // Click on dialog's own button succeeds
+            assertTrue(dispatchClick(harness.root, okBtn.bounds.x + 5f, okBtn.bounds.y + 5f))
+            assertEquals(1, dialogButtonClicks)
+
+            // Click over background button (outside dialog) is intercepted by modal overlay (OutsideClick), background does NOT fire
+            assertTrue(dispatchClick(harness.root, bgBtn.bounds.x + 5f, bgBtn.bounds.y + 5f))
+            assertEquals(0, backgroundClicks)
+            assertEquals(OverlayDismissReason.OutsideClick, dismissReasons.last())
+
+            // Escape dismisses overlay
+            assertTrue(dispatchEscape(harness.root))
+            assertEquals(OverlayDismissReason.EscapeOrBack, dismissReasons.last())
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun raylibImageNodeDeduplicatesStyleUpdatesAndUsesRenderDispatcher() {
+        val dispatcher = RaylibFrameDispatcher()
+        var dirtyCalls = 0
+        val factory = RaylibWidgetFactory(
+            renderDispatcher = dispatcher,
+            onLayoutDirty = { dirtyCalls++ },
+        )
+        var fetchCalls = 0
+        val image = factory.image() as RaylibImageNode
+        image.networkEngine = ImageNetworkEngine { _, _ ->
+            fetchCalls++
+            byteArrayOf()
+        }
+        image.source = ImageSource.Remote("https://example.invalid/raylib-dedupe.png")
+        image.onInserted()
+
+        // Allow Dispatchers.Default coroutine to finish and enqueue onto dispatcher, then drain
+        val deadline = kotlin.time.TimeSource.Monotonic.markNow() + kotlin.time.Duration.parse("2s")
+        while (fetchCalls == 0 && deadline.hasNotPassedNow()) {
+            dispatcher.drain()
+        }
+        assertEquals(1, fetchCalls)
+        // Drain upload/clear task on frame thread
+        repeat(5) { dispatcher.drain() }
+
+        // Updating modifier/style/contentScale must not refetch
+        image.modifier = Modifier.scale(1.5f)
+        image.style = StyleSpec(opacity = 0.5f)
+        image.contentScale = birch.core.image.ContentScale.Crop
+        image.onUpdated()
+        assertEquals(1, fetchCalls)
+
+        image.onRelease()
+        assertTrue(image.isDisposed)
     }
 }

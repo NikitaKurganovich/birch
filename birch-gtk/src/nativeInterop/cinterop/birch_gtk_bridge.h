@@ -28,6 +28,8 @@ typedef void (*BirchGtkDestroyFn)(void *user_data);
 typedef void (*BirchGtkVoidFn)(void *user_data);
 typedef int (*BirchGtkBoolFn)(void *user_data);
 typedef int (*BirchGtkBoolArgFn)(int value, void *user_data);
+typedef void (*BirchGtkClickFn)(double x, double y, void *user_data);
+typedef int (*BirchGtkKeyFn)(uint32_t keyval, void *user_data);
 
 /* Application & Window */
 int birch_gtk_init_check(void);
@@ -113,6 +115,25 @@ void birch_gtk_widget_add_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_remove_css_class(GtkWidget *widget, const char *css_class);
 int birch_gtk_widget_has_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_set_align(GtkWidget *widget, int halign, int valign);
+void birch_gtk_widget_set_visible(GtkWidget *widget, int visible);
+void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target);
+void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable);
+void birch_gtk_widget_grab_focus(GtkWidget *widget);
+void *birch_gtk_widget_add_click_controller(
+    GtkWidget *widget,
+    BirchGtkClickFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void *birch_gtk_widget_add_key_controller(
+    GtkWidget *widget,
+    int capture,
+    BirchGtkKeyFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_widget_remove_controller(GtkWidget *widget, void *controller);
+uint32_t birch_gtk_key_escape(void);
 
 /* Leaf & native widgets */
 GtkWidget *birch_gtk_label_new(const char *text);

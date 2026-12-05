@@ -9,12 +9,15 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import birch.core.ui.Alignment2D
 import birch.core.ui.Color
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -335,7 +338,26 @@ public open class OverlayState(
     internal var pendingAnimationOverride: OverlayAnimation? = null
     internal var transitionToken: Int by mutableStateOf(0)
 
-    private val waiters = mutableListOf<Pair<Boolean, CompletableDeferred<Boolean>>>()
+    private class Waiter(
+        val targetVisible: Boolean,
+        val cont: CancellableContinuation<Boolean>,
+    )
+
+    private val waiters = mutableListOf<Waiter>()
+    private var attachedDrivers: Int = 0
+
+    internal fun attachDriver() {
+        attachedDrivers++
+    }
+
+    internal fun detachDriver() {
+        if (attachedDrivers > 0 && --attachedDrivers == 0) {
+            cancelPendingWaiters()
+        }
+    }
+
+    internal val pendingWaiterCount: Int
+        get() = waiters.size
 
     /** True while the overlay should remain mounted in composition (including during exit animation). */
     public val isMounted: Boolean
@@ -426,9 +448,17 @@ public open class OverlayState(
         if (targetVisible && phase == OverlayPhase.Visible && progress >= 1f) {
             return true
         }
-        val deferred = CompletableDeferred<Boolean>()
-        waiters += true to deferred
-        return deferred.await()
+        if (attachedDrivers == 0) {
+            showImmediately()
+            return true
+        }
+        return suspendCancellableCoroutine { cont ->
+            val waiter = Waiter(targetVisible = true, cont = cont)
+            waiters += waiter
+            cont.invokeOnCancellation {
+                waiters.remove(waiter)
+            }
+        }
     }
 
     /**
@@ -449,19 +479,33 @@ public open class OverlayState(
         if (!targetVisible && phase == OverlayPhase.Hidden && progress <= 0f) {
             return true
         }
-        val deferred = CompletableDeferred<Boolean>()
-        waiters += false to deferred
-        return deferred.await()
+        if (attachedDrivers == 0) {
+            dismissImmediately(reason = reason, force = true)
+            return true
+        }
+        return suspendCancellableCoroutine { cont ->
+            val waiter = Waiter(targetVisible = false, cont = cont)
+            waiters += waiter
+            cont.invokeOnCancellation {
+                waiters.remove(waiter)
+            }
+        }
     }
 
     internal fun completeWaitersFor(reachedVisible: Boolean) {
         if (waiters.isEmpty()) return
+        val matched = mutableListOf<Waiter>()
         val iterator = waiters.iterator()
         while (iterator.hasNext()) {
-            val (target, deferred) = iterator.next()
-            if (target == reachedVisible) {
+            val waiter = iterator.next()
+            if (waiter.targetVisible == reachedVisible) {
                 iterator.remove()
-                deferred.complete(true)
+                matched += waiter
+            }
+        }
+        for (waiter in matched) {
+            if (waiter.cont.isActive) {
+                waiter.cont.resume(true)
             }
         }
     }
@@ -474,9 +518,9 @@ public open class OverlayState(
         if (waiters.isEmpty()) return
         val copy = waiters.toList()
         waiters.clear()
-        for ((_, deferred) in copy) {
-            if (!deferred.isCompleted) {
-                deferred.complete(result)
+        for (waiter in copy) {
+            if (waiter.cont.isActive) {
+                waiter.cont.resume(result)
             }
         }
     }
@@ -562,10 +606,12 @@ internal fun OverlayTransitionDriver(
     onVisibilityChanged: ((Boolean) -> Unit)? = null,
 ) {
     val lastNotified = remember(state) { arrayOf<Boolean?>(if (state.phase == OverlayPhase.Visible) true else null) }
+    val currentOnVisibilityChanged by rememberUpdatedState(onVisibilityChanged)
 
     DisposableEffect(state) {
+        state.attachDriver()
         onDispose {
-            state.cancelPendingWaiters()
+            state.detachDriver()
         }
     }
 
@@ -582,16 +628,16 @@ internal fun OverlayTransitionDriver(
             state.completeWaitersFor(visible)
             if (lastNotified[0] != visible && (visible || lastNotified[0] != null)) {
                 lastNotified[0] = visible
-                onVisibilityChanged?.invoke(visible)
+                currentOnVisibilityChanged?.invoke(visible)
             }
         }
 
         if (target && state.phase == OverlayPhase.Visible && state.progress >= 1f) {
-            state.completeWaitersFor(true)
+            settle(true)
             return@LaunchedEffect
         }
         if (!target && state.phase == OverlayPhase.Hidden && state.progress <= 0f) {
-            state.completeWaitersFor(false)
+            settle(false)
             return@LaunchedEffect
         }
 
@@ -646,7 +692,7 @@ internal fun SyncDeclarativeVisibility(
     state: OverlayState,
     animation: OverlayAnimation,
 ) {
-    LaunchedEffect(visible) {
+    LaunchedEffect(state, visible) {
         if (visible) {
             if (!state.targetVisible) {
                 if (animation == OverlayAnimation.None) {

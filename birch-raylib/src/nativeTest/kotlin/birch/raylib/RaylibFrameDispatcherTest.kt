@@ -19,7 +19,7 @@ class RaylibFrameDispatcherTest {
     }
 
     @Test
-    fun drainAlsoRunsTasksQueuedByDrainedTasks() {
+    fun drainRunsSingleWaveAndDefersNestedTasksToNextDrain() {
         val dispatcher = RaylibFrameDispatcher()
         val events = mutableListOf<String>()
 
@@ -29,6 +29,29 @@ class RaylibFrameDispatcherTest {
         }
 
         dispatcher.drain()
+        assertEquals(listOf("first"), events)
+
+        dispatcher.drain()
         assertEquals(listOf("first", "nested"), events)
+    }
+
+    @Test
+    fun selfReEnqueuingTaskDoesNotLivelockDrain() {
+        val dispatcher = RaylibFrameDispatcher()
+        var iterations = 0
+
+        fun reschedule() {
+            dispatcher.dispatch(EmptyCoroutineContext) {
+                iterations++
+                if (iterations < 10) reschedule()
+            }
+        }
+
+        reschedule()
+        dispatcher.drain()
+        assertEquals(1, iterations)
+
+        dispatcher.drain()
+        assertEquals(2, iterations)
     }
 }

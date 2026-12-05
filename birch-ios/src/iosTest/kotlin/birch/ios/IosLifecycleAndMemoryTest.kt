@@ -10,12 +10,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchDialogNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -24,19 +29,25 @@ import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
+import birch.core.image.BirchImageNode
 import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.LazyColumn
 import birch.core.lazy.items
 import birch.core.ui.Modifier
 import birch.core.ui.dp
+import birch.core.ui.padding
 import birch.core.ui.size
+import birch.core.widgets.BasicDialog
 import birch.core.widgets.Button
 import birch.core.widgets.Column
 import birch.core.widgets.Host
+import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.Row
+import birch.core.widgets.ScrollableColumn
 import birch.core.widgets.Text
 import birch.ios.swiftui.SwiftUIBridge
 import birch.ios.swiftui.SwiftUIButtonPeer
+import birch.ios.swiftui.SwiftUIDialogPeer
 import birch.ios.swiftui.SwiftUIKitWidgetFactory
 import birch.ios.swiftui.SwiftUINode
 import birch.ios.swiftui.SwiftUIPeerOwner
@@ -46,6 +57,7 @@ import birch.test.StandaloneRendererHarness
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cValue
 import platform.CoreGraphics.CGRect
+import platform.UIKit.UIScrollView
 import platform.UIKit.UIView
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
@@ -53,18 +65,33 @@ import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})
     val ops = mutableListOf<String>()
+    val createdNodes = mutableSetOf<SwiftUINode>()
+    val disposedNodes = mutableSetOf<SwiftUINode>()
 
     override fun rootContainerView(): UIView = container
-    override fun didCreate(node: SwiftUINode) { ops += "create" }
-    override fun didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int) { ops += "attach@$index" }
+    override fun didCreate(node: SwiftUINode) {
+        createdNodes += node
+        ops += "create"
+    }
+    override fun didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int) {
+        assertTrue(parent in createdNodes, "Parent SwiftUINode must be created before didAttach")
+        assertTrue(child in createdNodes, "Child SwiftUINode must be created before didAttach")
+        ops += "attach@$index"
+    }
     override fun didRemoveChildren(parent: SwiftUINode, index: Int, count: Int) { ops += "remove@$index:$count" }
     override fun didMoveChildren(parent: SwiftUINode, from: Int, to: Int, count: Int) { ops += "move@$from>$to:$count" }
     override fun didUpdate(node: SwiftUINode) { ops += "update" }
+    override fun didDispose(node: SwiftUINode) {
+        disposedNodes += node
+        ops += "dispose"
+    }
 }
 
 /**
@@ -87,6 +114,8 @@ private class TrackingIosWidgetFactory(
     override fun column(): BirchColumnNode = track(delegate.column())
     override fun row(): BirchRowNode = track(delegate.row())
     override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn())
+    override fun flowRow(): BirchFlowRowNode = track(delegate.flowRow())
+    override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn())
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList())
     override fun text(): BirchTextNode = track(delegate.text())
     override fun button(): BirchButtonNode = track(delegate.button())
@@ -95,6 +124,10 @@ private class TrackingIosWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton())
     override fun spacer(): BirchSpacerNode = track(delegate.spacer())
     override fun host(): BirchHostNode = track(delegate.host())
+    override fun image(): BirchImageNode = track(delegate.image())
+    override fun dialog(): BirchDialogNode = track(delegate.dialog())
+    override fun bottomSheet(): BirchBottomSheetNode = track(delegate.bottomSheet())
+    override fun popup(): BirchPopupNode = track(delegate.popup())
 
     fun verifyAllDisposed() {
         for (ref in tracked) {
@@ -138,6 +171,109 @@ class UIKitRendererContractTest : RendererContractTest() {
             afterDisposeHook = { factory.verifyAllDisposed() },
         )
     }
+
+    @Test
+    fun uikitScrollNodeUsesLayoutGuidesAndAppliesPaddingWithoutZeroFrameSync() {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        try {
+            harness.setContent {
+                ScrollableColumn(modifier = Modifier.size(200.dp, 300.dp).padding(16.dp)) {
+                    Text("Inside ScrollableColumn")
+                }
+            }
+            val scrollNode = harness.root.childAt(0) as UIKitScrollNode
+            val scrollView = scrollNode.view as UIScrollView
+            assertTrue(scrollView.constraints.isNotEmpty(), "Expected layout guide constraints on UIScrollView")
+            assertEquals(1, scrollView.subviews.size)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
+
+    @Test
+    fun uikitDialogMountsNestedOverlayOnRootDismissesAndDetachesCleanly() {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var visible by mutableStateOf(true)
+        var dismissCount = 0
+        try {
+            harness.setContent {
+                Column {
+                    if (visible) {
+                        BasicDialog(
+                            visible = visible,
+                            onDismissRequest = {
+                                dismissCount += 1
+                                visible = false
+                            },
+                        ) {
+                            Text("Hello iOS Dialog")
+                        }
+                    }
+                }
+            }
+            val col = harness.root.childAt(0)
+            val dialog = col.childAt(0) as UIKitDialogNode
+            val rootView = (harness.root as UIKitRootNode).view
+            assertTrue(dialog.view.hidden, "Inline placeholder view should remain hidden")
+            assertTrue(dialog.support.scrimView.superview === rootView)
+            assertTrue(dialog.support.surfaceStack.superview === rootView)
+
+            dialog.support.tapSink.onScrimTap()
+            assertEquals(1, dismissCount)
+            harness.pump()
+            assertNull(dialog.support.scrimView.superview)
+            assertNull(dialog.support.surfaceStack.superview)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
+
+    @Test
+    fun uikitLazyListHandlesLayoutAndDisposalSafely() {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var count by mutableStateOf(12)
+        try {
+            harness.setContent {
+                LazyColumn(modifier = Modifier.size(240.dp, 320.dp).padding(12.dp)) {
+                    items(count, key = { it }) { idx -> Text("Row $idx") }
+                }
+            }
+            val listNode = harness.root.childAt(0) as UIKitLazyListNode
+            assertFalse(listNode.isDisposed)
+            count = 5
+            harness.pump()
+            assertEquals(5, listNode.viewport.itemCount)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
 }
 
 class SwiftUiBridgeContractTest : RendererContractTest() {
@@ -177,11 +313,57 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
             items = listOf("3", "1", "2")
             assertEquals(1, harness.pump())
             assertTrue(bridge.ops.any { it.startsWith("move@") })
+            assertEquals("create", bridge.ops.first())
             harness.dispose()
+            assertTrue("dispose" in bridge.ops)
             harness.afterDisposeVerify()
         } finally {
             harness.dispose()
         }
+    }
+
+    @Test
+    fun swiftuiBridgePushesDialogSnapshotAndFiresDidDispose() {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var showDialog by mutableStateOf(true)
+        var dismissed = false
+        try {
+            harness.setContent {
+                Column {
+                    if (showDialog) {
+                        BasicDialog(
+                            visible = showDialog,
+                            onDismissRequest = {
+                                dismissed = true
+                                showDialog = false
+                            },
+                        ) {
+                            Text("SwiftUI Dialog")
+                        }
+                    }
+                }
+            }
+            val dialogPeer = harness.root.childAt(0).childAt(0) as SwiftUIDialogPeer
+            assertEquals(SwiftUINode.KIND_DIALOG, dialogPeer.swift.kind)
+            assertTrue(dialogPeer.swift.overlayPresented)
+
+            dialogPeer.swift.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
+            assertTrue(dismissed)
+            harness.pump()
+            assertTrue(dialogPeer.swift in bridge.disposedNodes)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
     }
 }
 

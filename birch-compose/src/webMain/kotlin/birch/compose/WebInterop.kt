@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
@@ -41,6 +42,17 @@ internal actual fun BirchNativeView(
     slots: Map<String, @Composable @UiComposable () -> Unit>,
     content: @Composable @BirchComposable () -> Unit,
 ) {
+    if (slots.isNotEmpty()) {
+        // Avoid spawning a separate ComposeViewport (WebGL context) per native slot on Web.
+        BirchDirectContent(
+            modifier = modifier,
+            theme = theme,
+            deviceTheme = deviceTheme,
+            slots = slots,
+            content = content,
+        )
+        return
+    }
     ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
     val parentContext = rememberCompositionContext()
     val hostDiv = remember { document.createElement("div") as HTMLElement }
@@ -53,12 +65,15 @@ internal actual fun BirchNativeView(
                     inner()
                 }
             },
+            initialContent = content,
+            initialDeviceTheme = deviceTheme,
+            initialThemeOverride = theme,
         )
     }
 
-    linked.contentState.value = content
-    linked.themeOverrideState.value = theme
-    linked.deviceThemeState.value = deviceTheme
+    SideEffect {
+        linked.update(content, theme, deviceTheme)
+    }
 
     DisposableEffect(linked) {
         linked.ensureStarted()
@@ -70,11 +85,6 @@ internal actual fun BirchNativeView(
     HtmlElementView(
         factory = { hostDiv },
         modifier = modifier,
-        update = {
-            linked.contentState.value = content
-            linked.themeOverrideState.value = theme
-            linked.deviceThemeState.value = deviceTheme
-        },
         onRelease = {
             linked.dispose()
         },
@@ -179,6 +189,9 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         if (!mounted) return
         mounted = false
         activeWebViewports = (activeWebViewports - 1).coerceAtLeast(0)
+        // CMP 1.11.1 ComposeViewport returns Unit and keeps ComposeWindow internal (upstream TODO
+        // for window disposal), so clearing contentState + releasing WebGL contexts + clearing
+        // container children is all that can be torn down through public API today.
         contentState.value = null
         localsState.value = emptyArray()
         releaseWebGlContexts(container)

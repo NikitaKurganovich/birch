@@ -13,6 +13,7 @@ import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchComposable
 import birch.core.BirchComposition
+import birch.core.BirchDialogNode
 import birch.core.BirchHostNode
 import birch.core.BirchNode
 import birch.core.BirchOverlayNode
@@ -37,6 +38,7 @@ import birch.core.layout.scaleElement
 import birch.core.layout.toLayoutSpec
 import birch.core.widgets.BottomSheetDetent
 import birch.core.widgets.OverlayDefaults
+import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.resolveVisualTransform
 import birch.core.lazy.BirchLazyListNode
 import birch.core.style.BirchTheme
@@ -99,6 +101,13 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
     private var currentDeviceTheme: DeviceTheme = initialDeviceTheme
     private var nodePainter: NodePainter? = initialNodePainter
     private var disposed: Boolean = false
+    private var layoutDirty: Boolean = true
+    private var lastViewportW: Float = -1f
+    private var lastViewportH: Float = -1f
+
+    internal fun markLayoutDirty() {
+        layoutDirty = true
+    }
 
     /** Drains Compose recompositions and animations for this frame timestamp. */
     public fun tick(nowNanos: Long) {
@@ -113,14 +122,22 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
      */
     public fun handleInput(viewport: Frame): Boolean {
         if (disposed) return false
-        return handleInputForRoot(rootNode, viewport)
+        val consumed = handleInputForRoot(rootNode, viewport)
+        if (consumed) layoutDirty = true
+        return consumed
     }
 
-    /** Lays out the Birch node tree inside [viewport] coordinates. */
+    /** Lays out the Birch node tree inside [viewport] coordinates when dirty or viewport resized. */
     public fun layout(viewport: Frame) {
         if (disposed) return
+        val sizeChanged = viewport.width != lastViewportW || viewport.height != lastViewportH
+        if (!layoutDirty && !sizeChanged && !hasDirtyLazyList(rootNode)) return
+        layoutDirty = false
+        lastViewportW = viewport.width
+        lastViewportH = viewport.height
         val rect = LayoutRect(viewport.x, viewport.y, viewport.width, viewport.height)
-        applyLayoutResult(layoutEngine.layoutSubtree(rootNode, rect, raylibMeasurer))
+        applyLayoutResult(layoutEngine.layoutSubtree(rootNode, rect, raylibMeasurer), raylibMeasurer)
+        layoutOverlays(rootNode, viewport, raylibMeasurer)
     }
 
     /**
@@ -145,6 +162,7 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
     public fun setSlot(name: String, slot: RaylibNativeSlot?) {
         if (disposed) return
         slotRegistry.setSlot(name, slot)
+        layoutDirty = true
     }
 
     /** Sets or clears a custom [NodePainter] for this surface. */
@@ -156,6 +174,7 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
     override fun setDeviceTheme(theme: DeviceTheme?) {
         if (disposed) return
         currentDeviceTheme = theme ?: DeviceTheme.Light
+        layoutDirty = true
         handle.setDeviceTheme(theme)
     }
 
@@ -187,10 +206,14 @@ public object BirchRaylib {
         BirchFonts.acquire()
 
         var root: BirchRoot? = null
-        val factory = RaylibWidgetFactory()
+        val clock = RaylibFrameClock()
+        val dispatcher = RaylibFrameDispatcher()
+        var layoutDirty = true
+        val factory = RaylibWidgetFactory(
+            renderDispatcher = dispatcher,
+            onLayoutDirty = { layoutDirty = true },
+        )
         try {
-            val clock = RaylibFrameClock()
-            val dispatcher = RaylibFrameDispatcher()
             val scissors = RaylibScissorStack()
             root = BirchComposition(
                 widgetFactory = factory,
@@ -204,6 +227,8 @@ public object BirchRaylib {
             }
             val started = TimeSource.Monotonic.markNow()
             var lastFrameNanos = -1L
+            var lastScreenW = -1f
+            var lastScreenH = -1f
             while (!WindowShouldClose()) {
                 val nowNanos = started.elapsedNow().inWholeNanoseconds
                 if (lastFrameNanos >= 0L) {
@@ -212,12 +237,21 @@ public object BirchRaylib {
                 lastFrameNanos = nowNanos
                 dispatcher.drain()
                 clock.tick(nowNanos)
-                handleInputForRoot(factory.rootNode, viewport = null)
-                runLayout(factory.rootNode, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())
+                if (handleInputForRoot(factory.rootNode, viewport = null)) {
+                    layoutDirty = true
+                }
+                val screenW = GetScreenWidth().toFloat()
+                val screenH = GetScreenHeight().toFloat()
+                if (layoutDirty || screenW != lastScreenW || screenH != lastScreenH || hasDirtyLazyList(factory.rootNode)) {
+                    layoutDirty = false
+                    lastScreenW = screenW
+                    lastScreenH = screenH
+                    runLayout(factory.rootNode, screenW, screenH)
+                }
                 BeginDrawing()
                 ClearBackground(cColor(RaylibDefaults.windowBackground(deviceTheme)))
                 scissors.clear()
-                val frameViewport = Frame(0f, 0f, GetScreenWidth().toFloat(), GetScreenHeight().toFloat())
+                val frameViewport = Frame(0f, 0f, screenW, screenH)
                 scissors.push(frameViewport)
                 drawNode(factory.rootNode, deviceTheme = deviceTheme, painter = nodePainter, scissors = scissors)
                 drawOverlays(factory.rootNode, frameViewport, deviceTheme, nodePainter, scissors)
@@ -245,7 +279,12 @@ public object BirchRaylib {
         slots: Map<String, RaylibNativeSlot> = emptyMap(),
     ): BirchRaylibSurface<Props> {
         val slotRegistry = RaylibSlotRegistry(slots)
-        val factory = RaylibWidgetFactory(slotRegistry)
+        var surfaceRef: BirchRaylibSurface<Props>? = null
+        val factory = RaylibWidgetFactory(
+            slotRegistry = slotRegistry,
+            renderDispatcher = BirchRaylibRuntime.dispatcher,
+            onLayoutDirty = { surfaceRef?.markLayoutDirty() },
+        )
         val mounted = BirchRaylibRuntime.runtime.mountScreen(
             screen = screen,
             widgetFactory = factory,
@@ -264,7 +303,7 @@ public object BirchRaylib {
             slotRegistry = slotRegistry,
             initialDeviceTheme = deviceTheme,
             initialNodePainter = nodePainter,
-        )
+        ).also { surfaceRef = it }
     }
 }
 
@@ -325,6 +364,20 @@ internal fun runLayout(
     measurer: LayoutMeasurer = raylibMeasurer,
 ) {
     applyLayoutResult(layoutEngine.layout(root, width, height, measurer), measurer)
+    layoutOverlays(root, Frame(0f, 0f, width, height), measurer)
+}
+
+private fun hasDirtyLazyList(node: BirchNode): Boolean {
+    if (node is RaylibLazyListNode) {
+        if (node.needsRebind) return true
+        for (slot in node.activeSlotsInOrder()) {
+            if (hasDirtyLazyList(slot.root)) return true
+        }
+    }
+    for (child in node.children) {
+        if (hasDirtyLazyList(child)) return true
+    }
+    return false
 }
 
 private fun applyLayoutResult(
@@ -458,22 +511,6 @@ private fun flattenGradient(paint: Paint.Gradient): Color {
     )
 }
 
-private fun styleOf(node: BirchNode): StyleSpec? = when (node) {
-    is BirchBoxNode -> node.style
-    is BirchColumnNode -> node.style
-    is BirchScrollNode -> node.style
-    is BirchLazyListNode -> node.style
-    is BirchRowNode -> node.style
-    is BirchButtonNode -> node.style
-    is BirchSwitchNode -> node.style
-    is BirchCheckboxNode -> node.style
-    is BirchRadioButtonNode -> node.style
-    is BirchTextNode -> node.style
-    is BirchSpacerNode -> node.style
-    is BirchHostNode -> node.style
-    else -> null
-}
-
 internal fun roundnessOf(bounds: Frame, cornerRadius: Dp?): Float {
     val w = if (bounds.width.isFinite() && bounds.width > 0f) bounds.width else 0f
     val h = if (bounds.height.isFinite() && bounds.height > 0f) bounds.height else 0f
@@ -599,12 +636,12 @@ private fun drawNode(
     scissors: RaylibScissorStack,
 ) {
     if (node is BirchOverlayNode) return
-    val spec = styleOf(node)
+    val spec = node.style
     val laid = node as RaylibSceneNode
     val bounds = Frame(laid.bounds.x + xOffset, laid.bounds.y + yOffset, laid.bounds.width, laid.bounds.height)
     val isButton = node is BirchButtonNode
-    val effectiveCornerRadius = spec?.cornerRadius ?: if (isButton) Dp(8f) else null
-    val alpha = inheritedAlpha * (spec?.opacity ?: 1f)
+    val effectiveCornerRadius = spec.cornerRadius ?: if (isButton) Dp(8f) else null
+    val alpha = inheritedAlpha * (spec.opacity ?: 1f)
 
     val scale = node.scaleElement()
     if (scale != null) {
@@ -616,24 +653,24 @@ private fun drawNode(
         rlTranslatef(-cx, -cy, 0f)
     }
 
-    val painted = painter?.draw(node, bounds, spec ?: StyleSpec()) == true
+    val painted = painter?.draw(node, bounds, spec) == true
 
     if (!painted) {
         if (isButton) {
             drawBackground(
                 bounds,
-                spec?.background ?: Paint.Solid(RaylibDefaults.buttonBackground(deviceTheme)),
+                spec.background ?: Paint.Solid(RaylibDefaults.buttonBackground(deviceTheme)),
                 effectiveCornerRadius,
                 alpha,
             )
         } else {
-            drawBackground(bounds, spec?.background, effectiveCornerRadius, alpha)
+            drawBackground(bounds, spec.background, effectiveCornerRadius, alpha)
         }
     }
 
     when (node) {
         is BirchButtonNode -> {
-            val labelColor = spec?.foreground ?: RaylibDefaults.buttonText(deviceTheme)
+            val labelColor = spec.foreground ?: RaylibDefaults.buttonText(deviceTheme)
             node.children.forEach { drawNode(it, labelColor, alpha, deviceTheme, painter, yOffset, xOffset, scissors) }
         }
         is BirchSwitchNode -> {
@@ -659,7 +696,7 @@ private fun drawNode(
         }
         is BirchTextNode -> {
             if (!painted) {
-                val color = spec?.foreground
+                val color = spec.foreground
                     ?: node.textStyle.color
                     ?: inheritedForeground
                     ?: RaylibDefaults.textColor(deviceTheme)
@@ -727,8 +764,8 @@ private fun drawNode(
     }
 
     if (!painted) {
-        val borderWidth = spec?.borderWidth ?: if (isButton) Dp(1f) else null
-        val borderColor = spec?.borderColor
+        val borderWidth = spec.borderWidth ?: if (isButton) Dp(1f) else null
+        val borderColor = spec.borderColor
             ?: if (isButton) RaylibDefaults.buttonBorder(deviceTheme) else null
         borderWidth?.takeIf { it.value > 0f }?.let {
             drawBorder(bounds, it, borderColor ?: Color.Transparent, effectiveCornerRadius, alpha)
@@ -878,6 +915,10 @@ private fun drawRadioButton(
 
 @OptIn(ExperimentalForeignApi::class)
 private fun handleInputForRoot(root: BirchNode, viewport: Frame?): Boolean {
+    if (IsKeyPressed(KEY_ESCAPE.toInt()) && dispatchEscape(root)) {
+        return true
+    }
+
     val (mx, my) = GetMousePosition().useContents { x to y }
     val insideViewport = viewport == null || viewport.contains(mx, my)
     if (!insideViewport) return false
@@ -885,7 +926,7 @@ private fun handleInputForRoot(root: BirchNode, viewport: Frame?): Boolean {
     var consumed = false
     val (wx, wy) = GetMouseWheelMoveV().useContents { x to y }
     if (wx != 0f || wy != 0f) {
-        if (!dispatchScroll(root, mx, my, wx, wy)) {
+        if (!dispatchScroll(root, mx, my, wx, wy) && collectOverlays(root).none { isModalOverlay(it) }) {
             firstScrollable(root)?.let { applyWheel(it, wx, wy) }
         }
         consumed = true
@@ -975,19 +1016,42 @@ internal fun dispatchScroll(
     wy: Float,
 ): Boolean {
     if ((node as? RaylibSceneNode)?.isDisposed == true) return false
+    if (node is BirchRootNode) {
+        val overlays = collectOverlays(node)
+        for (overlay in overlays.asReversed()) {
+            val bounds = (overlay as? RaylibSceneNode)?.bounds ?: continue
+            if (bounds.contains(x, y)) {
+                dispatchScrollIntoChildren(overlay, x, y, wx, wy)
+                return true
+            }
+            if (isModalOverlay(overlay)) return true
+        }
+    }
+    return dispatchScrollIntoChildren(node, x, y, wx, wy)
+}
+
+private fun dispatchScrollIntoChildren(
+    node: BirchNode,
+    x: Float,
+    y: Float,
+    wx: Float,
+    wy: Float,
+): Boolean {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
         for (slot in node.activeSlotsInOrder().asReversed()) {
             val child = slot.root
             val laid = (child as? RaylibSceneNode)?.bounds ?: continue
             val hit = untransform(child, laid, lx, ly)
-            if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wx, wy)) return true
+            if (hit.visual.contains(lx, ly) && dispatchScrollIntoChildren(child, hit.px, hit.py, wx, wy)) return true
         }
     }
     for (child in node.children.asReversed()) {
+        if (child is BirchOverlayNode) continue
         val laid = (child as? RaylibSceneNode)?.bounds ?: continue
         val hit = untransform(child, laid, lx, ly)
-        if (hit.visual.contains(lx, ly) && dispatchScroll(child, hit.px, hit.py, wx, wy)) return true
+        if (hit.visual.contains(lx, ly) && dispatchScrollIntoChildren(child, hit.px, hit.py, wx, wy)) return true
     }
     if (node is RaylibHostNode) {
         val inner = node.innerBounds()
@@ -1024,19 +1088,42 @@ private fun untransform(child: BirchNode, laid: Frame, lx: Float, ly: Float): Hi
 
 internal fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
     if ((node as? RaylibSceneNode)?.isDisposed == true) return false
+    if (node is BirchRootNode) {
+        val overlays = collectOverlays(node)
+        for (overlay in overlays.asReversed()) {
+            val bounds = (overlay as? RaylibSceneNode)?.bounds ?: continue
+            if (bounds.contains(x, y)) {
+                dispatchClickIntoChildren(overlay, x, y)
+                return true
+            }
+            if (overlay.dismissOnOutsideClick) {
+                overlay.onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+                return true
+            }
+            if (isModalOverlay(overlay)) {
+                return true
+            }
+        }
+    }
+    return dispatchClickIntoChildren(node, x, y)
+}
+
+private fun dispatchClickIntoChildren(node: BirchNode, x: Float, y: Float): Boolean {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
     if (node is RaylibLazyListNode) {
         for (slot in node.activeSlotsInOrder().asReversed()) {
             val child = slot.root
             val laid = (child as? RaylibSceneNode)?.bounds ?: continue
             val hit = untransform(child, laid, lx, ly)
-            if (hit.visual.contains(lx, ly) && dispatchClick(child, hit.px, hit.py)) return true
+            if (hit.visual.contains(lx, ly) && dispatchClickIntoChildren(child, hit.px, hit.py)) return true
         }
     }
     for (child in node.children.asReversed()) {
+        if (child is BirchOverlayNode) continue
         val laid = (child as? RaylibSceneNode)?.bounds ?: continue
         val hit = untransform(child, laid, lx, ly)
-        if (hit.visual.contains(lx, ly) && dispatchClick(child, hit.px, hit.py)) return true
+        if (hit.visual.contains(lx, ly) && dispatchClickIntoChildren(child, hit.px, hit.py)) return true
     }
     if (node is RaylibHostNode) {
         val inner = node.innerBounds()
@@ -1071,6 +1158,16 @@ internal fun dispatchClick(node: BirchNode, x: Float, y: Float): Boolean {
     return false
 }
 
+internal fun dispatchEscape(root: BirchNode): Boolean {
+    if ((root as? RaylibSceneNode)?.isDisposed == true) return false
+    val top = collectOverlays(root).lastOrNull() ?: return false
+    if (top.dismissOnEscape) {
+        top.onDismissRequest?.invoke(OverlayDismissReason.EscapeOrBack)
+        return true
+    }
+    return isModalOverlay(top)
+}
+
 private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolean {
     if ((node as? RaylibSceneNode)?.isDisposed == true) return false
     val (lx, ly) = unscrollPoint(node, x, y)
@@ -1083,6 +1180,7 @@ private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolea
         }
     }
     for (child in node.children.asReversed()) {
+        if (child is BirchOverlayNode) continue
         val laid = (child as? RaylibSceneNode)?.bounds ?: continue
         val hit = untransform(child, laid, lx, ly)
         if (hit.visual.contains(lx, ly) && dispatchSlotPointerDrag(child, hit.px, hit.py)) return true
@@ -1100,11 +1198,37 @@ private fun dispatchSlotPointerDrag(node: BirchNode, x: Float, y: Float): Boolea
 // Top-layer overlays (dialogs, bottom sheets, popups)
 // ---------------------------------------------------------------------------
 
-private fun collectOverlays(node: BirchNode, out: MutableList<BirchOverlayNode>) {
+private fun isModalOverlay(overlay: BirchOverlayNode): Boolean = when (overlay) {
+    is BirchDialogNode -> overlay.modal
+    is BirchBottomSheetNode -> true
+    is BirchPopupNode -> overlay.focusable
+    else -> true
+}
+
+private fun collectOverlays(node: BirchNode, out: MutableList<BirchOverlayNode> = mutableListOf()): List<BirchOverlayNode> {
+    if ((node as? RaylibSceneNode)?.isDisposed == true) return out
     if (node is BirchOverlayNode && (node.presented || node.animationProgress > 0f)) {
         out += node
     }
+    if (node is BirchLazyListNode) {
+        for (slot in node.activeSlotsInOrder()) {
+            collectOverlays(slot.root, out)
+        }
+    }
     node.children.forEach { collectOverlays(it, out) }
+    return out
+}
+
+internal fun layoutOverlays(
+    root: BirchNode,
+    viewport: Frame,
+    measurer: LayoutMeasurer = raylibMeasurer,
+) {
+    for (overlay in collectOverlays(root)) {
+        val surface = overlaySurfaceRect(overlay, viewport, measurer)
+        (overlay as? RaylibSceneNode)?.bounds = Frame(surface.x, surface.y, surface.width, surface.height)
+        applyLayoutResult(layoutEngine.layoutOverlayContent(overlay, surface, measurer), measurer)
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -1115,45 +1239,75 @@ private fun drawOverlays(
     painter: NodePainter?,
     scissors: RaylibScissorStack,
 ) {
-    val overlays = mutableListOf<BirchOverlayNode>()
-    collectOverlays(root, overlays)
-    for (overlay in overlays) {
-        val progress = if (overlay.animationProgress.isFinite()) overlay.animationProgress.coerceIn(0f, 1f) else 0f
-        if (progress <= 0f && !overlay.presented) continue
-        val scrimBase = overlay.scrimColor ?: OverlayDefaults.scrimColor(deviceTheme)
-        val scrimAlpha = (scrimBase.alpha * progress).coerceIn(0f, 1f)
-        DrawRectangleRec(
-            cValue<raylib.Rectangle> {
-                x = viewport.x
-                y = viewport.y
-                width = viewport.width
-                height = viewport.height
-            },
-            cColor(scrimBase, scrimAlpha),
+    for (overlay in collectOverlays(root)) {
+        val visual = overlay.animation.resolveVisualTransform(
+            progress = overlay.animationProgress,
+            defaultSlideYFraction = if (overlay is BirchBottomSheetNode) 1f else 0f,
+            defaultInitialScale = if (overlay is BirchDialogNode) 0.92f else 1f,
         )
+        if (visual.alpha <= 0f && !overlay.presented) continue
+        val modal = isModalOverlay(overlay)
+        val explicitScrim = overlay.scrimColor
+        if (modal || explicitScrim != null) {
+            val scrimBase = explicitScrim ?: OverlayDefaults.scrimColor(deviceTheme)
+            val scrimAlpha = (scrimBase.alpha * visual.alpha).coerceIn(0f, 1f)
+            DrawRectangleRec(
+                cValue<raylib.Rectangle> {
+                    x = viewport.x
+                    y = viewport.y
+                    width = viewport.width
+                    height = viewport.height
+                },
+                cColor(scrimBase, scrimAlpha),
+            )
+        }
 
-        val surface = overlaySurfaceRect(overlay, viewport)
-        applyLayoutResult(layoutEngine.layoutOverlayContent(overlay, surface, raylibMeasurer))
+        val laidBounds = (overlay as? RaylibSceneNode)?.bounds
+        val surface = if (laidBounds != null && (laidBounds.width > 0f || laidBounds.height > 0f)) {
+            laidBounds
+        } else {
+            val r = overlaySurfaceRect(overlay, viewport, raylibMeasurer)
+            Frame(r.x, r.y, r.width, r.height)
+        }
 
-        val spec = styleOf(overlay) ?: StyleSpec()
-        val alpha = progress * (spec.opacity ?: 1f)
-        // overlay surface background
+        val spec = overlay.style
+        val alpha = visual.alpha * (spec.opacity ?: 1f)
+        val slideY = visual.slideYFraction * surface.height
+        val cx = surface.x + surface.width / 2f
+        val cy = surface.y + slideY + surface.height / 2f
+        val needsMatrix = slideY != 0f || visual.scale != 1f
+        if (needsMatrix) {
+            rlPushMatrix()
+            rlTranslatef(cx, cy, 0f)
+            rlScalef(visual.scale, visual.scale, 1f)
+            rlTranslatef(-surface.x - surface.width / 2f, -surface.y - surface.height / 2f, 0f)
+        }
         drawBackground(
-            Frame(surface.x, surface.y, surface.width, surface.height),
+            surface,
             spec.background,
             spec.cornerRadius,
             alpha,
         )
-        scissors.push(Frame(surface.x, surface.y, surface.width, surface.height))
+        scissors.push(surface)
         overlay.children.forEach {
             drawNode(it, spec.foreground, alpha, deviceTheme, painter, yOffset = 0f, xOffset = 0f, scissors = scissors)
         }
         scissors.pop()
+        spec.borderWidth?.takeIf { it.value > 0f }?.let { bw ->
+            drawBorder(surface, bw, spec.borderColor ?: Color.Transparent, spec.cornerRadius, alpha)
+        }
+        if (needsMatrix) {
+            rlPopMatrix()
+        }
     }
 }
 
-private fun overlaySurfaceRect(overlay: BirchOverlayNode, viewport: Frame): LayoutRect {
-    val measured = layoutEngine.measureOverlayContent(overlay, raylibMeasurer, viewport.width, viewport.height)
+private fun overlaySurfaceRect(
+    overlay: BirchOverlayNode,
+    viewport: Frame,
+    measurer: LayoutMeasurer = raylibMeasurer,
+): LayoutRect {
+    val measured = layoutEngine.measureOverlayContent(overlay, measurer, viewport.width, viewport.height)
     val w = measured.width.coerceIn(0f, viewport.width)
     val h = measured.height.coerceIn(0f, viewport.height)
     return when (overlay) {
@@ -1181,11 +1335,21 @@ private fun overlaySurfaceRect(overlay: BirchOverlayNode, viewport: Frame): Layo
             }
             LayoutRect(baseX + ox, baseY + oy, w, h)
         }
-        else -> {
-            // dialog centered
+        is BirchDialogNode -> {
             val dw = minOf(w, viewport.width * 0.9f).coerceAtLeast(0f)
             val dh = minOf(h, viewport.height * 0.9f).coerceAtLeast(0f)
-            LayoutRect(viewport.x + (viewport.width - dw) / 2f, viewport.y + (viewport.height - dh) / 2f, dw, dh)
+            val dx = when (overlay.alignment.horizontalRank) {
+                0 -> viewport.x
+                1 -> viewport.x + (viewport.width - dw) / 2f
+                else -> viewport.x + viewport.width - dw
+            }
+            val dy = when (overlay.alignment.verticalRank) {
+                0 -> viewport.y
+                1 -> viewport.y + (viewport.height - dh) / 2f
+                else -> viewport.y + viewport.height - dh
+            }
+            LayoutRect(dx, dy, dw, dh)
         }
+        else -> LayoutRect(viewport.x, viewport.y, w, h)
     }
 }

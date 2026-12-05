@@ -32,4 +32,7 @@ public interface SwiftUIBridge {
 
     /** The node's property snapshot changed; re-read it. */
     public fun didUpdate(node: SwiftUINode)
+
+    /** The node was permanently disposed; release any cached Swift-side model state. */
+    public fun didDispose(node: SwiftUINode)
 }

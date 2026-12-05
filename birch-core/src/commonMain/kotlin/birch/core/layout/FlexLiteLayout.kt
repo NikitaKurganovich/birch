@@ -555,17 +555,47 @@ public class FlexLiteLayoutEngine(
 
 
         /** Intrinsic size of a custom-layout node: policy run under unbounded constraints. */
-        private fun measureCustomIntrinsic(node: BirchLayoutNode): LayoutSize {
+        private fun measureCustomIntrinsic(node: BirchLayoutNode): LayoutSize =
+            measureCustomForBounds(node, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
+
+        /** Measures a [BirchLayoutNode] under explicit outer bounds (subtracting its padding). */
+        private fun measureCustomForBounds(
+            node: BirchLayoutNode,
+            outerMaxWidth: Float,
+            outerMaxHeight: Float,
+        ): LayoutSize {
+            val spec = node.modifier.toLayoutSpec()
+            val padH = spec.padding.horizontal.safeNonNegative()
+            val padV = spec.padding.vertical.safeNonNegative()
+            val explicitW = spec.width?.safeNonNegative()
+            val explicitH = spec.height?.safeNonNegative()
+            val maxContentW = when {
+                explicitW != null -> (explicitW - padH).safeNonNegative()
+                outerMaxWidth == Float.POSITIVE_INFINITY -> Float.POSITIVE_INFINITY
+                else -> (outerMaxWidth.safeNonNegative() - padH).safeNonNegative()
+            }
+            val maxContentH = when {
+                explicitH != null -> (explicitH - padV).safeNonNegative()
+                outerMaxHeight == Float.POSITIVE_INFINITY -> Float.POSITIVE_INFINITY
+                else -> (outerMaxHeight.safeNonNegative() - padV).safeNonNegative()
+            }
             val result = runCustomPolicy(
                 node = node,
-                maxWidth = Float.POSITIVE_INFINITY,
-                maxHeight = Float.POSITIVE_INFINITY,
+                maxWidth = maxContentW,
+                maxHeight = maxContentH,
                 collectPlacements = false,
             )
             return LayoutSize(
-                width = result.width.safeNonNegative(),
-                height = result.height.safeNonNegative(),
+                width = explicitW ?: result.width.safeNonNegative().safePositiveSum(padH),
+                height = explicitH ?: result.height.safeNonNegative().safePositiveSum(padV),
             )
+        }
+
+        private fun zeroSubtreeBounds(node: BirchNode) {
+            bounds[node] = LayoutRect.Zero
+            for (child in node.children) {
+                zeroSubtreeBounds(child)
+            }
         }
 
         /** Custom layout: run policy with bounds, then place children. */
@@ -591,7 +621,9 @@ public class FlexLiteLayoutEngine(
                 placements = placements,
             )
 
+            val placedChildren = HashSet<BirchNode>(placements.size)
             for (placement in placements) {
+                placedChildren.add(placement.child)
                 layoutNode(
                     placement.child,
                     LayoutRect(
@@ -601,6 +633,11 @@ public class FlexLiteLayoutEngine(
                         height = placement.height.safeNonNegative(),
                     ),
                 )
+            }
+            for (child in node.children) {
+                if (child !in placedChildren) {
+                    zeroSubtreeBounds(child)
+                }
             }
         }
 
@@ -772,7 +809,11 @@ public class FlexLiteLayoutEngine(
                     bounds[child] = LayoutRect.Zero
                     continue
                 }
-                val size = outerSize(child)
+                val size = if (child is BirchLayoutNode) {
+                    measureCustomForBounds(child, inner.width, Float.POSITIVE_INFINITY)
+                } else {
+                    outerSize(child)
+                }
                 if (!first) cursor += gap
                 first = false
                 val crossSize = clampFlowCross(child, if (alignment == Alignment.Fill) inner.width else size.width, inner.width)

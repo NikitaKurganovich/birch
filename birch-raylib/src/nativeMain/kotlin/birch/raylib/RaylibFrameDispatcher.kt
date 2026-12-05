@@ -22,12 +22,10 @@ public class RaylibFrameDispatcher : CoroutineDispatcher() {
         }
     }
 
-    /** Runs queued work on the calling frame thread; tasks queued by tasks are also drained. */
+    /** Runs a single wave of queued work on the calling frame thread; nested dispatches run on the next drain. */
     public fun drain() {
-        while (true) {
-            val batch = queue.exchange(emptyList())
-            if (batch.isEmpty()) return
-            for (task in batch) task.run()
-        }
+        val batch = queue.exchange(emptyList())
+        if (batch.isEmpty()) return
+        for (task in batch) task.run()
     }
 }

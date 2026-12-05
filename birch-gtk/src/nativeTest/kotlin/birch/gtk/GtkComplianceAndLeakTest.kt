@@ -6,25 +6,41 @@
 
 package birch.gtk
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import birch.core.BirchNode
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.image.LocalBirchImageNetworkEngine
 import birch.core.lazy.LazyColumn
 import birch.core.lazy.items
 import birch.core.style.DeviceTheme
+import birch.core.style.StyleSpec
 import birch.core.ui.Modifier
 import birch.core.ui.dp
+import birch.core.ui.scale
 import birch.core.ui.size
+import birch.core.widgets.BasicDialog
 import birch.core.widgets.Button
 import birch.core.widgets.Column
+import birch.core.widgets.Layout
+import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.Row
 import birch.core.widgets.Spacer
 import birch.core.widgets.Text
+import birch.core.widgets.rememberOverlayState
 import birch.gtk.cinterop.birch_gtk_button_emit_clicked
 import birch.gtk.cinterop.birch_gtk_display_get_default
 import birch.gtk.cinterop.birch_gtk_label_get_text
+import birch.gtk.cinterop.birch_gtk_widget_allocate_child
+import birch.gtk.cinterop.birch_gtk_widget_get_height
 import birch.gtk.cinterop.birch_gtk_widget_get_parent
+import birch.gtk.cinterop.birch_gtk_widget_get_width
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import platform.posix.usleep
 import birch.interop.BirchScreen
 import birch.test.RendererContractHarness
 import birch.test.RendererContractTest
@@ -281,5 +297,236 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             activeSession?.birchRoot?.dispose()
             drainGtkLoop()
         }
+    }
+
+    private fun mountDialogAndCaptureWeakRefs(): Pair<List<WeakReference<BirchNode>>, List<OverlayDismissReason>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        val reasons = mutableListOf<OverlayDismissReason>()
+        try {
+            harness.setContent {
+                val overlayState = rememberOverlayState(initiallyVisible = true)
+                Column {
+                    Button(onClick = {}) { Text("Background") }
+                    BasicDialog(
+                        state = overlayState,
+                        onDismissRequest = { reasons += it },
+                    ) {
+                        Text("Modal Content")
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val root = harness.root as GtkRootNode
+            birch_gtk_widget_allocate_child(root.widget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+
+            val col = root.childAt(0)
+            val dialog = col.childAt(1) as GtkDialogNode
+            val dialogText = dialog.childAt(0)
+            assertTrue(dialog.isActiveOverlay)
+            assertTrue(birch_gtk_widget_get_width(dialog.widget) > 0)
+            assertTrue(birch_gtk_widget_get_height(dialog.widget) > 0)
+            assertEquals(400, birch_gtk_widget_get_width(dialog.scrimWidget))
+            assertEquals(300, birch_gtk_widget_get_height(dialog.scrimWidget))
+            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.scrimWidget))
+            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.widget))
+
+            dialog.handleScrimClick()
+            assertEquals(OverlayDismissReason.OutsideClick, reasons.last())
+            assertTrue(root.dispatchEscapeKey())
+            assertEquals(OverlayDismissReason.EscapeOrBack, reasons.last())
+
+            val refs = listOf(
+                WeakReference<BirchNode>(root),
+                WeakReference(col),
+                WeakReference<BirchNode>(dialog),
+                WeakReference(dialogText),
+            )
+            harness.dispose()
+            harness.afterDisposeVerify()
+            return refs to reasons
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun gtkDialogAllocatesOverlayAndScrimHandlesClickAndEscapeAndDisposesCleanly() {
+        if (!requireGtkDisplay()) return
+        val (refs, reasons) = mountDialogAndCaptureWeakRefs()
+        assertEquals(listOf(OverlayDismissReason.OutsideClick, OverlayDismissReason.EscapeOrBack), reasons)
+        awaitCollectedSinglePass(refs, "GTK overlay dialog dispose")
+    }
+
+    @Test
+    fun gtkImageNodeDoesNotRefetchOnScaleOrOpacityUpdatesAndCancelsOnDeactivate() {
+        if (!requireGtkDisplay()) return
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        var fetchCount = 0
+        val engine = ImageNetworkEngine { _, _ ->
+            fetchCount++
+            byteArrayOf(1, 2, 3, 4)
+        }
+        var scaleVal by mutableStateOf(1f)
+        var opacityVal by mutableStateOf(1f)
+
+            var harnessDisposed = false
+            try {
+                harness.setContent {
+                    CompositionLocalProvider(LocalBirchImageNetworkEngine provides engine) {
+                        birch.core.widgets.Image(
+                            source = ImageSource.Remote("https://example.invalid/gtk-dedupe.png"),
+                            modifier = Modifier.scale(scaleVal),
+                            style = StyleSpec(opacity = opacityVal),
+                        )
+                    }
+                }
+                repeat(200) {
+                    harness.pump()
+                    drainGtkLoop()
+                    if (fetchCount > 0) return@repeat
+                    usleep(1000u)
+                }
+                assertEquals(1, fetchCount)
+
+                scaleVal = 1.4f
+                opacityVal = 0.5f
+                repeat(10) {
+                    harness.pump()
+                    drainGtkLoop()
+                    usleep(500u)
+                }
+                assertEquals(1, fetchCount)
+
+                var started = 0
+                var cancellations = 0
+                val directImage = trackingFactory.image() as GtkImageNode
+                try {
+                    directImage.networkEngine = ImageNetworkEngine { _, _ ->
+                        started++
+                        try {
+                            awaitCancellation()
+                        } catch (ce: CancellationException) {
+                            cancellations++
+                            throw ce
+                        }
+                    }
+                    directImage.source = ImageSource.Remote("https://example.invalid/gtk-slow.png")
+                    directImage.onInserted()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (started > 0) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(1, started)
+
+                    directImage.onDeactivate()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (cancellations > 0) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(1, cancellations)
+
+                    directImage.onReuse()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (started > 1) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(2, started)
+                } finally {
+                    directImage.onRelease()
+                }
+
+                harnessDisposed = true
+                harness.dispose()
+                harness.afterDisposeVerify()
+            } finally {
+                if (!harnessDisposed) {
+                    harness.dispose()
+                    harness.afterDisposeVerify()
+                }
+            }
+    }
+
+    private fun mountGtkLazyDeactivateReuseReleaseWeakRefs(): List<WeakReference<BirchNode>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        var itemsList by mutableStateOf(listOf(0, 1))
+        val refs = mutableListOf<WeakReference<BirchNode>>()
+        try {
+            harness.setContent {
+                LazyColumn(modifier = Modifier.size(200.dp, 120.dp)) {
+                    items(itemsList.size, key = { "gtk-item-${itemsList[it]}" }) { idx ->
+                        Column {
+                            Layout { Text("L$idx") }
+                            BasicDialog(visible = false, onDismissRequest = {}) {
+                                Text("Hidden D$idx")
+                            }
+                        }
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val lazy = harness.root.childAt(0)
+            refs += WeakReference<BirchNode>(harness.root)
+            refs += WeakReference(lazy)
+
+            itemsList = emptyList()
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            itemsList = listOf(0, 1)
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+            return refs
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun gtkLazyColumnDeactivateReuseAndReleaseDisposesAllPeersWithZeroLeaks() {
+        if (!requireGtkDisplay()) return
+        val refs = mountGtkLazyDeactivateReuseReleaseWeakRefs()
+        awaitCollectedSinglePass(refs, "GTK lazy deactivate reuse release")
     }
 }

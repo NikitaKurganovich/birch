@@ -154,3 +154,57 @@ internal actual fun isEscapeKeyEvent(event: Event): Boolean = isEscapeKeyJs(even
 internal actual fun eventTargetNode(event: Event): Node? = eventTargetJs(event)
 internal actual fun eventPathContains(event: Event, container: HTMLElement): Boolean =
     eventPathContainsJs(event, container)
+
+private fun computedPadLeftJs(el: HTMLElement): Double = js(
+    "((typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el) ? (parseFloat(window.getComputedStyle(el).paddingLeft) || 0) : 0)"
+)
+private fun computedPadTopJs(el: HTMLElement): Double = js(
+    "((typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el) ? (parseFloat(window.getComputedStyle(el).paddingTop) || 0) : 0)"
+)
+private fun computedPadRightJs(el: HTMLElement): Double = js(
+    "((typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el) ? (parseFloat(window.getComputedStyle(el).paddingRight) || 0) : 0)"
+)
+private fun computedPadBottomJs(el: HTMLElement): Double = js(
+    "((typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && el) ? (parseFloat(window.getComputedStyle(el).paddingBottom) || 0) : 0)"
+)
+
+internal actual fun getComputedPadding(el: HTMLElement): ComputedPadding = ComputedPadding(
+    left = computedPadLeftJs(el).toFloat(),
+    top = computedPadTopJs(el).toFloat(),
+    right = computedPadRightJs(el).toFloat(),
+    bottom = computedPadBottomJs(el).toFloat(),
+)
+
+private fun scheduleMicrotaskJs(cb: () -> Unit): Unit = js(
+    """(() => {
+        if (typeof queueMicrotask === 'function') {
+            queueMicrotask(cb);
+        } else if (typeof Promise !== 'undefined') {
+            Promise.resolve().then(cb);
+        } else {
+            setTimeout(cb, 0);
+        }
+    })()"""
+)
+
+internal actual fun scheduleMicrotask(block: () -> Unit) = scheduleMicrotaskJs(block)
+
+private fun createResizeObserverJs(el: HTMLElement, cb: () -> Unit): JsAny? = js(
+    """(() => {
+        if (typeof ResizeObserver !== 'undefined' && el) {
+            const ro = new ResizeObserver(() => cb());
+            ro.observe(el);
+            return ro;
+        }
+        return null;
+    })()"""
+)
+
+private fun disconnectResizeObserverJs(ro: JsAny?): Unit = js(
+    """(() => { if (ro && typeof ro.disconnect === 'function') ro.disconnect(); })()"""
+)
+
+internal actual fun observeElementResize(el: HTMLElement, onResize: () -> Unit): () -> Unit {
+    val ro = createResizeObserverJs(el, onResize)
+    return { disconnectResizeObserverJs(ro) }
+}

@@ -14,21 +14,26 @@ import birch.core.BirchNode
  */
 @Immutable
 public class LayoutConstraints(
-    public val minWidth: Float = 0f,
-    public val maxWidth: Float = Float.POSITIVE_INFINITY,
-    public val minHeight: Float = 0f,
-    public val maxHeight: Float = Float.POSITIVE_INFINITY,
+    minWidth: Float = 0f,
+    maxWidth: Float = Float.POSITIVE_INFINITY,
+    minHeight: Float = 0f,
+    maxHeight: Float = Float.POSITIVE_INFINITY,
 ) {
+    public val minWidth: Float = safeMin(minWidth)
+    public val maxWidth: Float = safeMax(maxWidth, this.minWidth)
+    public val minHeight: Float = safeMin(minHeight)
+    public val maxHeight: Float = safeMax(maxHeight, this.minHeight)
+
     public val hasBoundedWidth: Boolean get() = maxWidth != Float.POSITIVE_INFINITY
     public val hasBoundedHeight: Boolean get() = maxHeight != Float.POSITIVE_INFINITY
 
     /** Clamp [width] into `[minWidth, maxWidth]`. */
     public fun constrainWidth(width: Float): Float =
-        width.safe().coerceIn(minWidth.safe(), maxWidth.safeMax())
+        width.safe().coerceIn(minWidth, maxWidth)
 
     /** Clamp [height] into `[minHeight, maxHeight]`. */
     public fun constrainHeight(height: Float): Float =
-        height.safe().coerceIn(minHeight.safe(), maxHeight.safeMax())
+        height.safe().coerceIn(minHeight, maxHeight)
 
     /** Constraints with both axes bounded above and no minimum. */
     public fun copy(
@@ -37,6 +42,23 @@ public class LayoutConstraints(
         minHeight: Float = this.minHeight,
         maxHeight: Float = this.maxHeight,
     ): LayoutConstraints = LayoutConstraints(minWidth, maxWidth, minHeight, maxHeight)
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LayoutConstraints) return false
+        return minWidth == other.minWidth &&
+            maxWidth == other.maxWidth &&
+            minHeight == other.minHeight &&
+            maxHeight == other.maxHeight
+    }
+
+    override fun hashCode(): Int {
+        var result = minWidth.hashCode()
+        result = 31 * result + maxWidth.hashCode()
+        result = 31 * result + minHeight.hashCode()
+        result = 31 * result + maxHeight.hashCode()
+        return result
+    }
 
     override fun toString(): String =
         "LayoutConstraints(minWidth=$minWidth, maxWidth=$maxWidth, minHeight=$minHeight, maxHeight=$maxHeight)"
@@ -51,12 +73,19 @@ public class LayoutConstraints(
 
         /** Exactly [width] x [height]. */
         public fun fixed(width: Float, height: Float): LayoutConstraints =
-            LayoutConstraints(width.safe(), width.safe(), height.safe(), height.safe())
+            LayoutConstraints(width.safeMinVal(), width.safeMinVal(), height.safeMinVal(), height.safeMinVal())
     }
 }
 
+private fun safeMin(v: Float): Float = if (v.isFinite() && v > 0f) v else 0f
+private fun Float.safeMinVal(): Float = safeMin(this)
+private fun safeMax(v: Float, min: Float): Float = when {
+    v.isNaN() -> min
+    v == Float.POSITIVE_INFINITY -> Float.POSITIVE_INFINITY
+    v < min -> min
+    else -> v
+}
 private fun Float.safe(): Float = if (isNaN()) 0f else this
-private fun Float.safeMax(): Float = if (isNaN() || this < 0f) 0f else this
 
 /**
  * A child handed to a [LayoutPolicy]: the underlying [BirchNode] plus its
@@ -65,7 +94,6 @@ private fun Float.safeMax(): Float = if (isNaN() || this < 0f) 0f else this
  * the child's own subtree is (re)laid out inside the rect it is finally
  * placed with.
  */
-@Immutable
 public class BirchMeasurable public constructor(
     /**
      * The composed child node, when the renderer has a [BirchNode] tree.

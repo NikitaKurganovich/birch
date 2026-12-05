@@ -2,12 +2,18 @@
 
 package birch.gtk
 
+import birch.core.BirchBottomSheetNode
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
+import birch.core.BirchDialogNode
+import birch.core.BirchFlowColumnNode
+import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
+import birch.core.BirchLayoutNode
 import birch.core.BirchNode
+import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
 import birch.core.BirchRowNode
@@ -90,6 +96,9 @@ internal class TrackingGtkWidgetFactory(
     override fun column(): BirchColumnNode = track(delegate.column() as GtkColumnNode)
     override fun row(): BirchRowNode = track(delegate.row() as GtkRowNode)
     override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn() as GtkScrollNode)
+    override fun layout(): BirchLayoutNode = track(delegate.layout() as GtkLayoutNode)
+    override fun flowRow(): BirchFlowRowNode = track(delegate.flowRow() as GtkFlowRowNode)
+    override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn() as GtkFlowColumnNode)
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as GtkLazyListNode)
     override fun text(): BirchTextNode = track(delegate.text() as GtkTextNode)
     override fun button(): BirchButtonNode = track(delegate.button() as GtkButtonNode)
@@ -98,6 +107,9 @@ internal class TrackingGtkWidgetFactory(
     override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton() as GtkRadioButtonNode)
     override fun spacer(): BirchSpacerNode = track(delegate.spacer() as GtkSpacerNode)
     override fun host(): BirchHostNode = track(delegate.host() as GtkHostNode)
+    override fun dialog(): BirchDialogNode = track(delegate.dialog() as GtkDialogNode)
+    override fun bottomSheet(): BirchBottomSheetNode = track(delegate.bottomSheet() as GtkBottomSheetNode)
+    override fun popup(): BirchPopupNode = track(delegate.popup() as GtkPopupNode)
     override fun image(): birch.core.image.BirchImageNode = track(delegate.image() as GtkImageNode)
 
     /**

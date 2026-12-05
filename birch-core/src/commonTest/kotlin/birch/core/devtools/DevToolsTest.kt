@@ -53,6 +53,7 @@ class DevToolsTest {
         composition.dispose()
         recomposer.cancel()
         scope.cancel()
+        FrameMonitor.reset()
     }
 
     private fun compose(content: @Composable @BirchComposable () -> Unit) = composition.setContent {
@@ -79,12 +80,28 @@ class DevToolsTest {
         assertTrue(stats.insertions >= 4, "insertions=${stats.insertions} (stats=$stats)")
 
         val before = root.devStats().propertyUpdates
+        val passesBefore = BirchDevTools.applyPasses
         label = "changed"
         // Recomposition applies on the next frame; the manual clock delivers it.
         clock.sendFrame()
         // The text property write is the counter's core contract.
-        assertTrue(root.devStats().propertyUpdates >= before + 1, "delta < 1")
-        assertTrue(BirchDevTools.applyPasses >= 2, "applyPasses=${BirchDevTools.applyPasses}")
+        assertEquals(before + 1, root.devStats().propertyUpdates, "expected exact 1 property update")
+        assertEquals(1, BirchDevTools.applyPasses - passesBefore, "expected exactly 1 apply pass (no NodeProp feedback loop)")
+    }
+
+    @Test
+    fun interleavedInstallAndDisposeKeepsObserverActiveWhileRefCountPositive() {
+        val h1 = BirchDevTools.installObserver()
+        val h2 = BirchDevTools.installObserver()
+        h1.dispose()
+        val passesBefore = BirchDevTools.applyPasses
+        // Trigger a snapshot commit while h2 is still active.
+        val s = mutableStateOf(0)
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { s.value = 1 }
+        assertTrue(BirchDevTools.applyPasses > passesBefore, "observer must stay active while refcount > 0")
+        h2.dispose()
+        // Double dispose must be idempotent.
+        h2.dispose()
     }
 
     @Test
