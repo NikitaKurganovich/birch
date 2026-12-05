@@ -63,11 +63,13 @@ import birch.core.ui.elements
 import birch.core.ui.horizontalRank
 import birch.core.ui.verticalRank
 import kotlinx.cinterop.ObjCAction
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
-import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGAffineTransformMakeTranslation
@@ -76,6 +78,8 @@ import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.Foundation.NSData
+import platform.Foundation.dataWithBytes
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
@@ -98,6 +102,7 @@ import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageSymbolConfiguration
+import platform.UIKit.UIImageView
 import platform.UIKit.UILabel
 import platform.UIKit.UILayoutConstraintAxisHorizontal
 import platform.UIKit.UILayoutConstraintAxisVertical
@@ -121,6 +126,9 @@ import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
+import platform.UIKit.UIViewContentMode
+import platform.UIKit.accessibilityLabel
+import platform.UIKit.isAccessibilityElement
 import platform.UIKit.labelColor
 import platform.UIKit.secondaryLabelColor
 import platform.UIKit.systemBlueColor
@@ -551,7 +559,7 @@ private fun applyArrangement(node: BirchNode, stack: UIStackView) {
     val stackNode = node as? BirchStackNode ?: return
     when (val arrangement = stackNode.arrangement) {
         is Arrangement.SpacedBy -> {
-            stack.spacing = arrangement.space.value.toDouble()
+            stack.spacing = arrangement.space.value.safeNonNegativeDouble()
             stack.distribution = UIStackViewDistributionFill
         }
         is Arrangement.SpaceBetween, is Arrangement.SpaceAround, is Arrangement.SpaceEvenly -> {
@@ -1324,7 +1332,7 @@ internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
 /** Native `UIImageView`. */
 internal class UIKitImageNode : birch.core.image.BirchImageNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
-    private val imageView = platform.UIKit.UIImageView()
+    private val imageView = UIImageView()
 
     override val view: UIView get() = imageView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
@@ -1351,12 +1359,12 @@ internal class UIKitImageNode : birch.core.image.BirchImageNode(), UIKitPeer {
         applySource(force = false)
     }
 
-    private fun contentMode(scale: ContentScale): Long = when (scale) {
-        ContentScale.Fit -> platform.UIKit.UIViewContentModeScaleAspectFit
-        ContentScale.Crop -> platform.UIKit.UIViewContentModeScaleAspectFill
-        ContentScale.FillBounds -> platform.UIKit.UIViewContentModeScaleToFill
-        ContentScale.Inside -> platform.UIKit.UIViewContentModeScaleAspectFit
-        ContentScale.None -> platform.UIKit.UIViewContentModeCenter
+    private fun contentMode(scale: ContentScale): UIViewContentMode = when (scale) {
+        ContentScale.Fit -> UIViewContentMode.UIViewContentModeScaleAspectFit
+        ContentScale.Crop -> UIViewContentMode.UIViewContentModeScaleAspectFill
+        ContentScale.FillBounds -> UIViewContentMode.UIViewContentModeScaleToFill
+        ContentScale.Inside -> UIViewContentMode.UIViewContentModeScaleAspectFit
+        ContentScale.None -> UIViewContentMode.UIViewContentModeCenter
     }
 
     private fun applySource(force: Boolean) {
@@ -1372,11 +1380,11 @@ internal class UIKitImageNode : birch.core.image.BirchImageNode(), UIKitPeer {
         val myGen = ++generation
         when (src) {
             is ImageSource.LocalFile -> {
-                imageView.image = platform.UIKit.UIImage(contentsOfFile = src.path)
+                imageView.image = UIImage.imageWithContentsOfFile(src.path)
                 sourceLoaded = true
             }
             is ImageSource.Bytes -> {
-                imageView.image = nsDataFromBytes(src.bytes)?.let { platform.UIKit.UIImage(data = it) }
+                imageView.image = nsDataFromBytes(src.bytes)?.let { UIImage.imageWithData(it) }
                 sourceLoaded = true
             }
             is ImageSource.Remote -> {
@@ -1384,7 +1392,7 @@ internal class UIKitImageNode : birch.core.image.BirchImageNode(), UIKitPeer {
                     try {
                         val bytes = fetchRemoteImageBytes(src, engine)
                         if (lifecycle.isDisposed || deactivated || myGen != generation) return@launch
-                        imageView.image = nsDataFromBytes(bytes)?.let { platform.UIKit.UIImage(data = it) }
+                        imageView.image = nsDataFromBytes(bytes)?.let { UIImage.imageWithData(it) }
                         sourceLoaded = true
                     } catch (ce: CancellationException) {
                         throw ce
@@ -2057,17 +2065,12 @@ public fun createUIKitEmbeddedRoot(): UIKitEmbeddedRoot {
     return UIKitEmbeddedRoot(factory, factory.rootNode.view, factory.slotRegistry)
 }
 
-private fun nsDataFromBytes(bytes: ByteArray): platform.Foundation.NSData? {
+private fun nsDataFromBytes(bytes: ByteArray): NSData? {
     if (bytes.isEmpty()) return null
-    return kotlinx.cinterop.memScoped {
-        val pinned = bytes.pin()
-        try {
-            platform.Foundation.NSData.create(
-                bytes = pinned.addressOf(0),
-                length = bytes.size.toULong(),
-            )
-        } finally {
-            pinned.unpin()
-        }
+    return bytes.usePinned { pinned ->
+        NSData.dataWithBytes(
+            bytes = pinned.addressOf(0),
+            length = bytes.size.toULong(),
+        )
     }
 }

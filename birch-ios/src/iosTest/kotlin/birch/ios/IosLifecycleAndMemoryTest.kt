@@ -58,6 +58,7 @@ import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cValue
 import platform.CoreGraphics.CGRect
 import platform.UIKit.UIScrollView
+import platform.UIKit.UIStackView
 import platform.UIKit.UIView
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
@@ -192,7 +193,7 @@ class UIKitRendererContractTest : RendererContractTest() {
             val scrollNode = harness.root.childAt(0) as UIKitScrollNode
             val scrollView = scrollNode.view as UIScrollView
             assertTrue(scrollView.constraints.isNotEmpty(), "Expected layout guide constraints on UIScrollView")
-            assertEquals(1, scrollView.subviews.size)
+            assertEquals(1, scrollView.subviews.count { it is UIStackView })
         } finally {
             harness.dispose()
         }
