@@ -2,6 +2,7 @@ package birch.core
 
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import birch.core.BirchLayoutNode
 import birch.core.image.BirchImageNode
 import birch.core.lazy.BirchLazyListNode
 
@@ -16,6 +17,17 @@ public interface WidgetFactory {
     public fun column(): BirchColumnNode
     public fun row(): BirchRowNode
     public fun scrollColumn(): BirchScrollNode
+
+    /**
+     * Creates a custom-layout container ([BirchLayoutNode]; `birch.core.widgets.Layout`).
+     * Default throws so existing custom and test factories remain source-compatible
+     * until they opt in; renderers without custom-layout support can return a
+     * plain container that lays out children at intrinsic size overlay-at-top-start.
+     */
+    public fun layout(): BirchLayoutNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchLayoutNode.",
+        )
 
     /**
      * Creates a flow-row container (children wrap onto new lines). Default

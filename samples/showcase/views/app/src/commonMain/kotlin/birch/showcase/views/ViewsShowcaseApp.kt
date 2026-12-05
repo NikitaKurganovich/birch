@@ -23,6 +23,7 @@ private enum class ViewsTab {
     OVERLAYS,
     IMAGES,
     FLOW,
+    CUSTOM_LAYOUT,
 }
 
 /**
@@ -57,6 +58,9 @@ public fun ViewsShowcaseApp() {
             Button(onClick = { activeTab = ViewsTab.FLOW }) {
                 Text("Flow")
             }
+            Button(onClick = { activeTab = ViewsTab.CUSTOM_LAYOUT }) {
+                Text("Custom Layout")
+            }
         }
         when (activeTab) {
             ViewsTab.LAZY -> LazyDemo()
@@ -65,6 +69,7 @@ public fun ViewsShowcaseApp() {
             ViewsTab.OVERLAYS -> OverlaysDemo()
             ViewsTab.IMAGES -> ImageDemo()
             ViewsTab.FLOW -> FlowDemo()
+            ViewsTab.CUSTOM_LAYOUT -> CustomLayoutDemo()
         }
     }
 }

@@ -5,6 +5,7 @@ import birch.core.BirchButtonNode
 import birch.core.BirchCheckboxNode
 import birch.core.BirchColumnNode
 import birch.core.BirchContainerNode
+import birch.core.BirchLayoutNode
 import birch.core.BirchFlowColumnNode
 import birch.core.BirchFlowRowNode
 import birch.core.BirchNode
@@ -124,6 +125,15 @@ public fun Modifier.toLayoutSpec(): ModifierLayoutSpec {
  */
 public fun BirchNode.scaleElement(): ScaleElement? =
     modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
+
+
+private data class CustomPlacement(
+    val child: BirchNode,
+    val x: Float,
+    val y: Float,
+    val width: Float,
+    val height: Float,
+)
 
 private fun Float.safeNonNegative(): Float = if (isFinite() && this > 0f) this else 0f
 
@@ -293,6 +303,7 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun intrinsicSize(node: BirchNode): LayoutSize = when (node) {
+            is BirchLayoutNode -> measureCustomIntrinsic(node)
             is BirchTextNode -> measurer.measureText(node)
             is BirchButtonNode -> measureButtonIntrinsic(node)
             is BirchSwitchNode -> LayoutSize(switchWidth, switchHeight)
@@ -394,6 +405,7 @@ public class FlexLiteLayoutEngine(
             bounds[node] = rect
             when (node) {
                 is BirchOverlayNode -> bounds[node] = LayoutRect.Zero
+                is BirchLayoutNode -> layoutCustom(node, rect)
                 is BirchFlowColumnNode -> layoutFlow(node, rect, horizontal = false)
                 is BirchFlowRowNode -> layoutFlow(node, rect, horizontal = true)
                 is BirchColumnNode -> layoutLinear(node, rect, vertical = true)
@@ -541,6 +553,112 @@ public class FlexLiteLayoutEngine(
             }
         }
 
+
+        /** Intrinsic size of a custom-layout node: policy run under unbounded constraints. */
+        private fun measureCustomIntrinsic(node: BirchLayoutNode): LayoutSize {
+            val result = runCustomPolicy(
+                node = node,
+                maxWidth = Float.POSITIVE_INFINITY,
+                maxHeight = Float.POSITIVE_INFINITY,
+                collectPlacements = false,
+            )
+            return LayoutSize(
+                width = result.width.safeNonNegative(),
+                height = result.height.safeNonNegative(),
+            )
+        }
+
+        /** Custom layout: run policy with bounds, then place children. */
+        private fun layoutCustom(node: BirchLayoutNode, rect: LayoutRect) {
+            val rawPad = node.modifier.toLayoutSpec().padding
+            val padL = rawPad.left.safeNonNegative()
+            val padT = rawPad.top.safeNonNegative()
+            val padH = rawPad.horizontal.safeNonNegative()
+            val padV = rawPad.vertical.safeNonNegative()
+            val inner = LayoutRect(
+                x = rect.x.safeFinite() + padL,
+                y = rect.y.safeFinite() + padT,
+                width = (rect.width.safeNonNegative() - padH).safeNonNegative(),
+                height = (rect.height.safeNonNegative() - padV).safeNonNegative(),
+            )
+
+            val placements = mutableListOf<CustomPlacement>()
+            runCustomPolicy(
+                node = node,
+                maxWidth = inner.width,
+                maxHeight = inner.height,
+                collectPlacements = true,
+                placements = placements,
+            )
+
+            for (placement in placements) {
+                layoutNode(
+                    placement.child,
+                    LayoutRect(
+                        x = inner.x + placement.x.safeFinite(),
+                        y = inner.y + placement.y.safeFinite(),
+                        width = placement.width.safeNonNegative(),
+                        height = placement.height.safeNonNegative(),
+                    ),
+                )
+            }
+        }
+
+        private fun runCustomPolicy(
+            node: BirchLayoutNode,
+            maxWidth: Float,
+            maxHeight: Float,
+            collectPlacements: Boolean,
+            placements: MutableList<CustomPlacement>? = null,
+        ): BirchLayoutResult {
+            val children = mutableListOf<BirchNode>()
+            for (c in node.children) {
+                if (c is BirchOverlayNode) {
+                    bounds[c] = LayoutRect.Zero
+                } else {
+                    children += c
+                }
+            }
+
+            val measurables = children.map { child ->
+                val intrinsic = outerSize(child).let { LayoutSize(it.width.safeNonNegative(), it.height.safeNonNegative()) }
+                BirchMeasurable(
+                    node = child,
+                    intrinsicSize = intrinsic,
+                    measureBlock = { constraints ->
+                        val w = constraints.constrainWidth(intrinsic.width)
+                        val h = constraints.constrainHeight(intrinsic.height)
+                        BirchPlaceable(
+                            width = w,
+                            height = h,
+                            placeBlock = { px, py, pw, ph ->
+                                if (collectPlacements && placements != null) {
+                                    placements += CustomPlacement(child, px, py, pw, ph)
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+
+            val constraints = LayoutConstraints(
+                minWidth = 0f,
+                maxWidth = maxWidth,
+                minHeight = 0f,
+                maxHeight = maxHeight,
+            )
+
+            val result = node.layoutPolicy.measure(measurables, constraints)
+
+            if (collectPlacements && placements != null) {
+                val scope = BirchPlacementScope()
+                scope.width = result.width
+                scope.height = result.height
+                result.placement.invoke(scope)
+            }
+
+            return result
+        }
         /**
          * Flow layout: children pack along the main axis into lines; when the next
          * child would outgrow the inner main extent a new line starts. Lines stack

@@ -44,6 +44,18 @@ To bound the viewport properly:
         └── Footer Button                        <- intrinsic height
 ```
 
+## Scrollable custom layouts
+
+Any [custom `Layout`](custom-layout.md) can be made scrollable — Compose's `Modifier.verticalScroll` analogue:
+
+```kotlin
+Layout(modifier = Modifier.grow(1f).scrollable(), measurePolicy = ...) { /* content */ }
+// or
+ScrollableLayout(modifier = Modifier.grow(1f), measurePolicy = ...) { /* content */ }
+```
+
+`Modifier.scrollable(orientation)` / `ScrollableLayout` wrap the custom content in a scrollable viewport; content is measured with an unbounded main axis; **bound the viewport** (`Modifier.size`, `Modifier.grow`, bounded parent). See [Custom Layout](custom-layout.md). Repo policy note: scrolling is historically a *dedicated widget* (`ScrollableColumn`); `Modifier.scrollable` here is scoped to custom layouts and is renderer-owned. Native scrollables are vertical.
+
 ### Platform scroll support
 
 | Backend | Scroll behavior |

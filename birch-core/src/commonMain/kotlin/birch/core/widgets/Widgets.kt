@@ -11,6 +11,7 @@ import birch.core.BirchComposable
 import birch.core.BirchFlowColumnNode
 import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
+import birch.core.BirchLayoutNode
 import birch.core.image.BirchImageNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRowNode
@@ -30,11 +31,15 @@ import birch.core.style.LocalBirchThemeSync
 import birch.core.style.StyleKey
 import birch.core.style.StyleSpec
 import birch.core.ui.Arrangement
+import birch.core.layout.LayoutPolicy
 import birch.core.ui.Alignment2D
 import birch.core.ui.Alignment
 import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.TextStyle
+import birch.core.ui.elements
+import birch.core.ui.scrollable
+import birch.core.ui.withoutScrollableElements
 
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
@@ -78,6 +83,105 @@ public fun Box(
             set(effective) { this.style = it }
         },
         content = { BoxScope.Instance.content() },
+    )
+}
+
+
+/**
+ * Custom layout — Birch's analogue of Compose `Layout`. Children are composed
+ * normally; [measurePolicy] (a [LayoutPolicy]) measures the
+ * [birch.core.layout.BirchMeasurable]s, reports this view's own size, and
+ * places each child (`layout(w, h) { placeable.place(x, y) }`).
+ *
+ * `measurePolicy` runs whenever children, this node's modifier, or incoming
+ * constraints change, and may run more than once per frame (intrinsic sizing +
+ * placement); keep it pure. Padding on [modifier] insets the content area;
+ * [birch.core.ui.Modifier.size] / `width` / `height` clamp the reported size;
+ * [birch.core.ui.Modifier.grow] distributes free space in a parent stack.
+ *
+ * **Scrolling:** add [birch.core.ui.Modifier.scrollable] to [modifier] (or use
+ * [ScrollableLayout]) to wrap the custom content in a scrollable viewport;
+ * scrolling mechanics are renderer-owned. See [ScrollableLayout].
+ *
+ * Renderer support: full custom measure+placement on `birch-compose`
+ * (`BirchRenderMode.ComposeDirect`, incl. Android), `FlexLiteLayoutEngine`
+ * renderers (`birch-raylib`, `birch-gtk`, previews), `birch-web` DOM, and
+ * `birch-core`'s test renderer. Renderers without custom-layout support throw
+ * `UnsupportedOperationException` (e.g. `birch-ios` native UIKit/SwiftUI)
+ * rather than silently inventing placements; see the feature report.
+ */
+@Composable
+@BirchComposable
+public fun Layout(
+    modifier: Modifier = Modifier,
+    measurePolicy: LayoutPolicy = LayoutPolicy.Default,
+    style: StyleSpec? = null,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val effective = componentStyle(DefaultStyleKeys.Surface, style)
+    val direct = LocalBirchDirectRenderer.current
+    if (direct != null) {
+        direct.Layout(modifier, measurePolicy, effective, content)
+        return
+    }
+    val factory = LocalWidgetFactory.current
+
+    val scrollable = modifier.elements().filterIsInstance<birch.core.ui.ScrollableElement>().firstOrNull()
+    if (scrollable != null) {
+        val innerModifier = modifier.withoutScrollableElements()
+        ReusableComposeNode<BirchScrollNode, BirchApplier>(
+            factory = { factory.scrollColumn() },
+            update = { set(innerModifier) { this.modifier = it } },
+        ) {
+            emitCustomLayoutNode(Modifier, measurePolicy, effective, content, factory)
+        }
+        return
+    }
+
+    emitCustomLayoutNode(modifier, measurePolicy, effective, content, factory)
+}
+
+@Composable
+private fun emitCustomLayoutNode(
+    modifier: Modifier,
+    measurePolicy: LayoutPolicy,
+    style: StyleSpec,
+    content: @Composable @BirchComposable () -> Unit,
+    factory: birch.core.WidgetFactory,
+) {
+    ReusableComposeNode<BirchLayoutNode, BirchApplier>(
+        factory = { factory.layout() },
+        update = {
+            set(measurePolicy) { this.layoutPolicy = it }
+            set(modifier) { this.modifier = it }
+            set(style) { this.style = it }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Scrollable custom layout: [Layout] with a scrollable viewport. Equivalent
+ * to `Layout(modifier = modifier.then(Modifier.scrollable(orientation)), ...)`.
+ *
+ * The custom content is measured with an unbounded main axis; give the view a
+ * bounded size ([birch.core.ui.Modifier.size], `grow`, or a bounded parent)
+ * for scrolling to engage. Scroll mechanics are renderer-owned.
+ */
+@Composable
+@BirchComposable
+public fun ScrollableLayout(
+    modifier: Modifier = Modifier,
+    measurePolicy: LayoutPolicy = LayoutPolicy.Default,
+    orientation: birch.core.ui.Orientation = birch.core.ui.Orientation.Vertical,
+    style: StyleSpec? = null,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    Layout(
+        modifier = modifier.scrollable(orientation),
+        measurePolicy = measurePolicy,
+        style = style,
+        content = content,
     )
 }
 

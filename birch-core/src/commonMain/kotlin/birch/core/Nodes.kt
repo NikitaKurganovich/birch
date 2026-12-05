@@ -1,6 +1,7 @@
 package birch.core
 
 import androidx.compose.runtime.mutableStateOf
+import birch.core.layout.LayoutPolicy
 import birch.core.style.StyleSpec
 import birch.core.ui.Arrangement
 import birch.core.ui.Alignment2D
@@ -202,6 +203,23 @@ public abstract class BirchRadioButtonNode : BirchNode() {
     public open var enabled: Boolean
         get() = enabledProp.value
         set(value) { enabledProp.value = value }
+}
+
+/**
+ * Custom-layout container — Birch's analogue of Compose `Layout`. Children are
+ * composed normally; a [LayoutPolicy] measures them and reports this node's
+ * own size plus per-child placement. See `birch.core.widgets.Layout`.
+ *
+ * A [birch.core.ui.ScrollableElement] in [BirchNode.modifier] requests a
+ * scrollable viewport around the custom content (renderer-dependent).
+ */
+public abstract class BirchLayoutNode : BirchContainerNode() {
+    private val policyProp = NodeProp<LayoutPolicy>(this, LayoutPolicy.Default) { onUpdated() }
+
+    /** The custom measure/place policy; re-run when children or constraints change. */
+    public open var layoutPolicy: LayoutPolicy
+        get() = policyProp.value
+        set(value) { policyProp.value = value }
 }
 
 /** No properties of its own; sizing comes entirely from [BirchNode.modifier]. */
