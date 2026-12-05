@@ -27,6 +27,7 @@ Internally, `Modifier.then(...)` builds an ordered list of immutable `Modifier.E
 | `size(width, height)` | `SizeElement` | Explicit width and height |
 | `width(width)` | `SizeElement` | Explicit width (`height = Dp.Unspecified`) |
 | `height(height)` | `SizeElement` | Explicit height (`width = Dp.Unspecified`) |
+| `scrollable(orientation = Vertical)` | `ScrollableElement` | On `Layout`, wrap custom content in a scrollable viewport (Compose `verticalScroll` analogue); renderer-owned scrolling; see [Custom Layout](custom-layout.md). |
 | `grow(weight = 1f)` | `GrowElement` | Share remaining main-axis space in `Column`/`Row`, or fill both axes in `Box`; weights `<= 0f` are ignored |
 | `safeArea()` | `SafeAreaElement` | Inset content away from status bars, notches, and navigation bars on all sides |
 | `safeArea(top, bottom, start, end)` | `SafeAreaElement` | Opt into specific safe-area sides |

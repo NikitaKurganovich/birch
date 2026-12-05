@@ -42,6 +42,9 @@ public fun DemoSelection(){
             Button(onClick = { currentType = Types.SCROLL }) {
                 Text("Scroll")
             }
+            Button(onClick = { currentType = Types.CUSTOM_LAYOUT }) {
+                Text("Custom")
+            }
             Button(onClick = { currentType = Types.DIALOGS }) {
                 Text("Dialogs")
             }
@@ -51,11 +54,12 @@ public fun DemoSelection(){
             Types.ANIMATION -> AnimationDemo()
             Types.LAYOUT -> LayoutGallery()
             Types.SCROLL -> ScrollDemo()
+            Types.CUSTOM_LAYOUT -> CustomLayoutDemo()
             Types.DIALOGS -> DialogsDemo()
         }
     }
 }
 
 private enum class Types {
-    COUNTER, ANIMATION, LAYOUT, SCROLL, DIALOGS
+    COUNTER, ANIMATION, LAYOUT, SCROLL, DIALOGS, CUSTOM_LAYOUT
 }
