@@ -41,7 +41,7 @@ def hyprctl_json(args, timeout=10):
     return json.loads(out)
 
 
-RULE_NAME = "birch-samples-capture"
+RULE_NAME = "birch-pr-capture"
 
 
 def lua_str(value):
