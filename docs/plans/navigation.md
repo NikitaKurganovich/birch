@@ -256,7 +256,7 @@ public fun <MC : Any, MT : Any, DC : Any, DT : Any, EC : Any, ET : Any> BirchChi
   - `rememberBirchComponentContext(stateKeeper: StateKeeper? = null)`: inside any Birch composition on Desktop/Web/iOS, constructs a `DefaultComponentContext` automatically synchronized with `LocalBirchLifecycle.current` and `LocalBirchBackDispatcher.current`.
   - Non-Compose root factory `createBirchComponentContext(lifecycleOwner, backDispatcher)` for hosts that create their `RootComponent` before `BirchGtk.runWindow` / `BirchRaylib.runWindow` / `startBirchWeb` starts.
   - **Android:** Apps continue using Decompose's built-in `retainedComponent { RootComponent(it) }` (or `defaultComponentContext()`) inside `ComponentActivity`, preserving components across configuration changes and hooking `OnBackPressedDispatcher`.
-  - **Web History:** Helper `attachBirchWebNavigation(root: WebNavigationOwner, mode: WebHistoryMode = WebHistoryMode.Hash)` wrapping Decompose's `WebHistoryNavigation` (for History API `pushState`/`popstate`) alongside a lightweight `Hash` adapter (`#/...`) so deployments served under subpaths (like GitHub Pages or `serve_samples.py`'s `/nav-js/`) do not break relative asset URLs.
+  - **Web History:** Helper `attachBirchWebNavigation(root: WebNavigationOwner, mode: WebHistoryMode = WebHistoryMode.Hash)` wrapping Decompose's `WebHistoryNavigation` (for History API `pushState`/`popstate`) alongside a lightweight `Hash` adapter (`#/...`) so deployments served under subpaths (like GitHub Pages or `publish_static_site.py`'s `/<slug>/nav-js/`) do not break relative asset URLs.
 
 ### `mingwX64` Boundary Guardrail
 
@@ -370,7 +370,7 @@ public fun interface BirchSceneStrategy<T : Any> {
 ### Phase N3 — Web URL History & Deep Linking Parity
 - **Scope:**
   - Ship `Nav3WebHistorySync` connecting `NavBackStack<NavKey>` with `WebUrlHistory` (History API + Hash modes) using `navigation3-runtime`'s KMP `DeepLinkUri` / `DeepLinkMatcher`.
-  - Align route serialization and URL matching ergonomics between `:birch-decompose` and `:birch-navigation3` so subpath hosting (GitHub Pages, `serve_samples.py`) works out of the box.
+  - Align route serialization and URL matching ergonomics between `:birch-decompose` and `:birch-navigation3` so subpath hosting (GitHub Pages, `publish_static_site.py`) works out of the box.
 - **Verification:** Headless Chromium Karma tests (`jsBrowserTest` + `wasmJsBrowserTest`) verifying browser `popstate` / `hashchange` back-forward navigation, cold-start deep-link parsing, and subpath asset resolution.
 
 ### Phase N4 — Predictive Back & Motion Transitions (Gated on `Modifier.offset`)
@@ -381,7 +381,7 @@ public fun interface BirchSceneStrategy<T : Any> {
 ### Phase N5 — Production Showcase, Documentation & CI Integration
 - **Scope:**
   - Add `samples/showcase/navigation/` (`app`, `android`, `gtk`, `raylib`, `ios` Xcode target/bridge) demonstrating real-world flows for both `:birch-decompose` and `:birch-navigation3`, plus a `mingwX64` target for `:birch-navigation3` verification.
-  - Register targets in [`serve_samples.py`](../../.agents/skills/birch-samples/scripts/serve_samples.py) and [`capture_desktop_screenshots.py`](../../.agents/skills/birch-samples/scripts/capture_desktop_screenshots.py).
+  - Register targets in [`publish_static_site.py`](../../.agents/skills/pr-creation/scripts/publish_static_site.py) and [`capture_desktop_screenshots.py`](../../.agents/skills/pr-creation/scripts/capture_desktop_screenshots.py).
   - Add user-facing documentation under `docs/navigation/` and update [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) to run `:birch-decompose:*Test` and `:birch-navigation3:*Test` on JVM, Linux x64 (GTK4/raylib), Web (JS/WasmJS), Android, and Apple.
 - **Verification:** Full CI gate passing across all jobs + visual inspection of Linux GTK4/raylib screenshots, Android APK build, and Web JS/WasmJS bundles.
 
