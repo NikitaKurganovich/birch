@@ -5,7 +5,9 @@ package birch.compose
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
@@ -46,12 +48,44 @@ internal actual fun BirchNativeView(
         LinkedBirchComposition(
             factory = embedded.factory,
             parentContext = parentContext,
+            initialContent = content,
+            initialDeviceTheme = deviceTheme,
+            initialThemeOverride = theme,
         )
     }
+    val slotStates = remember(embedded) {
+        mutableMapOf<String, MutableState<(@Composable @UiComposable () -> Unit)?>>()
+    }
 
-    linked.contentState.value = content
-    linked.themeOverrideState.value = theme
-    linked.deviceThemeState.value = deviceTheme
+    SideEffect {
+        linked.update(content, theme, deviceTheme)
+        val removedKeys = slotStates.keys - slots.keys
+        for (removed in removedKeys) {
+            slotStates.remove(removed)?.value = null
+            embedded.setSlotView(removed, null)
+        }
+        for ((name, slotContent) in slots) {
+            val state = slotStates.getOrPut(name) { mutableStateOf(slotContent) }
+            state.value = slotContent
+        }
+    }
+
+    DisposableEffect(embedded, slots.keys.toSet()) {
+        for (name in slots.keys) {
+            val state = slotStates.getOrPut(name) { mutableStateOf(slots[name]) }
+            val slotView = ComposeUIView(configure = { opaque = false }) {
+                state.value?.invoke()
+            }
+            slotView.backgroundColor = UIColor.clearColor
+            slotView.opaque = false
+            embedded.setSlotView(name, slotView)
+        }
+        onDispose {
+            for (name in slots.keys) {
+                embedded.setSlotView(name, null)
+            }
+        }
+    }
 
     DisposableEffect(linked) {
         linked.ensureStarted()
@@ -63,11 +97,6 @@ internal actual fun BirchNativeView(
     UIKitView(
         factory = { embedded.view },
         modifier = modifier,
-        update = {
-            linked.contentState.value = content
-            linked.themeOverrideState.value = theme
-            linked.deviceThemeState.value = deviceTheme
-        },
         onRelease = {
             linked.dispose()
         },

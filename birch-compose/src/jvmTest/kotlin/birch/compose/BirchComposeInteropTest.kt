@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,11 +28,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
+import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp as composeDp
@@ -78,10 +82,18 @@ import birch.core.ui.width
 import birch.core.widgets.Box as BirchBox
 import birch.core.widgets.Button as BirchButton
 import birch.core.widgets.Column as BirchColumn
+import birch.core.widgets.Image as BirchImage
+import birch.core.widgets.Layout as BirchLayout
 import birch.core.widgets.Row as BirchRow
 import birch.core.widgets.ScrollableColumn
 import birch.core.widgets.Spacer
 import birch.core.widgets.Text as BirchText
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.layout.LayoutConstraints
+import birch.core.layout.LayoutPolicy
+import birch.core.layout.layout
+import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -350,18 +362,25 @@ class BirchComposeInteropTest {
         setContent {
             val ctx = rememberCompositionContext()
             if (mounted) {
-                val holder = androidx.compose.runtime.remember {
-                    LinkedBirchComposition(DummyWidgetFactory(), ctx).also {
-                        createdLinked = it
-                    }
-                }
-                holder.contentState.value = {
+                val activeContent: @birch.core.BirchComposable @androidx.compose.runtime.Composable () -> Unit = {
                     BirchColumn {
                         BirchText(textLabel)
                         Spacer(BirchModifier.size(10.dp, 10.dp))
                     }
                 }
-                holder.deviceThemeState.value = DeviceTheme.Dark
+                val holder = androidx.compose.runtime.remember {
+                    LinkedBirchComposition(
+                        factory = DummyWidgetFactory(),
+                        parentContext = ctx,
+                        initialContent = activeContent,
+                        initialDeviceTheme = DeviceTheme.Dark,
+                    ).also {
+                        createdLinked = it
+                    }
+                }
+                SideEffect {
+                    holder.update(activeContent, themeOverride = null, deviceTheme = DeviceTheme.Dark)
+                }
             }
         }
 
@@ -401,7 +420,6 @@ class BirchComposeInteropTest {
         onNodeWithText("Birch DevTools").assertIsDisplayed()
         onNodeWithText("prop/s     N/A (direct)").assertIsDisplayed()
         onNodeWithText("nodes      N/A (direct)").assertIsDisplayed()
-        assertTrue(true)
     }
 
     @Test
@@ -545,10 +563,7 @@ class BirchComposeInteropTest {
 
         setContent {
             val parentContext = rememberCompositionContext()
-            val linked = androidx.compose.runtime.remember {
-                LinkedBirchComposition(trackingFactory, parentContext)
-            }
-            linked.contentState.value = {
+            val activeContent: @birch.core.BirchComposable @androidx.compose.runtime.Composable () -> Unit = {
                 BirchColumn {
                     BirchRow {
                         BirchButton(onClick = { clicked = count }) {
@@ -556,6 +571,16 @@ class BirchComposeInteropTest {
                         }
                     }
                 }
+            }
+            val linked = androidx.compose.runtime.remember {
+                LinkedBirchComposition(
+                    factory = trackingFactory,
+                    parentContext = parentContext,
+                    initialContent = activeContent,
+                )
+            }
+            SideEffect {
+                linked.update(activeContent, themeOverride = null, deviceTheme = DeviceTheme.Light)
             }
             androidx.compose.runtime.DisposableEffect(linked) {
                 linked.ensureStarted()
@@ -624,5 +649,128 @@ class BirchComposeInteropTest {
         onNodeWithTag("extreme-spaced-col")
             .assertWidthIsEqualTo(200.composeDp)
             .assertHeightIsEqualTo(120.composeDp)
+    }
+
+    @Test
+    fun linkedBirchCompositionOnAbandonedDisposesRootEvenWhenNeverStarted() = runComposeUiTest {
+        var rootRemovedCalls = 0
+        val trackingFactory = object : WidgetFactory {
+            private val delegate = DummyWidgetFactory()
+            override fun root(): BirchRootNode = object : BirchRootNode() {
+                override fun onRemoved() {
+                    rootRemovedCalls++
+                    super.onRemoved()
+                }
+            }
+            override fun box() = delegate.box()
+            override fun column() = delegate.column()
+            override fun row() = delegate.row()
+            override fun scrollColumn() = delegate.scrollColumn()
+            override fun lazyList() = delegate.lazyList()
+            override fun text() = delegate.text()
+            override fun button() = delegate.button()
+            override fun switch() = delegate.switch()
+            override fun checkbox() = delegate.checkbox()
+            override fun radioButton() = delegate.radioButton()
+            override fun spacer() = delegate.spacer()
+        }
+
+        lateinit var linked: LinkedBirchComposition
+        setContent {
+            val parentContext = rememberCompositionContext()
+            linked = LinkedBirchComposition(trackingFactory, parentContext)
+        }
+        waitForIdle()
+        linked.onAbandoned()
+        linked.dispose()
+        assertEquals(1, rootRemovedCalls)
+    }
+
+    @Test
+    fun customLayoutUnderNonUnitDensityUsesDpDoesNotDoublePadAndHandlesExtremeConstraints() = runComposeUiTest {
+        var observedMaxWidthDp = -1f
+        var observedMaxHeightDp = -1f
+        val policy = LayoutPolicy { measurables, constraints ->
+            observedMaxWidthDp = constraints.maxWidth
+            observedMaxHeightDp = constraints.maxHeight
+            // Calling measure() twice on the same measurable must not crash Compose.
+            val ps = measurables.map { m ->
+                m.measure(constraints)
+                m.measure(constraints)
+            }
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                ps.forEach { it.place(0f, 0f) }
+            }
+        }
+
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(3f)) {
+                BirchView(
+                    modifier = ComposeModifier
+                        .composeWidth(100.composeDp)
+                        .composeHeight(100.composeDp),
+                ) {
+                    BirchLayout(
+                        modifier = BirchModifier.size(100.dp, 100.dp).padding(10.dp),
+                        measurePolicy = policy,
+                    ) {
+                        BirchBox(modifier = BirchModifier.size(20.dp, 20.dp)) {
+                            BirchText("Cell")
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        // 100.dp with 10.dp padding applied ONCE -> 80f dp content box (not 240px and not double-padded 60f).
+        assertEquals(80f, observedMaxWidthDp)
+        assertEquals(80f, observedMaxHeightDp)
+        onNodeWithText("Cell").assertLeftPositionInRootIsEqualTo(10.composeDp)
+        onNodeWithText("Cell").assertTopPositionInRootIsEqualTo(10.composeDp)
+
+        // Extreme / NaN / min>max LayoutConstraints conversion must not throw.
+        val density3 = Density(3f)
+        val huge = LayoutConstraints(minWidth = 50f, maxWidth = Float.MAX_VALUE, minHeight = 0f, maxHeight = Float.POSITIVE_INFINITY)
+        val cHuge: Constraints = huge.toCompose(density3)
+        assertTrue(cHuge.maxWidth > 0)
+        assertEquals(Constraints.Infinity, cHuge.maxHeight)
+
+        val nan = LayoutConstraints(minWidth = Float.NaN, maxWidth = Float.NaN, minHeight = -5f, maxHeight = -1f)
+        val cNan = nan.toCompose(density3)
+        assertEquals(0, cNan.minWidth)
+        assertEquals(0, cNan.maxWidth)
+    }
+
+    @Test
+    fun composeDirectImageRethrowsCancellationException() = runComposeUiTest {
+        var show by mutableStateOf(true)
+        var cancelledInEngine = false
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val engine = ImageNetworkEngine { _, _ ->
+            try {
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            } catch (ce: CancellationException) {
+                cancelledInEngine = true
+                throw ce
+            }
+        }
+        setContent {
+            BirchView {
+                if (show) {
+                    BirchImage(
+                        source = ImageSource.Remote("https://example.com/a.png"),
+                        modifier = BirchModifier.size(40.dp, 40.dp),
+                        networkEngine = engine,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertTrue(started.isCompleted)
+        show = false
+        waitForIdle()
+        assertTrue(cancelledInEngine)
     }
 }

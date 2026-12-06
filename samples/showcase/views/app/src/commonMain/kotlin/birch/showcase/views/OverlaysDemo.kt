@@ -81,7 +81,7 @@ public fun OverlaysDemo() {
             Button(onClick = { animation = OverlayAnimation.PlatformDefault }) { Text("Platform") }
             Button(onClick = { animation = OverlayAnimation.Fade() }) { Text("Fade") }
             Button(onClick = { animation = OverlayAnimation.ScaleFade() }) { Text("Scale") }
-            Button(onClick = { animation = OverlayAnimation.SlideFromBottom() }) { Text("Slide↑") }
+            Button(onClick = { animation = OverlayAnimation.SlideFromBottom() }) { Text("Slide Up") }
         }
         Text("animation = $animationLabel")
         Row(arrangement = Arrangement.spacedBy(4.dp)) {
@@ -141,6 +141,7 @@ public fun OverlaysDemo() {
             animation = animation,
             style = style {
                 background = SolidColor(Color(0xFF202432u))
+                foreground = Color.White
                 cornerRadius = 16.dp
                 borderWidth = 1.dp
                 borderColor = Color(0x33FFFFFFu)
@@ -174,7 +175,11 @@ public fun OverlaysDemo() {
         BasicBottomSheet(
             state = bareSheetState,
             animation = animation,
-            style = style { background = SolidColor(Color(0xFF202432u)); cornerRadius = 20.dp },
+            style = style {
+                background = SolidColor(Color(0xFF202432u))
+                foreground = Color.White
+                cornerRadius = 20.dp
+            },
         ) {
             Column(modifier = Modifier.padding(20.dp), arrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Bare BasicBottomSheet")
@@ -201,7 +206,11 @@ public fun OverlaysDemo() {
             alignment = Alignment2D.TopEnd,
             offsetX = (-8).dp,
             offsetY = 8.dp,
-            style = style { background = SolidColor(Color(0xFF262A33u)); cornerRadius = 12.dp },
+            style = style {
+                background = SolidColor(Color(0xFF262A33u))
+                foreground = Color.White
+                cornerRadius = 12.dp
+            },
         ) {
             Box(
                 modifier = Modifier.padding(12.dp),

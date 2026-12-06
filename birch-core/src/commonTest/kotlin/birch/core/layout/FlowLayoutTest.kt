@@ -2,14 +2,18 @@ package birch.core.layout
 
 import birch.core.BirchNode
 import birch.core.BirchTextNode
+import birch.core.TestColumnNode
 import birch.core.TestFlowColumnNode
 import birch.core.TestFlowRowNode
 import birch.core.TestRootNode
+import birch.core.TestRowNode
+import birch.core.TestScrollNode
 import birch.core.TestSpacerNode
 import birch.core.ui.Alignment
 import birch.core.ui.Arrangement
 import birch.core.ui.Modifier
 import birch.core.ui.dp
+import birch.core.ui.height
 import birch.core.ui.padding
 import birch.core.ui.grow
 import birch.core.ui.size
@@ -270,6 +274,131 @@ class FlowLayoutTest {
         attach(root, flow)
         val result = engine.layout(root, 100f, 100f, fakeMeasurer)
         assertEquals(LayoutRect(0f, 0f, 100f, 100f), result.rectOf(flow))
+    }
+
+    @Test
+    fun flowRowInsideColumnWrapsAndPushesFollowingSiblingBelow() {
+        for (columnAlign in listOf(Alignment.Fill, Alignment.Start)) {
+            val root = TestRootNode()
+            val col = TestColumnNode().apply {
+                alignment = columnAlign
+                arrangement = Arrangement.spacedBy(8.dp)
+            }
+            val flow = TestFlowRowNode().apply {
+                arrangement = Arrangement.spacedBy(6.dp)
+                crossAxisSpacing = 6.dp
+            }
+            val a = spacer(60f, 20f)
+            val b = spacer(60f, 20f)
+            val c = spacer(60f, 20f)
+            attach(flow, a, b, c)
+            val next = spacer(100f, 20f)
+            attach(col, flow, next)
+            attach(root, col)
+
+            val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+            val flowRect = result.rectOf(flow)
+            val cRect = result.rectOf(c)
+            val nextRect = result.rectOf(next)
+
+            // 60 + 6 + 60 = 126 fits on row 1; 3rd wraps to row 2 (y = 26, bottom = 46).
+            assertEquals(26f, cRect.y)
+            assertTrue(flowRect.height >= 46f - 0.01f, "align=$columnAlign flow height=${flowRect.height}")
+            assertTrue(nextRect.y >= cRect.y + cRect.height, "align=$columnAlign next.y=${nextRect.y} overlapped row 2 bottom=${cRect.y + cRect.height}")
+            assertEquals(54f, nextRect.y)
+        }
+    }
+
+    @Test
+    fun flowRowInsideScrollableColumnWrapsAndPushesFollowingSiblingBelow() {
+        val root = TestRootNode()
+        val scroll = TestScrollNode().apply {
+            modifier = Modifier.grow(1f)
+            arrangement = Arrangement.spacedBy(8.dp)
+        }
+        val flow = TestFlowRowNode().apply {
+            arrangement = Arrangement.spacedBy(6.dp)
+            crossAxisSpacing = 6.dp
+        }
+        val a = spacer(60f, 20f)
+        val b = spacer(60f, 20f)
+        val c = spacer(60f, 20f)
+        attach(flow, a, b, c)
+        val next = spacer(100f, 20f)
+        attach(scroll, flow, next)
+        attach(root, scroll)
+
+        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val cRect = result.rectOf(c)
+        val nextRect = result.rectOf(next)
+
+        assertEquals(26f, cRect.y)
+        assertTrue(nextRect.y >= cRect.y + cRect.height, "next.y=${nextRect.y} overlapped row 2")
+        assertEquals(54f, nextRect.y)
+    }
+
+    @Test
+    fun flowColumnWithBoundedHeightInsideRowWrapsAndPushesFollowingSiblingRight() {
+        val root = TestRootNode()
+        val row = TestRowNode().apply {
+            modifier = Modifier.grow(1f)
+            arrangement = Arrangement.spacedBy(10.dp)
+        }
+        val flowCol = TestFlowColumnNode().apply {
+            modifier = Modifier.height(160.dp)
+            arrangement = Arrangement.spacedBy(6.dp)
+            crossAxisSpacing = 8.dp
+        }
+        val a = spacer(30f, 70f)
+        val b = spacer(30f, 70f)
+        val c = spacer(30f, 70f)
+        attach(flowCol, a, b, c)
+        val after = spacer(40f, 50f)
+        attach(row, flowCol, after)
+        attach(root, row)
+
+        val result = engine.layout(root, 300f, 200f, fakeMeasurer)
+        val flowRect = result.rectOf(flowCol)
+        val cRect = result.rectOf(c)
+        val afterRect = result.rectOf(after)
+
+        // Two 70px items + 6px gap fit in 160px; 3rd wraps to column 2 at x = 30 + 8 = 38, right edge = 68.
+        assertEquals(38f, cRect.x)
+        assertEquals(68f, flowRect.width)
+        assertTrue(afterRect.x >= cRect.x + cRect.width, "after.x=${afterRect.x} overlapped wrapped FlowColumn right=${cRect.x + cRect.width}")
+        assertEquals(78f, afterRect.x)
+    }
+
+    @Test
+    fun nestedColumnPropagatesWidthConstraintsToFlowRow() {
+        val root = TestRootNode()
+        val outer = TestColumnNode().apply { arrangement = Arrangement.spacedBy(12.dp) }
+        val inner = TestColumnNode().apply { arrangement = Arrangement.spacedBy(4.dp) }
+        val flow = TestFlowRowNode().apply {
+            arrangement = Arrangement.spacedBy(8.dp)
+            crossAxisSpacing = 8.dp
+        }
+        val a = spacer(50f, 20f)
+        val b = spacer(50f, 20f)
+        val c = spacer(50f, 20f)
+        val d = spacer(50f, 20f)
+        attach(flow, a, b, c, d)
+        val innerSibling = spacer(40f, 16f)
+        attach(inner, flow, innerSibling)
+        val outerSibling = spacer(40f, 16f)
+        attach(outer, inner, outerSibling)
+        attach(root, outer)
+
+        val result = engine.layout(root, 120f, 200f, fakeMeasurer)
+        val flowRect = result.rectOf(flow)
+        val innerRect = result.rectOf(inner)
+        val outerSiblingRect = result.rectOf(outerSibling)
+
+        // 50 + 8 + 50 = 108 <= 120 -> 2 items per row -> 2 rows = 20 + 8 + 20 = 48 height.
+        assertEquals(48f, flowRect.height)
+        assertEquals(52f, result.rectOf(innerSibling).y)
+        assertEquals(68f, innerRect.height)
+        assertEquals(80f, outerSiblingRect.y)
     }
 
 }

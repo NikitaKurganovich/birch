@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
 package birch.raylib
 
 import birch.core.BirchBottomSheetNode
@@ -11,6 +11,7 @@ import birch.core.BirchFlowColumnNode
 import birch.core.BirchFlowRowNode
 import birch.core.BirchHostNode
 import birch.core.BirchLayoutNode
+import birch.core.BirchNode
 import birch.core.BirchPopupNode
 import birch.core.BirchRadioButtonNode
 import birch.core.BirchRootNode
@@ -20,6 +21,9 @@ import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
 import birch.core.WidgetFactory
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.image.resolveImageNetworkEngine
 import birch.core.layout.LayoutSize
 import birch.core.lazy.BirchLazyListNode
 import birch.core.lazy.BirchLazySlotNode
@@ -28,13 +32,32 @@ import birch.core.lazy.LazyListState
 import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
 import birch.interop.BirchNativeSlotSpec
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
-import kotlinx.cinterop.useContents
-import kotlinx.cinterop.pin
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointerVar
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.pin
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.value
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Axis-aligned rect in window pixels, shared by the layout and draw passes, and
@@ -123,11 +146,22 @@ internal interface RaylibSceneNode {
     fun dispose()
 }
 
-internal class RaylibRootNode : BirchRootNode(), RaylibSceneNode {
+internal class RaylibRootNode(
+    internal var onDirty: (() -> Unit)? = null,
+) : BirchRootNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
-    override fun dispose() = lifecycle.dispose()
+    override fun onChangesApplied() { onDirty?.invoke() }
+    override fun onChildInserted(index: Int, child: BirchNode) { onDirty?.invoke() }
+    override fun onChildUpdated(child: BirchNode) { onDirty?.invoke() }
+    override fun onChildrenRemoved(index: Int, count: Int) { onDirty?.invoke() }
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) { onDirty?.invoke() }
+    override fun dispose() = lifecycle.dispose { onDirty = null }
+    override fun onRelease() {
+        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/dispose.
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -139,6 +173,10 @@ internal class RaylibBoxNode : BirchBoxNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -150,6 +188,10 @@ internal class RaylibColumnNode : BirchColumnNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -161,6 +203,10 @@ internal class RaylibRowNode : BirchRowNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -173,6 +219,10 @@ internal class RaylibLayoutNode : BirchLayoutNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -184,6 +234,10 @@ internal class RaylibFlowRowNode : BirchFlowRowNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -195,6 +249,10 @@ internal class RaylibFlowColumnNode : BirchFlowColumnNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -208,6 +266,10 @@ internal class RaylibScrollNode : BirchScrollNode(), RaylibSceneNode {
     internal var scrollY: Float = 0f
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -219,6 +281,10 @@ internal class RaylibLazySlotNode : BirchLazySlotNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -292,6 +358,10 @@ internal class RaylibTextNode : BirchTextNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -304,6 +374,10 @@ internal class RaylibButtonNode : BirchButtonNode(), RaylibSceneNode {
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose {
         onClick = {}
+    }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
     }
     override fun onRemoved() {
         dispose()
@@ -318,6 +392,10 @@ internal class RaylibSwitchNode : BirchSwitchNode(), RaylibSceneNode {
     override fun dispose() = lifecycle.dispose {
         onCheckedChange = null
     }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -330,6 +408,10 @@ internal class RaylibCheckboxNode : BirchCheckboxNode(), RaylibSceneNode {
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose {
         onCheckedChange = null
+    }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
     }
     override fun onRemoved() {
         dispose()
@@ -344,6 +426,10 @@ internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
     override fun dispose() = lifecycle.dispose {
         onClick = null
     }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -351,7 +437,10 @@ internal class RaylibRadioButtonNode : BirchRadioButtonNode(), RaylibSceneNode {
 }
 
 
-internal class RaylibImageNode : birch.core.image.BirchImageNode(), RaylibSceneNode {
+internal class RaylibImageNode(
+    private val renderDispatcher: RaylibFrameDispatcher? = null,
+    private val onTextureChanged: (() -> Unit)? = null,
+) : birch.core.image.BirchImageNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
@@ -363,6 +452,16 @@ internal class RaylibImageNode : birch.core.image.BirchImageNode(), RaylibSceneN
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     private var generation = 0
+    private var deactivated = false
+    private var lastLoadedSource: ImageSource? = null
+    private var lastLoadedEngine: ImageNetworkEngine? = null
+    private var sourceLoaded = false
+    private var pendingReloadOnReuse = false
+    private val pendingDecoded = AtomicReference<kotlinx.cinterop.CValue<raylib.Image>?>(null)
+
+    private fun clearPendingDecoded() {
+        pendingDecoded.exchange(null)?.let { raylib.UnloadImage(it) }
+    }
 
     private fun unloadTexture() {
         if (hasTexture) {
@@ -373,29 +472,82 @@ internal class RaylibImageNode : birch.core.image.BirchImageNode(), RaylibSceneN
         }
     }
 
-    internal fun reloadTexture() {
-        if (isDisposed) return
-        unloadTexture()
+    internal fun reloadTexture(force: Boolean = false) {
+        if (isDisposed || deactivated) return
+        val src = source
+        val engine = if (src is ImageSource.Remote) resolveImageNetworkEngine(networkEngine) else null
+        if (!force && src == lastLoadedSource && engine === lastLoadedEngine) {
+            return
+        }
+        lastLoadedSource = src
+        lastLoadedEngine = engine
+        sourceLoaded = false
+        pendingReloadOnReuse = false
         val myGen = ++generation
-        when (val src = source) {
-            is birch.core.image.ImageSource.LocalFile -> {
-                val tex = raylib.LoadTexture(src.path)
+        clearPendingDecoded()
+
+        when (src) {
+            is ImageSource.LocalFile -> {
+                val bytes = readRaylibFileBytes(src.path)
+                val tex = if (bytes == null) kotlinx.cinterop.cValue() else loadTextureFromBytes(bytes)
                 applyTexture(tex, myGen)
             }
-            is birch.core.image.ImageSource.Bytes -> {
-                val tex = loadTextureFromBytes(src.bytes)
+            is ImageSource.Bytes -> {
+                val tex = if (src.bytes.isEmpty()) kotlinx.cinterop.cValue() else loadTextureFromBytes(src.bytes)
                 applyTexture(tex, myGen)
             }
-            is birch.core.image.ImageSource.Remote -> {
+            is ImageSource.Remote -> {
                 scope.launch {
                     try {
-                        val bytes = birch.core.image.fetchRemoteImageBytes(src, networkEngine)
-                        if (isDisposed || myGen != generation) return@launch
-                        // NOTE: raylib textures are uploaded on the calling thread; renderers
-                        // should re-load on the render thread. Kept simple here.
-                        val tex = loadTextureFromBytes(bytes)
-                        applyTexture(tex, myGen)
-                    } catch (_: Throwable) { /* no pixels */ }
+                        val bytes = if (engine != null) {
+                            birch.core.image.fetchRemoteImageBytes(src, engine)
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                fetchRaylibUriBytes(src.url, src.headers)
+                            } ?: ByteArray(0)
+                        }
+                        if (isDisposed || deactivated || myGen != generation) return@launch
+                        val decoded = if (bytes.isEmpty()) null else loadImageFromBytes(bytes)
+                        if (isDisposed || deactivated || myGen != generation) {
+                            decoded?.let { raylib.UnloadImage(it) }
+                            return@launch
+                        }
+                        if (decoded == null) {
+                            val clearTask = Runnable {
+                                if (!isDisposed && !deactivated && myGen == generation) {
+                                    unloadTexture()
+                                    sourceLoaded = true
+                                    onTextureChanged?.invoke()
+                                }
+                            }
+                            if (renderDispatcher != null) {
+                                renderDispatcher.dispatch(EmptyCoroutineContext, clearTask)
+                            } else {
+                                clearTask.run()
+                            }
+                            return@launch
+                        }
+                        pendingDecoded.exchange(decoded)?.let { stale -> raylib.UnloadImage(stale) }
+                        val uploadTask = Runnable {
+                            val img = pendingDecoded.exchange(null) ?: return@Runnable
+                            try {
+                                if (isDisposed || deactivated || myGen != generation) return@Runnable
+                                val tex = raylib.LoadTextureFromImage(img)
+                                applyTexture(tex, myGen)
+                            } finally {
+                                raylib.UnloadImage(img)
+                            }
+                        }
+                        if (renderDispatcher != null) {
+                            renderDispatcher.dispatch(EmptyCoroutineContext, uploadTask)
+                        } else {
+                            uploadTask.run()
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        /* keep existing / empty texture */
+                    }
                 }
             }
         }
@@ -403,20 +555,49 @@ internal class RaylibImageNode : birch.core.image.BirchImageNode(), RaylibSceneN
 
     private fun applyTexture(tex: kotlinx.cinterop.CValue<raylib.Texture>, myGen: Int) {
         val id = tex.useContents { id }
-        if (myGen != generation || isDisposed) { if (id != 0u) raylib.UnloadTexture(tex); return }
+        if (myGen != generation || isDisposed || deactivated) {
+            if (id != 0u) raylib.UnloadTexture(tex)
+            return
+        }
+        unloadTexture()
         texture = tex
         hasTexture = id != 0u
-        textureWidth = tex.useContents { width }.toInt()
-        textureHeight = tex.useContents { height }.toInt()
+        textureWidth = tex.useContents { width }
+        textureHeight = tex.useContents { height }
+        sourceLoaded = true
+        onTextureChanged?.invoke()
     }
 
-    override fun onInserted() { reloadTexture() }
-    override fun onUpdated() { reloadTexture() }
+    override fun onInserted() { reloadTexture(force = false) }
+    override fun onUpdated() { reloadTexture(force = false) }
+
+    override fun onDeactivate() {
+        deactivated = true
+        generation++
+        scope.coroutineContext.cancelChildren()
+        clearPendingDecoded()
+        pendingReloadOnReuse = !sourceLoaded
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        deactivated = false
+        if (!isDisposed && pendingReloadOnReuse) {
+            reloadTexture(force = true)
+        }
+        super.onReuse()
+    }
 
     override fun dispose() = lifecycle.dispose {
         generation++
         scope.cancel()
+        clearPendingDecoded()
         unloadTexture()
+    }
+
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
     }
 
     override fun onRemoved() {
@@ -430,6 +611,10 @@ internal class RaylibSpacerNode : BirchSpacerNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose()
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -479,17 +664,27 @@ internal class RaylibDialogNode : BirchDialogNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
     }
 }
 
+// TODO: Raylib currently renders bottom sheets as a top-layer sheet/popup surface
+// without interactive swipe-to-dismiss or draggable detent gestures yet.
 internal class RaylibBottomSheetNode : BirchBottomSheetNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -501,6 +696,10 @@ internal class RaylibPopupNode : BirchPopupNode(), RaylibSceneNode {
     override var bounds: Frame = Frame.Zero
     override val isDisposed: Boolean get() = lifecycle.isDisposed
     override fun dispose() = lifecycle.dispose { onDismissRequest = null }
+    override fun onRelease() {
+        dispose()
+        super.onRelease()
+    }
     override fun onRemoved() {
         dispose()
         super.onRemoved()
@@ -509,8 +708,10 @@ internal class RaylibPopupNode : BirchPopupNode(), RaylibSceneNode {
 
 internal class RaylibWidgetFactory(
     internal val slotRegistry: RaylibSlotRegistry = RaylibSlotRegistry(),
+    private val renderDispatcher: RaylibFrameDispatcher? = null,
+    private val onLayoutDirty: (() -> Unit)? = null,
 ) : WidgetFactory {
-    val rootNode = RaylibRootNode()
+    val rootNode = RaylibRootNode(onDirty = onLayoutDirty)
 
     override fun root(): BirchRootNode = rootNode
     override fun box(): BirchBoxNode = RaylibBoxNode()
@@ -531,21 +732,72 @@ internal class RaylibWidgetFactory(
     override fun dialog(): BirchDialogNode = RaylibDialogNode()
     override fun bottomSheet(): BirchBottomSheetNode = RaylibBottomSheetNode()
     override fun popup(): BirchPopupNode = RaylibPopupNode()
-    override fun image(): birch.core.image.BirchImageNode = RaylibImageNode()
+    override fun image(): birch.core.image.BirchImageNode = RaylibImageNode(renderDispatcher, onLayoutDirty)
 }
 
-internal fun loadTextureFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Texture> {
-    if (bytes.isEmpty()) return kotlinx.cinterop.cValue()
+private inline fun readOwnedNativeBytes(
+    block: (kotlinx.cinterop.CPointer<IntVar>) -> kotlinx.cinterop.CPointer<UByteVar>?,
+): ByteArray? = memScoped {
+    val len = alloc<IntVar>()
+    val ptr = block(len.ptr) ?: return null
+    try {
+        val size = len.value
+        if (size <= 0) null else ptr.reinterpret<ByteVar>().readBytes(size)
+    } finally {
+        raylib.birch_raylib_free_bytes(ptr)
+    }
+}
+
+internal fun readRaylibFileBytes(path: String): ByteArray? =
+    if (path.isEmpty()) null else readOwnedNativeBytes { lenPtr ->
+        raylib.birch_raylib_read_file_bytes(path, lenPtr)
+    }
+
+internal fun fetchRaylibUriBytes(
+    uri: String,
+    headers: Map<String, String> = emptyMap(),
+): ByteArray? {
+    if (uri.isEmpty()) return null
     return memScoped {
+        val headerList = headers.entries.map { (k, v) -> "$k: $v" }
+        val headerPtrs = if (headerList.isNotEmpty()) {
+            allocArray<CPointerVar<ByteVar>>(headerList.size).apply {
+                for (i in headerList.indices) {
+                    this[i] = headerList[i].cstr.ptr
+                }
+            }
+        } else {
+            null
+        }
+        readOwnedNativeBytes { lenPtr ->
+            raylib.birch_raylib_fetch_uri_bytes(uri, headerPtrs, headerList.size, lenPtr)
+        }
+    }
+}
+
+internal fun loadImageFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Image>? {
+    if (bytes.isEmpty()) return null
+    val image = memScoped {
         val pinned = bytes.pin()
         try {
-            val image = raylib.LoadImageFromMemory(detectImageExtension(bytes), pinned.addressOf(0).reinterpret(), bytes.size)
-            val tex = raylib.LoadTextureFromImage(image)
-            raylib.UnloadImage(image)
-            tex
+            raylib.birch_raylib_load_image_from_memory(
+                detectImageExtension(bytes),
+                pinned.addressOf(0).reinterpret(),
+                bytes.size,
+            )
         } finally {
             pinned.unpin()
         }
+    }
+    return image.takeIf { it.useContents { data != null && width > 0 && height > 0 } }
+}
+
+internal fun loadTextureFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Texture> {
+    val image = loadImageFromBytes(bytes) ?: return kotlinx.cinterop.cValue()
+    return try {
+        raylib.LoadTextureFromImage(image)
+    } finally {
+        raylib.UnloadImage(image)
     }
 }
 

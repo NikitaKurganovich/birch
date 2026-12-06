@@ -175,3 +175,56 @@ internal actual fun isEscapeKeyEvent(event: Event): Boolean = isEscapeKeyFn(even
 internal actual fun eventTargetNode(event: Event): Node? = eventTargetFn(event.asDynamic())
 internal actual fun eventPathContains(event: Event, container: HTMLElement): Boolean =
     eventPathContainsFn(event.asDynamic(), container.asDynamic())
+
+private val computedPaddingFn: (dynamic) -> dynamic = js(
+    """function(el) {
+        if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function' || !el) {
+            return [0, 0, 0, 0];
+        }
+        var cs = window.getComputedStyle(el);
+        return [
+            parseFloat(cs.paddingLeft) || 0,
+            parseFloat(cs.paddingTop) || 0,
+            parseFloat(cs.paddingRight) || 0,
+            parseFloat(cs.paddingBottom) || 0
+        ];
+    }"""
+)
+
+internal actual fun getComputedPadding(el: HTMLElement): ComputedPadding {
+    val arr = computedPaddingFn(el.asDynamic())
+    return ComputedPadding(
+        left = (arr[0] as Number).toFloat(),
+        top = (arr[1] as Number).toFloat(),
+        right = (arr[2] as Number).toFloat(),
+        bottom = (arr[3] as Number).toFloat(),
+    )
+}
+
+private val scheduleMicrotaskFn: (() -> Unit) -> Unit = js(
+    """function(cb) {
+        if (typeof queueMicrotask === 'function') {
+            queueMicrotask(cb);
+        } else if (typeof Promise !== 'undefined') {
+            Promise.resolve().then(cb);
+        } else {
+            setTimeout(cb, 0);
+        }
+    }"""
+)
+
+internal actual fun scheduleMicrotask(block: () -> Unit) = scheduleMicrotaskFn(block)
+
+private val observeResizeFn: (dynamic, () -> Unit) -> () -> Unit = js(
+    """function(el, cb) {
+        if (typeof ResizeObserver !== 'undefined' && el) {
+            var ro = new ResizeObserver(function() { cb(); });
+            ro.observe(el);
+            return function() { ro.disconnect(); };
+        }
+        return function() {};
+    }"""
+)
+
+internal actual fun observeElementResize(el: HTMLElement, onResize: () -> Unit): () -> Unit =
+    observeResizeFn(el.asDynamic(), onResize)

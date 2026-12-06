@@ -11,6 +11,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 
 class OverlayStateTest {
 
@@ -105,5 +109,34 @@ class OverlayStateTest {
     fun animationEasingProducesExpectedEnds() {
         assertEquals(0f, birch.core.widgets.OverlayEasing.Linear.transform(0f))
         assertEquals(1f, birch.core.widgets.OverlayEasing.Linear.transform(1f))
+        val easeOutMid = birch.core.widgets.OverlayEasing.EaseOut.transform(0.5f)
+        assertTrue(easeOutMid > 0.5f && easeOutMid < 1f, "easeOut(0.5)=$easeOutMid")
+    }
+
+    @Test
+    fun showAndAwaitWithoutDriverSettlesImmediately() = runTest {
+        val s = OverlayState()
+        assertTrue(s.showAndAwait(OverlayAnimation.Fade()))
+        assertEquals(OverlayPhase.Visible, s.phase)
+        assertEquals(1f, s.progress)
+        assertTrue(s.dismissAndAwait(animation = OverlayAnimation.Fade()))
+        assertEquals(OverlayPhase.Hidden, s.phase)
+        assertEquals(0f, s.progress)
+    }
+
+    @Test
+    fun cancelledShowAndAwaitRemovesWaiterFromList() = runTest {
+        val s = OverlayState()
+        s.attachDriver()
+        try {
+            val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                s.showAndAwait(OverlayAnimation.Fade(enterDurationMillis = 200))
+            }
+            assertEquals(1, s.pendingWaiterCount)
+            job.cancel(CancellationException("cancelled"))
+            assertEquals(0, s.pendingWaiterCount)
+        } finally {
+            s.detachDriver()
+        }
     }
 }

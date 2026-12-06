@@ -28,6 +28,8 @@ typedef void (*BirchGtkDestroyFn)(void *user_data);
 typedef void (*BirchGtkVoidFn)(void *user_data);
 typedef int (*BirchGtkBoolFn)(void *user_data);
 typedef int (*BirchGtkBoolArgFn)(int value, void *user_data);
+typedef void (*BirchGtkClickFn)(double x, double y, void *user_data);
+typedef int (*BirchGtkKeyFn)(uint32_t keyval, void *user_data);
 
 /* Application & Window */
 int birch_gtk_init_check(void);
@@ -113,6 +115,25 @@ void birch_gtk_widget_add_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_remove_css_class(GtkWidget *widget, const char *css_class);
 int birch_gtk_widget_has_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_set_align(GtkWidget *widget, int halign, int valign);
+void birch_gtk_widget_set_visible(GtkWidget *widget, int visible);
+void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target);
+void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable);
+void birch_gtk_widget_grab_focus(GtkWidget *widget);
+void *birch_gtk_widget_add_click_controller(
+    GtkWidget *widget,
+    BirchGtkClickFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void *birch_gtk_widget_add_key_controller(
+    GtkWidget *widget,
+    int capture,
+    BirchGtkKeyFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_widget_remove_controller(GtkWidget *widget, void *controller);
+uint32_t birch_gtk_key_escape(void);
 
 /* Leaf & native widgets */
 GtkWidget *birch_gtk_label_new(const char *text);
@@ -125,6 +146,15 @@ void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data,
 void birch_gtk_image_clear(GtkWidget *image);
 void birch_gtk_image_set_content_fit(GtkWidget *image, int fit);
 void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text);
+int birch_gtk_fetch_uri_bytes(
+    const char *uri,
+    const char *const *headers,
+    size_t header_count,
+    unsigned char **out_data,
+    size_t *out_len
+);
+void birch_gtk_free_bytes(unsigned char *data);
+int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out);
 void birch_gtk_label_set_text(GtkWidget *label, const char *text);
 const char *birch_gtk_label_get_text(GtkWidget *label);
 void birch_gtk_label_set_align(GtkWidget *label, int align);

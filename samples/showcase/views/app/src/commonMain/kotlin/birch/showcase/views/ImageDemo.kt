@@ -67,6 +67,10 @@ public fun ImageDemo() {
             }
         }
 
+        // TODO: Implement proper native multiplatform resource bundling/resolution so
+        // relative asset paths like "sample.webp" resolve automatically on native targets
+        // (GTK4, Raylib, iOS). Until then, LocalFile("sample.webp") only loads when a
+        // matching file exists at that path on disk.
         Section("Local file") {
             Image(
                 source = ImageSource.LocalFile("sample.webp"),

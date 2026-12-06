@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.ReusableContentHost
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -297,5 +298,120 @@ class LazyCompositionTest {
         outerLazy.bindWindow(5..5)
         assertEquals(0, innerLazyRow.slotManager.activeSlotCount)
         assertNotEquals(0, innerLazyRow.slotManager.pooledSlotCount)
+    }
+
+    @Test
+    fun unrelatedParentRecompositionDoesNotRecomposeVisibleLazyItemsOrResetRememberState() = runTest {
+        var unrelated by mutableStateOf(0)
+        var itemCount by mutableStateOf(20)
+        val itemRecompositions = mutableMapOf<Int, Int>()
+        val rememberedTokens = mutableMapOf<Int, Int>()
+        val nextToken = IntArray(1) { 100 }
+
+        compose {
+            Column {
+                Text("Parent $unrelated")
+                LazyColumn(
+                    modifier = Modifier.padding(unrelated.dp),
+                    overscan = 1,
+                ) {
+                    items(itemCount, key = { "row-$it" }) { idx ->
+                        val token = remember { ++nextToken[0] }
+                        itemRecompositions[idx] = (itemRecompositions[idx] ?: 0) + 1
+                        rememberedTokens[idx] = token
+                        Text("Item $idx ($token)")
+                    }
+                }
+            }
+        }
+
+        val col = root.childAt(0)
+        val lazyNode = col.childAt(1) as TestLazyListNode
+        lazyNode.bindWindow(0..3)
+        assertEquals(mapOf(0 to 1, 1 to 1, 2 to 1, 3 to 1), itemRecompositions)
+        val initialTokens = rememberedTokens.toMap()
+
+        // Mutate unrelated parent state several times so parent scope & LazyColumn call re-execute.
+        repeat(3) {
+            unrelated++
+            clock.sendFrame()
+            lazyNode.bindWindow(0..3)
+        }
+
+        assertEquals(mapOf(0 to 1, 1 to 1, 2 to 1, 3 to 1), itemRecompositions)
+        assertEquals(initialTokens, rememberedTokens)
+
+        // Mutating snapshot state read inside LazyListScope MUST still invalidate derivedStateOf.
+        itemCount = 21
+        clock.sendFrame()
+        assertEquals(21, lazyNode.itemProvider.itemCount)
+    }
+
+    @Test
+    fun lazyListNodeDeactivateReuseAndReleaseLifecycleUnbindsStateOncePerCycle() = runTest {
+        var bindCount = 0
+        var unbindCount = 0
+        val countingFactory = object : birch.core.WidgetFactory {
+            private val delegate = TestWidgetFactory()
+            override fun root() = delegate.root()
+            override fun box() = delegate.box()
+            override fun column() = delegate.column()
+            override fun row() = delegate.row()
+            override fun scrollColumn() = delegate.scrollColumn()
+            override fun lazyList(): BirchLazyListNode = object : BirchLazyListNode() {
+                override fun onStateBound(state: LazyListState) { bindCount++ }
+                override fun onStateUnbound(previous: LazyListState) { unbindCount++ }
+            }
+            override fun text() = delegate.text()
+            override fun button() = delegate.button()
+            override fun switch() = delegate.switch()
+            override fun checkbox() = delegate.checkbox()
+            override fun radioButton() = delegate.radioButton()
+            override fun spacer() = delegate.spacer()
+            override fun host() = delegate.host()
+        }
+
+        var active by mutableStateOf(true)
+        var mounted by mutableStateOf(true)
+        val listState = LazyListState()
+
+        composition.setContent {
+            CompositionLocalProvider(LocalWidgetFactory provides countingFactory) {
+                if (mounted) {
+                    ReusableContentHost(active = active) {
+                        LazyColumn(state = listState) {
+                            items(10, key = { "k-$it" }) { idx -> Text("Row $idx") }
+                        }
+                    }
+                }
+            }
+        }
+
+        val lazyNode = root.childAt(0) as BirchLazyListNode
+        lazyNode.bindWindow(0..2)
+        assertEquals(1, bindCount)
+        assertEquals(0, unbindCount)
+        assertEquals(3, lazyNode.slotManager.activeSlotCount)
+
+        // Deactivate -> state unbinds once, slots deactivate into pool.
+        active = false
+        clock.sendFrame()
+        assertEquals(1, unbindCount)
+        assertEquals(0, lazyNode.slotManager.activeSlotCount)
+        assertEquals(3, lazyNode.slotManager.pooledSlotCount)
+
+        // Reuse -> state rebinds once (even though state instance is identical).
+        active = true
+        clock.sendFrame()
+        assertEquals(2, bindCount)
+        assertEquals(1, unbindCount)
+
+        // Evict / unmount -> onRelease + onRemoved must unbind state at most once more (total == 2).
+        mounted = false
+        clock.sendFrame()
+        assertEquals(2, bindCount)
+        assertEquals(2, unbindCount)
+        assertEquals(0, lazyNode.slotManager.activeSlotCount)
+        assertEquals(0, lazyNode.slotManager.pooledSlotCount)
     }
 }

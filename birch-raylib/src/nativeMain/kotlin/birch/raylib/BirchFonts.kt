@@ -4,10 +4,12 @@ package birch.raylib
 
 import birch.core.ui.FontWeight
 import kotlinx.cinterop.CValue
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.refTo
+import kotlinx.cinterop.set
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.UByteVar
 import raylib.Font
@@ -32,6 +34,9 @@ import raylib.UnloadFont
 internal object BirchFonts {
 
     internal const val BASE_SIZE: Int = 64
+    private val CODEPOINTS: IntArray = (
+        (32..126) + (160..255) + listOf(0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026)
+        ).toIntArray()
     // raylib's Font is a by-value struct, so the cinterop exposes it as CValue.
     private var regular: CValue<Font>? = null
     private var semiBold: CValue<Font>? = null
@@ -72,14 +77,18 @@ internal object BirchFonts {
         val font = memScoped {
             val data = allocArray<UByteVar>(bytes.size)
             platform.posix.memcpy(data, bytes.refTo(0), bytes.size.toULong())
+            val cps = allocArray<IntVar>(CODEPOINTS.size)
+            for (i in CODEPOINTS.indices) {
+                cps[i] = CODEPOINTS[i]
+            }
             LoadFontFromMemory(
                 // raylib sniffs the format from this extension, not the bytes.
                 fileType = ".ttf",
                 fileData = data,
                 dataSize = bytes.size,
                 fontSize = BASE_SIZE,
-                codepoints = null,
-                codepointCount = 0,
+                codepoints = cps,
+                codepointCount = CODEPOINTS.size,
             )
         }
         if (IsFontValid(font)) {

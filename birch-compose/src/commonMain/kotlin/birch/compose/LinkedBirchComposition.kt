@@ -26,16 +26,31 @@ internal class LinkedBirchComposition(
     public val factory: WidgetFactory,
     private val parentContext: CompositionContext,
     private val wrapContent: (@Composable @BirchComposable (@Composable @BirchComposable () -> Unit) -> Unit)? = null,
+    initialContent: (@Composable @BirchComposable () -> Unit)? = null,
+    initialDeviceTheme: DeviceTheme = DeviceTheme.Light,
+    initialThemeOverride: BirchTheme? = null,
 ) : RememberObserver {
     public val rootNode: BirchRootNode = factory.root()
     private val applier = BirchApplier(rootNode)
     private var composition: Composition? = null
-    internal val contentState = mutableStateOf<(@Composable @BirchComposable () -> Unit)?>(null)
-    internal val deviceThemeState = mutableStateOf(DeviceTheme.Light)
-    internal val themeOverrideState = mutableStateOf<BirchTheme?>(null)
+    private var disposed = false
+    internal val contentState = mutableStateOf<(@Composable @BirchComposable () -> Unit)?>(initialContent)
+    internal val deviceThemeState = mutableStateOf(initialDeviceTheme)
+    internal val themeOverrideState = mutableStateOf<BirchTheme?>(initialThemeOverride)
+
+    internal fun update(
+        content: @Composable @BirchComposable () -> Unit,
+        themeOverride: BirchTheme?,
+        deviceTheme: DeviceTheme,
+    ) {
+        if (disposed) return
+        contentState.value = content
+        themeOverrideState.value = themeOverride
+        deviceThemeState.value = deviceTheme
+    }
 
     fun ensureStarted() {
-        if (composition != null) return
+        if (disposed || composition != null) return
         val comp = Composition(applier, parentContext)
         composition = comp
         comp.setContent {
@@ -69,12 +84,18 @@ internal class LinkedBirchComposition(
     override fun onAbandoned() = dispose()
 
     fun dispose() {
-        val active = composition ?: return
+        if (disposed) return
+        disposed = true
+        val active = composition
         composition = null
         try {
-            active.dispose()
+            active?.dispose()
         } finally {
-            applier.clear()
+            try {
+                applier.clear()
+            } finally {
+                rootNode.onRemoved()
+            }
         }
     }
 }

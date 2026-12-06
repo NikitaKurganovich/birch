@@ -11,6 +11,8 @@ import platform.Foundation.NSHTTPURLResponse
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLSession
+import platform.Foundation.dataTaskWithRequest
+import platform.Foundation.setValue
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -26,13 +28,14 @@ private suspend fun fetchViaNSURLSession(url: String, headers: Map<String, Strin
             return@suspendCancellableCoroutine
         }
         val request = NSMutableURLRequest.requestWithURL(nsUrl)
-        headers.forEach { (name, value) -> request.setValue(value, name) }
+        headers.forEach { (name, value) -> request.setValue(value, forHTTPHeaderField = name) }
         val task = NSURLSession.sharedSession.dataTaskWithRequest(request) { data, response, error ->
+            if (!cont.isActive) return@dataTaskWithRequest
             if (error != null) {
                 cont.resumeWithException(IllegalStateException("Image fetch failed for $url: ${error.localizedDescription}"))
                 return@dataTaskWithRequest
             }
-            val httpCode = (response as? NSHTTPURLResponse)?.statusCode
+            val httpCode = (response as? NSHTTPURLResponse)?.statusCode?.toInt()
             if (httpCode != null && httpCode !in 200..299) {
                 cont.resumeWithException(IllegalStateException("Image fetch failed: HTTP $httpCode for $url"))
                 return@dataTaskWithRequest

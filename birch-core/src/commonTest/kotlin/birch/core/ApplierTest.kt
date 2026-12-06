@@ -16,7 +16,7 @@ class ApplierTest {
     }
 
     @Test
-    fun insertTopDownBuildsTree() {
+    fun insertBottomUpBuildsTree() {
         val root = TestRootNode()
         val applier = TestableApplier(root)
 
@@ -25,6 +25,13 @@ class ApplierTest {
         applier.setCurrent(container)
         val leaf = TestTextNode()
         applier.insertTopDown(0, leaf)
+        assertEquals(0, root.childCount)
+        assertEquals(0, container.childCount)
+
+        applier.setCurrent(container)
+        applier.insertBottomUp(0, leaf)
+        applier.setCurrent(root)
+        applier.insertBottomUp(0, container)
 
         assertEquals(1, root.childCount)
         assertEquals(container, root.childAt(0))
@@ -40,11 +47,9 @@ class ApplierTest {
         val a = TestTextNode()
         val b = TestTextNode()
         val c = TestTextNode()
-        applier.insertTopDown(0, a)
-        applier.insertTopDown(1, b)
-        applier.insertTopDown(2, c)
-        // SnapshotStateList does not structurally equal a plain List on all
-        // targets — compare contents via toList().
+        applier.insertBottomUp(0, a)
+        applier.insertBottomUp(1, b)
+        applier.insertBottomUp(2, c)
         assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
 
         // Applier.move uses pre-removal `to`: move b (index 1) after c (pre-removal index 3): [a, c, b]
@@ -107,7 +112,7 @@ class ApplierTest {
     }
 
     @Test
-    fun insertBottomUpIsNoOpAndMultiItemMovesPreserveOrder() {
+    fun insertTopDownIsNoOpAndMultiItemMovesPreserveOrder() {
         val root = TestRootNode()
         val applier = TestableApplier(root)
 
@@ -116,12 +121,13 @@ class ApplierTest {
         val c = TestTextNode().apply { text = "C" }
         val d = TestTextNode().apply { text = "D" }
 
+        // insertTopDown must be a no-op; insertBottomUp performs the attachment.
         applier.insertTopDown(0, a)
-        applier.insertTopDown(1, b)
-        applier.insertTopDown(2, c)
-        applier.insertTopDown(3, d)
-        // insertBottomUp must be a pure no-op when top-down insertion already attached the node.
+        assertEquals(0, root.childCount)
         applier.insertBottomUp(0, a)
+        applier.insertBottomUp(1, b)
+        applier.insertBottomUp(2, c)
+        applier.insertBottomUp(3, d)
         assertEquals(listOf<BirchNode>(a, b, c, d), root.children.toList())
 
         // Multi-item forward move: move [A, B] (0..1) past [C, D] (pre-removal index 4) -> [C, D, A, B]
@@ -151,12 +157,12 @@ class ApplierTest {
         val childRow = RecordingRowFake(backend)
         val leafText = RecordingTextFake(backend)
 
-        applier.insertTopDown(0, parentCol)
-        applier.setCurrent(parentCol)
-        applier.insertTopDown(0, childRow)
         applier.setCurrent(childRow)
-        applier.insertTopDown(0, leafText)
+        applier.insertBottomUp(0, leafText)
+        applier.setCurrent(parentCol)
+        applier.insertBottomUp(0, childRow)
         applier.setCurrent(root)
+        applier.insertBottomUp(0, parentCol)
 
         applier.clear()
         assertEquals(0, root.childCount)
@@ -167,6 +173,92 @@ class ApplierTest {
 
         root.dispose()
         assertEquals(0, backend.activeNativeHandles)
+    }
+
+    @Test
+    fun treeMutationInvariantsRejectDoubleInsertAndInvalidMoves() {
+        val root = RecordingColumnNode()
+        val other = RecordingColumnNode()
+        val a = RecordingColumnNode()
+        val b = RecordingColumnNode()
+        val c = RecordingColumnNode()
+
+        root.insertChildForTest(0, a)
+        root.insertChildForTest(1, b)
+        root.insertChildForTest(2, c)
+
+        // Double-insert into another parent or same parent must fail fast.
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            other.insertChildForTest(0, a)
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            root.insertChildForTest(0, a)
+        }
+        // Self-insert must fail fast.
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            root.insertChildForTest(0, root)
+        }
+
+        // No-op forward move (from=0, to=2, count=2 -> dest == 0) must not mutate or emit hook.
+        root.log.clear()
+        root.moveChildren(from = 0, to = 2, count = 2)
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
+        assertEquals(0, a.childMoves)
+        assertEquals(0, b.childMoves)
+        assertTrue(root.log.none { it.startsWith("move@") })
+
+        // Overlapping move (from=0, to=1, count=2) must fail fast without corrupting children.
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            root.moveChildren(from = 0, to = 1, count = 2)
+        }
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
+
+        // Negative counts must fail fast.
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            root.moveChildren(from = 0, to = 1, count = -1)
+        }
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            root.removeChildrenForTest(index = 0, count = -1)
+        }
+    }
+
+    @Test
+    fun removeDetachesParentListBeforeNotifyingContainerAndDisposingSubtreeBottomUp() {
+        val events = mutableListOf<String>()
+        lateinit var parent: BirchColumnNode
+        parent = object : BirchColumnNode() {
+            override fun onChildrenRemoved(index: Int, count: Int) {
+                // Parent children must already reflect removal, while removed children are not yet disposed.
+                events += "parent.onChildrenRemoved($index,$count,remaining=${children.size})"
+            }
+        }
+        val child = object : BirchColumnNode() {
+            override fun onRemoved() {
+                events += "child.onRemoved"
+            }
+        }
+        val grandChild = object : BirchTextNode() {
+            override fun onRemoved() {
+                events += "grandChild.onRemoved"
+            }
+        }
+
+        parent.insertChildForTest(0, child)
+        child.insertChildForTest(0, grandChild)
+        parent.removeChildrenForTest(0, 1)
+
+        assertEquals(
+            listOf(
+                "parent.onChildrenRemoved(0,1,remaining=0)",
+                "grandChild.onRemoved",
+                "child.onRemoved",
+            ),
+            events,
+        )
+        assertEquals(0, parent.childCount)
+        assertEquals(0, child.childCount)
+        assertNull(child.parent)
+        assertNull(grandChild.parent)
     }
 }
 

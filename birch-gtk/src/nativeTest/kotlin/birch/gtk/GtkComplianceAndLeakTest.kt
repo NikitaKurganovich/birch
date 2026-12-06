@@ -6,25 +6,56 @@
 
 package birch.gtk
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import birch.core.BirchNode
+import birch.core.LocalBirchRoot
+import birch.core.devtools.DevOverlay
+import birch.core.image.ImageNetworkEngine
+import birch.core.image.ImageSource
+import birch.core.image.LocalBirchImageNetworkEngine
 import birch.core.lazy.LazyColumn
 import birch.core.lazy.items
 import birch.core.style.DeviceTheme
+import birch.core.style.StyleSpec
 import birch.core.ui.Modifier
 import birch.core.ui.dp
+import birch.core.ui.scale
 import birch.core.ui.size
+import birch.core.widgets.BasicDialog
 import birch.core.widgets.Button
 import birch.core.widgets.Column
+import birch.core.widgets.Layout
+import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.Row
 import birch.core.widgets.Spacer
 import birch.core.widgets.Text
+import birch.core.widgets.rememberOverlayState
 import birch.gtk.cinterop.birch_gtk_button_emit_clicked
 import birch.gtk.cinterop.birch_gtk_display_get_default
+import birch.gtk.cinterop.birch_gtk_image_get_texture_size
 import birch.gtk.cinterop.birch_gtk_label_get_text
+import birch.gtk.cinterop.birch_gtk_widget_allocate_child
+import birch.gtk.cinterop.birch_gtk_widget_get_height
 import birch.gtk.cinterop.birch_gtk_widget_get_parent
+import birch.gtk.cinterop.birch_gtk_widget_get_width
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fwrite
+import platform.posix.getpid
+import platform.posix.remove
+import platform.posix.usleep
 import birch.interop.BirchScreen
 import birch.test.RendererContractHarness
 import birch.test.RendererContractTest
@@ -280,6 +311,374 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
         } finally {
             activeSession?.birchRoot?.dispose()
             drainGtkLoop()
+        }
+    }
+
+    private fun mountDialogAndCaptureWeakRefs(): Pair<List<WeakReference<BirchNode>>, List<OverlayDismissReason>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        val reasons = mutableListOf<OverlayDismissReason>()
+        try {
+            harness.setContent {
+                val overlayState = rememberOverlayState(initiallyVisible = true)
+                Column {
+                    Button(onClick = {}) { Text("Background") }
+                    BasicDialog(
+                        state = overlayState,
+                        onDismissRequest = { reasons += it },
+                    ) {
+                        Text("Modal Content")
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val root = harness.root as GtkRootNode
+            birch_gtk_widget_allocate_child(root.widget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+
+            val col = root.childAt(0)
+            val dialog = col.childAt(1) as GtkDialogNode
+            val dialogText = dialog.childAt(0)
+            assertTrue(dialog.isActiveOverlay)
+            assertTrue(birch_gtk_widget_get_width(dialog.widget) > 0)
+            assertTrue(birch_gtk_widget_get_height(dialog.widget) > 0)
+            assertEquals(400, birch_gtk_widget_get_width(dialog.scrimWidget))
+            assertEquals(300, birch_gtk_widget_get_height(dialog.scrimWidget))
+            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.scrimWidget))
+            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.widget))
+
+            dialog.handleScrimClick()
+            assertEquals(OverlayDismissReason.OutsideClick, reasons.last())
+            assertTrue(root.dispatchEscapeKey())
+            assertEquals(OverlayDismissReason.EscapeOrBack, reasons.last())
+
+            val refs = listOf(
+                WeakReference<BirchNode>(root),
+                WeakReference(col),
+                WeakReference<BirchNode>(dialog),
+                WeakReference(dialogText),
+            )
+            harness.dispose()
+            harness.afterDisposeVerify()
+            return refs to reasons
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun gtkDialogAllocatesOverlayAndScrimHandlesClickAndEscapeAndDisposesCleanly() {
+        if (!requireGtkDisplay()) return
+        val (refs, reasons) = mountDialogAndCaptureWeakRefs()
+        assertEquals(listOf(OverlayDismissReason.OutsideClick, OverlayDismissReason.EscapeOrBack), reasons)
+        awaitCollectedSinglePass(refs, "GTK overlay dialog dispose")
+    }
+
+    @Test
+    fun gtkImageNodeDoesNotRefetchOnScaleOrOpacityUpdatesAndCancelsOnDeactivate() {
+        if (!requireGtkDisplay()) return
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        var fetchCount = 0
+        val engine = ImageNetworkEngine { _, _ ->
+            fetchCount++
+            byteArrayOf(1, 2, 3, 4)
+        }
+        var scaleVal by mutableStateOf(1f)
+        var opacityVal by mutableStateOf(1f)
+
+            var harnessDisposed = false
+            try {
+                harness.setContent {
+                    CompositionLocalProvider(LocalBirchImageNetworkEngine provides engine) {
+                        birch.core.widgets.Image(
+                            source = ImageSource.Remote("https://example.invalid/gtk-dedupe.png"),
+                            modifier = Modifier.scale(scaleVal),
+                            style = StyleSpec(opacity = opacityVal),
+                        )
+                    }
+                }
+                repeat(200) {
+                    harness.pump()
+                    drainGtkLoop()
+                    if (fetchCount > 0) return@repeat
+                    usleep(1000u)
+                }
+                assertEquals(1, fetchCount)
+
+                scaleVal = 1.4f
+                opacityVal = 0.5f
+                repeat(10) {
+                    harness.pump()
+                    drainGtkLoop()
+                    usleep(500u)
+                }
+                assertEquals(1, fetchCount)
+
+                var started = 0
+                var cancellations = 0
+                val directImage = trackingFactory.image() as GtkImageNode
+                try {
+                    directImage.networkEngine = ImageNetworkEngine { _, _ ->
+                        started++
+                        try {
+                            awaitCancellation()
+                        } catch (ce: CancellationException) {
+                            cancellations++
+                            throw ce
+                        }
+                    }
+                    directImage.source = ImageSource.Remote("https://example.invalid/gtk-slow.png")
+                    directImage.onInserted()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (started > 0) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(1, started)
+
+                    directImage.onDeactivate()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (cancellations > 0) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(1, cancellations)
+
+                    directImage.onReuse()
+                    repeat(200) {
+                        drainGtkLoop()
+                        if (started > 1) return@repeat
+                        usleep(1000u)
+                    }
+                    assertEquals(2, started)
+                } finally {
+                    directImage.onRelease()
+                }
+
+                harnessDisposed = true
+                harness.dispose()
+                harness.afterDisposeVerify()
+            } finally {
+                if (!harnessDisposed) {
+                    harness.dispose()
+                    harness.afterDisposeVerify()
+                }
+            }
+    }
+
+    private fun mountGtkLazyDeactivateReuseReleaseWeakRefs(): List<WeakReference<BirchNode>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        var itemsList by mutableStateOf(listOf(0, 1))
+        val refs = mutableListOf<WeakReference<BirchNode>>()
+        try {
+            harness.setContent {
+                LazyColumn(modifier = Modifier.size(200.dp, 120.dp)) {
+                    items(itemsList.size, key = { "gtk-item-${itemsList[it]}" }) { idx ->
+                        Column {
+                            Layout { Text("L$idx") }
+                            BasicDialog(visible = false, onDismissRequest = {}) {
+                                Text("Hidden D$idx")
+                            }
+                        }
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val lazy = harness.root.childAt(0)
+            refs += WeakReference<BirchNode>(harness.root)
+            refs += WeakReference(lazy)
+
+            itemsList = emptyList()
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            itemsList = listOf(0, 1)
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+            return refs
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun gtkLazyColumnDeactivateReuseAndReleaseDisposesAllPeersWithZeroLeaks() {
+        if (!requireGtkDisplay()) return
+        val refs = mountGtkLazyDeactivateReuseReleaseWeakRefs()
+        awaitCollectedSinglePass(refs, "GTK lazy deactivate reuse release")
+    }
+
+    @Test
+    fun gtkLeavingTabWithDevOverlayKeepsRootAliveAndRendersNextTab() {
+        if (!requireGtkDisplay()) return
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        var tab by mutableStateOf(0)
+        var showDev by mutableStateOf(true)
+        try {
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchRoot provides harness.root) {
+                    if (tab == 0) {
+                        Column {
+                            DevOverlay(visible = showDev)
+                            Text("Tab A")
+                        }
+                    } else {
+                        Text("Tab B")
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val gtkRoot = harness.root as GtkRootNode
+            assertTrue(!gtkRoot.isDisposed, "Root must stay alive on initial mount")
+
+            showDev = false
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+            assertTrue(!gtkRoot.isDisposed, "Hiding DevOverlay must not dispose GtkRootNode")
+
+            showDev = true
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            tab = 1
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            assertTrue(!gtkRoot.isDisposed, "Switching away from DevOverlay tab must not dispose GtkRootNode")
+            assertEquals(1, harness.root.childCount)
+            val labelNode = harness.root.childAt(0) as GtkTextNode
+            assertEquals("Tab B", birch_gtk_label_get_text(labelNode.widget)?.toKString())
+            assertEquals(gtkRoot.widget, birch_gtk_widget_get_parent(labelNode.widget))
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun gtkImageNodeDecodesLocalAndUriWebpWithoutExternalEngine() {
+        if (!requireGtkDisplay()) return
+        val webpBytes = byteArrayOf(
+            82, 73, 70, 70, 28, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 15, 0, 0, 0,
+            47, 3, 64, 0, 0, 7, 16, -3, -113, -2, 7, 34, -94, -1, 1, 0,
+        )
+        val tmpPath = "/tmp/birch_gtk_test_${getpid()}.webp"
+        val file = fopen(tmpPath, "wb")
+        assertTrue(file != null, "Failed to create temp webp file at $tmpPath")
+        try {
+            webpBytes.usePinned { pinned ->
+                val written = fwrite(pinned.addressOf(0), 1u, webpBytes.size.toULong(), file)
+                assertEquals(webpBytes.size.toULong(), written)
+            }
+        } finally {
+            fclose(file)
+        }
+
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+        try {
+            harness.setContent {
+                Column {
+                    birch.core.widgets.Image(source = ImageSource.LocalFile(tmpPath))
+                    birch.core.widgets.Image(source = ImageSource.Remote("file://$tmpPath"))
+                }
+            }
+            val col = harness.root.childAt(0)
+            val localImg = col.childAt(0) as GtkImageNode
+            val remoteImg = col.childAt(1) as GtkImageNode
+
+            repeat(200) {
+                harness.pump()
+                hostContext.flushPendingUpdates()
+                drainGtkLoop()
+                val loaded = memScoped {
+                    val w = alloc<IntVar>()
+                    val h = alloc<IntVar>()
+                    birch_gtk_image_get_texture_size(remoteImg.widget, w.ptr, h.ptr) == 1 &&
+                        w.value == 4 && h.value == 2
+                }
+                if (loaded) return@repeat
+                usleep(2000u)
+            }
+
+            memScoped {
+                val w = alloc<IntVar>()
+                val h = alloc<IntVar>()
+                assertEquals(1, birch_gtk_image_get_texture_size(localImg.widget, w.ptr, h.ptr), "LocalFile webp did not decode")
+                assertEquals(4, w.value)
+                assertEquals(2, h.value)
+                assertEquals(1, birch_gtk_image_get_texture_size(remoteImg.widget, w.ptr, h.ptr), "Remote URI webp did not decode")
+                assertEquals(4, w.value)
+                assertEquals(2, h.value)
+            }
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+            remove(tmpPath)
         }
     }
 }

@@ -1,7 +1,12 @@
 package birch.core.widgets
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
 import birch.core.BirchApplier
 import birch.core.BirchBoxNode
 import birch.core.BirchButtonNode
@@ -32,20 +37,32 @@ import birch.core.style.StyleKey
 import birch.core.style.StyleSpec
 import birch.core.ui.Arrangement
 import birch.core.layout.LayoutPolicy
-import birch.core.ui.Alignment2D
 import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
+import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.Modifier
+import birch.core.ui.Orientation
+import birch.core.ui.PaddingElement
+import birch.core.ui.ScrollableElement
 import birch.core.ui.TextStyle
 import birch.core.ui.elements
 import birch.core.ui.scrollable
 import birch.core.ui.withoutScrollableElements
 
+internal val LocalContentForeground = compositionLocalOf<Color?> { null }
+
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
 internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
     val theme = LocalBirchTheme.current
-    LocalBirchThemeSync.current?.invoke(theme)
+    val sync = LocalBirchThemeSync.current
+    if (sync != null) {
+        DisposableEffect(sync, theme) {
+            sync(theme)
+            onDispose {}
+        }
+    }
     val base = theme.style(key)
     return when {
         base == null -> inline ?: StyleSpec()
@@ -125,20 +142,44 @@ public fun Layout(
         return
     }
     val factory = LocalWidgetFactory.current
+    val movableBody = remember {
+        movableContentOf<@Composable @BirchComposable () -> Unit> { body ->
+            body()
+        }
+    }
 
-    val scrollable = modifier.elements().filterIsInstance<birch.core.ui.ScrollableElement>().firstOrNull()
+    val scrollable = modifier.elements().filterIsInstance<ScrollableElement>().firstOrNull()
     if (scrollable != null) {
-        val innerModifier = modifier.withoutScrollableElements()
+        require(scrollable.orientation == Orientation.Vertical) {
+            "ScrollableLayout currently supports Orientation.Vertical only"
+        }
+        val (viewportModifier, contentPaddingModifier) = splitScrollableModifiers(modifier.withoutScrollableElements())
         ReusableComposeNode<BirchScrollNode, BirchApplier>(
             factory = { factory.scrollColumn() },
-            update = { set(innerModifier) { this.modifier = it } },
+            update = {
+                set(viewportModifier) { this.modifier = it }
+                set(effective) { this.style = it }
+            },
         ) {
-            emitCustomLayoutNode(Modifier, measurePolicy, effective, content, factory)
+            emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec(), { movableBody(content) }, factory)
         }
         return
     }
 
-    emitCustomLayoutNode(modifier, measurePolicy, effective, content, factory)
+    emitCustomLayoutNode(modifier, measurePolicy, effective, { movableBody(content) }, factory)
+}
+
+private fun splitScrollableModifiers(modifier: Modifier): Pair<Modifier, Modifier> {
+    var viewport: Modifier = Modifier
+    var contentPadding: Modifier = Modifier
+    for (element in modifier.elements()) {
+        if (element is PaddingElement) {
+            contentPadding = contentPadding.then(element)
+        } else {
+            viewport = viewport.then(element)
+        }
+    }
+    return viewport to contentPadding
 }
 
 @Composable
@@ -365,7 +406,14 @@ public fun Text(
     textStyle: TextStyle = TextStyle(),
     style: StyleSpec? = null,
 ) {
-    val effective = componentStyle(DefaultStyleKeys.Text, style)
+    val resolvedStyle = componentStyle(DefaultStyleKeys.Text, style)
+    val contentFg = LocalContentForeground.current
+    val effective = when {
+        style?.foreground != null -> resolvedStyle
+        textStyle.color != null -> resolvedStyle.copy(foreground = textStyle.color)
+        contentFg != null -> resolvedStyle.copy(foreground = contentFg)
+        else -> resolvedStyle
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Text(text, modifier, textStyle, effective)
@@ -393,9 +441,15 @@ public fun Button(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Button, style)
+    val buttonFg = effective.foreground
+    val wrappedContent: @Composable @BirchComposable () -> Unit = if (buttonFg != null) {
+        { CompositionLocalProvider(LocalContentForeground provides buttonFg) { content() } }
+    } else {
+        content
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Button(onClick, modifier, enabled, effective, content)
+        direct.Button(onClick, modifier, enabled, effective, wrappedContent)
         return
     }
     val factory = LocalWidgetFactory.current
@@ -407,7 +461,7 @@ public fun Button(
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
-        content = content,
+        content = wrappedContent,
     )
 }
 

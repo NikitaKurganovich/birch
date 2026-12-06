@@ -5,7 +5,6 @@ package birch.gtk
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import birch.core.BirchComposable
 import birch.core.layout.toLayoutSpec
@@ -482,6 +481,7 @@ internal class GtkStyleSheetManager(
     private var nodeProvider: CPointer<GtkCssProvider>? = null
 
     private var currentDeviceTheme: DeviceTheme = initialDeviceTheme
+    internal val deviceTheme: DeviceTheme get() = currentDeviceTheme
     private var currentTheme: BirchTheme = BirchTheme.Empty
     private var lastTokensCss: String = ""
     private val nodeRules = LinkedHashMap<Long, String>()
@@ -625,13 +625,29 @@ internal fun ThemeGtkCssSync(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val outerTheme = LocalBirchTheme.current
-    val latestThemeHolder = remember { arrayOf(outerTheme) }
-    latestThemeHolder[0] = outerTheme
+    val tracker = remember(styleManager) {
+        object {
+            var disposed: Boolean = false
+            var currentOuter: BirchTheme = BirchTheme.Empty
+            var hasInnerOverride: Boolean = false
+            var lastApplied: BirchTheme? = null
 
-    val onThemeResolved = remember {
+            fun apply(target: BirchTheme) {
+                if (disposed || target === lastApplied) return
+                lastApplied = target
+                styleManager.updateThemeTokens(target)
+            }
+        }
+    }
+
+    val onThemeResolved = remember(styleManager, tracker) {
         { resolved: BirchTheme ->
-            if (resolved !== BirchTheme.Empty || latestThemeHolder[0] === BirchTheme.Empty) {
-                latestThemeHolder[0] = resolved
+            if (resolved !== BirchTheme.Empty) {
+                tracker.hasInnerOverride = true
+                tracker.apply(resolved)
+            } else {
+                tracker.hasInnerOverride = false
+                tracker.apply(tracker.currentOuter)
             }
         }
     }
@@ -640,12 +656,19 @@ internal fun ThemeGtkCssSync(
         content()
     }
 
-    SideEffect {
-        styleManager.updateThemeTokens(latestThemeHolder[0])
+    DisposableEffect(styleManager, outerTheme) {
+        tracker.disposed = false
+        tracker.currentOuter = outerTheme
+        if (!tracker.hasInnerOverride) {
+            tracker.apply(outerTheme)
+        }
+        onDispose {}
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(styleManager, tracker) {
         onDispose {
+            tracker.disposed = true
+            tracker.lastApplied = null
             styleManager.updateThemeTokens(BirchTheme.Empty)
         }
     }

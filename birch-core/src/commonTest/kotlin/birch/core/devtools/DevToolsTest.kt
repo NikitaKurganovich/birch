@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import birch.core.BirchApplier
 import birch.core.BirchComposable
 import birch.core.BirchRootNode
+import birch.core.LocalBirchRoot
 import birch.core.LocalWidgetFactory
 import birch.core.ManualFrameClock
 import birch.core.TestWidgetFactory
@@ -53,6 +54,7 @@ class DevToolsTest {
         composition.dispose()
         recomposer.cancel()
         scope.cancel()
+        FrameMonitor.reset()
     }
 
     private fun compose(content: @Composable @BirchComposable () -> Unit) = composition.setContent {
@@ -79,12 +81,28 @@ class DevToolsTest {
         assertTrue(stats.insertions >= 4, "insertions=${stats.insertions} (stats=$stats)")
 
         val before = root.devStats().propertyUpdates
+        val passesBefore = BirchDevTools.applyPasses
         label = "changed"
         // Recomposition applies on the next frame; the manual clock delivers it.
         clock.sendFrame()
         // The text property write is the counter's core contract.
-        assertTrue(root.devStats().propertyUpdates >= before + 1, "delta < 1")
-        assertTrue(BirchDevTools.applyPasses >= 2, "applyPasses=${BirchDevTools.applyPasses}")
+        assertEquals(before + 1, root.devStats().propertyUpdates, "expected exact 1 property update")
+        assertEquals(1, BirchDevTools.applyPasses - passesBefore, "expected exactly 1 apply pass (no NodeProp feedback loop)")
+    }
+
+    @Test
+    fun interleavedInstallAndDisposeKeepsObserverActiveWhileRefCountPositive() {
+        val h1 = BirchDevTools.installObserver()
+        val h2 = BirchDevTools.installObserver()
+        h1.dispose()
+        val passesBefore = BirchDevTools.applyPasses
+        // Trigger a snapshot commit while h2 is still active.
+        val s = mutableStateOf(0)
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { s.value = 1 }
+        assertTrue(BirchDevTools.applyPasses > passesBefore, "observer must stay active while refcount > 0")
+        h2.dispose()
+        // Double dispose must be idempotent.
+        h2.dispose()
     }
 
     @Test
@@ -98,5 +116,51 @@ class DevToolsTest {
         assertEquals(16.0, FrameMonitor.frameMsPercentile(0.95), 0.01)
         assertEquals(100.0, FrameMonitor.frameMsPercentile(1.0), 0.01)
         assertTrue(FrameMonitor.fps() > 0.0)
+    }
+
+    @Test
+    fun togglingOrUnmountingDevOverlayDoesNotCallOnReleaseOnBirchRoot() = runTest {
+        var releaseCount = 0
+        val customRoot = object : BirchRootNode() {
+            override fun onRelease() {
+                releaseCount++
+            }
+        }
+        val localComp = Composition(BirchApplier(customRoot), recomposer)
+        var tab by mutableStateOf(0)
+        var showDev by mutableStateOf(true)
+        try {
+            localComp.setContent {
+                CompositionLocalProvider(
+                    LocalWidgetFactory provides factory,
+                    LocalBirchRoot provides customRoot,
+                ) {
+                    if (tab == 0) {
+                        Column {
+                            DevOverlay(visible = showDev)
+                            Text("Tab 0")
+                        }
+                    } else {
+                        Text("Tab 1")
+                    }
+                }
+            }
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            showDev = false
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            showDev = true
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            tab = 1
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+        } finally {
+            localComp.dispose()
+        }
     }
 }

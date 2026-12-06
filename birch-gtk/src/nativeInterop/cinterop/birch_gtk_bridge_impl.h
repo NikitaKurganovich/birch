@@ -6,6 +6,9 @@
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#endif
 
 /* -------------------------------------------------------------------------
  * Custom GtkWidget subclass: BirchGtkContainer
@@ -107,6 +110,8 @@ typedef struct {
     BirchGtkBoolArgFn bool_arg_fn;
     BirchGtkSourceFn source_fn;
     BirchGtkTickFn tick_fn;
+    BirchGtkClickFn click_fn;
+    BirchGtkKeyFn key_fn;
     BirchGtkDestroyFn destroy_fn;
     void *user_data;
 } BirchClosure;
@@ -184,6 +189,34 @@ static gboolean birch_tick_trampoline(GtkWidget *widget, GdkFrameClock *clock, g
     BirchClosure *c = (BirchClosure *)user_data;
     if (c && c->tick_fn) return c->tick_fn(widget, clock, c->user_data) ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
     return G_SOURCE_REMOVE;
+}
+
+static void birch_on_gesture_pressed_trampoline(
+    GtkGestureClick *gesture,
+    gint n_press,
+    gdouble x,
+    gdouble y,
+    gpointer user_data
+) {
+    (void)n_press;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->click_fn) c->click_fn((double)x, (double)y, c->user_data);
+}
+
+static gboolean birch_on_key_pressed_trampoline(
+    GtkEventControllerKey *controller,
+    guint keyval,
+    guint keycode,
+    GdkModifierType state,
+    gpointer user_data
+) {
+    (void)controller;
+    (void)keycode;
+    (void)state;
+    BirchClosure *c = (BirchClosure *)user_data;
+    if (c && c->key_fn) return c->key_fn((uint32_t)keyval, c->user_data) ? TRUE : FALSE;
+    return FALSE;
 }
 
 /* -------------------------------------------------------------------------
@@ -542,18 +575,205 @@ GtkWidget *birch_gtk_image_new(void) {
     return gtk_picture_new();
 }
 
+#define BIRCH_MAX_IMAGE_BYTES (32u * 1024u * 1024u)
+
+#if !defined(_WIN32)
+typedef void BirchCurlSlist;
+typedef void *(*BirchCurlEasyInitFn)(void);
+typedef int (*BirchCurlEasySetoptFn)(void *curl, int option, ...);
+typedef int (*BirchCurlEasyPerformFn)(void *curl);
+typedef void (*BirchCurlEasyCleanupFn)(void *curl);
+typedef BirchCurlSlist *(*BirchCurlSlistAppendFn)(BirchCurlSlist *list, const char *string);
+typedef void (*BirchCurlSlistFreeAllFn)(BirchCurlSlist *list);
+
+typedef struct {
+    void *handle;
+    BirchCurlEasyInitFn easy_init;
+    BirchCurlEasySetoptFn easy_setopt;
+    BirchCurlEasyPerformFn easy_perform;
+    BirchCurlEasyCleanupFn easy_cleanup;
+    BirchCurlSlistAppendFn slist_append;
+    BirchCurlSlistFreeAllFn slist_free_all;
+} BirchCurlApi;
+
+static BirchCurlApi birch_curl_api = {0};
+
+static int birch_ensure_curl_api(void) {
+    static gsize init_guard = 0;
+    if (g_once_init_enter(&init_guard)) {
+#if defined(__APPLE__)
+        void *h = dlopen("libcurl.4.dylib", RTLD_LAZY | RTLD_LOCAL);
+        if (!h) h = dlopen("libcurl.dylib", RTLD_LAZY | RTLD_LOCAL);
+#else
+        void *h = dlopen("libcurl.so.4", RTLD_LAZY | RTLD_LOCAL);
+        if (!h) h = dlopen("libcurl.so", RTLD_LAZY | RTLD_LOCAL);
+#endif
+        if (h) {
+            BirchCurlEasyInitFn p_init = (BirchCurlEasyInitFn)dlsym(h, "curl_easy_init");
+            BirchCurlEasySetoptFn p_setopt = (BirchCurlEasySetoptFn)dlsym(h, "curl_easy_setopt");
+            BirchCurlEasyPerformFn p_perform = (BirchCurlEasyPerformFn)dlsym(h, "curl_easy_perform");
+            BirchCurlEasyCleanupFn p_cleanup = (BirchCurlEasyCleanupFn)dlsym(h, "curl_easy_cleanup");
+            BirchCurlSlistAppendFn p_slist_append = (BirchCurlSlistAppendFn)dlsym(h, "curl_slist_append");
+            BirchCurlSlistFreeAllFn p_slist_free_all = (BirchCurlSlistFreeAllFn)dlsym(h, "curl_slist_free_all");
+            if (p_init && p_setopt && p_perform && p_cleanup && p_slist_append && p_slist_free_all) {
+                birch_curl_api.handle = h;
+                birch_curl_api.easy_init = p_init;
+                birch_curl_api.easy_setopt = p_setopt;
+                birch_curl_api.easy_perform = p_perform;
+                birch_curl_api.easy_cleanup = p_cleanup;
+                birch_curl_api.slist_append = p_slist_append;
+                birch_curl_api.slist_free_all = p_slist_free_all;
+            } else {
+                dlclose(h);
+            }
+        }
+        g_once_init_leave(&init_guard, 1);
+    }
+    return birch_curl_api.easy_init != NULL;
+}
+
+static size_t birch_curl_write_cb(void *contents, size_t size, size_t nmemb, void *userp) {
+    if (!contents || !userp) return 0;
+    if (size != 0 && nmemb > ((size_t)-1) / size) return 0;
+    size_t chunk = size * nmemb;
+    if (chunk == 0) return 0;
+    GByteArray *arr = (GByteArray *)userp;
+    if (chunk > (size_t)BIRCH_MAX_IMAGE_BYTES || (size_t)arr->len > (size_t)BIRCH_MAX_IMAGE_BYTES - chunk) {
+        return 0;
+    }
+    g_byte_array_append(arr, (const guint8 *)contents, (guint)chunk);
+    return chunk;
+}
+#endif
+
+int birch_gtk_fetch_uri_bytes(
+    const char *uri,
+    const char *const *headers,
+    size_t header_count,
+    unsigned char **out_data,
+    size_t *out_len
+) {
+    if (out_data) *out_data = NULL;
+    if (out_len) *out_len = 0;
+    if (!uri || !*uri || !out_data || !out_len) return 0;
+
+#if !defined(_WIN32)
+    if ((g_ascii_strncasecmp(uri, "http://", 7) == 0 || g_ascii_strncasecmp(uri, "https://", 8) == 0) &&
+        birch_ensure_curl_api()) {
+        void *easy = birch_curl_api.easy_init();
+        if (!easy) return 0;
+        GByteArray *arr = g_byte_array_new();
+        BirchCurlSlist *slist = NULL;
+        for (size_t i = 0; i < header_count; i++) {
+            if (headers && headers[i] && *headers[i]) {
+                slist = birch_curl_api.slist_append(slist, headers[i]);
+            }
+        }
+        birch_curl_api.easy_setopt(easy, 10002 /* CURLOPT_URL */, uri);
+        birch_curl_api.easy_setopt(easy, 20011 /* CURLOPT_WRITEFUNCTION */, birch_curl_write_cb);
+        birch_curl_api.easy_setopt(easy, 10001 /* CURLOPT_WRITEDATA */, (void *)arr);
+        birch_curl_api.easy_setopt(easy, 52 /* CURLOPT_FOLLOWLOCATION */, 1L);
+        birch_curl_api.easy_setopt(easy, 68 /* CURLOPT_MAXREDIRS */, 10L);
+        birch_curl_api.easy_setopt(easy, 78 /* CURLOPT_CONNECTTIMEOUT */, 15L);
+        birch_curl_api.easy_setopt(easy, 13 /* CURLOPT_TIMEOUT */, 30L);
+        birch_curl_api.easy_setopt(easy, 45 /* CURLOPT_FAILONERROR */, 1L);
+        birch_curl_api.easy_setopt(easy, 99 /* CURLOPT_NOSIGNAL */, 1L);
+        birch_curl_api.easy_setopt(easy, 10018 /* CURLOPT_USERAGENT */, "BirchGTK/1.0");
+        if (slist) {
+            birch_curl_api.easy_setopt(easy, 10023 /* CURLOPT_HTTPHEADER */, (void *)slist);
+        }
+        int rc = birch_curl_api.easy_perform(easy);
+        birch_curl_api.easy_cleanup(easy);
+        if (slist) birch_curl_api.slist_free_all(slist);
+        if (rc == 0 && arr->len > 0 && arr->len <= (guint)BIRCH_MAX_IMAGE_BYTES) {
+            size_t len = (size_t)arr->len;
+            *out_data = (unsigned char *)g_byte_array_free(arr, FALSE);
+            *out_len = len;
+            return 1;
+        }
+        g_byte_array_free(arr, TRUE);
+        return 0;
+    }
+#endif
+
+    GFile *file = g_file_new_for_uri(uri);
+    if (!file) return 0;
+    GError *err = NULL;
+    GBytes *gbytes = g_file_load_bytes(file, NULL, NULL, &err);
+    g_object_unref(file);
+    if (err) g_error_free(err);
+    if (!gbytes) return 0;
+    gsize glen = 0;
+    gconstpointer raw = g_bytes_get_data(gbytes, &glen);
+    if (!raw || glen == 0 || glen > (gsize)BIRCH_MAX_IMAGE_BYTES) {
+        g_bytes_unref(gbytes);
+        return 0;
+    }
+    unsigned char *copy = (unsigned char *)g_malloc(glen);
+    if (!copy) {
+        g_bytes_unref(gbytes);
+        return 0;
+    }
+    memcpy(copy, raw, glen);
+    g_bytes_unref(gbytes);
+    *out_data = copy;
+    *out_len = (size_t)glen;
+    return 1;
+}
+
+void birch_gtk_free_bytes(unsigned char *data) {
+    if (data) g_free(data);
+}
+
 void birch_gtk_image_set_from_file(GtkWidget *image, const char *path) {
-    gtk_picture_set_filename(GTK_PICTURE(image), path ? path : "");
+    if (!image) return;
+    GtkPicture *pic = GTK_PICTURE(image);
+    if (!path || !*path || !g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+        gtk_picture_set_paintable(pic, NULL);
+        return;
+    }
+    gchar *contents = NULL;
+    gsize length = 0;
+    GError *err = NULL;
+    if (g_file_get_contents(path, &contents, &length, &err)) {
+        if (contents && length > 0 && length <= (gsize)BIRCH_MAX_IMAGE_BYTES) {
+            GBytes *bytes = g_bytes_new_take(contents, length);
+            GError *tex_err = NULL;
+            GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &tex_err);
+            g_bytes_unref(bytes);
+            if (tex) {
+                gtk_picture_set_paintable(pic, GDK_PAINTABLE(tex));
+                g_object_unref(tex);
+                return;
+            }
+            if (tex_err) g_error_free(tex_err);
+        } else {
+            g_free(contents);
+        }
+    }
+    if (err) g_error_free(err);
+    gtk_picture_set_filename(pic, path);
 }
 
 void birch_gtk_image_set_from_uri(GtkWidget *image, const char *uri) {
-    GFile *file = g_file_new_for_uri(uri ? uri : "");
-    gtk_picture_set_file(GTK_PICTURE(image), file);
-    if (file) g_object_unref(file);
+    if (!image) return;
+    unsigned char *data = NULL;
+    size_t len = 0;
+    if (birch_gtk_fetch_uri_bytes(uri, NULL, 0, &data, &len) && data && len > 0) {
+        birch_gtk_image_set_from_bytes(image, data, len);
+        birch_gtk_free_bytes(data);
+    } else {
+        birch_gtk_image_clear(image);
+    }
 }
 
 void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data, size_t len) {
+    if (!image) return;
     GtkPicture *pic = GTK_PICTURE(image);
+    if (!data || len == 0) {
+        gtk_picture_set_paintable(pic, NULL);
+        return;
+    }
     GBytes *bytes = g_bytes_new(data, len);
     GError *err = NULL;
     GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &err);
@@ -565,6 +785,18 @@ void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data,
         gtk_picture_set_paintable(pic, NULL);
         if (err) g_error_free(err);
     }
+}
+
+int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out) {
+    if (width_out) *width_out = 0;
+    if (height_out) *height_out = 0;
+    if (!image) return 0;
+    GdkPaintable *p = gtk_picture_get_paintable(GTK_PICTURE(image));
+    if (!p || !GDK_IS_TEXTURE(p)) return 0;
+    GdkTexture *tex = GDK_TEXTURE(p);
+    if (width_out) *width_out = gdk_texture_get_width(tex);
+    if (height_out) *height_out = gdk_texture_get_height(tex);
+    return 1;
 }
 
 void birch_gtk_image_clear(GtkWidget *image) {
@@ -1074,6 +1306,91 @@ uint64_t birch_gtk_settings_on_theme_change(
     );
     g_free(signal_name);
     return (uint64_t)id;
+}
+
+void birch_gtk_widget_set_visible(GtkWidget *widget, int visible) {
+    if (widget) gtk_widget_set_visible(widget, visible ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target) {
+    if (widget) gtk_widget_set_can_target(widget, can_target ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable) {
+    if (widget) gtk_widget_set_focusable(widget, focusable ? TRUE : FALSE);
+}
+
+void birch_gtk_widget_grab_focus(GtkWidget *widget) {
+    if (widget) gtk_widget_grab_focus(widget);
+}
+
+void *birch_gtk_widget_add_click_controller(
+    GtkWidget *widget,
+    BirchGtkClickFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!widget) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    GtkGesture *gesture = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture), 0);
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->click_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    g_signal_connect_data(
+        gesture,
+        "pressed",
+        G_CALLBACK(birch_on_gesture_pressed_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+    gtk_widget_add_controller(widget, GTK_EVENT_CONTROLLER(gesture));
+    return (void *)gesture;
+}
+
+void *birch_gtk_widget_add_key_controller(
+    GtkWidget *widget,
+    int capture,
+    BirchGtkKeyFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!widget) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    GtkEventController *ctrl = gtk_event_controller_key_new();
+    if (capture) {
+        gtk_event_controller_set_propagation_phase(ctrl, GTK_PHASE_CAPTURE);
+    }
+    BirchClosure *c = g_new0(BirchClosure, 1);
+    c->key_fn = cb;
+    c->destroy_fn = destroy;
+    c->user_data = user_data;
+    g_signal_connect_data(
+        ctrl,
+        "key-pressed",
+        G_CALLBACK(birch_on_key_pressed_trampoline),
+        c,
+        birch_signal_closure_notify,
+        (GConnectFlags)0
+    );
+    gtk_widget_add_controller(widget, ctrl);
+    return (void *)ctrl;
+}
+
+void birch_gtk_widget_remove_controller(GtkWidget *widget, void *controller) {
+    if (widget && controller) {
+        gtk_widget_remove_controller(widget, GTK_EVENT_CONTROLLER(controller));
+    }
+}
+
+uint32_t birch_gtk_key_escape(void) {
+    return (uint32_t)GDK_KEY_Escape;
 }
 
 #endif

@@ -15,12 +15,59 @@ import androidx.compose.runtime.AbstractApplier
  */
 public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>(root) {
 
+    internal var applyingChanges: Boolean = false
+        private set
+
+    private val dirtyNodes = LinkedHashSet<BirchNode>()
+
+    init {
+        root.applier = this
+        root.isAttached = true
+    }
+
+    override fun onBeginChanges() {
+        applyingChanges = true
+    }
+
+    override fun down(node: BirchNode) {
+        if (applyingChanges && node.applier == null) {
+            node.applier = this
+        }
+        super.down(node)
+    }
+
     override fun insertTopDown(index: Int, instance: BirchNode) {
-        current.insertChildAt(index, instance)
+        // Defer attachment until insertBottomUp so properties and children are
+        // populated before native peer insertion hooks run.
     }
 
     override fun insertBottomUp(index: Int, instance: BirchNode) {
-        // Native peers are synced top-down via insertChildAt; nothing to do bottom-up.
+        dirtyNodes.remove(instance)
+        current.insertChildAt(index, instance)
+    }
+
+    internal fun markDirty(node: BirchNode) {
+        dirtyNodes.add(node)
+    }
+
+    override fun onEndChanges() {
+        try {
+            var rounds = 0
+            while (dirtyNodes.isNotEmpty() && rounds++ < 8) {
+                val batch = dirtyNodes.toList()
+                dirtyNodes.clear()
+                for (node in batch) {
+                    if (node.isAttached && node.applier === this) {
+                        node.onUpdated()
+                        node.parent?.onChildUpdated(node)
+                    }
+                }
+            }
+            dirtyNodes.clear()
+            (root as? BirchRootNode)?.onChangesApplied()
+        } finally {
+            applyingChanges = false
+        }
     }
 
     override fun remove(index: Int, count: Int) {

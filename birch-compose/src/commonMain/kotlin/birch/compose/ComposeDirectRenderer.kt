@@ -76,7 +76,9 @@ import birch.core.ui.Arrangement
 import birch.core.ui.Dp
 import birch.core.ui.Modifier as BirchModifier
 import birch.core.ui.Orientation
+import birch.core.ui.ScrollableElement
 import birch.core.ui.TextStyle
+import birch.core.ui.elements
 import birch.core.widgets.BottomSheetDetent
 import birch.core.widgets.BottomSheetProperties
 import birch.core.widgets.BoxScope
@@ -87,6 +89,8 @@ import birch.core.widgets.OverlayDismissReason
 import birch.core.widgets.PopupProperties
 import birch.core.widgets.resolveVisualTransform
 import birch.interop.BirchNativeSlotSpec
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val LocalButtonContentColor = compositionLocalOf<ComposeColor?> { null }
@@ -213,12 +217,22 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
+        val scrollable = modifier.elements().filterIsInstance<ScrollableElement>().firstOrNull()
+        if (scrollable != null) {
+            require(scrollable.orientation == Orientation.Vertical) {
+                "ScrollableLayout currently supports Orientation.Vertical only"
+            }
+        }
+        val layoutModifier = ComposeModifier
+            .birchChildLayoutData(modifier)
+            .then(visualLayer(modifier, style))
+            .then(modifier.toComposeSizeModifier())
+            .then(style.paintModifier())
+            .let { if (scrollable != null) it.verticalScroll(rememberScrollState()) else it }
+            .then(modifier.toComposeInsetModifier())
+
         BirchCustomLayout(
-            birchModifier = modifier,
-            modifier = birchBoxModifier(modifier, style)
-                .birchChildLayoutData(modifier)
-                .then(modifier.toComposeSizeModifier())
-                .then(modifier.toComposeInsetModifier()),
+            modifier = layoutModifier,
             measurePolicy = measurePolicy,
             content = { content() },
         )
@@ -587,17 +601,27 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         )
         LaunchedEffect(presented) {
             if (!presented && sheetState.isVisible) {
-                runCatching { sheetState.hide() }
+                try {
+                    sheetState.hide()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                }
             }
         }
         LaunchedEffect(presented, detent) {
             if (presented) {
-                when (detent) {
-                    BottomSheetDetent.Half -> if (sheetState.hasPartiallyExpandedState) {
-                        runCatching { sheetState.partialExpand() }
+                try {
+                    when (detent) {
+                        BottomSheetDetent.Half -> if (sheetState.hasPartiallyExpandedState) {
+                            sheetState.partialExpand()
+                        }
+                        BottomSheetDetent.Expanded -> sheetState.expand()
+                        BottomSheetDetent.FitContent -> Unit
                     }
-                    BottomSheetDetent.Expanded -> runCatching { sheetState.expand() }
-                    BottomSheetDetent.FitContent -> Unit
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -731,6 +755,8 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         val painter by produceState<Painter?>(initialValue = null, source, networkEngine) {
             value = try {
                 resolveImagePainter(source, networkEngine)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 null
             }
@@ -760,9 +786,18 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
 internal expect fun readLocalImageFile(path: String): ByteArray?
 
 private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetworkEngine?): Painter? = when (source) {
-    is ImageSource.Bytes -> decodeImageBitmap(source.bytes)?.let { BitmapPainter(it) }
-    is ImageSource.LocalFile -> readLocalImageFile(source.path)?.let { bytes -> decodeImageBitmap(bytes)?.let { BitmapPainter(it) } }
-    is ImageSource.Remote -> decodeImageBitmap(fetchRemoteImageBytes(source, engine))?.let { BitmapPainter(it) }
+    is ImageSource.Bytes -> withContext(imageDecodeDispatcher) {
+        decodeImageBitmap(source.bytes)?.let { BitmapPainter(it) }
+    }
+    is ImageSource.LocalFile -> withContext(imageDecodeDispatcher) {
+        readLocalImageFile(source.path)?.let { bytes -> decodeImageBitmap(bytes)?.let { BitmapPainter(it) } }
+    }
+    is ImageSource.Remote -> {
+        val bytes = fetchRemoteImageBytes(source, engine)
+        withContext(imageDecodeDispatcher) {
+            decodeImageBitmap(bytes)?.let { BitmapPainter(it) }
+        }
+    }
 }
 
 private fun ContentScale.toComposeContentScale(): androidx.compose.ui.layout.ContentScale = when (this) {

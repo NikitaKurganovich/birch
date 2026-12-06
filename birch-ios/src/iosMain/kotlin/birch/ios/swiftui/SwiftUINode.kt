@@ -33,6 +33,9 @@ public class SwiftUINode public constructor(public val kind: Int) {
         public const val KIND_CHECKBOX: Int = 13
         public const val KIND_RADIO_BUTTON: Int = 14
         public const val KIND_IMAGE: Int = 15
+        public const val KIND_DIALOG: Int = 16
+        public const val KIND_BOTTOM_SHEET: Int = 17
+        public const val KIND_POPUP: Int = 18
 
         public const val ORIENTATION_VERTICAL: Int = 0
         public const val ORIENTATION_HORIZONTAL: Int = 1
@@ -77,6 +80,8 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var checked: Boolean = false
     public var selected: Boolean = false
     public var padding: Double = 0.0            // uniform inset (scaffold approximation)
+    public var width: Double = -1.0             // explicit width (< 0 means unspecified)
+    public var height: Double = -1.0            // explicit height (< 0 means unspecified)
 
     public var orientation: Int = ORIENTATION_VERTICAL
     public var lazyItemCount: Int = 0
@@ -90,12 +95,26 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var contentScaleIndex: Int = 0
     public var imageDescription: String? = null
 
+    public var overlayPresented: Boolean = false
+    public var overlayProgress: Double = 0.0
+    public var overlayModal: Boolean = true
+    public var overlayDismissOnOutsideClick: Boolean = true
+    public var overlayScrimArgb: Long = -1L
+    public var overlayAlignment: Int = 4         // Alignment2D.Center.ordinal
+    public var overlayDetent: Int = 0            // BottomSheetDetent.ordinal
+    public var overlayOffsetX: Double = 0.0
+    public var overlayOffsetY: Double = 0.0
+    public var overlayTransformAlpha: Double = 1.0
+    public var overlayTransformScale: Double = 1.0
+    public var overlayTransformSlideY: Double = 0.0
+
     public var hostView: UIView? = null
     public var hostController: UIViewController? = null
     public var slotName: String? = null
 
     internal var clickHandler: (() -> Unit)? = null
     internal var checkedChangeHandler: ((Boolean) -> Unit)? = null
+    internal var dismissHandler: ((Int) -> Unit)? = null
     internal var lazyKeyProvider: ((Int) -> String)? = null
     internal var lazyAcquireHandler: ((Int) -> SwiftUILazySlotAcquisition?)? = null
     internal var lazyReleaseHandler: ((String) -> Unit)? = null
@@ -108,6 +127,11 @@ public class SwiftUINode public constructor(public val kind: Int) {
     /** Called by the Swift renderer when the user toggles a Switch or Checkbox node. */
     public fun performCheckedChange(value: Boolean) {
         checkedChangeHandler?.invoke(value)
+    }
+
+    /** Called by the Swift renderer when an overlay dismissal is triggered. */
+    public fun performDismiss(reasonOrdinal: Int) {
+        dismissHandler?.invoke(reasonOrdinal)
     }
 
     /** Returns a stable string identifier for lazy item [index]. */
