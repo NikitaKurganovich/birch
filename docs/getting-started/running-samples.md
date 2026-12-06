@@ -18,9 +18,9 @@ All interactive demo screens live under `samples/`:
 
 Web (`samples/birch/app/src/webMain/.../main.kt` and `samples/native/web/`) also mounts `DevOverlay()` below `DemoSelection`.
 
-## IDE run configurations (`.run/`)
+## IDE run configurations (`.idea/runConfigurations/`)
 
-Shared IntelliJ IDEA / Android Studio run configurations are tracked in git under `.run/*.run.xml` (organized by folder) and appear in the IDE run toolbar automatically after Gradle sync:
+Shared Android Studio / IntelliJ IDEA run configurations are tracked in git under `.idea/runConfigurations/*.xml` (organized by folder) and appear in the IDE run toolbar automatically after Gradle sync:
 
 ### `Samples - Birch`
 | Configuration | Type | Action |
@@ -202,4 +202,4 @@ Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus 
 - `samples/native/web/index.html` — Native HTML/CSS/JS web sample
 - `samples/native/android/src/main/kotlin/birch/sample/nativeandroid/MainActivity.kt` — Native Jetpack Compose sample
 - `samples/COMPARISON.md` — Benchmark & metrics comparison
-- `.run/` — Git-tracked shared IDE run configurations (IntelliJ IDEA / Android Studio)
+- `.idea/runConfigurations/` — Git-tracked shared IDE run configurations (Android Studio / IntelliJ IDEA)

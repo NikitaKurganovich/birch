@@ -1,6 +1,6 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Showcase Interop - Desktop GTK4 C Host (Linux)" type="ShConfigurationType" folderName="Showcase - Interop">
-    <option name="SCRIPT_TEXT" value="./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 &amp;&amp; make -C samples/showcase/interop/gtk/c_host run" />
+  <configuration default="false" name="Samples - Web (Native Vanilla)" type="ShConfigurationType" factoryName="Shell Script" folderName="Samples - Native">
+    <option name="SCRIPT_TEXT" value="python3 -m http.server 8081 -d samples/native/web" />
     <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
     <option name="SCRIPT_PATH" value="" />
     <option name="SCRIPT_OPTIONS" value="" />
