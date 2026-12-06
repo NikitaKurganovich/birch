@@ -1,6 +1,7 @@
 package birch.core.widgets
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
 import androidx.compose.runtime.getValue
@@ -180,6 +181,12 @@ public fun BasicDialog(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
+    val overlayFg = effectiveStyle.foreground
+    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
+        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
+    } else {
+        content
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Dialog(
@@ -190,7 +197,7 @@ public fun BasicDialog(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = content,
+            content = wrappedContent,
         )
         return
     }
@@ -211,7 +218,7 @@ public fun BasicDialog(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = content,
+        content = wrappedContent,
     )
 }
 
@@ -405,6 +412,12 @@ public fun BasicBottomSheet(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
+    val overlayFg = effectiveStyle.foreground
+    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
+        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
+    } else {
+        content
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.BottomSheet(
@@ -416,7 +429,7 @@ public fun BasicBottomSheet(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = content,
+            content = wrappedContent,
         )
         return
     }
@@ -439,7 +452,7 @@ public fun BasicBottomSheet(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = content,
+        content = wrappedContent,
     )
 }
 
@@ -628,6 +641,12 @@ public fun BasicPopup(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
+    val overlayFg = effectiveStyle.foreground
+    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
+        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
+    } else {
+        content
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Popup(
@@ -641,7 +660,7 @@ public fun BasicPopup(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = content,
+            content = wrappedContent,
         )
         return
     }
@@ -664,7 +683,7 @@ public fun BasicPopup(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = content,
+        content = wrappedContent,
     )
 }
 

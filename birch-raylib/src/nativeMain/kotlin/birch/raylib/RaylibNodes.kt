@@ -145,7 +145,7 @@ internal class RaylibRootNode(
     override fun onChildrenMoved(from: Int, to: Int, count: Int) { onDirty?.invoke() }
     override fun dispose() = lifecycle.dispose { onDirty = null }
     override fun onRelease() {
-        dispose()
+        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/dispose.
         super.onRelease()
     }
     override fun onRemoved() {
@@ -653,6 +653,8 @@ internal class RaylibDialogNode : BirchDialogNode(), RaylibSceneNode {
     }
 }
 
+// TODO: Raylib currently renders bottom sheets as a top-layer sheet/popup surface
+// without interactive swipe-to-dismiss or draggable detent gestures yet.
 internal class RaylibBottomSheetNode : BirchBottomSheetNode(), RaylibSceneNode {
     private val lifecycle = RaylibLifecycleState()
     override var bounds: Frame = Frame.Zero

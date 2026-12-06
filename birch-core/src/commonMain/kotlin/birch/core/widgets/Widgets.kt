@@ -1,8 +1,10 @@
 package birch.core.widgets
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import birch.core.BirchApplier
@@ -35,8 +37,9 @@ import birch.core.style.StyleKey
 import birch.core.style.StyleSpec
 import birch.core.ui.Arrangement
 import birch.core.layout.LayoutPolicy
-import birch.core.ui.Alignment2D
 import birch.core.ui.Alignment
+import birch.core.ui.Alignment2D
+import birch.core.ui.Color
 import birch.core.ui.Dp
 import birch.core.ui.Modifier
 import birch.core.ui.Orientation
@@ -46,6 +49,8 @@ import birch.core.ui.TextStyle
 import birch.core.ui.elements
 import birch.core.ui.scrollable
 import birch.core.ui.withoutScrollableElements
+
+internal val LocalContentForeground = compositionLocalOf<Color?> { null }
 
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
@@ -401,7 +406,14 @@ public fun Text(
     textStyle: TextStyle = TextStyle(),
     style: StyleSpec? = null,
 ) {
-    val effective = componentStyle(DefaultStyleKeys.Text, style)
+    val resolvedStyle = componentStyle(DefaultStyleKeys.Text, style)
+    val contentFg = LocalContentForeground.current
+    val effective = when {
+        style?.foreground != null -> resolvedStyle
+        textStyle.color != null -> resolvedStyle.copy(foreground = textStyle.color)
+        contentFg != null -> resolvedStyle.copy(foreground = contentFg)
+        else -> resolvedStyle
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Text(text, modifier, textStyle, effective)
@@ -429,9 +441,15 @@ public fun Button(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Button, style)
+    val buttonFg = effective.foreground
+    val wrappedContent: @Composable @BirchComposable () -> Unit = if (buttonFg != null) {
+        { CompositionLocalProvider(LocalContentForeground provides buttonFg) { content() } }
+    } else {
+        content
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Button(onClick, modifier, enabled, effective, content)
+        direct.Button(onClick, modifier, enabled, effective, wrappedContent)
         return
     }
     val factory = LocalWidgetFactory.current
@@ -443,7 +461,7 @@ public fun Button(
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
-        content = content,
+        content = wrappedContent,
     )
 }
 

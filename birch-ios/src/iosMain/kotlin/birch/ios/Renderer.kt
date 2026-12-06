@@ -502,7 +502,7 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
 
     override fun onRelease() {
-        disposePeer()
+        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/disposePeer.
         super.onRelease()
     }
 

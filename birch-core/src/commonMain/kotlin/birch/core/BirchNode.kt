@@ -208,7 +208,14 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     }
 }
 
-/** Root of every Birch tree; created by [WidgetFactory.root]. */
+/**
+ * Root of every Birch tree; created by [WidgetFactory.root].
+ *
+ * Host-owned applier roots are never emitted by `ReusableComposeNode`, so
+ * [ComposeNodeLifecycleCallback.onDeactivate] and [ComposeNodeLifecycleCallback.onRelease]
+ * must NOT tear down the root peer (for example if a composable ever stores a root
+ * reference in the slot table). Host teardown uses [onRemoved] or explicit `dispose*()`.
+ */
 public open class BirchRootNode : BirchContainerNode() {
     init {
         isAttached = true

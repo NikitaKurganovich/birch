@@ -242,7 +242,7 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
 
     override fun disposePeer() = peerState.dispose()
     override fun onRelease() {
-        disposePeer()
+        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/disposePeer.
         super.onRelease()
     }
     override fun onRemoved() {

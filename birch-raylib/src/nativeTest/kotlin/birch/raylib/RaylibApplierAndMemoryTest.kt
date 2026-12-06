@@ -6,6 +6,7 @@
 
 package birch.raylib
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,7 +29,9 @@ import birch.core.BirchScrollNode
 import birch.core.BirchSpacerNode
 import birch.core.BirchSwitchNode
 import birch.core.BirchTextNode
+import birch.core.LocalBirchRoot
 import birch.core.WidgetFactory
+import birch.core.devtools.DevOverlay
 import birch.core.image.ImageNetworkEngine
 import birch.core.image.ImageSource
 import birch.core.layout.LayoutMeasurer
@@ -45,16 +48,23 @@ import birch.core.ui.Modifier
 import birch.core.ui.dp
 import birch.core.ui.scale
 import birch.core.ui.size
+import birch.core.widgets.AlertDialog
 import birch.core.widgets.BasicDialog
+import birch.core.widgets.BottomSheet
 import birch.core.widgets.Button
 import birch.core.widgets.Column
 import birch.core.widgets.DialogProperties
 import birch.core.widgets.Host
 import birch.core.widgets.Layout
+import birch.core.widgets.OverlayAnimation
 import birch.core.widgets.OverlayDismissReason
+import birch.core.widgets.Popup
 import birch.core.widgets.Row
 import birch.core.widgets.Text
+import birch.core.widgets.rememberBottomSheetState
+import birch.core.widgets.rememberDialogState
 import birch.core.widgets.rememberOverlayState
+import birch.core.widgets.rememberPopupState
 import birch.interop.BirchScreen
 import birch.interop.mountScreen
 import birch.test.RendererContractHarness
@@ -444,5 +454,122 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
 
         image.onRelease()
         assertTrue(image.isDisposed)
+    }
+
+    @Test
+    fun raylibLeavingTabWithDevOverlayToOverlaysKeepsRootAliveAndOpensOverlays() {
+        val harness = createHarness()
+        var tab by mutableStateOf(0)
+        try {
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchRoot provides harness.root) {
+                    if (tab == 0) {
+                        Column(modifier = Modifier.size(600.dp, 500.dp)) {
+                            DevOverlay(visible = true)
+                            Text("Birch Views")
+                        }
+                    } else {
+                        val alertState = rememberDialogState()
+                        val sheetState = rememberBottomSheetState()
+                        val popupState = rememberPopupState()
+                        Column(modifier = Modifier.size(600.dp, 500.dp)) {
+                            Button(
+                                modifier = Modifier.size(120.dp, 40.dp),
+                                onClick = { alertState.show(OverlayAnimation.None) },
+                            ) { Text("Alert") }
+                            Button(
+                                modifier = Modifier.size(120.dp, 40.dp),
+                                onClick = { sheetState.show(animation = OverlayAnimation.None) },
+                            ) { Text("Sheet") }
+                            Button(
+                                modifier = Modifier.size(120.dp, 40.dp),
+                                onClick = { popupState.show(OverlayAnimation.None) },
+                            ) { Text("Popup") }
+
+                            AlertDialog(
+                                state = alertState,
+                                animation = OverlayAnimation.None,
+                                title = { Text("Dialog") },
+                                confirmButton = {
+                                    Button(onClick = { alertState.dismiss(OverlayDismissReason.Programmatic, OverlayAnimation.None) }) {
+                                        Text("OK")
+                                    }
+                                },
+                            )
+                            BottomSheet(
+                                state = sheetState,
+                                animation = OverlayAnimation.None,
+                            ) {
+                                Text("Sheet content")
+                            }
+                            Popup(
+                                state = popupState,
+                                animation = OverlayAnimation.None,
+                            ) {
+                                Text("Popup content")
+                            }
+                        }
+                    }
+                }
+            }
+            harness.pump()
+            val raylibRoot = harness.root as RaylibRootNode
+            assertFalse(raylibRoot.isDisposed)
+
+            tab = 1
+            harness.pump()
+            assertFalse(raylibRoot.isDisposed, "Leaving DevOverlay tab must not dispose RaylibRootNode")
+
+            runLayout(harness.root, 600f, 500f, measurer = fakeRaylibMeasurer)
+            val col = harness.root.childAt(0)
+            val alertBtn = col.childAt(0) as RaylibButtonNode
+            val sheetBtn = col.childAt(1) as RaylibButtonNode
+            val popupBtn = col.childAt(2) as RaylibButtonNode
+
+            assertTrue(dispatchClick(harness.root, alertBtn.bounds.x + 10f, alertBtn.bounds.y + 10f))
+            harness.pump()
+            runLayout(harness.root, 600f, 500f, measurer = fakeRaylibMeasurer)
+            val dialog = col.children.filterIsInstance<RaylibDialogNode>().single()
+            assertTrue(dialog.presented)
+            assertTrue(dialog.bounds.width > 0f && dialog.bounds.height > 0f)
+            assertTrue(dialog.bounds.x >= 0f && dialog.bounds.x + dialog.bounds.width <= 600f)
+            assertTrue(dispatchEscape(harness.root))
+            harness.pump()
+
+            assertTrue(dispatchClick(harness.root, sheetBtn.bounds.x + 10f, sheetBtn.bounds.y + 10f))
+            harness.pump()
+            runLayout(harness.root, 600f, 500f, measurer = fakeRaylibMeasurer)
+            val sheet = col.children.filterIsInstance<RaylibBottomSheetNode>().single()
+            assertTrue(sheet.presented)
+            assertTrue(sheet.bounds.width > 0f && sheet.bounds.height > 0f)
+            assertTrue(dispatchEscape(harness.root))
+            harness.pump()
+
+            assertTrue(dispatchClick(harness.root, popupBtn.bounds.x + 10f, popupBtn.bounds.y + 10f))
+            harness.pump()
+            runLayout(harness.root, 600f, 500f, measurer = fakeRaylibMeasurer)
+            val popup = col.children.filterIsInstance<RaylibPopupNode>().single()
+            assertTrue(popup.presented)
+            assertTrue(popup.bounds.width > 0f && popup.bounds.height > 0f)
+            assertTrue(dispatchEscape(harness.root))
+            harness.pump()
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun wrapTextLinesWrapsWordsPreservesNewlinesAndHandlesInfiniteWidth() {
+        val measure: (String) -> Float = { it.length * 10f }
+
+        assertEquals(listOf("hello world"), wrapTextLines("hello world", 200f, measure))
+        assertEquals(listOf("alpha beta", "gamma", "delta"), wrapTextLines("alpha beta gamma delta", 100f, measure))
+        assertEquals(listOf("first", "", "second line"), wrapTextLines("first\n\nsecond line", 120f, measure))
+        assertEquals(listOf("a b c d", "e f"), wrapTextLines("a b c d\ne f", Float.POSITIVE_INFINITY, measure))
+        assertEquals(listOf("superlongword", "next"), wrapTextLines("superlongword next", 50f, measure))
+        assertEquals(listOf(""), wrapTextLines("", 50f, measure))
     }
 }

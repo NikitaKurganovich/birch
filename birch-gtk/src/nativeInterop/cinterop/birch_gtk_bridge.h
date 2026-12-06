@@ -146,6 +146,15 @@ void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data,
 void birch_gtk_image_clear(GtkWidget *image);
 void birch_gtk_image_set_content_fit(GtkWidget *image, int fit);
 void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text);
+int birch_gtk_fetch_uri_bytes(
+    const char *uri,
+    const char *const *headers,
+    size_t header_count,
+    unsigned char **out_data,
+    size_t *out_len
+);
+void birch_gtk_free_bytes(unsigned char *data);
+int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out);
 void birch_gtk_label_set_text(GtkWidget *label, const char *text);
 const char *birch_gtk_label_get_text(GtkWidget *label);
 void birch_gtk_label_set_align(GtkWidget *label, int align);

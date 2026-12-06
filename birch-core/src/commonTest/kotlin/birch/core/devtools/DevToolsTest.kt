@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import birch.core.BirchApplier
 import birch.core.BirchComposable
 import birch.core.BirchRootNode
+import birch.core.LocalBirchRoot
 import birch.core.LocalWidgetFactory
 import birch.core.ManualFrameClock
 import birch.core.TestWidgetFactory
@@ -115,5 +116,51 @@ class DevToolsTest {
         assertEquals(16.0, FrameMonitor.frameMsPercentile(0.95), 0.01)
         assertEquals(100.0, FrameMonitor.frameMsPercentile(1.0), 0.01)
         assertTrue(FrameMonitor.fps() > 0.0)
+    }
+
+    @Test
+    fun togglingOrUnmountingDevOverlayDoesNotCallOnReleaseOnBirchRoot() = runTest {
+        var releaseCount = 0
+        val customRoot = object : BirchRootNode() {
+            override fun onRelease() {
+                releaseCount++
+            }
+        }
+        val localComp = Composition(BirchApplier(customRoot), recomposer)
+        var tab by mutableStateOf(0)
+        var showDev by mutableStateOf(true)
+        try {
+            localComp.setContent {
+                CompositionLocalProvider(
+                    LocalWidgetFactory provides factory,
+                    LocalBirchRoot provides customRoot,
+                ) {
+                    if (tab == 0) {
+                        Column {
+                            DevOverlay(visible = showDev)
+                            Text("Tab 0")
+                        }
+                    } else {
+                        Text("Tab 1")
+                    }
+                }
+            }
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            showDev = false
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            showDev = true
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+
+            tab = 1
+            clock.sendFrame()
+            assertEquals(0, releaseCount)
+        } finally {
+            localComp.dispose()
+        }
     }
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import birch.core.BirchComposable
+import birch.core.BirchRootNode
 import birch.core.LocalBirchRoot
 import birch.core.style.SolidColor
 import birch.core.style.style
@@ -39,6 +40,19 @@ public data class DevOverlayStats(
  * **observer effect is admitted**: the overlay's own recompositions appear in the
  * counters it displays (they remain exact).
  */
+private class RootTracker {
+    var root: BirchRootNode? = null
+    private var epoch: Int = 0
+
+    fun update(next: BirchRootNode?): Int {
+        if (root !== next) {
+            root = next
+            epoch++
+        }
+        return epoch
+    }
+}
+
 @Composable
 @BirchComposable
 public fun DevOverlay(
@@ -48,16 +62,19 @@ public fun DevOverlay(
 ) {
     if (!visible) return
     val root = LocalBirchRoot.current
+    val tracker = remember { RootTracker() }
+    val epoch = tracker.update(root)
     var stats by remember { mutableStateOf<DevOverlayStats?>(null) }
 
-    LaunchedEffect(root, pollMillis) {
-        var lastStats = root?.devStats()
+    LaunchedEffect(epoch, pollMillis) {
+        val currentRoot = tracker.root
+        var lastStats = currentRoot?.devStats()
         var lastApply = BirchDevTools.applyPasses
         var lastChanged = BirchDevTools.changedObjects
         val sampleInterval = pollMillis / 1000.0
         while (true) {
             delay(pollMillis)
-            val now = root?.devStats()
+            val now = tracker.root?.devStats()
             val apply = BirchDevTools.applyPasses
             val changed = BirchDevTools.changedObjects
             val propRate = if (now != null && lastStats != null) {

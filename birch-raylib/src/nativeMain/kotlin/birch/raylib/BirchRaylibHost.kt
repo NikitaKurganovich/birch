@@ -56,9 +56,11 @@ import birch.core.ui.Dp
 import birch.core.ui.FontWeight
 import birch.core.ui.Orientation
 import birch.core.ui.ScaleElement
+import birch.core.ui.TextAlign
 import birch.interop.BirchScreen
 import birch.interop.BirchScreenHandle
 import birch.interop.mountScreen
+import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
@@ -114,6 +116,7 @@ public class BirchRaylibSurface<Props : Any> internal constructor(
         if (disposed) return
         BirchRaylibRuntime.dispatcher.drain()
         BirchRaylibRuntime.clock.tick(nowNanos)
+        BirchRaylibRuntime.dispatcher.drain()
     }
 
     /**
@@ -202,6 +205,7 @@ public object BirchRaylib {
     ) {
         SetConfigFlags(FLAG_VSYNC_HINT or FLAG_MSAA_4X_HINT or FLAG_WINDOW_HIGHDPI)
         InitWindow(width, height, title)
+        SetExitKey(0)
         SetTargetFPS(fps)
         BirchFonts.acquire()
 
@@ -237,6 +241,7 @@ public object BirchRaylib {
                 lastFrameNanos = nowNanos
                 dispatcher.drain()
                 clock.tick(nowNanos)
+                dispatcher.drain()
                 if (handleInputForRoot(factory.rootNode, viewport = null)) {
                     layoutDirty = true
                 }
@@ -317,11 +322,66 @@ internal class RaylibFrameClock : FramePulseClock() {
 
 // Layout pass (shared FlexLiteLayoutEngine in birch-core)
 
+internal fun wrapTextLines(
+    text: String,
+    maxWidth: Float,
+    measureLine: (String) -> Float,
+): List<String> {
+    if (text.isEmpty()) return listOf("")
+    val paragraphs = text.split('\n')
+    if (!maxWidth.isFinite() || maxWidth <= 0f) return paragraphs
+    val lines = ArrayList<String>(paragraphs.size)
+    for (paragraph in paragraphs) {
+        if (paragraph.isEmpty() || measureLine(paragraph) <= maxWidth) {
+            lines += paragraph
+            continue
+        }
+        val words = paragraph.split(' ')
+        var current = ""
+        for (word in words) {
+            if (current.isEmpty()) {
+                current = word
+            } else {
+                val candidate = "$current $word"
+                if (measureLine(candidate) <= maxWidth) {
+                    current = candidate
+                } else {
+                    lines += current
+                    current = word
+                }
+            }
+        }
+        lines += current
+    }
+    return lines
+}
+
 @OptIn(ExperimentalForeignApi::class)
-private fun textSize(text: String, fontSizePx: Float, weight: FontWeight? = null): LayoutSize = memScoped {
+private fun raylibLineHeight(font: CValue<Font>, fontSizePx: Float): Float = memScoped {
+    val ag = MeasureTextEx(font, "Ag", fontSizePx, 1f)
+    ag.useContents { max(y, fontSizePx * 1.25f) }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun measureWrappedText(
+    text: String,
+    fontSizePx: Float,
+    weight: FontWeight?,
+    maxWidth: Float,
+): LayoutSize {
     val font = BirchFonts.forWeight(weight) ?: GetFontDefault()
-    val measured = MeasureTextEx(font, text, fontSizePx, 1f)
-    measured.useContents { LayoutSize(x, max(y, fontSizePx * 1.25f)) }
+    val lineHeight = raylibLineHeight(font, fontSizePx)
+    val measureLine: (String) -> Float = { line ->
+        if (line.isEmpty()) 0f
+        else memScoped { MeasureTextEx(font, line, fontSizePx, 1f).useContents { x } }
+    }
+    val lines = wrapTextLines(text, maxWidth, measureLine)
+    var maxW = 0f
+    for (line in lines) {
+        val w = measureLine(line)
+        if (w > maxW) maxW = w
+    }
+    return LayoutSize(maxW, lineHeight * lines.size.coerceAtLeast(1))
 }
 
 private fun fontSizeOf(node: BirchTextNode): Float =
@@ -336,7 +396,10 @@ private val layoutEngine = FlexLiteLayoutEngine(
 
 private val raylibMeasurer = object : LayoutMeasurer {
     override fun measureText(node: BirchTextNode): LayoutSize =
-        textSize(node.text, fontSizeOf(node), node.textStyle.fontWeight)
+        measureText(node, Float.POSITIVE_INFINITY)
+
+    override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize =
+        measureWrappedText(node.text, fontSizeOf(node), node.textStyle.fontWeight, maxWidth)
 
     override fun measureNativeOuter(node: BirchNode): LayoutSize? {
         if (node is RaylibImageNode) {
@@ -701,18 +764,38 @@ private fun drawNode(
                     ?: inheritedForeground
                     ?: RaylibDefaults.textColor(deviceTheme)
                 val font = BirchFonts.forWeight(node.textStyle.fontWeight) ?: GetFontDefault()
+                val fontSizePx = fontSizeOf(node)
                 val pad = node.modifier.toLayoutSpec().padding
-                DrawTextEx(
-                    font,
-                    node.text,
-                    cValue<raylib.Vector2> {
-                        x = bounds.x + pad.left
-                        y = bounds.y + pad.top
-                    },
-                    fontSizeOf(node),
-                    1f,
-                    cColor(color, alpha),
-                )
+                val innerW = (bounds.width - pad.horizontal).coerceAtLeast(0f)
+                val wrapWidth = if (innerW > 0f) innerW + 0.5f else Float.POSITIVE_INFINITY
+                val lineHeight = raylibLineHeight(font, fontSizePx)
+                val measureLine: (String) -> Float = { line ->
+                    if (line.isEmpty()) 0f
+                    else memScoped { MeasureTextEx(font, line, fontSizePx, 1f).useContents { x } }
+                }
+                val lines = wrapTextLines(node.text, wrapWidth, measureLine)
+                val tint = cColor(color, alpha)
+                for (idx in lines.indices) {
+                    val line = lines[idx]
+                    if (line.isEmpty()) continue
+                    val lineW = measureLine(line)
+                    val alignOffset = when (node.textStyle.textAlign) {
+                        TextAlign.Center -> ((innerW - lineW) / 2f).coerceAtLeast(0f)
+                        TextAlign.End -> (innerW - lineW).coerceAtLeast(0f)
+                        else -> 0f
+                    }
+                    DrawTextEx(
+                        font,
+                        line,
+                        cValue<raylib.Vector2> {
+                            x = bounds.x + pad.left + alignOffset
+                            y = bounds.y + pad.top + idx * lineHeight
+                        },
+                        fontSizePx,
+                        1f,
+                        tint,
+                    )
+                }
             }
         }
         is BirchScrollNode -> {
@@ -1250,7 +1333,6 @@ private fun drawOverlays(
         val explicitScrim = overlay.scrimColor
         if (modal || explicitScrim != null) {
             val scrimBase = explicitScrim ?: OverlayDefaults.scrimColor(deviceTheme)
-            val scrimAlpha = (scrimBase.alpha * visual.alpha).coerceIn(0f, 1f)
             DrawRectangleRec(
                 cValue<raylib.Rectangle> {
                     x = viewport.x
@@ -1258,7 +1340,7 @@ private fun drawOverlays(
                     width = viewport.width
                     height = viewport.height
                 },
-                cColor(scrimBase, scrimAlpha),
+                cColor(scrimBase, visual.alpha.coerceIn(0f, 1f)),
             )
         }
 
@@ -1276,6 +1358,10 @@ private fun drawOverlays(
         val cx = surface.x + surface.width / 2f
         val cy = surface.y + slideY + surface.height / 2f
         val needsMatrix = slideY != 0f || visual.scale != 1f
+        val visW = (surface.width * visual.scale).coerceAtLeast(0f)
+        val visH = (surface.height * visual.scale).coerceAtLeast(0f)
+        val visualScissor = Frame(cx - visW / 2f, cy - visH / 2f, visW, visH)
+        scissors.push(visualScissor)
         if (needsMatrix) {
             rlPushMatrix()
             rlTranslatef(cx, cy, 0f)
@@ -1288,17 +1374,27 @@ private fun drawOverlays(
             spec.cornerRadius,
             alpha,
         )
-        scissors.push(surface)
+        if (overlay is BirchBottomSheetNode && overlay.showNativeDragHandle && surface.width >= 48f && surface.height >= 20f) {
+            val pillW = 36f
+            val pillH = 4f
+            val pillRect = Frame(
+                x = surface.x + (surface.width - pillW) / 2f,
+                y = surface.y + 8f,
+                width = pillW,
+                height = pillH,
+            )
+            drawBackground(pillRect, Paint.Solid(Color(0x558892A4u)), Dp(2f), alpha)
+        }
         overlay.children.forEach {
             drawNode(it, spec.foreground, alpha, deviceTheme, painter, yOffset = 0f, xOffset = 0f, scissors = scissors)
         }
-        scissors.pop()
         spec.borderWidth?.takeIf { it.value > 0f }?.let { bw ->
             drawBorder(surface, bw, spec.borderColor ?: Color.Transparent, spec.cornerRadius, alpha)
         }
         if (needsMatrix) {
             rlPopMatrix()
         }
+        scissors.pop()
     }
 }
 
@@ -1307,11 +1403,15 @@ private fun overlaySurfaceRect(
     viewport: Frame,
     measurer: LayoutMeasurer = raylibMeasurer,
 ): LayoutRect {
-    val measured = layoutEngine.measureOverlayContent(overlay, measurer, viewport.width, viewport.height)
+    val maxWidth = if (overlay is BirchDialogNode) viewport.width * 0.9f else viewport.width
+    val maxHeight = if (overlay is BirchDialogNode) viewport.height * 0.9f else viewport.height
+    val measured = layoutEngine.measureOverlayContent(overlay, measurer, maxWidth, maxHeight)
     val w = measured.width.coerceIn(0f, viewport.width)
     val h = measured.height.coerceIn(0f, viewport.height)
     return when (overlay) {
         is BirchBottomSheetNode -> {
+            // TODO: Raylib currently renders bottom sheets as a top-layer sheet/popup
+            // surface without interactive swipe-to-dismiss or draggable detent gestures yet.
             val sheetH = when (overlay.detent) {
                 BottomSheetDetent.Expanded -> viewport.height * 0.9f
                 BottomSheetDetent.Half -> viewport.height * 0.5f

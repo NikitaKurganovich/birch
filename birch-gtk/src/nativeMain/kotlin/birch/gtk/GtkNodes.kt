@@ -76,6 +76,8 @@ import birch.gtk.cinterop.birch_gtk_check_button_set_active
 import birch.gtk.cinterop.birch_gtk_check_button_set_group
 import birch.gtk.cinterop.birch_gtk_container_clear_callbacks
 import birch.gtk.cinterop.birch_gtk_container_new
+import birch.gtk.cinterop.birch_gtk_fetch_uri_bytes
+import birch.gtk.cinterop.birch_gtk_free_bytes
 import birch.gtk.cinterop.birch_gtk_hbox_new
 import birch.gtk.cinterop.birch_gtk_label_new
 import birch.gtk.cinterop.birch_gtk_label_set_align
@@ -114,12 +116,20 @@ import birch.gtk.cinterop.birch_gtk_widget_set_overflow_hidden
 import birch.gtk.cinterop.birch_gtk_widget_set_sensitive
 import birch.gtk.cinterop.birch_gtk_widget_insert_after
 import birch.gtk.cinterop.birch_gtk_widget_unparent
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.cstr
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
+import kotlinx.cinterop.UByteVar
+import kotlinx.cinterop.ULongVar
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
@@ -135,6 +145,7 @@ import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
@@ -370,6 +381,29 @@ internal class GtkHostContext(
             is GtkHostNode -> node.measureNativeOuter()
             else -> null
         }
+
+        override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? = when (node) {
+            is GtkTextNode -> {
+                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                if (explicitW != null || !maxWidth.isFinite() || maxWidth <= 0f) {
+                    measureGtkWidget(node.widget, explicitW ?: -1)
+                } else {
+                    measureGtkTextConstrained(node.widget, maxWidth)
+                }
+            }
+            else -> measureNativeOuter(node)
+        }
+    }
+
+    private fun measureGtkTextConstrained(widget: CPointer<GtkWidget>, maxWidth: Float): LayoutSize = memScoped {
+        val minW = alloc<IntVar>()
+        val natW = alloc<IntVar>()
+        val minH = alloc<IntVar>()
+        val natH = alloc<IntVar>()
+        birch_gtk_widget_measure(widget, 0, -1, minW.ptr, natW.ptr)
+        val clampedForW = maxOf(minW.value, minOf(natW.value, floor(maxWidth).toInt()))
+        birch_gtk_widget_measure(widget, 1, clampedForW, minH.ptr, natH.ptr)
+        LayoutSize(clampedForW.toFloat(), natH.value.toFloat())
     }
 
     fun attachRootWidget(widget: CPointer<GtkWidget>) {
@@ -513,6 +547,12 @@ private class GtkContainerDelegate(
         }
         val size = if (host is GtkOverlayNode) {
             ctx.layoutEngine.measureOverlayContent(host as BirchOverlayNode, ctx.measurer)
+        } else if (forSize >= 0) {
+            if (orientation == 1) {
+                ctx.layoutEngine.measureOuterSize(host, ctx.measurer, maxWidth = forSize.toFloat())
+            } else {
+                ctx.layoutEngine.measureOuterSize(host, ctx.measurer, maxHeight = forSize.toFloat())
+            }
         } else {
             ctx.layoutEngine.measureOuterSize(host, ctx.measurer)
         }
@@ -531,27 +571,36 @@ private class GtkContainerDelegate(
             (host as? GtkRootNode)?.syncAndAllocateOverlays(w, h)
             return
         }
+        val bw = host.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
+        val borderExtra = (bw * 2f).roundToInt()
         if (host is GtkOverlayNode) {
             val overlay = host as BirchOverlayNode
             val overlayResult = (host as GtkOverlayNode).overlayLayoutResult
-                ?: ctx.layoutEngine.layoutOverlayContent(overlay, LayoutRect(0f, 0f, w, h), ctx.measurer)
-            allocateChildren(host.children, 0f, 0f, overlayResult)
+                ?: ctx.layoutEngine.layoutOverlayContent(overlay, LayoutRect(0f, 0f, w + bw * 2f, h + bw * 2f), ctx.measurer)
+            val overlayBounds = overlayResult.rectOf(overlay)
+            val insetX = ((overlayBounds.width - w) / 2f).coerceAtLeast(0f)
+            val insetY = ((overlayBounds.height - h) / 2f).coerceAtLeast(0f)
+            allocateChildren(host.children, overlayBounds.x + insetX, overlayBounds.y + insetY, overlayResult)
             return
         }
 
         val cached = ctx.layoutResult.bounds[host]
         val useCached = cached != null &&
-            cached.width.roundToInt() == width &&
-            cached.height.roundToInt() == height
+            (cached.width.roundToInt() == width || (borderExtra > 0 && cached.width.roundToInt() == width + borderExtra)) &&
+            (cached.height.roundToInt() == height || (borderExtra > 0 && cached.height.roundToInt() == height + borderExtra))
         if (useCached) {
-            allocateChildren(host.children, cached.x, cached.y, ctx.layoutResult)
+            val insetX = ((cached.width - w) / 2f).coerceAtLeast(0f)
+            val insetY = ((cached.height - h) / 2f).coerceAtLeast(0f)
+            allocateChildren(host.children, cached.x + insetX, cached.y + insetY, ctx.layoutResult)
         } else {
+            val layoutW = if (borderExtra > 0) w + bw * 2f else w
+            val layoutH = if (borderExtra > 0) h + bw * 2f else h
             val subResult = ctx.layoutEngine.layoutSubtree(
                 host,
-                LayoutRect(0f, 0f, w, h),
+                LayoutRect(0f, 0f, layoutW, layoutH),
                 ctx.measurer,
             )
-            allocateChildren(host.children, 0f, 0f, subResult)
+            allocateChildren(host.children, bw, bw, subResult)
         }
     }
 }
@@ -770,7 +819,7 @@ internal class GtkRootNode(private val ctx: GtkHostContext) : BirchRootNode(), G
     override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = helper.onChildrenMoved(from, to, count)
     override fun onRelease() {
-        disposePeer()
+        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/disposePeer.
         super.onRelease()
     }
     override fun onRemoved() {
@@ -1884,30 +1933,57 @@ internal class GtkImageNode(private val ctx: GtkHostContext) : birch.core.image.
                 sourceLoaded = true
             }
             is ImageSource.Remote -> {
-                if (engine == null) {
-                    // No custom engine + no built-in: native GtkPicture remote via GVFS (`GFile` URI).
-                    birch.gtk.cinterop.birch_gtk_image_set_from_uri(widget, src.url)
-                    sourceLoaded = true
-                    ctx.markDirty()
-                } else {
-                    scope.launch {
-                        try {
-                            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                engine.fetch(src.url, src.headers)
-                            }
-                            if (disposed || deactivated || myGen != generation) return@launch
-                            applyBytes(bytes)
-                            sourceLoaded = true
+                scope.launch {
+                    try {
+                        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            engine?.fetch(src.url, src.headers) ?: fetchGtkUriBytes(src.url, src.headers)
+                        }
+                        if (disposed || deactivated || myGen != generation) return@launch
+                        applyBytes(bytes)
+                        sourceLoaded = true
+                        ctx.markDirty()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        if (!disposed && !deactivated && myGen == generation) {
+                            birch.gtk.cinterop.birch_gtk_image_clear(widget)
                             ctx.markDirty()
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {
-                            if (!disposed && !deactivated && myGen == generation) {
-                                birch.gtk.cinterop.birch_gtk_image_clear(widget)
-                                ctx.markDirty()
-                            }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    private fun fetchGtkUriBytes(url: String, headers: Map<String, String>): ByteArray {
+        memScoped {
+            val headerList = headers.entries.map { (k, v) -> "$k: $v" }
+            val headerPtrs = if (headerList.isNotEmpty()) {
+                allocArray<CPointerVar<ByteVar>>(headerList.size).apply {
+                    for (i in headerList.indices) {
+                        this[i] = headerList[i].cstr.ptr
+                    }
+                }
+            } else {
+                null
+            }
+            val outData = alloc<CPointerVar<UByteVar>>()
+            val outLen = alloc<ULongVar>()
+            val ok = birch_gtk_fetch_uri_bytes(
+                uri = url,
+                headers = headerPtrs,
+                header_count = headerList.size.toULong(),
+                out_data = outData.ptr,
+                out_len = outLen.ptr,
+            )
+            val dataPtr = outData.value
+            try {
+                if (ok == 0 || dataPtr == null || outLen.value == 0UL) return ByteArray(0)
+                val len = outLen.value.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+                return dataPtr.readBytes(len)
+            } finally {
+                if (dataPtr != null) {
+                    birch_gtk_free_bytes(dataPtr)
                 }
             }
         }
@@ -2562,7 +2638,9 @@ private class GtkOverlaySupport(
         birch_gtk_widget_set_can_target(scrimWidget, if (modal || node.dismissOnOutsideClick) 1 else 0)
         birch_gtk_widget_allocate_child(scrimWidget, 0f, 0f, viewportW, viewportH, 1f, 1f)
 
-        val measured = ctx.layoutEngine.measureOverlayContent(node, ctx.measurer, viewportW, viewportH)
+        val maxOverlayW = if (node is BirchDialogNode) viewportW * 0.9f else viewportW
+        val maxOverlayH = if (node is BirchDialogNode) viewportH * 0.9f else viewportH
+        val measured = ctx.layoutEngine.measureOverlayContent(node, ctx.measurer, maxOverlayW, maxOverlayH)
         val mw = measured.width.coerceIn(0f, viewportW)
         val mh = measured.height.coerceIn(0f, viewportH)
         val surfaceRect = when (node) {
