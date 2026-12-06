@@ -18,41 +18,62 @@ All interactive demo screens live under `samples/`:
 
 Web (`samples/birch/app/src/webMain/.../main.kt` and `samples/native/web/`) also mounts `DevOverlay()` below `DemoSelection`.
 
-## Android Studio run configurations
+## IDE run configurations (`.run/`)
 
-Local run configurations under `.idea/runConfigurations/` appear in the IDE toolbar after Gradle sync:
+Shared IntelliJ IDEA / Android Studio run configurations are tracked in git under `.run/*.run.xml` (organized by folder) and appear in the IDE run toolbar automatically after Gradle sync:
 
-### Core Birch Samples
+### `Samples - Birch`
 | Configuration | Type | Action |
 |---|---|---|
 | `Samples - Android (Birch)` | Android App | Builds, installs, and launches `:samples:birch:android` (`birch.sample.birchandroid`) |
 | `Samples - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableLinuxX64` |
+| `Samples - Desktop GTK4 (macOS)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableMacosArm64` |
+| `Samples - Desktop GTK4 (Windows)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableMingwX64` |
 | `Samples - Desktop Raylib (Linux)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableLinuxX64` |
-| `Samples - Web (js)` | Gradle | Runs `:samples:birch:app:jsBrowserDevelopmentRun` (http://localhost:8080) |
-| `Samples - Web (wasmJs)` | Gradle | Runs `:samples:birch:app:wasmJsBrowserDevelopmentRun` (http://localhost:8080) |
+| `Samples - Desktop Raylib (macOS)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableMacosArm64` |
+| `Samples - Desktop Raylib (Windows)` | Gradle | Runs `:samples:birch:raylib:runDebugExecutableMingwX64` |
+| `Samples - Web (js)` | Gradle | Runs `:samples:birch:app:jsBrowserDevelopmentRun` (`http://localhost:8080`) |
+| `Samples - Web (wasmJs)` | Gradle | Runs `:samples:birch:app:wasmJsBrowserDevelopmentRun` (`http://localhost:8080`) |
+| `Samples - iOS Framework (Simulator)` | Gradle | Runs `:samples:birch:app:linkDebugFrameworkIosSimulatorArm64` |
 
-### Native Counterpart Samples
+### `Samples - Native`
 | Configuration | Type | Action |
 |---|---|---|
 | `Samples - Android (Native Compose)` | Android App | Builds, installs, and launches `:samples:native:android` (`birch.sample.nativeandroid`) |
+| `Samples - Desktop (Native C + Raylib)` | Shell Script | Runs `make -C samples/native/desktop run` |
+| `Samples - Web (Native Vanilla)` | Shell Script | Runs `python3 -m http.server 8081 -d samples/native/web` |
 
-### Feature Showcases
+### `Showcase - Views`
 | Configuration | Type | Action |
 |---|---|---|
 | `Showcase Views - Android` | Android App | Builds & launches `:samples:showcase:views:android` (`birch.sample.views`) |
 | `Showcase Views - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableLinuxX64` |
+| `Showcase Views - Desktop GTK4 (macOS)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableMacosArm64` |
+| `Showcase Views - Desktop GTK4 (Windows)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableMingwX64` |
 | `Showcase Views - Desktop Raylib (Linux)` | Gradle | Runs `:samples:showcase:views:raylib:runDebugExecutableLinuxX64` |
+| `Showcase Views - Desktop Raylib (macOS)` | Gradle | Runs `:samples:showcase:views:raylib:runDebugExecutableMacosArm64` |
+| `Showcase Views - Desktop Raylib (Windows)` | Gradle | Runs `:samples:showcase:views:raylib:runDebugExecutableMingwX64` |
 | `Showcase Views - Web (js)` | Gradle | Runs `:samples:showcase:views:app:jsBrowserDevelopmentRun` |
 | `Showcase Views - Web (wasmJs)` | Gradle | Runs `:samples:showcase:views:app:wasmJsBrowserDevelopmentRun` |
-| `Showcase Interop - Android` | Android App | Builds & launches `:samples:showcase:interop:android` (`birch.sample.interop`) |
-| `Showcase Interop - Desktop (JVM)` | Gradle | Runs `:samples:showcase:interop:app:runDesktop` |
-| `Showcase Interop - Web (js)` | Gradle | Runs `:samples:showcase:interop:app:jsBrowserDevelopmentRun` |
-| `Showcase Interop - Web (wasmJs)` | Gradle | Runs `:samples:showcase:interop:app:wasmJsBrowserDevelopmentRun` |
 
-### Testing
+### `Showcase - Interop`
 | Configuration | Type | Action |
 |---|---|---|
-| `Tests - Unit Tests (JVM)` | Gradle | Runs `:birch-core:jvmTest` and `:birch-animation:jvmTest` |
+| `Showcase Interop - Android` | Android App | Builds & launches `:samples:showcase:interop:android` (`birch.sample.interop`) |
+| `Showcase Interop - Desktop (JVM)` | Gradle | Runs `:samples:showcase:interop:app:runDesktop` |
+| `Showcase Interop - Desktop GTK4 C Host (Linux)` | Shell Script | Links `:samples:showcase:interop:gtk:linkDebugSharedLinuxX64` and runs `samples/showcase/interop/gtk/c_host` |
+| `Showcase Interop - Desktop Raylib C Host (Linux)` | Shell Script | Links `:samples:showcase:interop:raylib:linkDebugSharedLinuxX64` and runs `samples/showcase/interop/raylib/c_host` |
+| `Showcase Interop - Web (js)` | Gradle | Runs `:samples:showcase:interop:app:jsBrowserDevelopmentRun` |
+| `Showcase Interop - Web (wasmJs)` | Gradle | Runs `:samples:showcase:interop:app:wasmJsBrowserDevelopmentRun` |
+| `Showcase Interop - iOS Framework (Simulator)` | Gradle | Runs `:samples:showcase:interop:app:linkDebugFrameworkIosSimulatorArm64` |
+
+### `Tests`
+| Configuration | Type | Action |
+|---|---|---|
+| `Tests - JVM & Compose` | Gradle | Runs `:birch-core:jvmTest`, `:birch-test:jvmTest`, `:birch-interop:jvmTest`, `:birch-animation:jvmTest`, and `:birch-compose:jvmTest` |
+| `Tests - Linux Native (GTK4 & Raylib)` | Gradle | Runs `:birch-core:linuxX64Test`, `:birch-interop:linuxX64Test`, `:birch-animation:linuxX64Test`, `:birch-gtk:linuxX64Test`, and `:birch-raylib:linuxX64Test` (`BIRCH_REQUIRE_GTK_DISPLAY=1`, `GSK_RENDERER=cairo`) |
+| `Tests - Web (JS & Wasm)` | Gradle | Runs `:birch-core`, `:birch-interop`, `:birch-animation`, and `:birch-web` `jsBrowserTest` + `wasmJsBrowserTest` |
+| `Tests - iOS Simulator (macOS)` | Gradle | Runs `:birch-ios:iosSimulatorArm64Test` |
 
 ## Gradle commands (Birch samples)
 
@@ -181,4 +202,4 @@ Unit tests run on plain JVM (no Android SDK, browser, or raylib required), plus 
 - `samples/native/web/index.html` — Native HTML/CSS/JS web sample
 - `samples/native/android/src/main/kotlin/birch/sample/nativeandroid/MainActivity.kt` — Native Jetpack Compose sample
 - `samples/COMPARISON.md` — Benchmark & metrics comparison
-- `.idea/runConfigurations/` — Shared IDE run configurations
+- `.run/` — Git-tracked shared IDE run configurations (IntelliJ IDEA / Android Studio)

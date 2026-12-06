@@ -1,0 +1,31 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Tests - Web (JS &amp; Wasm)" type="GradleRunConfiguration" factoryName="Gradle" folderName="Tests">
+    <ExternalSystemSettings>
+      <option name="executionName" />
+      <option name="externalProjectPath" value="$PROJECT_DIR$" />
+      <option name="externalSystemIdString" value="GRADLE" />
+      <option name="scriptParameters" value="" />
+      <option name="taskDescriptions">
+        <list />
+      </option>
+      <option name="taskNames">
+        <list>
+          <option value=":birch-core:jsBrowserTest" />
+          <option value=":birch-core:wasmJsBrowserTest" />
+          <option value=":birch-interop:jsBrowserTest" />
+          <option value=":birch-interop:wasmJsBrowserTest" />
+          <option value=":birch-animation:jsBrowserTest" />
+          <option value=":birch-animation:wasmJsBrowserTest" />
+          <option value=":birch-web:jsBrowserTest" />
+          <option value=":birch-web:wasmJsBrowserTest" />
+        </list>
+      </option>
+      <option name="vmOptions" value="" />
+    </ExternalSystemSettings>
+    <ExternalSystemDebugServerProcess>false</ExternalSystemDebugServerProcess>
+    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>
+    <DebugAllEnabled>false</DebugAllEnabled>
+    <RunAsTest>true</RunAsTest>
+    <method v="2" />
+  </configuration>
+</component>

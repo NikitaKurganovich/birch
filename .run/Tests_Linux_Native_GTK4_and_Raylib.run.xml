@@ -1,0 +1,34 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Tests - Linux Native (GTK4 &amp; Raylib)" type="GradleRunConfiguration" factoryName="Gradle" folderName="Tests">
+    <ExternalSystemSettings>
+      <option name="env">
+        <map>
+          <entry key="BIRCH_REQUIRE_GTK_DISPLAY" value="1" />
+          <entry key="GSK_RENDERER" value="cairo" />
+        </map>
+      </option>
+      <option name="executionName" />
+      <option name="externalProjectPath" value="$PROJECT_DIR$" />
+      <option name="externalSystemIdString" value="GRADLE" />
+      <option name="scriptParameters" value="" />
+      <option name="taskDescriptions">
+        <list />
+      </option>
+      <option name="taskNames">
+        <list>
+          <option value=":birch-core:linuxX64Test" />
+          <option value=":birch-interop:linuxX64Test" />
+          <option value=":birch-animation:linuxX64Test" />
+          <option value=":birch-gtk:linuxX64Test" />
+          <option value=":birch-raylib:linuxX64Test" />
+        </list>
+      </option>
+      <option name="vmOptions" value="" />
+    </ExternalSystemSettings>
+    <ExternalSystemDebugServerProcess>false</ExternalSystemDebugServerProcess>
+    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>
+    <DebugAllEnabled>false</DebugAllEnabled>
+    <RunAsTest>true</RunAsTest>
+    <method v="2" />
+  </configuration>
+</component>
