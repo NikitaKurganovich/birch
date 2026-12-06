@@ -43,7 +43,7 @@ Birch's core proposition is **Compose Runtime driving real platform-native UI to
 
 | Aspect | Impact of Removing `birch-raylib` |
 |---|---|
-| **Benefits** | • Unblocks faster delivery on `TextField`, `Modifier.clickable`/focus/semantics (`FIX_PLAN.md §2.7`), `birch-resources`, and navigation.<br>• Eliminates `brew install raylib` and `:birch-raylib:linuxX64Test` from GitHub Actions CI (`linux-native-tests`).<br>• Deletes 4 Gradle modules, `BirchRaylibPlugin` font codegen, `RaylibLocator`, ~860 KB of checked-in TTF binaries + OFL license notice, and the 356-line C `dlopen` shim.<br>• Aligns the entire framework around real native widget toolkits.<br>• Simplifies PR screenshot/site verification and IDE run configurations. |
+| **Benefits** | • Unblocks faster delivery on `TextField`, `Modifier.clickable`/focus/semantics ([Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)), `birch-resources`, and navigation.<br>• Eliminates `brew install raylib` and `:birch-raylib:linuxX64Test` from GitHub Actions CI (`linux-native-tests`).<br>• Deletes 4 Gradle modules, `BirchRaylibPlugin` font codegen, `RaylibLocator`, ~860 KB of checked-in TTF binaries + OFL license notice, and the 356-line C `dlopen` shim.<br>• Aligns the entire framework around real native widget toolkits.<br>• Simplifies PR screenshot/site verification and IDE run configurations. |
 | **Losses** | • Drops the game/C-host HUD embedding story (`BirchRaylibSurface` + `NodePainter` in `samples/showcase/interop/raylib`); note GTK4 retains C-host native interop via `samples/showcase/interop/gtk/c_host`.<br>• Removes the currently verified non-JVM macOS/Windows desktop backend until GTK4 G3 ([GTK Desktop Renderer Plan](gtk-renderer.md)) or native macOS/Windows backends land (`:birch-compose` continues to cover JVM Desktop).<br>• Removes the C11 + raylib desktop benchmark reference (`samples/native/desktop`). |
 
 ---
@@ -125,10 +125,9 @@ Delete these directories and files:
    - `docs/styling/`: [device-theme.md](../styling/device-theme.md), [modifier-vs-style.md](../styling/modifier-vs-style.md), [paint-and-style-dsl.md](../styling/paint-and-style-dsl.md).
    - `docs/animation/`: [animations.md](../animation/animations.md).
    - `docs/interop/`: [compose-multiplatform.md](../interop/compose-multiplatform.md).
-   - `docs/plans/`: [roadmap.md](roadmap.md), [compose-interop.md](compose-interop.md), [gtk-renderer.md](gtk-renderer.md), [native-interop.md](native-interop.md), [navigation.md](navigation.md), [previews.md](previews.md), [resources.md](resources.md).
-3. **Root audit & log files:**
-   - `FIX_PLAN.md` — remove `:birch-raylib` verification targets and tasks from remaining Batch 2 & Batch 3 items.
-   - `PROJECT.md` & `CUSTOM_LAYOUT_REPORT.md` — decide at execution time whether to leave as untouched historical logs or scrub raylib mentions to achieve zero global grep matches.
+   - `docs/plans/`: [roadmap.md](roadmap.md), [compose-interop.md](compose-interop.md), [gtk-renderer.md](gtk-renderer.md), [native-interop.md](native-interop.md), [navigation.md](navigation.md), [previews.md](previews.md), [resources.md](resources.md), [text-field.md](text-field.md) (remove out-of-scope `birch-raylib` note once raylib is deleted).
+3. **Root historical log:**
+   - `PROJECT.md` — decide at execution time whether to leave as an untouched historical v1.0–v1.1 log or scrub raylib mentions to achieve zero global grep matches.
 
 ### Step 6 — Verification
 

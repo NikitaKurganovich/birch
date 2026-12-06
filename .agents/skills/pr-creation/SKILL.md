@@ -3,27 +3,22 @@ name: pr-creation
 description: >-
   End-to-end Birch PR creation workflow: implement a feature or fix, run multiplatform tests, build Birch
   core/showcase/native samples and capture offscreen desktop screenshots, publish a static preview site on
-  Tailscale HTTPS (`tailscale serve`), open a GitHub PR as `t3-ai-bot[bot]` with the live preview URL, and
-  set `NikitaKurganovich` as reviewer.
+  Tailscale HTTPS (`tailscale serve`), include the live preview URL in the PR, and request
+  `NikitaKurganovich` as reviewer.
 ---
 
 # Birch PR Creation, Sample Hosting & Review Runbook
 
-This skill defines the full workflow for delivering a change in `NikitaKurganovich/birch`: implementing a feature or fix, validating tests, building sample targets and desktop screenshots, publishing a persistent static preview site via Tailscale HTTPS, and creating a pull request as `t3-ai-bot[bot]` with `NikitaKurganovich` requested as reviewer.
+This skill defines the Birch-specific workflow for delivering a change in `NikitaKurganovich/birch`: validating multiplatform tests, building sample targets and desktop screenshots, publishing a persistent static preview site via Tailscale HTTPS, and reporting live preview and PR links with `NikitaKurganovich` requested as reviewer.
 
 ---
 
 ## 1. End-to-End Workflow (At a Glance)
 
 ### Step 1: Implement Feature or Fix & Run Tests
-1. Create or check out a dedicated branch off up-to-date `main`:
-   ```bash
-   git fetch github main
-   git checkout -b <type>/<short-topic> github/main
-   ```
-2. Export **JDK 21** before running any Gradle task (see [Environment Prerequisites](#2-environment-prerequisites)).
-3. Implement the feature or fix. Whenever creating or modifying widgets, Applier logic, layout nodes, navigation, or native bindings, follow the five mandatory verification invariants in [`.agents/skills/compose-applier-native-testing/SKILL.md`](../compose-applier-native-testing/SKILL.md).
-4. Run the relevant multiplatform test suites (matching `.github/workflows/ci.yml`):
+1. Export **JDK 21** before running any Gradle task (see [Environment Prerequisites](#2-environment-prerequisites)).
+2. Implement the feature or fix. Whenever creating or modifying widgets, Applier logic, layout nodes, navigation, or native bindings, follow the five mandatory verification invariants in [`.agents/skills/compose-applier-native-testing/SKILL.md`](../compose-applier-native-testing/SKILL.md).
+3. Run the relevant multiplatform test suites (matching `.github/workflows/ci.yml`):
    ```bash
    export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
    export PATH="$JAVA_HOME/bin:$PATH"
@@ -53,57 +48,13 @@ This skill defines the full workflow for delivering a change in `NikitaKurganovi
    - **CRITICAL**: Do **not** launch preview servers via an agent tool `IsDaemon` background task (T3 Code cancels agent background tasks on server restarts). Using `publish_static_site.py`'s detached `systemd --user` unit ensures previews survive both T3 Code restarts and worktree deletion.
 2. Verify the published URLs with `curl` (see [Verification Checklist](#6-verification-checklist)).
 
-### Step 4: Commit, Push & Create PR as `t3-ai-bot[bot]`
-1. Confirm your git author resolves to `t3-ai-bot[bot]`:
-   ```bash
-   git config user.name   # must print: t3-ai-bot[bot]
-   ```
-2. Stage and commit only intended source/test/doc changes (do **not** commit `build/`, `.gradle/`, or preview artifacts):
-   ```bash
-   git status
-   git add <files...>
-   git commit -m "<concise commit message>"
-   git push -u github HEAD
-   ```
-3. Write the PR body to a temporary file (e.g. `/tmp/pr-body.md`) and include the live Tailscale preview link prominently:
-   ```markdown
-   ## Summary
-   - <what changed and why>
-
-   ## Live Tailscale Preview
-   - Preview portal: [https://<tailnet-host>:8443/<slug>/](https://<tailnet-host>:8443/<slug>/)
-   - All PR previews: [https://<tailnet-host>:8443/](https://<tailnet-host>:8443/)
-
-   ## Evidence
-   - <exact Gradle/native/browser tests run and observed counts>
-   - <sample targets built, desktop screenshots inspected, static site verified>
-
-   ## Merge Risk
-   - <door type (one-way vs two-way), blast radius, and known gaps>
-   ```
-4. Create the PR using `~/.config/birch/birch-bot-token gh` (NEVER T3 Code's GitHub write MCP tools) and set `NikitaKurganovich` as reviewer:
-   ```bash
-   ~/.config/birch/birch-bot-token gh pr create \
-     -R NikitaKurganovich/birch \
-     --base main \
-     --reviewer NikitaKurganovich \
-     --title "<PR title>" \
-     --body-file /tmp/pr-body.md
-   ```
-   - **CRITICAL (`AGENTS.md`)**: Do **NOT** use `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, or `pull_request_merge` MCP tools — they act as `NikitaKurganovich` rather than `t3-ai-bot[bot]`.
-   - **Never** fall back to `NikitaKurganovich` if `birch-bot-token` fails or lacks permissions; stop and report the error. Never print raw tokens.
-   - **If a PR already exists for the branch**, update it and ensure `NikitaKurganovich` is assigned as reviewer:
-     ```bash
-     ~/.config/birch/birch-bot-token gh pr edit \
-       -R NikitaKurganovich/birch <pr-number> \
-       --add-reviewer NikitaKurganovich \
-       --title "<PR title>" \
-       --body-file /tmp/pr-body.md
-     ```
-5. Call T3 Code's `link_pull_request` MCP tool with the returned PR URL so T3 Code tracks the PR in the thread.
-
-### Step 5: Report Back with Clickable Links
-- Always format both the GitHub PR URL and Tailscale preview URLs (`[https://<tailnet-host>:8443/<slug>/](https://<tailnet-host>:8443/<slug>/)`) as clickable Markdown links rather than backtick inline code spans so desktop and mobile reviewers can open them with one tap.
+### Step 4: Birch PR & Reporting Requirements
+1. Never commit `build/`, `.gradle/`, or preview artifacts.
+2. Target `main` and request `NikitaKurganovich` as reviewer (`--base main --reviewer NikitaKurganovich`).
+3. When sample builds or screenshots apply, include a `## Live Tailscale Preview` section in the PR body with clickable links to:
+   - Preview portal: `[https://<tailnet-host>:8443/<slug>/](https://<tailnet-host>:8443/<slug>/)`
+   - All PR previews: `[https://<tailnet-host>:8443/](https://<tailnet-host>:8443/)`
+4. When reporting back to the user, format both the GitHub PR URL and Tailscale preview URLs as clickable Markdown links rather than backtick inline code spans so desktop and mobile reviewers can open them with one tap.
 
 ---
 
@@ -282,7 +233,7 @@ tailscale serve --https=8443 off
 
 ## 6. Verification Checklist
 
-Run these checks after publishing and opening the PR:
+Run these checks after publishing the static preview site:
 
 ```bash
 # 1. Verify Tailscale Serve exposes port 8443 AND left port 443 (T3 Code) intact
@@ -305,8 +256,4 @@ curl -sI "${BASE_URL}/interop-js/skiko.wasm" | head -5
 # Verify APK headers and HTTP 206 Partial Content (required by Android DownloadManager)
 curl -sI "${BASE_URL}/apks/birch-sample-debug.apk" | head -8
 curl -sD - -o /dev/null -H "Range: bytes=0-63" "${BASE_URL}/apks/birch-sample-debug.apk" | head -8
-
-# Verify PR author is t3-ai-bot[bot] and NikitaKurganovich is requested as reviewer
-~/.config/birch/birch-bot-token gh pr view -R NikitaKurganovich/birch <pr-number> \
-  --json url,author,reviewRequests,headRefName,baseRefName
 ```

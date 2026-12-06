@@ -1,6 +1,6 @@
 # Compose Multiplatform Interop Plan (`birch-compose`)
 
-> **Status: Implemented** (all 4 phases implemented in `:birch-core`, `:birch-compose`, `:birch-android`, `:birch-web`, `:birch-ios`, `birch-swiftui`, `:samples:showcase:interop:*`, and [user documentation](../interop/compose-multiplatform.md); note: `kotlin` was bumped from `2.2.20` to `2.3.20` alongside CMP `1.11.1`, `composeMaterial3 = "1.11.0-alpha07"`, `composeRuntime = "1.11.2"`, and `composeBom = "2026.05.01"` — compatible with `agp = "8.13.0"` / `compileSdk = "36"` — and obsolete Intel Apple targets `iosX64` / `macosX64` dropped upstream by Compose 1.11+ / Kotlin 2.3.20 were removed).
+> **Status: Implemented (`PR #28`) & Extended (`PR #33`–`#42`)** (all 4 phases shipped in `:birch-core`, `:birch-compose`, `:birch-android`, `:birch-web`, `:birch-ios`, `birch-swiftui`, `:samples:showcase:interop:*`, and [user documentation](../interop/compose-multiplatform.md); subsequent releases extended `BirchDirectRenderer` with `Switch`/`Checkbox`/`RadioButton`, `Dialog`/`BottomSheet`/`Popup`, `Image`, `FlowRow`/`FlowColumn`, dp-scaled `Layout`, resolved `#15` plain-field `BirchNode`, and `PR #42` lifecycle/disposal/background-image-decode hardening; note: `kotlin` was bumped from `2.2.20` to `2.3.20` alongside CMP `1.11.1`, `composeMaterial3 = "1.11.0-alpha07"`, `composeRuntime = "1.11.2"`, and `composeBom = "2026.05.01"` — compatible with `agp = "8.13.0"` / `compileSdk = "36"` — and obsolete Intel Apple targets `iosX64` / `macosX64` dropped upstream by Compose 1.11+ / Kotlin 2.3.20 were removed).
 > **Priority: P1 — Highest (Execute First)** | **Complexity: Very High** | **Late-Change Risk: Critical** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-compose` introduces bidirectional interoperability between **Birch** (`birch-core`) and **Compose Multiplatform (CMP)** so apps can call Birch composables inside CMP trees (`BirchView`) and embed CMP composables inside Birch trees (`ComposeView`).
@@ -657,21 +657,23 @@ Using a custom `applyHierarchyTemplate` (matching `samples/birch/app/build.gradl
 
 ---
 
-## Key files & symbols
+## Key files & symbols (current post-PR #42 locations)
 
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `NodeProp`, widget node contracts (location for `BirchHostNode`)
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — Core `@Composable` widgets (`Box`, `Column`, `Row`, `ScrollableColumn`, `Text`, `Button`, `Spacer`)
+- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory` (20 node factories including `host()`), `LocalWidgetFactory`, `LocalBirchRoot`
+- `birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt` — `BirchDirectRenderer` & `LocalBirchDirectRenderer`
+- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Plain equality-guarded widget node contracts (including `BirchHostNode`; `NodeProp` removed in `PR #42`)
+- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — Core `@Composable` widgets (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `Layout`, `ScrollableLayout`, `ScrollableColumn`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Image`, `Host`)
 - `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (used by `birch-raylib` and `birch-gtk`)
-- `birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt` — `DevOverlay` reading `LocalBirchRoot`
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — Current Android mirror renderer (`BirchView`, `setBirchContent`, `RenderNode`)
-- `birch-android/src/main/kotlin/birch/android/Mapping.kt` — Current Compose UI style/modifier mappings (`paintModifier`, `visualLayer`, `toAndroidxModifier`)
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, base CSS injection, `ThemeCssSync`
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomWidgetNode`, DOM peers
+- `birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt` — `DevOverlay` reading nullable `LocalBirchRoot`
+- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer shared across Android, JVM, iOS, and Web
+- `birch-compose/src/commonMain/kotlin/birch/compose/Mapping.kt` — Compose UI style/modifier mappings (`paintModifier`, `visualLayer`, `toComposeTextStyle`)
+- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — Thin compatibility facade delegating `BirchView` and `setBirchContent` to `:birch-compose`
+- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, base CSS injection, `ThemeCssSync`
+- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, DOM peers
 - `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow` (`@BirchComposable` entry point)
 - `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow` (`@BirchComposable` entry point)
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` (inherits default `WidgetFactory.host()`)
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.startSwiftUI`, `BirchKitHost`
-- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory`, `UIKitPeer`, UIKit node peers
+- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` (implements `host()`, `image()`, `layout()`, overlays, and controls)
+- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.viewController`, `BirchKit.startSwiftUI`, `BirchKitHost`
+- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory`, `UIKitPeer`, UIKit node peers (including `UIKitHostNode`)
 - `birch-swiftui/Sources/BirchSwiftUI.swift` — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`
 - `docs/plans/roadmap.md` — Overall roadmap and locked architectural decisions

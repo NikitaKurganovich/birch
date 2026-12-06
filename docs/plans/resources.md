@@ -1,7 +1,7 @@
 # Native-First Resource System Plan (`birch-resources`)
 
-> **Status: Planned** (design proposal; queued after `birch-core` interactive primitives — `Image` and custom `Font` — and core hardening settle).
-> **Priority: Post-Core Widgets (Design Locked Early)** | **Complexity: High** | **Late-Change Risk: Medium (SPI in `birch-core`) / Low (opt-in modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
+> **Status: Planned** (design proposal; native `Image` & `birch.core.image.ImageSource` already shipped in `PR #37`, while `PlatformHandle` / `@Immutable` hardening, `FontSource`, `DeviceLocale`, and resource codegen remain queued after [`text-field.md`](text-field.md) & Core Hardening Wave 2).
+> **Priority: P3.5 — After Core Interactive Widgets & CI Previews** | **Complexity: High** | **Late-Change Risk: Medium (SPI in `birch-core`) / Low (opt-in modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-resources` is Birch's planned multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.
 
@@ -50,22 +50,13 @@ Keeping `:birch-core` minimal and resource-library-agnostic ensures that apps re
                        └─────────────────────────────┘  • `LocalResourceEnvironment` (locale + dark mode + density)
 ```
 
-### 1. Minimal Neutral SPI in `:birch-core` (Prerequisite)
+### 1. Minimal Neutral SPI in `:birch-core` (Partially Shipped)
 
-Before `:birch-resources` lands, `:birch-core` only gains **resource-library-agnostic value contracts** alongside the upcoming `Image` and custom `Font` widgets ([Roadmap](roadmap.md)):
+`:birch-core` keeps resource contracts resource-library-agnostic so apps remain free to use raw strings/URLs, external libraries (including Compose Resources via `:birch-compose` or `moko-resources`), or `:birch-resources` interchangeably:
 
-- **`ImageSource`** (in `birch.core.ui`):
-  ```kotlin
-  @Immutable
-  public sealed interface ImageSource {
-      @Immutable public data class Bytes(val data: ByteArray, val mimeType: String? = null) : ImageSource
-      @Immutable public data class Url(val url: String) : ImageSource
-      @Immutable public data class FilePath(val path: String) : ImageSource
-      @Immutable public data class PlatformHandle(val handle: Any) : ImageSource
-  }
-  ```
-  Each renderer maps `ImageSource` natively (e.g., `PlatformHandle` accepts Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, GTK4 `GdkTexture`/`GResource` URI, or raylib `Texture2D`), so `Image(source = ...)` works equally with `:birch-resources`, `moko-resources`, network URLs, or hand-loaded assets.
-- **`FontSource`** (in `birch.core.ui`):
+- **`birch.core.image.ImageSource`** *(shipped in `PR #37`, `birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt`)*:
+  `PR #37` shipped `LocalFile(path)`, `Bytes(bytes)`, and `Remote(url, headers)` with native rendering across all six backends. Phase R0 extends `ImageSource` cleanly with `@Immutable` + cached/keyed `Bytes` equality (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)) and adds a `PlatformHandle(val handle: Any)` variant so Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, GTK4 `GdkTexture`/`GResource` URI, or raylib `Texture2D` plug directly into `Image(source = ...)` from `:birch-resources` or `moko-resources`.
+- **`FontSource`** *(queued for Phase R0 in `birch.core.ui`)*:
   Extends [`TextStyle`](../core/units-and-typography.md) cleanly while keeping the existing `FontFamily` enum (`Default`, `Serif`, `Monospace`) backward-compatible:
   ```kotlin
   @Immutable
@@ -77,7 +68,7 @@ Before `:birch-resources` lands, `:birch-core` only gains **resource-library-agn
       @Immutable public data class PlatformHandle(val handle: Any) : FontSource
   }
   ```
-- **`DeviceLocale` & `LocalDeviceLocale`** (in `birch.core.style`, mirroring [`DeviceTheme`](../../birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt)):
+- **`DeviceLocale` & `LocalDeviceLocale`** *(queued for Phase R0 in `birch.core.style`, mirroring [`DeviceTheme`](../../birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt))*:
   - `DeviceLocale(val preferredTags: List<String>)` (BCP-47 tags in OS priority order, e.g. `listOf("fr-CA", "en-US")`).
   - Hosts observe OS locale changes (`LocaleList` / `Configuration` on Android, `NSLocale.preferredLanguages` + `NSCurrentLocaleDidChangeNotification` on Apple, `navigator.languages` + `languagechange` event on Web, GLib/LC_MESSAGES on Desktop) and publish `LocalDeviceLocale` via [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt).
 
@@ -365,9 +356,9 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 ### Phase R0 — Prerequisites & SPI Contracts (`birch-core`)
 - **Scope:**
   - Add root `LICENSE` file (clarifying Birch's license before any external Apache-2.0 code adaptation or artifact publication).
-  - Add `ImageSource`, `FontSource` (updating `TextStyle` with optional `fontSource: FontSource?` while preserving `FontFamily`), and `DeviceLocale` + `LocalDeviceLocale` in `:birch-core`.
+  - Extend shipped `birch.core.image.ImageSource` (`birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt`) with `@Immutable`, cached/keyed `Bytes` equality, and `PlatformHandle`; add `FontSource` (updating `TextStyle` with optional `fontSource: FontSource?` while preserving `FontFamily`) and `DeviceLocale` + `LocalDeviceLocale` in `:birch-core`.
   - Wire `LocalDeviceLocale` observation into [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) and host entry points (Android, Apple, Web, GTK4, raylib).
-  - Land alongside `Image(...)` widget & custom `Font` rendering in renderers (or provide renderer stubs for `ImageSource` / `FontSource` first).
+  - Implement custom `FontSource` loading across all six renderers (building on `Image` support already shipped in `PR #37`).
 - **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test` + `BirchNode` / `TextStyle` unit tests covering `DeviceLocale` & `FontSource`.
 
 ### Phase R1 — Pure Runtime & i18n Engine (`:birch-resources-core`)
@@ -445,11 +436,12 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap, prioritization, and sequencing
 - [`docs/plans/compose-interop.md`](compose-interop.md) — Implemented `:birch-compose` interop & `@BirchComposable` open-target rules
-- [`docs/plans/native-interop.md`](native-interop.md) — Planned `:birch-interop` brownfield host embedding (`@BirchExport`, Shadow DOM, SwiftUI, GTK4/raylib C ABI)
+- [`docs/plans/native-interop.md`](native-interop.md) — Core-implemented `:birch-interop` brownfield host embedding (`@BirchExport` KSP queued)
 - [`docs/plans/gtk-renderer.md`](gtk-renderer.md) & [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — GTK4 renderer & CSS priority ladder (`GtkStyleSheetManager`)
 - [`docs/renderers/desktop-raylib.md`](../renderers/desktop-raylib.md) & [`samples/COMPARISON.md`](../../samples/COMPARISON.md) — Raylib font embedding & `#19` binary/RAM footprint analysis
 - [`docs/styling/web-css-contract.md`](../styling/web-css-contract.md) — Web CSS variable contract (`--birch-*`) mirrored by `--res-color-*`
-- [`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt) — Target for `ImageSource`, `FontSource`, and `TextStyle` integration
+- `birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt` — Shipped `ImageSource` (`LocalFile`, `Bytes`, `Remote`) extended with `PlatformHandle` in R0
+- [`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt) — Target for `FontSource` and `TextStyle` integration
 - [`birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt`](../../birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt) — Precedent for `DeviceLocale` & `LocalDeviceLocale`
 - [`birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) — Shared host runtime lifecycle (`deviceTheme` / future `deviceLocale`)
 - [`build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt`](../../build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt) — Current `GenerateFontsTask` (`#19`) superseded by Stage 2 `.rodata` embedding
