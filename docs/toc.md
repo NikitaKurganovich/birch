@@ -64,12 +64,13 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Plans & Roadmap
 
-- [Roadmap & Design Decisions](plans/roadmap.md) — Completed v1.1 milestones, locked architectural decisions, and upcoming v1.2/v2 work.
-- [Compose Multiplatform Interop Plan](plans/compose-interop.md) — Bidirectional Birch ↔ Compose Multiplatform interop (`birch-compose`) and zero-mirror direct `UiApplier` rendering.
-- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — Implemented on Linux (`linuxX64`) using `BirchGtkContainer` + `FlexLiteLayoutEngine`; tracks remaining macOS/Windows bring-up (G3) and accessibility audit (G4).
+- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through PR #42), locked architectural decisions, Core Hardening Wave 2, and upcoming v1.2/v2 work.
+- [Compose Multiplatform Interop Plan](plans/compose-interop.md) — Shipped (`PR #28`, extended in `PR #33`–`#42`): bidirectional Birch ↔ Compose Multiplatform interop (`birch-compose`) and zero-mirror direct `UiApplier` rendering.
 - [Raylib Removal Plan](plans/raylib-removal.md) — Audit of `birch-raylib`'s impact on `birch-core`, strategic rationale, and complete removal plan across modules, CI, IDE configs, samples, and docs.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Extraction of `FlexLiteLayoutEngine` out of `birch-core` into `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`) so mobile and web targets ship zero dead flex-lite layout code.
+- [Native Interoperability Plan](plans/native-interop.md) — Core shipped (`PR #30`, hardened in `PR #42`): brownfield screen embedding (`birch-interop`), Shadow DOM Web, Android Compose, Direct SwiftUI, and GTK4/desktop C hosts (`@BirchExport` KSP queued).
+- [TextField Widget Plan](plans/text-field.md) — Planned (`P2.5` next active feature): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers (excluding `birch-raylib`).
 - [Preview Tooling Plan](plans/previews.md) — Planned headless JVM renderer (`birch-preview`), `@BirchPreview` PNG generation, and IntelliJ/Android Studio plugin.
-- [Native Interoperability Plan](plans/native-interop.md) — Planned brownfield screen embedding (`birch-interop`), sole-DOM Web/Angular integration, Android Compose hosting, and cross-platform iOS/Desktop interop.
-- [Native-First Resource System Plan](plans/resources.md) — Planned opt-in resource modules (`birch-resources-core`, `birch-resources`) and Gradle plugin exporting native Android `res/`, Apple `.bundle` + Swift facades, Web CSS/TS, GTK4 `GResource`, and zero-copy Desktop binary assets.
-- [Multiplatform Navigation Plan](plans/navigation.md) — Planned opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop (GTK4/raylib), and Web URL history.
+- [Native-First Resource System Plan](plans/resources.md) — Planned opt-in resource modules (`birch-resources-core`, `birch-resources`) and Gradle plugin (`Image` + `ImageSource` shipped in `PR #37`; `FontSource`, `DeviceLocale`, and resource codegen queued).
+- [Multiplatform Navigation Plan](plans/navigation.md) — Planned opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop (GTK4/desktop), and Web URL history.
+- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — Shipped on Linux (`linuxX64`) using `BirchGtkContainer` + `FlexLiteLayoutEngine`; tracks remaining macOS/Windows bring-up (G3) and accessibility audit (G4).

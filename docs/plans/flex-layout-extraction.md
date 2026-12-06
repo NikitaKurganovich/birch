@@ -101,7 +101,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
    - Add `:birch-layout-flex:jvmTest` to `Tests_JVM_and_Compose.xml`.
    - Add `:birch-layout-flex:linuxX64Test` to `Tests_Linux_Native_GTK4.xml` (or `Tests_Linux_Native_GTK4_and_Raylib.xml` if before Plan 1).
 3. Update module/package references in docs & plans:
-   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [Roadmap](roadmap.md), and `FIX_PLAN.md` (`§2.2`, `§2.4`) to point at `:birch-layout-flex` (`birch.layout.flex.FlexLiteLayoutEngine`).
+   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [TextField Widget Plan](text-field.md), and [Roadmap](roadmap.md) (including [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)) to point at `:birch-layout-flex` (`birch.layout.flex.FlexLiteLayoutEngine`).
 
 ### Step 5 — Verification
 
@@ -132,7 +132,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 - **Do not move `LayoutSize` out of `birch-core`:** `CustomLayout.kt`, `birch-web`, and `birch-compose` require `birch.core.layout.LayoutSize`.
 - **Do not keep `package birch.core.layout` inside `:birch-layout-flex`:** split packages across KMP/JVM modules cause resolution conflicts. Use `birch.layout.flex`.
-- **Alignment with `FIX_PLAN.md §2.2`:** When unified cross-backend modifier precedence (`Modifier.resolveLayoutSpec()`) is added to `birch-core/ui/Modifier.kt`, `birch-layout-flex` can delegate `toLayoutSpec()` to it (or retire the duplicate parser) while keeping `FlexLiteLayoutEngine` itself out of `birch-core`.
+- **Alignment with [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2):** When unified cross-backend modifier precedence (`Modifier.resolveLayoutSpec()`) is added to `birch-core/ui/Modifier.kt`, `birch-layout-flex` can delegate `toLayoutSpec()` to it (or retire the duplicate parser) while keeping `FlexLiteLayoutEngine` itself out of `birch-core`.
 
 ---
 

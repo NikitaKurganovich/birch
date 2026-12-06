@@ -90,7 +90,7 @@ This skill defines the full workflow for delivering a change in `NikitaKurganovi
      --title "<PR title>" \
      --body-file /tmp/pr-body.md
    ```
-   - **CRITICAL (`AGENTS.md`)**: Do **NOT** use `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, or `pull_request_merge` MCP tools — they act as `NikitaKurganovich` rather than `t3-ai-bot[bot]`.
+   - **CRITICAL (`~/.agents/AGENTS.md`)**: Do **NOT** use `pull_request_create`, `pull_request_update`, `pull_request_respond`, `pull_request_review`, or `pull_request_merge` MCP tools — they act as `NikitaKurganovich` rather than `t3-ai-bot[bot]`.
    - **Never** fall back to `NikitaKurganovich` if `birch-bot-token` fails or lacks permissions; stop and report the error. Never print raw tokens.
    - **If a PR already exists for the branch**, update it and ensure `NikitaKurganovich` is assigned as reviewer:
      ```bash
