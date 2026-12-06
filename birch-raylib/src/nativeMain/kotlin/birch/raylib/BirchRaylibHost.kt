@@ -754,7 +754,14 @@ private fun drawNode(
         is birch.core.image.BirchImageNode -> {
             if (!painted) {
                 val img = node as? RaylibImageNode
-                if (img != null && img.hasTexture) drawRaylibImage(img, bounds, alpha)
+                if (img != null && img.hasTexture) {
+                    val inner = insetBounds(bounds, node)
+                    if (inner.width > 0f && inner.height > 0f) {
+                        scissors.push(inner)
+                        drawRaylibImage(img, inner, alpha)
+                        scissors.pop()
+                    }
+                }
             }
         }
         is BirchTextNode -> {
@@ -829,13 +836,7 @@ private fun drawNode(
         is RaylibHostNode -> {
             val slot = node.activeSlot()
             if (slot != null) {
-                val pad = node.modifier.toLayoutSpec().padding
-                val inner = Frame(
-                    x = bounds.x + pad.left,
-                    y = bounds.y + pad.top,
-                    width = (bounds.width - pad.horizontal).coerceAtLeast(0f),
-                    height = (bounds.height - pad.vertical).coerceAtLeast(0f),
-                )
+                val inner = insetBounds(bounds, node)
                 scissors.push(inner)
                 slot.draw(inner)
                 scissors.pop()

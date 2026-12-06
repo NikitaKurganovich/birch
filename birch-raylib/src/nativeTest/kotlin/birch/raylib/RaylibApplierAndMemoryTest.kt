@@ -77,7 +77,19 @@ import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.convert
+import kotlinx.cinterop.toKString
+import kotlinx.cinterop.useContents
+import kotlinx.cinterop.usePinned
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fwrite
+import platform.posix.getenv
+import platform.posix.remove
+import kotlin.random.Random
 
 private val fakeRaylibMeasurer = object : LayoutMeasurer {
     override fun measureText(node: BirchTextNode): LayoutSize =
@@ -571,5 +583,78 @@ class RaylibApplierAndMemoryTest : RendererContractTest() {
         assertEquals(listOf("a b c d", "e f"), wrapTextLines("a b c d\ne f", Float.POSITIVE_INFINITY, measure))
         assertEquals(listOf("superlongword", "next"), wrapTextLines("superlongword next", 50f, measure))
         assertEquals(listOf(""), wrapTextLines("", 50f, measure))
+    }
+
+    @Test
+    fun raylibDecodesWebpBytesReadsLocalFilesAndFetchesFileUriWithoutExternalEngine() {
+        val webpBytes = byteArrayOf(
+            82, 73, 70, 70, 28, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 16, 0, 0, 0,
+            47, 3, 64, 0, 0, 7, 16, -3, 47, 96, -1, 3, 17, -47, -1, 0,
+        )
+        assertEquals(".webp", detectImageExtension(webpBytes))
+        val webpImg = loadImageFromBytes(webpBytes)
+        assertTrue(webpImg != null, "Expected libwebp-backed WebP decoding to succeed")
+        try {
+            webpImg.useContents {
+                assertTrue(data != null)
+                assertEquals(4, width)
+                assertEquals(2, height)
+            }
+        } finally {
+            raylib.UnloadImage(webpImg)
+        }
+
+        val bmpBytes = byteArrayOf(
+            0x42, 0x4D, 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+            40, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+            0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, -1, 0, -1, 0, 0, 0,
+        )
+        assertEquals(".bmp", detectImageExtension(bmpBytes))
+        val bmpImg = loadImageFromBytes(bmpBytes)
+        assertTrue(bmpImg != null, "Expected BMP decoding via LoadImageFromMemory fallback")
+        try {
+            bmpImg.useContents {
+                assertTrue(data != null)
+                assertEquals(2, width)
+                assertEquals(1, height)
+            }
+        } finally {
+            raylib.UnloadImage(bmpImg)
+        }
+
+        assertNull(loadImageFromBytes(byteArrayOf()))
+        assertNull(loadImageFromBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04)))
+
+        val tmpBase = (getenv("TMPDIR")?.toKString() ?: getenv("TEMP")?.toKString() ?: "/tmp").trimEnd('/', '\\')
+        val tmpPath = "$tmpBase/birch_raylib_test_${Random.nextInt(100000, 999999)}.webp"
+        val file = fopen(tmpPath, "wb")
+        assertTrue(file != null, "Failed to open temp file $tmpPath")
+        try {
+            webpBytes.usePinned { pinned ->
+                val written = fwrite(pinned.addressOf(0), 1.convert(), webpBytes.size.convert(), file)
+                assertEquals(webpBytes.size.convert(), written)
+            }
+        } finally {
+            fclose(file)
+        }
+
+        try {
+            val readBack = readRaylibFileBytes(tmpPath)
+            assertTrue(readBack != null && readBack.contentEquals(webpBytes), "Local file bytes mismatch")
+
+            if (tmpPath.startsWith("/")) {
+                val uriBytes = fetchRaylibUriBytes("file://$tmpPath")
+                assertTrue(uriBytes != null && uriBytes.contentEquals(webpBytes), "file:// URI bytes mismatch")
+                val headerUriBytes = fetchRaylibUriBytes("file://$tmpPath", mapOf("X-Birch-Test" to "1"))
+                assertTrue(headerUriBytes != null && headerUriBytes.contentEquals(webpBytes), "file:// URI with headers mismatch")
+            }
+
+            assertNull(readRaylibFileBytes(""))
+            assertNull(readRaylibFileBytes("${tmpPath}.missing"))
+            assertNull(fetchRaylibUriBytes("file://${tmpPath}.missing"))
+        } finally {
+            remove(tmpPath)
+        }
     }
 }

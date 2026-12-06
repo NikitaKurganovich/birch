@@ -33,15 +33,29 @@ import birch.core.lazy.LazyScrollDriver
 import birch.core.lazy.LazyViewportWindow
 import birch.interop.BirchNativeSlotSpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointerVar
+import kotlinx.cinterop.IntVar
+import kotlinx.cinterop.UByteVar
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pin
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.set
 import kotlinx.cinterop.useContents
+import kotlinx.cinterop.value
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.coroutines.EmptyCoroutineContext
 
@@ -474,7 +488,8 @@ internal class RaylibImageNode(
 
         when (src) {
             is ImageSource.LocalFile -> {
-                val tex = raylib.LoadTexture(src.path)
+                val bytes = readRaylibFileBytes(src.path)
+                val tex = if (bytes == null) kotlinx.cinterop.cValue() else loadTextureFromBytes(bytes)
                 applyTexture(tex, myGen)
             }
             is ImageSource.Bytes -> {
@@ -484,7 +499,13 @@ internal class RaylibImageNode(
             is ImageSource.Remote -> {
                 scope.launch {
                     try {
-                        val bytes = birch.core.image.fetchRemoteImageBytes(src, engine)
+                        val bytes = if (engine != null) {
+                            birch.core.image.fetchRemoteImageBytes(src, engine)
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                fetchRaylibUriBytes(src.url, src.headers)
+                            } ?: ByteArray(0)
+                        }
                         if (isDisposed || deactivated || myGen != generation) return@launch
                         val decoded = if (bytes.isEmpty()) null else loadImageFromBytes(bytes)
                         if (isDisposed || deactivated || myGen != generation) {
@@ -541,8 +562,8 @@ internal class RaylibImageNode(
         unloadTexture()
         texture = tex
         hasTexture = id != 0u
-        textureWidth = tex.useContents { width }.toInt()
-        textureHeight = tex.useContents { height }.toInt()
+        textureWidth = tex.useContents { width }
+        textureHeight = tex.useContents { height }
         sourceLoaded = true
         onTextureChanged?.invoke()
     }
@@ -714,16 +735,61 @@ internal class RaylibWidgetFactory(
     override fun image(): birch.core.image.BirchImageNode = RaylibImageNode(renderDispatcher, onLayoutDirty)
 }
 
+private inline fun readOwnedNativeBytes(
+    block: (kotlinx.cinterop.CPointer<IntVar>) -> kotlinx.cinterop.CPointer<UByteVar>?,
+): ByteArray? = memScoped {
+    val len = alloc<IntVar>()
+    val ptr = block(len.ptr) ?: return null
+    try {
+        val size = len.value
+        if (size <= 0) null else ptr.reinterpret<ByteVar>().readBytes(size)
+    } finally {
+        raylib.birch_raylib_free_bytes(ptr)
+    }
+}
+
+internal fun readRaylibFileBytes(path: String): ByteArray? =
+    if (path.isEmpty()) null else readOwnedNativeBytes { lenPtr ->
+        raylib.birch_raylib_read_file_bytes(path, lenPtr)
+    }
+
+internal fun fetchRaylibUriBytes(
+    uri: String,
+    headers: Map<String, String> = emptyMap(),
+): ByteArray? {
+    if (uri.isEmpty()) return null
+    return memScoped {
+        val headerList = headers.entries.map { (k, v) -> "$k: $v" }
+        val headerPtrs = if (headerList.isNotEmpty()) {
+            allocArray<CPointerVar<ByteVar>>(headerList.size).apply {
+                for (i in headerList.indices) {
+                    this[i] = headerList[i].cstr.ptr
+                }
+            }
+        } else {
+            null
+        }
+        readOwnedNativeBytes { lenPtr ->
+            raylib.birch_raylib_fetch_uri_bytes(uri, headerPtrs, headerList.size, lenPtr)
+        }
+    }
+}
+
 internal fun loadImageFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Image>? {
     if (bytes.isEmpty()) return null
-    return memScoped {
+    val image = memScoped {
         val pinned = bytes.pin()
         try {
-            raylib.LoadImageFromMemory(detectImageExtension(bytes), pinned.addressOf(0).reinterpret(), bytes.size)
+            raylib.birch_raylib_load_image_from_memory(
+                detectImageExtension(bytes),
+                pinned.addressOf(0).reinterpret(),
+                bytes.size,
+            )
         } finally {
             pinned.unpin()
         }
     }
+    return image.takeIf { it.useContents { data != null && width > 0 && height > 0 } }
 }
 
 internal fun loadTextureFromBytes(bytes: ByteArray): kotlinx.cinterop.CValue<raylib.Texture> {
