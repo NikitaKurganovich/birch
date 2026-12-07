@@ -187,7 +187,7 @@ static void on_activate(GtkApplication *app, gpointer ud) {
 }
 
 int main(int argc, char **argv) {
-    GtkApplication *app = gtk_application_new("birch.sample.interop.gtk", G_APPLICATION_NON_UNIQUE);
+    GtkApplication *app = gtk_application_new("dev.babananick.birch.sample.interop.gtk", G_APPLICATION_NON_UNIQUE);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), NULL);
     int status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);

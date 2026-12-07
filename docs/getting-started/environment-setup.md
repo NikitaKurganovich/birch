@@ -36,9 +36,9 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."` (or set `BIRCH_GTK_CFLAGS` / `BIRCH_GTK_LIBS`).
 
-### IDE navigation for `birch.gtk.cinterop.*`
+### IDE navigation for `dev.babananick.birch.gtk.cinterop.*`
 
-`gradle.properties` enables `kotlin.mpp.enableCInteropCommonization=true` so IntelliJ IDEA and Android Studio resolve `birch.gtk.cinterop.*` symbols inside shared native source sets (`nativeMain`). Re-sync Gradle in your IDE after modifying `gradle.properties`.
+`gradle.properties` enables `kotlin.mpp.enableCInteropCommonization=true` so IntelliJ IDEA and Android Studio resolve `dev.babananick.birch.gtk.cinterop.*` symbols inside shared native source sets (`nativeMain`). Re-sync Gradle in your IDE after modifying `gradle.properties`.
 
 ## 5. iOS (`birch-ios` & `samples/birch/ios`)
 
@@ -50,5 +50,5 @@ To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."
 
 - `gradle/libs.versions.toml` — Pinned Kotlin, AGP, Compose Runtime, SDK, and library versions
 - `gradle.properties` — Parallel builds, `kotlin.native.ignoreDisabledTargets`, `kotlin.mpp.enableCInteropCommonization`
-- `build-logic/convention/src/main/kotlin/birch/convention/GtkLocator.kt` — `gtkIncludeDirs`, `gtkDefineOpts`, `gtkLinkerOpts`
+- `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/GtkLocator.kt` — `gtkIncludeDirs`, `gtkDefineOpts`, `gtkLinkerOpts`
 - `samples/birch/ios/build-frameworks.sh` — Xcode build phase script invoking Gradle for iOS frameworks

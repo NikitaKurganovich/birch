@@ -69,8 +69,8 @@ Before considering a new renderer complete, verify each contract:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Core node contracts (`BirchRootNode` in `BirchNode.kt` plus box/stack/column/row/scroll/text/button/switch/checkbox/radioButton/spacer/host)
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `FramePulseClock`
-- `birch-core/src/commonTest/kotlin/birch/core/TestSupport.kt` — Minimal in-memory `WidgetFactory` used by unit tests
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`, `LocalBirchRoot`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — Core node contracts (`BirchRootNode` in `BirchNode.kt` plus box/stack/column/row/scroll/text/button/switch/checkbox/radioButton/spacer/host)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchComposition.kt` — `BirchComposition`, `FramePulseClock`
+- `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/TestSupport.kt` — Minimal in-memory `WidgetFactory` used by unit tests

@@ -76,4 +76,4 @@ Text(
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt` — `Dp`, `Int.dp`, `Float.dp`, `Color`, `Padding`, `TextStyle`, `FontWeight`, `FontFamily`, `TextAlign`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — `Dp`, `Int.dp`, `Float.dp`, `Color`, `Padding`, `TextStyle`, `FontWeight`, `FontFamily`, `TextAlign`

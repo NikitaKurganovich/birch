@@ -1,0 +1,261 @@
+package dev.babananick.birch.core
+
+import dev.babananick.birch.core.layout.LayoutPolicy
+import dev.babananick.birch.core.ui.Alignment
+import dev.babananick.birch.core.ui.Alignment2D
+import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Dp
+import dev.babananick.birch.core.ui.TextStyle
+
+/**
+ * Widget node contracts. Platform renderer modules subclass these, holding their
+ * native peer (DOM element, UIView, GTK widget) and
+ * syncing it inside [BirchNode.onInserted] / [BirchNode.onChildInserted] /
+ * [BirchNode.onUpdated].
+ *
+ * Every declared property is equality-guarded and notifies [BirchNode.notifyPropertyChanged],
+ * batching [BirchNode.onUpdated] / [BirchNode.onChildUpdated] per apply pass.
+ *
+ * `modifier` and `style` live on [BirchNode] itself; subclasses declare only their
+ * extra properties.
+ */
+public abstract class BirchBoxNode : BirchContainerNode() {
+    /** How children without grow/size constraints are anchored inside the Box. */
+    public open var alignment: Alignment2D = Alignment2D.TopStart
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/**
+ * Shared property set of the stack-shaped containers: main-axis arrangement and
+ * cross-axis alignment. [BirchColumnNode], [BirchRowNode] and [BirchScrollNode]
+ * differ only in the axis semantics their renderer assigns to them.
+ */
+public abstract class BirchStackNode : BirchContainerNode() {
+    /** Main-axis placement of children. [dev.babananick.birch.core.ui.Arrangement.SpacedBy] carries the gap. */
+    public open var arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero)
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Cross-axis placement of children. */
+    public open var alignment: Alignment = Alignment.Fill
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+public abstract class BirchColumnNode : BirchStackNode()
+
+public abstract class BirchRowNode : BirchStackNode()
+
+/**
+ * Flow container extending [BirchRowNode]: children lay out horizontally and
+ * **wrap onto new lines** when they outgrow the container's inner width.
+ * [arrangement] spaces items along each line (a [Arrangement.SpacedBy] gap;
+ * other arrangements degrade to packed start); [alignment] aligns items within
+ * each line on the cross axis; [crossAxisSpacing] separates stacked lines.
+ * Renderers without flow support render it as a plain [BirchRowNode].
+ */
+public abstract class BirchFlowRowNode : BirchRowNode() {
+    /** Gap between wrapped lines (cross axis). */
+    public open var crossAxisSpacing: Dp = Dp.Zero
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/**
+ * Flow container extending [BirchColumnNode]: children lay out vertically and
+ * **wrap onto new columns** when they outgrow the container's inner height.
+ * [arrangement] spaces items along each column; [alignment] aligns items within
+ * each column on the cross axis; [crossAxisSpacing] separates stacked columns.
+ * Renderers without flow support render it as a plain [BirchColumnNode].
+ */
+public abstract class BirchFlowColumnNode : BirchColumnNode() {
+    /** Gap between wrapped columns (cross axis). */
+    public open var crossAxisSpacing: Dp = Dp.Zero
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/**
+ * Vertical scroll container. Children stack like [BirchColumnNode] inside a
+ * viewport: content taller than the node's own height scrolls. Renderers own
+ * the scrolling mechanics (DOM overflow, Compose verticalScroll, GTK
+ * `GtkScrolledWindow`); the node itself carries only the layout properties.
+ */
+public abstract class BirchScrollNode : BirchStackNode()
+
+public abstract class BirchTextNode : BirchNode() {
+    public open var text: String = ""
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var textStyle: TextStyle = TextStyle()
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+public abstract class BirchButtonNode : BirchContainerNode() {
+    public open var onClick: () -> Unit = {}
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var enabled: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/** Leaf node for a two-state toggle switch (`Switch`). */
+public abstract class BirchSwitchNode : BirchNode() {
+    public open var checked: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onCheckedChange: ((Boolean) -> Unit)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var enabled: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/** Leaf node for a two-state checkbox (`Checkbox`). */
+public abstract class BirchCheckboxNode : BirchNode() {
+    public open var checked: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onCheckedChange: ((Boolean) -> Unit)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var enabled: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/** Leaf node for a single radio button (`RadioButton`). */
+public abstract class BirchRadioButtonNode : BirchNode() {
+    public open var selected: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onClick: (() -> Unit)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var enabled: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/**
+ * Custom-layout container — Birch's analogue of Compose `Layout`. Children are
+ * composed normally; a [LayoutPolicy] measures them and reports this node's
+ * own size plus per-child placement. See `dev.babananick.birch.core.widgets.Layout`.
+ *
+ * A [dev.babananick.birch.core.ui.ScrollableElement] in [BirchNode.modifier] requests a
+ * scrollable viewport around the custom content (renderer-dependent).
+ */
+public abstract class BirchLayoutNode : BirchContainerNode() {
+    /** The custom measure/place policy; re-run when children or constraints change. */
+    public open var layoutPolicy: LayoutPolicy = LayoutPolicy.Default
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/** No properties of its own; sizing comes entirely from [BirchNode.modifier]. */
+public abstract class BirchSpacerNode : BirchNode()
+
+/**
+ * Leaf node hosting foreign/platform UI inside a Birch tree (such as a Compose
+ * Multiplatform island, raw HTMLElement, UIView, or GtkWidget).
+ *
+ * [spec] is an opaque payload interpreted by the active renderer's
+ * [BirchHostNode] subclass. `birch-core` never imports platform UI types.
+ */
+public abstract class BirchHostNode : BirchNode() {
+    public open var spec: Any? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}

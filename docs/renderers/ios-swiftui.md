@@ -6,12 +6,20 @@ The SwiftUI backend keeps Birch's single cross-platform Kotlin widget API while 
 
 ## Architecture
 
-```text
-  Kotlin (birch-ios, package birch.ios.swiftui)       Swift (birch-swiftui/Sources/BirchSwiftUI.swift)
-  ─────────────────────────────────────────────       ────────────────────────────────────────────────
-  @Composable Column / Text / ...                     BirchNodeModel (ObservableObject, Identifiable)
-    BirchNode tree -> SwiftUINode snapshots   ─────▶    BirchNodeView renders native SwiftUI views
-  Kotlin callbacks (onClick / onCheckedChange) ◀─────    Button/Toggle calls performClick() / performCheckedChange()
+```mermaid
+flowchart LR
+    subgraph KotlinSide["Kotlin (birch-ios · package dev.babananick.birch.ios.swiftui)"]
+        KComp["@Composable Column / Text / ...<br/>BirchNode tree"]
+        KCallbacks["Kotlin callbacks<br/>(onClick / onCheckedChange)"]
+    end
+
+    subgraph SwiftSide["Swift (birch-swiftui/Sources/BirchSwiftUI.swift)"]
+        SModel["BirchNodeModel (ObservableObject, Identifiable)<br/>BirchNodeView renders native SwiftUI views"]
+        SAction["Button / Toggle calls<br/>performClick() / performCheckedChange()"]
+    end
+
+    KComp -->|"SwiftUINode snapshots"| SModel
+    SAction -->|"events"| KCallbacks
 ```
 
 1. Kotlin owns the Compose Runtime, `BirchApplier`, `CADisplayLink` frame clock, and `TraitObservingView` (`LocalDeviceTheme`).
@@ -69,8 +77,8 @@ All of these are additive: extend `SwiftUINode` in Kotlin, copy the fields in `B
 
 ## Key files & symbols
 
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.startSwiftUI`
-- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt` — `SwiftUIBridge`
-- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt` — `SwiftUINode`
-- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIKitRenderer.kt` — `SwiftUIKitWidgetFactory` (internal)
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt` — `BirchKit.startSwiftUI`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIBridge.kt` — `SwiftUIBridge`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt` — `SwiftUINode`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIKitRenderer.kt` — `SwiftUIKitWidgetFactory` (internal)
 - `birch-swiftui/Sources/BirchSwiftUI.swift` — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`

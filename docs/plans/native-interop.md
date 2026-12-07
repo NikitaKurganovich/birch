@@ -26,34 +26,21 @@ The embedding core (`BirchRuntime`, `BirchScreen`, `BirchScreenHandle`, `BirchSc
 
 The guiding rule for brownfield interop is **clear ownership at the boundary**: the host application owns navigation, app lifecycle, authentication/DI, and outer chrome; Birch owns the mounted subtree, its internal `remember` state, and fine-grained recomposition.
 
-```text
-┌────────────────────────────────────────────────────────────────────────────┐
-│  Shared KMP Feature Module (:shared-ui)                                    │
-│  ┌──────────────────────────────────────────────────────────────────────┐  │
-│  │  @BirchExport("user-area")                                           │  │
-│  │  UserAreaScreen(props: UserAreaProps, events: UserAreaEvents, slots) │  │
-│  │  • Pure @Composable Birch UI (birch-core + birch-animation)          │  │
-│  │  • Optional shared KMP ViewModel / Repository                        │  │
-│  └───────────────────────────────┬──────────────────────────────────────┘  │
-└──────────────────────────────────┼─────────────────────────────────────────┘
-                                   │
-             ┌─────────────────────┴─────────────────────┐
-             │  Layer 1: birch-interop (Screen Contract) │
-             │  • BirchScreen<Props, Events>             │
-             │  • BirchScreenHandle<Props> (update/back) │
-             │  • BirchScreenScope (BackHandler / Slot)  │
-             │  • Optional KSP @BirchExport generator    │
-             └──────┬─────────────────────────────┬──────┘
-                    │                             │
-     ┌──────────────▼──────────────┐  ┌───────────▼──────────────────────────┐
-     │  Android Host (Compose UI)  │  │  Foreign-Language Hosts              │
-     │  birch-android              │  │  • Web (birch-web): Shadow DOM + ESM │
-     │  • Direct Kotlin call       │  │  • iOS UIKit (birch-ios): UIView     │
-     │  • BirchView(modifier, ...) │  │  • SwiftUI (birch-swiftui): View     │
-     │  • Shared parent Recomposer │  │  • GTK4 (birch-gtk): GtkWidget + C   │
-     │  • MaterialTheme bridge     │  │                                      │
-     │  • @Composable slots        │  │                                      │
-     └─────────────────────────────┘  └──────────────────────────────────────┘
+```mermaid
+flowchart TD
+    subgraph SharedUI["Shared KMP Feature Module (:shared-ui)"]
+        Screen["@BirchExport('user-area')<br/>UserAreaScreen(props: UserAreaProps, events: UserAreaEvents, slots)<br/>• Pure @Composable Birch UI (birch-core + birch-animation)<br/>• Optional shared KMP ViewModel / Repository"]
+    end
+
+    Layer1["Layer 1: birch-interop (Screen Contract)<br/>• BirchScreen&lt;Props, Events&gt;<br/>• BirchScreenHandle&lt;Props&gt; (update/back)<br/>• BirchScreenScope (BackHandler / Slot)<br/>• Optional KSP @BirchExport generator"]
+
+    AndroidHost["Android Host (Compose UI) — birch-android<br/>• Direct Kotlin call & BirchView(modifier, ...)<br/>• Shared parent Recomposer<br/>• MaterialTheme bridge & @Composable slots"]
+
+    ForeignHosts["Foreign-Language Hosts<br/>• Web (birch-web): Shadow DOM + ESM<br/>• iOS UIKit (birch-ios): UIView<br/>• SwiftUI (birch-swiftui): View<br/>• GTK4 (birch-gtk): GtkWidget + C"]
+
+    Screen --> Layer1
+    Layer1 --> AndroidHost
+    Layer1 --> ForeignHosts
 ```
 
 ### The four layers
@@ -71,7 +58,7 @@ The guiding rule for brownfield interop is **clear ownership at the boundary**: 
 
 ### Shared Multi-Root Engine (`BirchRuntime` in `birch-core`)
 
-Today, standalone hosts start an independent [`BirchComposition`](../../birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt) per root—each spawning its own `CoroutineScope`, `Recomposer`, `Snapshot.registerGlobalWriteObserver`, and `BirchDevTools.installObserver()`. Embedding several Birch widgets or screens on one page or window requires a shared, reference-counted runtime:
+Today, standalone hosts start an independent [`BirchComposition`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchComposition.kt) per root—each spawning its own `CoroutineScope`, `Recomposer`, `Snapshot.registerGlobalWriteObserver`, and `BirchDevTools.installObserver()`. Embedding several Birch widgets or screens on one page or window requires a shared, reference-counted runtime:
 
 ```kotlin
 // birch-core (commonMain)
@@ -155,7 +142,7 @@ To let a shared Birch layout embed a host-native widget (e.g., an Angular billin
 
 ### Boundary Type Subset
 
-Because `@Composable` functions are rewritten by the Compose compiler with synthetic `($composer, $changed)` parameters, neither TypeScript nor Swift/C can invoke them directly across an FFI boundary (as seen in `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt`). Furthermore, `@JvmInline value class`es such as `Dp` and `Color` (wrapping `UInt` in `birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`) and generic `TokenKey<T>` registries (`BirchTheme` in `birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt`) cannot be `@JsExport`ed directly.
+Because `@Composable` functions are rewritten by the Compose compiler with synthetic `($composer, $changed)` parameters, neither TypeScript nor Swift/C can invoke them directly across an FFI boundary (as seen in `samples/birch/app/src/iosMain/kotlin/dev/babananick/birch/example/ios/BirchExampleApp.kt`). Furthermore, `@JvmInline value class`es such as `Dp` and `Color` (wrapping `UInt` in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt`) and generic `TokenKey<T>` registries (`BirchTheme` in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt`) cannot be `@JsExport`ed directly.
 
 Cross-language `Props` and `Events` models therefore use a portable boundary subset:
 
@@ -185,7 +172,7 @@ Teams merging existing native apps do not need to rewrite business logic or netw
 
 ### Concrete blockers in current `birch-web`
 
-Auditing [`BirchWeb.kt`](../../birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt) and [`DomRenderer.kt`](../../birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt) identifies six issues that currently assume a full-page standalone app:
+Auditing [`BirchWeb.kt`](../../birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt) and [`DomRenderer.kt`](../../birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt) identifies six issues that currently assume a full-page standalone app:
 
 1. **Global CSS pollution & hardcoded `100vh`:** `injectBaseStyles()` writes `body { margin: 0; background: var(--birch-surface); }` (mutating the Angular host's `<body>`) and hardcodes `.birch-root { width: 100%; height: 100vh; }` (breaking when embedded inside an app shell with navbars/sidebars).
 2. **Global `:root` CSS variable collision:** `ThemeCssSync` writes and clears `--birch-*` properties on `document.documentElement` (`:root`) via `syncThemeVarsToRoot` / `clearThemeVarsFromRoot`. Mounting two Birch roots overwrites `:root`, and disposing one calls `clearThemeVarsFromRoot`, stripping tokens out from under the sibling screen.
@@ -283,7 +270,7 @@ Key `birch-web` implementation changes:
 
 ### Concrete blockers in current `birch-android`
 
-Auditing [`BirchView.kt`](../../birch-android/src/main/kotlin/birch/android/BirchView.kt) shows three gaps for brownfield Compose embedding:
+Auditing [`BirchView.kt`](../../birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt) shows three gaps for brownfield Compose embedding:
 
 1. **Hardcoded `fillMaxSize()` & missing `Modifier`:** `BirchView(content)` accepts no `androidx.compose.ui.Modifier`, and `RootMirror` hardcodes `Box(modifier = AndroidxModifier.fillMaxSize())`—breaking when embedded inside `Scaffold(innerPadding)`, `LazyColumn`, `ModalBottomSheet`, or sized cards.
 2. **1-frame blank flash on mount:** `BirchView` starts `composition.setContent { ... }` inside `DisposableEffect`, which executes *after* the first Compose commit—causing a visible empty frame during `NavHost` screen transitions. Initializing the child `Composition` inside `remember` (and disposing via a `RememberObserver`) renders synchronously on frame 1.
@@ -328,10 +315,10 @@ public class BirchAndroidView @JvmOverloads constructor(
 package acme.shared.userarea
 
 import androidx.compose.runtime.*
-import birch.core.style.*
-import birch.core.ui.*
-import birch.core.widgets.*
-import birch.interop.*
+import dev.babananick.birch.core.style.*
+import dev.babananick.birch.core.ui.*
+import dev.babananick.birch.core.widgets.*
+import dev.babananick.birch.interop.*
 
 @BirchModel
 data class UserProfileDto(
@@ -593,13 +580,13 @@ The exact same `BirchRuntime` + `BirchScreen<Props, Events>` + `BirchScreenHandl
 
 ### 1. iOS — UIKit (`birch-ios`)
 
-[`BirchKit.start`](../../birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt) already returns a `BirchKitHost(view: UIView)` whose root is a `UIStackView`. Four targeted fixes turn it into a first-class embedded host:
+[`BirchKit.start`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt) already returns a `BirchKitHost(view: UIView)` whose root is a `UIStackView`. Four targeted fixes turn it into a first-class embedded host:
 
 1. **Reactive `BirchIosHost<Props>` handle:** Expose `BirchScreenHandle<Props>` (`update`, `setTheme`, `setDeviceTheme`, `dispatchBack`, `dispose`) alongside `view: UIView`.
 2. **Shared `BirchIosRuntime`:** Share one `DisplayLinkFrameClock` (`CADisplayLink`), one `Recomposer`, and one global snapshot observer across all embedded UIKit/SwiftUI views.
 3. **Fix trait & safe-area attachment timing:**
-   - [`TraitObservingView.syncCurrentTrait()`](../../birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt) currently runs *before* `host.view` enters a `UIWindow`, missing parent `UIViewController.overrideUserInterfaceStyle`. Re-sync in `didMoveToWindow()`.
-   - [`applyMarginsAndSafeArea`](../../birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt) currently reads `view.safeAreaInsets` only during `sync()` (zero before attachment, stale on rotation). Re-sync in `safeAreaInsetsDidChange()`.
+   - [`TraitObservingView.syncCurrentTrait()`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt) currently runs *before* `host.view` enters a `UIWindow`, missing parent `UIViewController.overrideUserInterfaceStyle`. Re-sync in `didMoveToWindow()`.
+   - [`applyMarginsAndSafeArea`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt) currently reads `view.safeAreaInsets` only during `sync()` (zero before attachment, stale on rotation). Re-sync in `safeAreaInsetsDidChange()`.
 4. **Reverse interop (`UIKitSlotNode`):** Own a container `UIView` and pin the Swift-supplied `UIView` to its four Auto Layout edges.
 
 ```kotlin
@@ -650,7 +637,7 @@ Because `BirchNodeView` is already a pure SwiftUI `View` observing `BirchNodeMod
 
 1. **Extract standalone SwiftPM package:** Remove the hardcoded `import BirchExample` in `BirchSwiftUI.swift` so any umbrella framework (`SharedUI`) can supply `SwiftUIBridge`.
 2. **Eliminate root creation race & hardcoded full-frame root:** Expose `@Published var rootModel: BirchNodeModel?` cleanly from `BirchSwiftUIBridge` (removing the fallback `rootContainerView()` allocation) and parameterize `BirchKind.root`'s `fillsParent` for `BirchSizing.FillContainer` vs `Intrinsic`.
-3. **Add `KIND_SLOT` (`slotName: String`) on [`SwiftUINode`](../../birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt):** `BirchNodeView` renders `bridge.slots[model.slotName]` directly, letting host SwiftUI views inherit `@Environment` natively.
+3. **Add `KIND_SLOT` (`slotName: String`) on [`SwiftUINode`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt):** `BirchNodeView` renders `bridge.slots[model.slotName]` directly, letting host SwiftUI views inherit `@Environment` natively.
 4. **Free macOS SwiftUI support:** `birch-core` already compiles for `macosArm64` and `macosX64`; swapping `CADisplayLink` for `CVDisplayLink` / `NSScreen.displayLink` extends Direct SwiftUI Mode to macOS with zero `UIView` dependency.
 
 ```swift
@@ -678,14 +665,14 @@ struct UserAreaTab: View {
 
 ### 3. Desktop — GTK4 (`birch-gtk`)
 
-Linux desktop applications in C, C++, Rust (`gtk4-rs`), Python (PyGObject), and Vala share one GLib `GMainLoop` + `GtkWidget*` C ABI. `birch-gtk` is already shipped on Linux (`linuxX64`; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)), and its [`BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt) already separates `startWindowSession(...)` (which produces `session.factory.rootNode.widget: CPointer<GtkWidget>`) from `BirchGtk.runWindow(...)`, while [`GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt) (`GlibMainDispatcher`) schedules onto GLib's default `GMainContext` and [`GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt) (`GtkFrameClock`) drives frames via `gtk_widget_add_tick_callback`. Embedded GTK4 hosting builds on that foundation with three additions:
+Linux desktop applications in C, C++, Rust (`gtk4-rs`), Python (PyGObject), and Vala share one GLib `GMainLoop` + `GtkWidget*` C ABI. `birch-gtk` is already shipped on Linux (`linuxX64`; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)), and its [`BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt) already separates `startWindowSession(...)` (which produces `session.factory.rootNode.widget: CPointer<GtkWidget>`) from `BirchGtk.runWindow(...)`, while [`GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GlibMainDispatcher.kt) (`GlibMainDispatcher`) schedules onto GLib's default `GMainContext` and [`GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkFrameClock.kt) (`GtkFrameClock`) drives frames via `gtk_widget_add_tick_callback`. Embedded GTK4 hosting builds on that foundation with three additions:
 
 1. **Expose `BirchGtk.mountWidget(...)`:** Return `BirchGtkHost<Props>(val widget: CPointer<GtkWidget>, ...)` alongside `runWindow(...)`, attaching `GtkFrameClock` to `rootNode.widget` gated on GTK `map`/`unmap` signals (so hidden tabs stop ticking).
 2. **Fix multi-mount CSS & node ID collisions:**
-   - Replace per-session [`GtkHostContext.nextId`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt) (`private var nextId: Long = 1L` → `#birch-n$nodeId`) with a process-global `AtomicLong` (or `#birch-s<session>-n<id>`) so multiple embedded widgets on one `GdkDisplay` never overwrite each other's priority-603 inline rules.
-   - Refactor [`GtkStyleSheetManager`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt) (`PRIORITY_BASE` `600` / `PRIORITY_THEME_TOKENS` `601` / `PRIORITY_NODE_INLINE` `603` currently installed display-globally, including `window.birch-window` and `@define-color birch_*`) to ref-count one shared base `GtkCssProvider` per `GdkDisplay` (skipping `window.birch-window` in embedded mode) and scope per-mount theme tokens under `.birch-s<id>`.
+   - Replace per-session [`GtkHostContext.nextId`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt) (`private var nextId: Long = 1L` → `#birch-n$nodeId`) with a process-global `AtomicLong` (or `#birch-s<session>-n<id>`) so multiple embedded widgets on one `GdkDisplay` never overwrite each other's priority-603 inline rules.
+   - Refactor [`GtkStyleSheetManager`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt) (`PRIORITY_BASE` `600` / `PRIORITY_THEME_TOKENS` `601` / `PRIORITY_NODE_INLINE` `603` currently installed display-globally, including `window.birch-window` and `@define-color birch_*`) to ref-count one shared base `GtkCssProvider` per `GdkDisplay` (skipping `window.birch-window` in embedded mode) and scope per-mount theme tokens under `.birch-s<id>`.
    - Share one `BirchGtkRuntime` across all active widgets.
-3. **Compile as `binaries.sharedLib` with `@CName` C ABI & native `GtkSlotNode`:** Measure host-supplied `GtkWidget*` slots natively via `birch_gtk_widget_measure` using the shipped [`LayoutMeasurer.measureNativeOuter`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt) hook (already used by `GtkHostContext.measurer` in [`GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt)) so `AdwPreferencesGroup` or `GtkCalendar` sizes accurately inside Birch's shared `FlexLiteLayoutEngine`.
+3. **Compile as `binaries.sharedLib` with `@CName` C ABI & native `GtkSlotNode`:** Measure host-supplied `GtkWidget*` slots natively via `birch_gtk_widget_measure` using the shipped [`LayoutMeasurer.measureNativeOuter`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt) hook (already used by `GtkHostContext.measurer` in [`GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt)) so `AdwPreferencesGroup` or `GtkCalendar` sizes accurately inside Birch's shared `FlexLiteLayoutEngine`.
 
 ```c
 /* Generated C ABI header for C, C++, Rust FFI, Vala, and Python ctypes/cffi */
@@ -760,26 +747,26 @@ To keep adoption incremental without blocking teams on compiler tooling:
 
 ## Key files & symbols (current post-PR #42 locations)
 
-- [`birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) — Shared reference-counted multi-root `BirchRuntime` & `BirchMount`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` & `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `BirchHostNode` (`WidgetFactory.host()`) unified foreign/slot leaf
-- `birch-interop/src/commonMain/kotlin/birch/interop/BirchScreen.kt` & `BirchScreenController.kt` — `BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `BackHandlerRegistry`
-- `birch-interop/src/commonMain/kotlin/birch/interop/BirchNativeSlot.kt` — `BirchNativeSlotSpec` payload for reverse interop slots
-- [`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt) — Shared `FlexLiteLayoutEngine` (`layoutSubtree` for viewport-offset placement and `LayoutMeasurer.measureNativeOuter` for native slots)
-- [`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt) — `@JvmInline value class` types (`Dp`, `Color`) motivating the FFI boundary subset
-- [`birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt`](../../birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt) — `BirchTheme` and `TokenKey<T>`
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWebInterop.kt` & `BirchWeb.kt` — `mountWeb`, `BirchStyleIsolation`, `BirchSizing`, `BirchWebRuntime`, `ThemeCssSync`
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, and DOM peer nodes
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` & `BirchAndroidView.kt` — Consolidated `:birch-compose` facades (`BirchView`, `BirchScreenView`, `BirchAndroidView`)
-- [`birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt) — `BirchKit.start`, `BirchKit.mount`, `BirchKit.startSwiftUI`, `BirchKit.mountSwiftUI`, `BirchIosHost`
-- [`birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt) — `UIKitWidgetFactory`, `UIKitHostNode`, and `applyMarginsAndSafeArea`
-- [`birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIBridge.kt) — `SwiftUIBridge` cross-language contract
-- [`birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt) — `SwiftUINode` property snapshot (`KIND_HOST` / `KIND_SLOT`)
+- [`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt) — Shared reference-counted multi-root `BirchRuntime` & `BirchMount`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` & `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `BirchHostNode` (`WidgetFactory.host()`) unified foreign/slot leaf
+- `birch-interop/src/commonMain/kotlin/dev/babananick/birch/interop/BirchScreen.kt` & `BirchScreenController.kt` — `BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `BackHandlerRegistry`
+- `birch-interop/src/commonMain/kotlin/dev/babananick/birch/interop/BirchNativeSlot.kt` — `BirchNativeSlotSpec` payload for reverse interop slots
+- [`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt) — Shared `FlexLiteLayoutEngine` (`layoutSubtree` for viewport-offset placement and `LayoutMeasurer.measureNativeOuter` for native slots)
+- [`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt) — `@JvmInline value class` types (`Dp`, `Color`) motivating the FFI boundary subset
+- [`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt) — `BirchTheme` and `TokenKey<T>`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWebInterop.kt` & `BirchWeb.kt` — `mountWeb`, `BirchStyleIsolation`, `BirchSizing`, `BirchWebRuntime`, `ThemeCssSync`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, and DOM peer nodes
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` & `BirchAndroidView.kt` — Consolidated `:birch-compose` facades (`BirchView`, `BirchScreenView`, `BirchAndroidView`)
+- [`birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt) — `BirchKit.start`, `BirchKit.mount`, `BirchKit.startSwiftUI`, `BirchKit.mountSwiftUI`, `BirchIosHost`
+- [`birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt) — `UIKitWidgetFactory`, `UIKitHostNode`, and `applyMarginsAndSafeArea`
+- [`birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIBridge.kt`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIBridge.kt) — `SwiftUIBridge` cross-language contract
+- [`birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt`](../../birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt) — `SwiftUINode` property snapshot (`KIND_HOST` / `KIND_SLOT`)
 - [`birch-swiftui/Sources/BirchSwiftUI.swift`](../../birch-swiftui/Sources/BirchSwiftUI.swift) — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`
-- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt) — `BirchGtk.runWindow`, `BirchGtk.mountWidget`, `BirchGtkHost`
-- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt) — `GtkHostContext`, `GtkWidgetFactory`, `measureNativeOuter`, `nextGlobalGtkNodeId`
-- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt) — `GtkStyleSheetManager`, `SharedEmbeddedBaseCss`, `ThemeGtkCssSync`, `buildNodeRuleCss`
-- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt) — `GtkFrameClock`
-- [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt) — `GlibMainDispatcher`
+- [`birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt) — `BirchGtk.runWindow`, `BirchGtk.mountWidget`, `BirchGtkHost`
+- [`birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt) — `GtkHostContext`, `GtkWidgetFactory`, `measureNativeOuter`, `nextGlobalGtkNodeId`
+- [`birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt) — `GtkStyleSheetManager`, `SharedEmbeddedBaseCss`, `ThemeGtkCssSync`, `buildNodeRuleCss`
+- [`birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkFrameClock.kt) — `GtkFrameClock`
+- [`birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GlibMainDispatcher.kt) — `GlibMainDispatcher`
 - [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — Shipped GTK4 desktop renderer guide
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap context
 - [`docs/plans/text-field.md`](text-field.md) — Planned `BasicTextField` / `TextField` / `OutlinedTextField` widget suite

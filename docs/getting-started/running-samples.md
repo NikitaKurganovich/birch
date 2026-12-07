@@ -25,7 +25,7 @@ Shared Android Studio / IntelliJ IDEA run configurations are tracked in git unde
 ### `Samples - Birch`
 | Configuration | Type | Action |
 |---|---|---|
-| `Samples - Android (Birch)` | Android App | Builds, installs, and launches `:samples:birch:android` (`birch.sample.birchandroid`) |
+| `Samples - Android (Birch)` | Android App | Builds, installs, and launches `:samples:birch:android` (`dev.babananick.birch.sample.birchandroid`) |
 | `Samples - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableLinuxX64` |
 | `Samples - Desktop GTK4 (macOS)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableMacosArm64` |
 | `Samples - Desktop GTK4 (Windows)` | Gradle | Runs `:samples:birch:gtk:runDebugExecutableMingwX64` |
@@ -36,13 +36,13 @@ Shared Android Studio / IntelliJ IDEA run configurations are tracked in git unde
 ### `Samples - Native`
 | Configuration | Type | Action |
 |---|---|---|
-| `Samples - Android (Native Compose)` | Android App | Builds, installs, and launches `:samples:native:android` (`birch.sample.nativeandroid`) |
+| `Samples - Android (Native Compose)` | Android App | Builds, installs, and launches `:samples:native:android` (`dev.babananick.birch.sample.nativeandroid`) |
 | `Samples - Web (Native Vanilla)` | Shell Script | Runs `python3 -m http.server 8081 -d samples/native/web` |
 
 ### `Showcase - Views`
 | Configuration | Type | Action |
 |---|---|---|
-| `Showcase Views - Android` | Android App | Builds & launches `:samples:showcase:views:android` (`birch.sample.views`) |
+| `Showcase Views - Android` | Android App | Builds & launches `:samples:showcase:views:android` (`dev.babananick.birch.sample.views`) |
 | `Showcase Views - Desktop GTK4 (Linux)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableLinuxX64` |
 | `Showcase Views - Desktop GTK4 (macOS)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableMacosArm64` |
 | `Showcase Views - Desktop GTK4 (Windows)` | Gradle | Runs `:samples:showcase:views:gtk:runDebugExecutableMingwX64` |
@@ -52,7 +52,7 @@ Shared Android Studio / IntelliJ IDEA run configurations are tracked in git unde
 ### `Showcase - Interop`
 | Configuration | Type | Action |
 |---|---|---|
-| `Showcase Interop - Android` | Android App | Builds & launches `:samples:showcase:interop:android` (`birch.sample.interop`) |
+| `Showcase Interop - Android` | Android App | Builds & launches `:samples:showcase:interop:android` (`dev.babananick.birch.sample.interop`) |
 | `Showcase Interop - Desktop (JVM)` | Gradle | Runs `:samples:showcase:interop:app:runDesktop` |
 | `Showcase Interop - Desktop GTK4 C Host (Linux)` | Shell Script | Links `:samples:showcase:interop:gtk:linkDebugSharedLinuxX64` and runs `samples/showcase/interop/gtk/c_host` |
 | `Showcase Interop - Web (js)` | Gradle | Runs `:samples:showcase:interop:app:jsBrowserDevelopmentRun` |
@@ -90,7 +90,7 @@ Stop one dev server before starting the other (both bind port `8080`). For produ
 ```bash
 ./gradlew :samples:birch:android:assembleDebug
 ./gradlew :samples:birch:android:installDebug
-adb shell am start -n birch.sample.birchandroid/.MainActivity
+adb shell am start -n dev.babananick.birch.sample.birchandroid/.MainActivity
 ```
 
 ### Desktop (GTK4)
@@ -119,7 +119,7 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 ./gradlew :samples:showcase:interop:app:runDesktop                       # Desktop JVM (Native Screen + CMP tabs)
 ./gradlew :samples:showcase:interop:app:jsBrowserDistribution            # Web (Kotlin/JS: Native Web + CMP Interop)
 ./gradlew :samples:showcase:interop:app:wasmJsBrowserDistribution        # Web (Kotlin/Wasm: Native Web + CMP Interop)
-./gradlew :samples:showcase:interop:android:assembleDebug                # Android (birch.sample.interop — Native + CMP)
+./gradlew :samples:showcase:interop:android:assembleDebug                # Android (dev.babananick.birch.sample.interop — Native + CMP)
 ./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/gtk/c_host run
 ./samples/showcase/interop/ios/build-frameworks.sh                       # iOS (macOS + Xcode)
 ```
@@ -129,7 +129,7 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 ```bash
 ./gradlew :samples:showcase:views:app:jsBrowserProductionWebpack         # Web (Kotlin/JS, zero Skiko)
 ./gradlew :samples:showcase:views:app:wasmJsBrowserProductionWebpack     # Web (Kotlin/Wasm, zero Skiko)
-./gradlew :samples:showcase:views:android:assembleDebug                  # Android (birch.sample.views, zero Skiko)
+./gradlew :samples:showcase:views:android:assembleDebug                  # Android (dev.babananick.birch.sample.views, zero Skiko)
 ./gradlew :samples:showcase:views:gtk:runDebugExecutableLinuxX64         # Desktop GTK4 (Linux)
 ```
 
@@ -143,7 +143,7 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
   ```bash
   ./gradlew :samples:native:android:assembleDebug
   ./gradlew :samples:native:android:installDebug
-  adb shell am start -n birch.sample.nativeandroid/.MainActivity
+  adb shell am start -n dev.babananick.birch.sample.nativeandroid/.MainActivity
   ```
 
 ## Running tests
@@ -160,12 +160,12 @@ Unit tests run on plain JVM (no Android SDK or browser required), plus native GT
 
 ## Key files & symbols
 
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`
-- `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Web entry point (`main`)
-- `samples/birch/gtk/src/nativeMain/kotlin/birch/example/gtk/Main.kt` — Desktop (GTK4) entry point (`main`)
-- `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp`
-- `samples/birch/android/src/main/kotlin/birch/example/android/MainActivity.kt` — `MainActivity`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/DemoSelection.kt` — `DemoSelection`
+- `samples/birch/app/src/webMain/kotlin/dev/babananick/birch/example/web/main.kt` — Web entry point (`main`)
+- `samples/birch/gtk/src/nativeMain/kotlin/dev/babananick/birch/example/gtk/Main.kt` — Desktop (GTK4) entry point (`main`)
+- `samples/birch/app/src/iosMain/kotlin/dev/babananick/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp`
+- `samples/birch/android/src/main/kotlin/dev/babananick/birch/sample/birchandroid/MainActivity.kt` — `MainActivity`
 - `samples/native/web/index.html` — Native HTML/CSS/JS web sample
-- `samples/native/android/src/main/kotlin/birch/sample/nativeandroid/MainActivity.kt` — Native Jetpack Compose sample
+- `samples/native/android/src/main/kotlin/dev/babananick/birch/sample/nativeandroid/MainActivity.kt` — Native Jetpack Compose sample
 - `samples/COMPARISON.md` — Benchmark & metrics comparison
 - `.idea/runConfigurations/` — Git-tracked shared IDE run configurations (Android Studio / IntelliJ IDEA)

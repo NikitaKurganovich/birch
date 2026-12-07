@@ -21,7 +21,7 @@ import BirchInteropShowcase
 import BirchExample
 #endif
 
-// MARK: - Kind constants (mirror birch.ios.swiftui.SwiftUINode)
+// MARK: - Kind constants (mirror dev.babananick.birch.ios.swiftui.SwiftUINode)
 
 public enum BirchKind {
     public static let root = 0

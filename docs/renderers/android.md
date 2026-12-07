@@ -12,7 +12,7 @@ On Android, `org.jetbrains.compose.*` Gradle coordinates resolve directly to Goo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
-import birch.android.setBirchContent
+import dev.babananick.birch.android.setBirchContent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,15 +39,15 @@ fun HybridScreen() {
 }
 ```
 
-An overload accepting `modifier: Modifier` and `theme: BirchTheme?` is also provided, delegating straight to `birch.compose.BirchView` in `ComposeDirect` mode.
+An overload accepting `modifier: Modifier` and `theme: BirchTheme?` is also provided, delegating straight to `dev.babananick.birch.compose.BirchView` in `ComposeDirect` mode.
 
 ## How direct rendering works
 
-```text
-  Parent Jetpack Compose UI (UiApplier)
-    └── BirchView { content() }
-          └── CompositionLocalProvider(LocalBirchDirectRenderer provides ComposeDirectRenderer)
-                └── content()  // Birch widgets emit directly into enclosing UiApplier!
+```mermaid
+flowchart TD
+    Parent["Parent Jetpack Compose UI (UiApplier)"] --> View["BirchView { content() }"]
+    View --> Provider["CompositionLocalProvider(LocalBirchDirectRenderer provides ComposeDirectRenderer)"]
+    Provider --> Content["content() — Birch widgets emit directly into enclosing UiApplier!"]
 ```
 
 Every core Birch widget checks `LocalBirchDirectRenderer.current` after resolving its `StyleSpec` and emits straight into Compose UI without allocating `BirchNode`, `NodeProp`, or a child `Composition`. Nested `ComposeView { ... }` blocks execute inline inside the exact same `UiApplier`.
@@ -69,7 +69,7 @@ Every core Birch widget checks `LocalBirchDirectRenderer.current` after resolvin
 | `ComposeView` (`Host`) | Direct inline `BirchBoxLayout` clearing `LocalBirchDirectRenderer` and forwarding bridged locals |
 | `Modifier.scale` & `StyleSpec.opacity` | `visualLayer()` (`Modifier.graphicsLayer`) placed **outermost** so paint transforms alongside content |
 | `Modifier.safeArea` | `WindowInsets.systemBars.union(WindowInsets.displayCutout).only(...)` (excludes IME) |
-| `LocalDeviceTheme` | `isSystemInDarkTheme()` (and `rememberDeviceTheme()` in `birch.android`) |
+| `LocalDeviceTheme` | `isSystemInDarkTheme()` (and `rememberDeviceTheme()` in `dev.babananick.birch.android`) |
 
 ## Known nuances
 
@@ -79,9 +79,9 @@ Every core Birch widget checks `LocalBirchDirectRenderer.current` after resolvin
 
 ## Key files & symbols
 
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent` (compatibility facade)
-- `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
-- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer
-- `birch-compose/src/commonMain/kotlin/birch/compose/BirchLayout.kt` — `BirchLinearLayout`, `BirchBoxLayout`, `BirchChildLayoutData`
-- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeLazyList.kt` — Direct `LazyColumn` / `LazyRow` implementation
-- `samples/birch/android/src/main/kotlin/birch/sample/birchandroid/MainActivity.kt` — Sample Android Activity
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — `BirchView`, `ComponentActivity.setBirchContent` (compatibility facade)
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/BirchLayout.kt` — `BirchLinearLayout`, `BirchBoxLayout`, `BirchChildLayoutData`
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeLazyList.kt` — Direct `LazyColumn` / `LazyRow` implementation
+- `samples/birch/android/src/main/kotlin/dev/babananick/birch/sample/birchandroid/MainActivity.kt` — Sample Android Activity

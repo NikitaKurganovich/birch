@@ -6,13 +6,13 @@ This deep dive explains the internals of `birch-core`: how `BirchApplier`, `Birc
 
 `BirchApplier(root: BirchRootNode)` subclasses Compose Runtime's `AbstractApplier<BirchNode>`. When `ReusableComposeNode` runs inside a Birch widget, the runtime diffs the slot table and invokes applier operations:
 
-```text
-  Compose Runtime slot table diff
-    ├── insertTopDown(index, node)  -> current.insertChildAt(index, node)
-    ├── insertBottomUp(...)         -> no-op (peers sync top-down)
-    ├── remove(index, count)        -> current.removeChildrenAt(index, count)
-    ├── move(from, to, count)       -> current.moveChildren(from, to, count)
-    └── onClear()                   -> root.clearChildren()
+```mermaid
+flowchart LR
+    Diff["Compose Runtime slot table diff"] -->|"insertTopDown(index, node)"| Insert["current.insertChildAt(index, node)"]
+    Diff -->|"insertBottomUp(...)"| NoOp["no-op (peers sync top-down)"]
+    Diff -->|"remove(index, count)"| Remove["current.removeChildrenAt(index, count)"]
+    Diff -->|"move(from, to, count)"| Move["current.moveChildren(from, to, count)"]
+    Diff -->|"onClear()"| Clear["root.clearChildren()"]
 ```
 
 `BirchApplier` is deliberately `open` so `ApplierTest` can subclass it to inspect the protected `current` cursor; application and renderer code should never subclass it.
@@ -68,7 +68,7 @@ Standalone hosts (Web, Desktop, iOS — every host except Android's mirror) star
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/BirchApplier.kt` — `BirchApplier`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — `BirchNode`, `BirchRootNode`, `BirchContainerNode`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `NodeProp` (internal), widget node contracts
-- `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `BirchRoot`, `FramePulseClock`, `startGlobalSnapshotNotifications`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchApplier.kt` — `BirchApplier`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode`, `BirchRootNode`, `BirchContainerNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — `NodeProp` (internal), widget node contracts
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchComposition.kt` — `BirchComposition`, `BirchRoot`, `FramePulseClock`, `startGlobalSnapshotNotifications`

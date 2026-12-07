@@ -26,8 +26,8 @@ It serves two primary workflows:
   - **Shared Android & Web embed refactoring:** Coordinate Phase 1's `BirchView(modifier, theme)` + Material theme bridge and Phase 2's `:birch-web` embedded CSS / root-scoped `ThemeCssSync` fixes with [`native-interop.md`](native-interop.md) Phase I0 (and `#10`) so `:birch-android` and `:birch-web` are only refactored once.
   - **DevTools alignment (`#26`):** Align nullable `LocalBirchRoot` and direct-mode `DevOverlay` updates with `#26` (moving DevTools out of the app UI tree into a host-managed overlay).
 - **Post-PR #21 drift to fold into Phase 1:**
-  - `LazyColumn` and `LazyRow` (`birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt`) landed in PR #21 after this design was written (`WidgetFactory` now exposes 9 factories including `lazyList()`, and core widgets now use `ReusableComposeNode` rather than `ComposeNode`).
-  - Extend `BirchDirectRenderer` and `@BirchComposable` coverage to include `LazyColumn`/`LazyRow` (mapping directly to CMP `LazyColumn`/`LazyRow` in `ComposeDirect` mode, replacing `birch-android/src/main/kotlin/birch/android/LazyListMirror.kt`) and preserve `ReusableComposeNode` on the `BirchApplier` branch.
+  - `LazyColumn` and `LazyRow` (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyList.kt`) landed in PR #21 after this design was written (`WidgetFactory` now exposes 9 factories including `lazyList()`, and core widgets now use `ReusableComposeNode` rather than `ComposeNode`).
+  - Extend `BirchDirectRenderer` and `@BirchComposable` coverage to include `LazyColumn`/`LazyRow` (mapping directly to CMP `LazyColumn`/`LazyRow` in `ComposeDirect` mode, replacing `birch-android/src/main/kotlin/dev/babananick/birch/android/LazyListMirror.kt`) and preserve `ReusableComposeNode` on the `BirchApplier` branch.
 - **Internal sequencing:** Execute **Phase 1** immediately; co-schedule **Phases 2–3** with [`native-interop.md`](native-interop.md) Phase I0; finish with **Phase 4**.
 
 ---
@@ -36,7 +36,7 @@ It serves two primary workflows:
 
 ### Why the current `birch-android` mirror has unnecessary overhead
 
-In the current `:birch-android` implementation (`birch-android/src/main/kotlin/birch/android/BirchView.kt` and `Mapping.kt`), every Birch widget passes through two Compose trees on Android:
+In the current `:birch-android` implementation (`birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` and `Mapping.kt`), every Birch widget passes through two Compose trees on Android:
 
 1. `BirchView` spins up a child `Composition(BirchApplier(factory.rootNode), parentContext)` inside `DisposableEffect`.
 2. Each Birch widget allocates a `BirchNode` subclass, up to four `NodeProp<T>` (`mutableStateOf`) holders, and a `SnapshotStateList<BirchNode>` for children.
@@ -48,19 +48,19 @@ In the current `:birch-android` implementation (`birch-android/src/main/kotlin/b
 Keep `:birch-core` 100% Compose-Runtime-only by defining a small interface (`BirchDirectRenderer`) and a `staticCompositionLocalOf<BirchDirectRenderer?> { null }` in `commonMain`:
 
 ```kotlin
-// birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt
-package birch.core
+// birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt
+package dev.babananick.birch.core
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
-import birch.core.style.StyleSpec
-import birch.core.ui.Alignment
-import birch.core.ui.Alignment2D
-import birch.core.ui.Arrangement
-import birch.core.ui.Modifier
-import birch.core.ui.TextStyle
-import birch.core.widgets.BoxScope
+import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.ui.Alignment
+import dev.babananick.birch.core.ui.Alignment2D
+import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.widgets.BoxScope
 
 /**
  * Optional fast-path renderer that executes Birch widgets directly against an
@@ -135,7 +135,7 @@ public val LocalBirchDirectRenderer: ProvidableCompositionLocal<BirchDirectRende
     staticCompositionLocalOf { null }
 ```
 
-Each widget in `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` checks `LocalBirchDirectRenderer.current` after resolving its theme style once:
+Each widget in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` checks `LocalBirchDirectRenderer.current` after resolving its theme style once:
 
 ```kotlin
 @Composable
@@ -183,7 +183,7 @@ On direct `UiApplier`, forwarding Compose's `ColumnScope`/`RowScope` through a `
 Instead, `ComposeDirectRenderer` converts Birch's layout modifiers into a private parent-data node using `ModifierNodeElement` + `ParentDataModifierNode`:
 
 ```kotlin
-// birch-compose/src/commonMain/kotlin/birch/compose/BirchLayout.kt (internal)
+// birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/BirchLayout.kt (internal)
 internal data class BirchChildLayoutData(
     var growWeight: Float = 0f,
     var boxAlign: Alignment2D? = null,
@@ -209,7 +209,7 @@ internal data class BirchChildLayoutData(
 Define `@BirchComposable` in `birch-core`:
 
 ```kotlin
-package birch.core
+package dev.babananick.birch.core
 
 import androidx.compose.runtime.ComposableTargetMarker
 
@@ -236,12 +236,12 @@ public annotation class BirchComposable
 ### DevTools Impact (`LocalBirchRoot` & `DevOverlay`)
 
 In direct `UiApplier` mode, there is no `BirchRootNode` tree to walk.
-- Update `LocalBirchRoot` in `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` to be nullable:
+- Update `LocalBirchRoot` in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` to be nullable:
   ```kotlin
   public val LocalBirchRoot: ProvidableCompositionLocal<BirchRootNode?> =
       staticCompositionLocalOf { null }
   ```
-- Update `DevOverlay` (`birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt`) so when `LocalBirchRoot.current == null`:
+- Update `DevOverlay` (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/devtools/DevOverlay.kt`) so when `LocalBirchRoot.current == null`:
   - `nodes` displays `"N/A (direct)"` and `prop/s` displays `"N/A (direct)"`.
   - `apply/s` and `changed/s` continue to display live metrics from `BirchDevTools` (provided the host installs `BirchDevTools.installObserver()` or relies on `BirchComposition`), matching the existing `"N/A (hosted frames)"` pattern for Android `FrameMonitor`.
 
@@ -265,29 +265,25 @@ In direct `UiApplier` mode, there is no `BirchRootNode` tree to walk.
 
 `:birch-core`, `:birch-animation`, `:birch-web`, `:birch-ios`, and `:birch-gtk` stay **100% free of Compose UI and Skiko** so apps without CMP interop pay zero binary/bundle overhead.
 
-```text
-                    ┌──────────────────────────────────────────┐
-                    │               :birch-core                │
-                    │  (Compose Runtime ONLY — all targets)    │
-                    │  • @BirchComposable                      │
-                    │  • BirchHostNode + WidgetFactory.host()  │
-                    │  • BirchDirectRenderer SPI               │
-                    │  • nullable LocalBirchRoot + DevOverlay  │
-                    └────┬───────────────┬─────────────────────┘
-                         │               │
-        ┌────────────────┤               ├──────────────────────┐
-        ▼                ▼               ▼                      ▼
-   :birch-web       :birch-ios      :birch-gtk          :birch-compose (NEW)
-   (js, wasmJs)     (ios*)          (K/N desktop)       (android, jvm, ios*, js, wasmJs)
-   • DomHostNode    • UIKitHostNode                     ├─ commonMain:
-   • .birch-embedded• BirchHostContainerView            │   • ComposeDirectRenderer
-   • scoped         • BirchKit.viewController           │   • BirchLinearLayout / BoxLayout
-     ThemeCssSync   • SwiftUIHostPeer (KIND_HOST)       │   • BirchView / ComposeView
-   • startBirchWebIn                                    │   • Theme & unit bridges
-        ▲                ▲                              ├─ androidMain / jvmMain
-        └────────────────┴─── (platform source-set deps)├─ iosMain (UIKit + ComposeUIView)
-                                                        └─ webMain (DOM + ComposeViewport)
-   :birch-android ──(thin compatibility facade, delegates to)──▶  :birch-compose
+```mermaid
+flowchart TD
+    Core[":birch-core<br/>(Compose Runtime ONLY — all targets)<br/>• @BirchComposable<br/>• BirchHostNode + WidgetFactory.host()<br/>• BirchDirectRenderer SPI<br/>• nullable LocalBirchRoot + DevOverlay"]
+
+    subgraph Compose[":birch-compose (android, jvm, ios*, js, wasmJs)"]
+        CCommon["commonMain: ComposeDirectRenderer, BirchLinearLayout / BoxLayout, BirchView / ComposeView, bridges"]
+        CAnd["androidMain / jvmMain"]
+        CIos["iosMain (UIKit + ComposeUIView)"]
+        CWeb["webMain (DOM + ComposeViewport)"]
+    end
+
+    Core --> Web[":birch-web (js, wasmJs)<br/>• DomHostNode & .birch-embedded<br/>• scoped ThemeCssSync<br/>• startBirchWebIn"]
+    Core --> Ios[":birch-ios (ios*)<br/>• UIKitHostNode & BirchHostContainerView<br/>• BirchKit.viewController<br/>• SwiftUIHostPeer (KIND_HOST)"]
+    Core --> Gtk[":birch-gtk (K/N desktop)<br/>• GtkHostNode"]
+    Core --> Compose
+
+    CIos -->|"platform source-set dep"| Ios
+    CWeb -->|"platform source-set dep"| Web
+    Android[":birch-android"] -->|"thin compatibility facade, delegates to"| Compose
 ```
 
 ### Dependency & Version Catalog Plan (`gradle/libs.versions.toml`)
@@ -314,7 +310,7 @@ In direct `UiApplier` mode, there is no `BirchRootNode` tree to walk.
 Beyond `@BirchComposable`, `BirchDirectRenderer`, and nullable `LocalBirchRoot`, `birch-core` gains a single toolkit-agnostic leaf node for foreign platform UI:
 
 ```kotlin
-// birch-core/src/commonMain/kotlin/birch/core/Nodes.kt
+// birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt
 /**
  * Leaf node hosting foreign/platform UI inside a Birch tree (such as a Compose
  * Multiplatform island, raw HTMLElement, UIView, or GtkWidget).
@@ -331,7 +327,7 @@ public abstract class BirchHostNode : BirchNode() {
 }
 ```
 
-And in `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt`:
+And in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt`:
 
 ```kotlin
 public interface WidgetFactory {
@@ -357,7 +353,7 @@ public interface WidgetFactory {
 ### 5.1 Calling Birch inside CMP: `BirchView`
 
 ```kotlin
-package birch.compose
+package dev.babananick.birch.compose
 
 public enum class BirchRenderMode {
     /**
@@ -398,10 +394,10 @@ fun ProfileScreen(state: ProfileState) {
             modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(16.dp),
             theme = MaterialTheme.colorScheme.toBirchTheme(),
         ) {
-            birch.core.widgets.Column(arrangement = Arrangement.spacedBy(8.dp)) {
-                birch.core.widgets.Text(state.displayName)
-                birch.core.widgets.Button(onClick = state.onEdit) {
-                    birch.core.widgets.Text("Edit")
+            dev.babananick.birch.core.widgets.Column(arrangement = Arrangement.spacedBy(8.dp)) {
+                dev.babananick.birch.core.widgets.Text(state.displayName)
+                dev.babananick.birch.core.widgets.Button(onClick = state.onEdit) {
+                    dev.babananick.birch.core.widgets.Text("Edit")
                 }
             }
         }
@@ -412,12 +408,12 @@ fun ProfileScreen(state: ProfileState) {
 ### 5.2 Calling CMP inside Birch: `ComposeView`
 
 ```kotlin
-package birch.compose
+package dev.babananick.birch.compose
 
 @Composable
 @BirchComposable
 public fun ComposeView(
-    modifier: birch.core.ui.Modifier = birch.core.ui.Modifier,
+    modifier: dev.babananick.birch.core.ui.Modifier = dev.babananick.birch.core.ui.Modifier,
     style: StyleSpec? = null,
     /**
      * Optional custom CompositionLocals to bridge from Birch into the CMP
@@ -435,11 +431,11 @@ public fun ComposeView(
 @Composable
 @BirchComposable
 fun BookingScreen(selectedDate: MutableState<Long?>) {
-    birch.core.widgets.Column(
+    dev.babananick.birch.core.widgets.Column(
         modifier = BirchModifier.grow(1f).padding(16.dp),
         arrangement = Arrangement.spacedBy(12.dp),
     ) {
-        birch.core.widgets.Text("Choose date")
+        dev.babananick.birch.core.widgets.Text("Choose date")
 
         ComposeView(modifier = BirchModifier.height(380.dp)) {
             val dateState = rememberDatePickerState(initialSelectedDateMillis = selectedDate.value)
@@ -451,14 +447,14 @@ fun BookingScreen(selectedDate: MutableState<Long?>) {
             }
         }
 
-        birch.core.widgets.Button(onClick = { /* confirm */ }) {
-            birch.core.widgets.Text("Confirm")
+        dev.babananick.birch.core.widgets.Button(onClick = { /* confirm */ }) {
+            dev.babananick.birch.core.widgets.Text("Confirm")
         }
     }
 }
 ```
 
-### 5.3 Opt-In Theme & Unit Bridge Helpers (`birch.compose`)
+### 5.3 Opt-In Theme & Unit Bridge Helpers (`dev.babananick.birch.compose`)
 
 Following Birch's locked rule (*never silently force a Material or Birch theme*), `:birch-compose` provides opt-in converters:
 - `BirchTheme.toMaterialColorScheme(isDark: Boolean = LocalDeviceTheme.current == DeviceTheme.Dark): ColorScheme` — maps `BirchPresetThemes.{Accent, Surface, OnSurface}` (or fallback surface/button tokens) to Material 3.
@@ -468,9 +464,9 @@ Following Birch's locked rule (*never silently force a Material or Birch theme*)
 ### 5.4 `:birch-android` Backward Compatibility Facade
 
 - `:birch-android` depends `api(project(":birch-compose"))`.
-- `birch.android.BirchView(content)` delegates directly to `birch.compose.BirchView(modifier = Modifier.fillMaxSize(), content = content)` (or exposes an overload accepting `modifier`), preserving full-screen Activity behavior.
+- `dev.babananick.birch.android.BirchView(content)` delegates directly to `dev.babananick.birch.compose.BirchView(modifier = Modifier.fillMaxSize(), content = content)` (or exposes an overload accepting `modifier`), preserving full-screen Activity behavior.
 - `ComponentActivity.setBirchContent(content)` wraps `MaterialTheme { BirchView(Modifier.fillMaxSize(), content = content) }`.
-- `birch.android.rememberDeviceTheme()` can delegate to `isSystemInDarkTheme()` (or retain the `LocalConfiguration` check on Android).
+- `dev.babananick.birch.android.rememberDeviceTheme()` can delegate to `isSystemInDarkTheme()` (or retain the `LocalConfiguration` check on Android).
 
 ---
 
@@ -478,17 +474,12 @@ Following Birch's locked rule (*never silently force a Material or Birch theme*)
 
 ### 6.1 Direct `UiApplier` Path (`ComposeDirect` — Android, Desktop JVM, iOS & Web Default)
 
-```text
-  CMP Tree (UiApplier)
-    └── BirchView(renderMode = ComposeDirect)
-          └── Box(modifier)
-                └── CompositionLocalProvider(
-                        LocalBirchDirectRenderer provides ComposeDirectRenderer,
-                        LocalDeviceTheme provides deviceTheme,
-                        LocalBirchTheme provides (theme ?: LocalBirchTheme.current),
-                    ) {
-                        content()   // emits directly into enclosing UiApplier!
-                    }
+```mermaid
+flowchart TD
+    Cmp["CMP Tree (UiApplier)"] --> BView["BirchView(renderMode = ComposeDirect)"]
+    BView --> BoxMod["Box(modifier)"]
+    BoxMod --> Provider["CompositionLocalProvider(<br/>LocalBirchDirectRenderer provides ComposeDirectRenderer,<br/>LocalDeviceTheme provides deviceTheme,<br/>LocalBirchTheme provides (theme ?: LocalBirchTheme.current)<br/>)"]
+    Provider --> Content["content() — emits directly into enclosing UiApplier!"]
 ```
 
 - When `ComposeView` runs inside `ComposeDirect`, `ComposeDirectRenderer.Host` simply renders:
@@ -510,7 +501,7 @@ Following Birch's locked rule (*never silently force a Material or Birch theme*)
 When `BirchView(renderMode = BirchRenderMode.NativeIfAvailable)` runs inside CMP on iOS or Web, Birch **must** avoid creating a second `Recomposer`, a second `CADisplayLink`/`rAF` frame loop, or a second `startGlobalSnapshotNotifications`. Instead, it attaches `BirchApplier` directly to CMP's running `Recomposer` via `rememberCompositionContext()`:
 
 ```kotlin
-// birch-compose/src/commonMain/kotlin/birch/compose/LinkedBirchComposition.kt (internal)
+// birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/LinkedBirchComposition.kt (internal)
 internal class LinkedBirchComposition(
     val factory: WidgetFactory,
     private val parentContext: CompositionContext,
@@ -581,7 +572,7 @@ internal class LinkedBirchComposition(
 #### B. Native Birch inside CMP Web (`BirchView(renderMode = NativeIfAvailable)`)
 - Uses CMP's `HtmlElementView` (`androidx.compose.ui.viewinterop.HtmlElementView`, introduced as `WebElementView` in 1.9 and renamed to `HtmlElementView` in 1.11+) paired with `LinkedBirchComposition(DomWidgetFactory(host = div), parentContext)`.
 - **Required `:birch-web` CSS & theme isolation fixes (currently unsafe for embedding in `BirchWeb.kt`):**
-  1. Add `.birch-root.birch-embedded { height: 100%; width: 100%; }` so embedded Birch roots do **not** apply `height: 100vh` (`birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt:88`).
+  1. Add `.birch-root.birch-embedded { height: 100%; width: 100%; }` so embedded Birch roots do **not** apply `height: 100vh` (`birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt:88`).
   2. Introduce `startBirchWebIn(hostElement: HTMLElement, injectGlobalBodyStyles: Boolean = false, ...)` and skip injecting global `body { margin: 0; background: ... }` rules in embedded mode.
   3. Scope `ThemeCssSync` (`BirchWeb.kt:118`) to write `--birch-*` CSS variables onto the **root host element** (`hostElement.style.setProperty`) instead of `document.documentElement` (`:root`) when embedded, preventing multiple Birch islands with different themes from clobbering each other.
 
@@ -624,7 +615,7 @@ Because Birch and CMP both run on `androidx.compose.runtime`, `mutableStateOf`, 
 2. **Prefer bounded sizing on `ComposeView`:** Supply `BirchModifier.height(...)` or `BirchModifier.grow(1f)` whenever possible to avoid 1-frame wrap-content relayout jumps on Web/iOS.
 3. **Web bundle-size tradeoff:** Pure `:birch-web` compiles to ~465 KB JS. Depending on `:birch-compose` adds Skiko Web (~2–4 MB Wasm/JS) to the app bundle during migration; keeping `:birch-compose` strictly opt-in means apps reclaim the tiny pure-DOM bundle as soon as the last `ComposeView` is removed.
 4. **Font scaling (`Dp` vs `Sp`):** Birch `TextStyle.fontSize` uses `Dp` (mapped to `.sp` in `ComposeDirectRenderer`, matching `birch-android`), so accessibility font scaling affects `ComposeDirect` text on Android/iOS while native DOM/UIKit match their native platform behavior.
-5. **Naming collision ergonomics:** Both Birch and CMP define `Modifier`, `Column`, `Row`, `Box`, `Text`, `Button`, `Spacer`, `Color`, and `Dp`. Mixed files should alias one side consistently (`import birch.core.ui.Modifier as BirchModifier`, `import birch.core.widgets.Column as BirchColumn`, or keep Birch and CMP screens in separate files with thin boundary wrappers).
+5. **Naming collision ergonomics:** Both Birch and CMP define `Modifier`, `Column`, `Row`, `Box`, `Text`, `Button`, `Spacer`, `Color`, and `Dp`. Mixed files should alias one side consistently (`import dev.babananick.birch.core.ui.Modifier as BirchModifier`, `import dev.babananick.birch.core.widgets.Column as BirchColumn`, or keep Birch and CMP screens in separate files with thin boundary wrappers).
 
 ---
 
@@ -659,20 +650,20 @@ Using a custom `applyHierarchyTemplate` (matching `samples/birch/app/build.gradl
 
 ## Key files & symbols (current post-PR #42 locations)
 
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory` (20 node factories including `host()`), `LocalWidgetFactory`, `LocalBirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt` — `BirchDirectRenderer` & `LocalBirchDirectRenderer`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Plain equality-guarded widget node contracts (including `BirchHostNode`; `NodeProp` removed in `PR #42`)
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — Core `@Composable` widgets (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `Layout`, `ScrollableLayout`, `ScrollableColumn`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Image`, `Host`)
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (used by `birch-gtk`)
-- `birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt` — `DevOverlay` reading nullable `LocalBirchRoot`
-- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer shared across Android, JVM, iOS, and Web
-- `birch-compose/src/commonMain/kotlin/birch/compose/Mapping.kt` — Compose UI style/modifier mappings (`paintModifier`, `visualLayer`, `toComposeTextStyle`)
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — Thin compatibility facade delegating `BirchView` and `setBirchContent` to `:birch-compose`
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, base CSS injection, `ThemeCssSync`
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, DOM peers
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow` (`@BirchComposable` entry point)
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` (implements `host()`, `image()`, `layout()`, overlays, and controls)
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.viewController`, `BirchKit.startSwiftUI`, `BirchKitHost`
-- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory`, `UIKitPeer`, UIKit node peers (including `UIKitHostNode`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `WidgetFactory` (20 node factories including `host()`), `LocalWidgetFactory`, `LocalBirchRoot`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt` — `BirchDirectRenderer` & `LocalBirchDirectRenderer`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — Plain equality-guarded widget node contracts (including `BirchHostNode`; `NodeProp` removed in `PR #42`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — Core `@Composable` widgets (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `Layout`, `ScrollableLayout`, `ScrollableColumn`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Image`, `Host`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (used by `birch-gtk`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/devtools/DevOverlay.kt` — `DevOverlay` reading nullable `LocalBirchRoot`
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer shared across Android, JVM, iOS, and Web
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/Mapping.kt` — Compose UI style/modifier mappings (`paintModifier`, `visualLayer`, `toComposeTextStyle`)
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — Thin compatibility facade delegating `BirchView` and `setBirchContent` to `:birch-compose`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, base CSS injection, `ThemeCssSync`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, DOM peers
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow` (`@BirchComposable` entry point)
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` (implements `host()`, `image()`, `layout()`, overlays, and controls)
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.viewController`, `BirchKit.startSwiftUI`, `BirchKitHost`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — `UIKitWidgetFactory`, `UIKitPeer`, UIKit node peers (including `UIKitHostNode`)
 - `birch-swiftui/Sources/BirchSwiftUI.swift` — `BirchSwiftUIBridge`, `BirchNodeModel`, `BirchNodeView`
 - `docs/plans/roadmap.md` — Overall roadmap and locked architectural decisions

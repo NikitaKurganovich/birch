@@ -5,7 +5,7 @@
 ## Entry point
 
 ```kotlin
-import birch.gtk.BirchGtk
+import dev.babananick.birch.gtk.BirchGtk
 
 fun main() {
     BirchGtk.runWindow(
@@ -25,17 +25,17 @@ fun main() {
 
 ### Architecture & runtime loop
 
-```text
-  BirchNode tree
-    ├── BirchGtkContainer ("birch-node")  <- Column / Row / Box / Root / Spacer
-    │     └── FlexLiteLayoutEngine        <- shared flex-lite layout (birch-core)
-    ├── Native GTK4 leaves                <- GtkLabel, GtkButton, GtkSwitch, GtkCheckButton, GtkScrolledWindow
-    ├── GlibMainDispatcher                <- CoroutineDispatcher + Delay on GMainContext
-    ├── GtkFrameClock                     <- on-demand gtk_widget_add_tick_callback + FrameMonitor
-    └── GtkStyleSheetManager              <- GtkCssProvider priority ladder (600..603)
+```mermaid
+flowchart LR
+    Tree["BirchNode tree"] --> Container["BirchGtkContainer ('birch-node')<br/>Column / Row / Box / Root / Spacer"]
+    Container --> Flex["FlexLiteLayoutEngine<br/>shared flex-lite layout (birch-core)"]
+    Tree --> Leaves["Native GTK4 leaves<br/>GtkLabel, GtkButton, GtkSwitch, GtkCheckButton, GtkScrolledWindow"]
+    Tree --> Dispatch["GlibMainDispatcher<br/>CoroutineDispatcher + Delay on GMainContext"]
+    Tree --> Clock["GtkFrameClock<br/>on-demand gtk_widget_add_tick_callback + FrameMonitor"]
+    Tree --> Styles["GtkStyleSheetManager<br/>GtkCssProvider priority ladder (600..603)"]
 ```
 
-- **Shared flex-lite layout:** `Column`, `Row`, `Box`, and `ScrollableColumn` resolve their layout rects via `birch.core.layout.FlexLiteLayoutEngine`, querying native GTK4 widget dimensions (`gtk_widget_measure` / Pango) for `GtkLabel`, `GtkButton`, `GtkSwitch`, and `GtkCheckButton` so CSS padding, font metrics, and native indicator sizes participate automatically.
+- **Shared flex-lite layout:** `Column`, `Row`, `Box`, and `ScrollableColumn` resolve their layout rects via `dev.babananick.birch.core.layout.FlexLiteLayoutEngine`, querying native GTK4 widget dimensions (`gtk_widget_measure` / Pango) for `GtkLabel`, `GtkButton`, `GtkSwitch`, and `GtkCheckButton` so CSS padding, font metrics, and native indicator sizes participate automatically.
 - **Virtualized lazy lists:** `LazyColumn` and `LazyRow` pair a native `GtkScrolledWindow` and custom `BirchGtkContainer` virtual canvas with `birch-core`'s shared `LazyViewportWindow` and `LazySlotManager`, mounting only visible + overscan `GtkLazySlotNode` peers and recycling off-screen GTK4 widget subtrees across `contentType` pools.
 - **Visual transforms & opacity:** `Modifier.scale` translates into center-pivoted `GskTransform` allocations inside `gtk_widget_allocate`, and `StyleSpec.opacity` maps directly to `gtk_widget_set_opacity` without reparsing CSS.
 - **On-demand frame clock:** `GtkFrameClock` installs a GTK tick callback only while `withFrameNanos` waiters or pending node updates are active, removing itself when idle (`G_SOURCE_REMOVE`).
@@ -82,12 +82,12 @@ You can also pass `--css path/to/override.css` or `--devtools` (mounts `DevOverl
 
 ## Key files & symbols
 
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk`, `BirchGtk.runWindow`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory`, `GtkContainerHelper`, leaf & scroll peers
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt` — `GtkStyleSheetManager`, `ThemeGtkCssSync`, `buildBaseStylesheet`, `buildSelectionControlRuleCss`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt` — `GtkFrameClock`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt` — `GlibMainDispatcher`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkDeviceTheme.kt` — `GtkDeviceThemeObserver`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt` — `BirchGtk`, `BirchGtk.runWindow`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory`, `GtkContainerHelper`, leaf & scroll peers
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt` — `GtkStyleSheetManager`, `ThemeGtkCssSync`, `buildBaseStylesheet`, `buildSelectionControlRuleCss`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkFrameClock.kt` — `GtkFrameClock`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GlibMainDispatcher.kt` — `GlibMainDispatcher`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkDeviceTheme.kt` — `GtkDeviceThemeObserver`
 - `birch-gtk/src/nativeInterop/cinterop/` — `gtk4.def`, `birch_gtk_bridge.h`, `birch_gtk_bridge_impl.h`
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine`
-- `samples/birch/gtk/src/nativeMain/kotlin/birch/example/gtk/Main.kt` — GTK4 sample entry point
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine`
+- `samples/birch/gtk/src/nativeMain/kotlin/dev/babananick/birch/example/gtk/Main.kt` — GTK4 sample entry point

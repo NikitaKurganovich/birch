@@ -9,8 +9,8 @@ Use `rememberPresetTheme()` to pick `BirchPresetThemes.light()` or `BirchPresetT
 ```kotlin
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import birch.core.style.LocalBirchTheme
-import birch.core.style.rememberPresetTheme
+import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.style.rememberPresetTheme
 
 @Composable
 fun App() {
@@ -55,8 +55,8 @@ You can also override `LocalDeviceTheme` explicitly in a subtree (for example, t
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt` — `DeviceTheme`, `LocalDeviceTheme`, `rememberPresetTheme`
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `observeDeviceTheme` (internal)
-- `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `TraitObservingView` (private)
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkDeviceTheme.kt` — `GtkDeviceThemeObserver` (internal)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/DeviceTheme.kt` — `DeviceTheme`, `LocalDeviceTheme`, `rememberPresetTheme`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — `observeDeviceTheme` (internal)
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt` — `TraitObservingView` (private)
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkDeviceTheme.kt` — `GtkDeviceThemeObserver` (internal)

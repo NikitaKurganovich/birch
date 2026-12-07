@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "birch.sample.nativeandroid"
+    namespace = "dev.babananick.birch.sample.nativeandroid"
 
     defaultConfig {
-        applicationId = "birch.sample.nativeandroid"
+        applicationId = "dev.babananick.birch.sample.nativeandroid"
     }
 }
 

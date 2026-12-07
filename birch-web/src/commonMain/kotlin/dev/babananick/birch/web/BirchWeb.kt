@@ -1,0 +1,490 @@
+package dev.babananick.birch.web
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import dev.babananick.birch.core.BirchComposable
+import dev.babananick.birch.core.BirchRoot
+import dev.babananick.birch.core.BirchRuntime
+import dev.babananick.birch.core.FramePulseClock
+import dev.babananick.birch.core.asBirchRoot
+import dev.babananick.birch.core.devtools.FrameMonitor
+import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.style.LocalBirchThemeSync
+import dev.babananick.birch.core.style.LocalDeviceTheme
+import dev.babananick.birch.core.ui.Color
+import dev.babananick.birch.core.ui.Dp
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.Dispatchers
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.MediaQueryList
+import org.w3c.dom.events.Event
+
+/** Frame clock driven by requestAnimationFrame (js(IR) and wasmJs). */
+internal object RafFrameClock : FramePulseClock() {
+
+    private var scheduled = false
+    private var lastFrameTimeMs = -1.0
+
+    private fun schedule() {
+        if (scheduled) return
+        scheduled = true
+        window.requestAnimationFrame { timeMs ->
+            scheduled = false
+            val nanos = (timeMs * 1_000_000).toLong()
+            if (lastFrameTimeMs >= 0) FrameMonitor.recordFrame(((timeMs - lastFrameTimeMs) * 1_000_000).toLong())
+            lastFrameTimeMs = timeMs
+            pulse(nanos)
+        }
+    }
+
+    override fun onWaiterRegistered() {
+        schedule()
+    }
+}
+
+/**
+ * Shared page-level Birch runtime for Web (`birch-web`): all mounted screens
+ * share one `Recomposer`, one `RafFrameClock`, one global snapshot write observer,
+ * and one `prefers-color-scheme` listener.
+ */
+internal object BirchWebRuntime {
+    private val mutableDeviceTheme = mutableStateOf(DeviceTheme.Light)
+    private var mediaQuery: MediaQueryList? = null
+    private var listener: ((Event) -> Unit)? = null
+
+    val deviceTheme: State<DeviceTheme>
+        get() = mutableDeviceTheme
+
+    val runtime: BirchRuntime = BirchRuntime(
+        mainDispatcher = Dispatchers.Default,
+        frameClock = RafFrameClock,
+        deviceTheme = mutableDeviceTheme,
+        onStart = { startThemeObserver() },
+        onStop = { stopThemeObserver() },
+    )
+
+    private fun startThemeObserver() {
+        val mq = window.matchMedia("(prefers-color-scheme: dark)")
+        mutableDeviceTheme.value = if (mq.matches) DeviceTheme.Dark else DeviceTheme.Light
+        val cb: (Event) -> Unit = {
+            mutableDeviceTheme.value = if (mq.matches) DeviceTheme.Dark else DeviceTheme.Light
+        }
+        mq.addEventListener("change", cb)
+        mediaQuery = mq
+        listener = cb
+    }
+
+    private fun stopThemeObserver() {
+        val mq = mediaQuery
+        val cb = listener
+        if (mq != null && cb != null) {
+            mq.removeEventListener("change", cb)
+        }
+        mediaQuery = null
+        listener = null
+    }
+}
+
+private const val BASE_STYLE_ID = "birch-base-styles"
+private const val BODY_STYLE_ID = "birch-body-styles"
+
+internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
+    val hostRule = if (forShadowDom) {
+        """
+        :host {
+            display: block;
+            box-sizing: border-box;
+        }
+        """.trimIndent() + "\n"
+    } else {
+        ""
+    }
+    return hostRule + """
+        .birch-root, .birch-root *, .birch-root *::before, .birch-root *::after {
+            box-sizing: border-box;
+        }
+        .birch-root {
+            --_birch-surface: var(--birch-surface, #ffffff);
+            --_birch-on-surface: var(--birch-on-surface, #1b1b1f);
+            --_birch-accent: var(--birch-accent, #3d5afe);
+            --_birch-on-accent: var(--birch-on-accent, #ffffff);
+            --_birch-radius: var(--birch-radius, 10px);
+            display: flex; flex-direction: column; width: 100%; height: 100vh;
+            background: var(--_birch-surface); color: var(--_birch-on-surface);
+            font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        @media (prefers-color-scheme: dark) {
+            .birch-root {
+                --_birch-surface: var(--birch-surface, #1b1d22);
+                --_birch-on-surface: var(--birch-on-surface, #e5e9f0);
+                --_birch-accent: var(--birch-accent, #7c93ff);
+                --_birch-on-accent: var(--birch-on-accent, #10131a);
+            }
+        }
+        .birch-root.birch-embedded {
+            width: 100%; height: 100%;
+        }
+        .birch-root.birch-sizing-fill { width: 100%; height: 100%; }
+        .birch-root.birch-sizing-intrinsic { width: 100%; height: auto; }
+        .birch-root.birch-sizing-viewport { width: 100%; height: 100vh; }
+        .birch-column { display: flex; flex-direction: column; }
+        .birch-row { display: flex; flex-direction: row; }
+        .birch-scroll { overflow-y: auto; }
+        .birch-lazy-list { position: relative; }
+        .birch-lazy-canvas { position: relative; flex-shrink: 0; }
+        .birch-lazy-item { position: absolute; left: 0; top: 0; box-sizing: border-box; display: flex; }
+        .birch-unplaced { display: none !important; }
+        .birch-host { display: block; position: relative; }
+        .birch-slot { display: block; position: relative; }
+        .birch-text { display: block; }
+        .birch-button {
+            border: none; cursor: pointer; display: inline-flex; align-items: center;
+            justify-content: center; font: inherit;
+            background: var(--_birch-accent); color: var(--_birch-on-accent);
+            border-radius: var(--_birch-radius);
+            padding: 8px 16px; font-weight: 500;
+            transition: filter 120ms ease, opacity 120ms ease;
+        }
+        .birch-button:hover:not(:disabled) { filter: brightness(1.08); }
+        .birch-button:active:not(:disabled) { filter: brightness(0.92); }
+        .birch-button:focus-visible { outline: 2px solid var(--_birch-accent); outline-offset: 2px; }
+        .birch-button:disabled { opacity: 0.5; cursor: default; }
+        .birch-checkbox, .birch-radio {
+            margin: 0;
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: var(--_birch-accent);
+        }
+        .birch-switch {
+            margin: 0;
+            cursor: pointer;
+            accent-color: var(--_birch-switch-accent, var(--_birch-accent));
+        }
+        .birch-switch:not(.birch-switch-native) {
+            -webkit-appearance: none;
+            appearance: none;
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+            border-radius: 9999px;
+            background: rgba(128, 134, 148, 0.38);
+            vertical-align: middle;
+            transition: background-color 140ms ease, opacity 120ms ease;
+        }
+        .birch-switch:not(.birch-switch-native)::before {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 20px;
+            height: 20px;
+            border-radius: 9999px;
+            background: #ffffff;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+            transition: transform 140ms ease;
+        }
+        .birch-switch:not(.birch-switch-native):checked {
+            background: var(--_birch-switch-accent, var(--_birch-accent));
+        }
+        .birch-switch:not(.birch-switch-native):checked::before {
+            transform: translateX(20px);
+        }
+        .birch-switch:focus-visible,
+        .birch-checkbox:focus-visible,
+        .birch-radio:focus-visible {
+            outline: 2px solid var(--_birch-accent);
+            outline-offset: 2px;
+        }
+        .birch-switch:disabled,
+        .birch-checkbox:disabled,
+        .birch-radio:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+        .birch-dialog,
+        .birch-bottom-sheet {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            max-width: 100vw;
+            max-height: 100vh;
+            margin: 0;
+            padding: 16px;
+            border: none;
+            background: transparent;
+            color: inherit;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        .birch-bottom-sheet {
+            padding: 0;
+        }
+        .birch-dialog:not([open]),
+        .birch-bottom-sheet:not([open]) {
+            display: none;
+        }
+        .birch-dialog[open],
+        .birch-bottom-sheet[open] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-dialog::backdrop,
+        .birch-bottom-sheet::backdrop {
+            background: var(--_birch-scrim, transparent);
+        }
+        .birch-dialog-surface {
+            display: flex;
+            flex-direction: column;
+            max-width: min(480px, calc(100vw - 32px));
+            max-height: calc(100vh - 32px);
+            overflow: auto;
+            box-sizing: border-box;
+        }
+        .birch-bottom-sheet-surface {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            max-width: 640px;
+            max-height: 90vh;
+            overflow: auto;
+            align-self: end;
+            justify-self: center;
+            box-sizing: border-box;
+        }
+        .birch-popup {
+            display: none;
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            max-width: 100vw;
+            max-height: 100vh;
+            margin: 0;
+            padding: 8px;
+            border: none;
+            background: transparent;
+            color: inherit;
+            pointer-events: none;
+            overflow: visible;
+            box-sizing: border-box;
+        }
+        .birch-popup[data-birch-open="true"] {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-popup:popover-open {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr);
+        }
+        .birch-popup-surface {
+            display: flex;
+            flex-direction: column;
+            pointer-events: auto;
+            max-width: calc(100vw - 16px);
+            max-height: calc(100vh - 16px);
+            overflow: auto;
+            box-sizing: border-box;
+        }
+        .birch-spacer { flex: 0 0 auto; }
+    """.trimIndent()
+}
+
+/**
+ * Ensures Birch's neutral-modern `.birch-*` default stylesheet is installed in `<head>`.
+ * When [injectGlobalBodyStyles] is `true` (standalone page hosts), also installs `:root`
+ * fallback variables and global `body` margin/background rules; embedded islands pass
+ * `false` to avoid mutating host page styles.
+ */
+public fun ensureBirchWebBaseStyles(injectGlobalBodyStyles: Boolean = false) {
+    if (document.getElementById(BASE_STYLE_ID) == null) {
+        val style = document.createElement("style") as HTMLElement
+        style.id = BASE_STYLE_ID
+        style.textContent = buildBirchWebBaseCss(forShadowDom = false)
+        document.head?.appendChild(style)
+    }
+
+    if (injectGlobalBodyStyles && document.getElementById(BODY_STYLE_ID) == null) {
+        val bodyStyle = document.createElement("style") as HTMLElement
+        bodyStyle.id = BODY_STYLE_ID
+        bodyStyle.textContent = """
+            :root {
+                --birch-surface: #ffffff;
+                --birch-on-surface: #1b1b1f;
+                --birch-accent: #3d5afe;
+                --birch-on-accent: #ffffff;
+                --birch-radius: 10px;
+            }
+            @media (prefers-color-scheme: dark) {
+                :root {
+                    --birch-surface: #1b1d22;
+                    --birch-on-surface: #e5e9f0;
+                    --birch-accent: #7c93ff;
+                    --birch-on-accent: #10131a;
+                }
+            }
+            body { margin: 0; background: var(--birch-surface); }
+        """.trimIndent()
+        document.head?.appendChild(bodyStyle)
+    }
+}
+
+internal fun cssTokenName(name: String): String =
+    name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+private fun syncThemeVars(
+    target: HTMLElement?,
+    theme: BirchTheme,
+    appliedThemeVars: MutableSet<String>,
+) {
+    val root = target ?: (document.documentElement as? HTMLElement) ?: return
+    val vars = buildMap {
+        for ((name, value) in theme.tokenValues) {
+            when (value) {
+                is Color -> put(cssTokenName(name), cssColor(value))
+                is Dp -> put(cssTokenName(name), "${value.value}px")
+                else -> {}
+            }
+        }
+    }
+    for (stale in appliedThemeVars - vars.keys) {
+        root.style.removeProperty("--birch-$stale")
+    }
+    for ((name, value) in vars) root.style.setProperty("--birch-$name", value)
+    appliedThemeVars.clear()
+    appliedThemeVars.addAll(vars.keys)
+}
+
+private fun clearThemeVars(
+    target: HTMLElement?,
+    appliedThemeVars: MutableSet<String>,
+) {
+    val root = target ?: (document.documentElement as? HTMLElement) ?: return
+    for (name in appliedThemeVars) {
+        root.style.removeProperty("--birch-$name")
+    }
+    appliedThemeVars.clear()
+}
+
+/**
+ * Publishes the active theme's tokens as `--birch-<name>` CSS variables on
+ * [targetElement] (or `:root` when `targetElement == null`), and cleans them up
+ * on disposal. When wrapped around [content], also captures any inner theme
+ * provided via `CompositionLocalProvider(LocalBirchTheme provides ...)` inside
+ * [content] through [LocalBirchThemeSync].
+ */
+@Composable
+@BirchComposable
+public fun ThemeCssSync(
+    targetElement: HTMLElement? = null,
+    content: (@Composable @BirchComposable () -> Unit)? = null,
+) {
+    val outerTheme = LocalBirchTheme.current
+    val appliedThemeVars = remember(targetElement) { mutableSetOf<String>() }
+    val lastAppliedHolder = remember(targetElement) { arrayOf<BirchTheme?>(null) }
+
+    val onThemeResolved = remember(targetElement) {
+        { resolved: BirchTheme ->
+            val current = lastAppliedHolder[0]
+            if ((resolved !== BirchTheme.Empty || current == null || current === BirchTheme.Empty) &&
+                current !== resolved
+            ) {
+                lastAppliedHolder[0] = resolved
+                syncThemeVars(targetElement, resolved, appliedThemeVars)
+            }
+        }
+    }
+
+    if (content != null) {
+        CompositionLocalProvider(LocalBirchThemeSync provides onThemeResolved) {
+            content()
+        }
+    }
+
+    DisposableEffect(targetElement, outerTheme) {
+        onThemeResolved(outerTheme)
+        onDispose {}
+    }
+
+    DisposableEffect(targetElement) {
+        onDispose {
+            lastAppliedHolder[0] = null
+            clearThemeVars(targetElement, appliedThemeVars)
+        }
+    }
+}
+
+/**
+ * Starts a Birch composition directly inside [hostElement] on the shared [BirchWebRuntime].
+ *
+ * When [embedded] is `true`, `.birch-embedded` is added to [hostElement] (`height: 100%`
+ * instead of `100vh`) and theme CSS variables are scoped onto [hostElement] instead of `:root`.
+ */
+public fun startBirchWebIn(
+    hostElement: HTMLElement,
+    defaultStyles: Boolean = true,
+    injectGlobalBodyStyles: Boolean = false,
+    embedded: Boolean = true,
+    onDispose: (() -> Unit)? = null,
+    content: @Composable @BirchComposable () -> Unit,
+): BirchRoot {
+    if (defaultStyles) {
+        ensureBirchWebBaseStyles(injectGlobalBodyStyles = injectGlobalBodyStyles)
+    }
+    val factory = DomWidgetFactory(embedded = embedded).apply { this.host = hostElement }
+    val cssTarget = if (embedded) hostElement else null
+    val mount = BirchWebRuntime.runtime.mount(
+        widgetFactory = factory,
+        onDispose = onDispose,
+    ) {
+        if (defaultStyles) {
+            ThemeCssSync(targetElement = cssTarget, content = content)
+        } else {
+            content()
+        }
+    }
+    return mount.asBirchRoot()
+}
+
+/**
+ * Starts a standalone full-page Birch composition into the DOM.
+ */
+public fun startBirchWeb(
+    containerId: String = "birch-root",
+    defaultStyles: Boolean = true,
+    content: @Composable @BirchComposable () -> Unit,
+): BirchRoot {
+    if (document.querySelectorAll("meta[name=viewport]").length == 0) {
+        document.head?.appendChild(
+            (document.createElement("meta") as HTMLElement).apply {
+                setAttribute("name", "viewport")
+                setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover")
+            },
+        )
+    }
+    val host = document.createElement("div") as HTMLElement
+    val mount = document.getElementById(containerId) as? HTMLElement ?: document.body
+        ?: error("startBirchWeb: no element with id '$containerId' and no document.body")
+    mount.appendChild(host)
+    return startBirchWebIn(
+        hostElement = host,
+        defaultStyles = defaultStyles,
+        injectGlobalBodyStyles = defaultStyles,
+        embedded = false,
+        onDispose = { host.parentNode?.removeChild(host) },
+        content = content,
+    )
+}

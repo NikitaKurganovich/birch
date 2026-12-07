@@ -4,13 +4,13 @@ Birch keeps the **Compose Runtime** for state and diffing, replaces Compose UI w
 
 ## The three layers
 
-```text
-  Your @Composable UI            birch-core                  Platform Renderer
-  ───────────────────            ──────────                  ─────────────────
-  Column {                       BirchApplier                birch-web     -> DOM elements
-    Text("Taps: $n")    ──────▶  mutates a       ─────────▶  birch-android -> Compose UI mirror
-    Button(onClick)              BirchNode tree              birch-gtk     -> GTK4 native widgets
-  }                                                          birch-ios     -> UIKit or SwiftUI
+```mermaid
+flowchart LR
+    UI["Your @Composable UI<br/>Column { Text('Taps: $n'); Button(onClick) }"] -->|"BirchApplier mutates"| Core["birch-core<br/>BirchNode tree"]
+    Core --> Web["birch-web -> DOM elements"]
+    Core --> Android["birch-android -> Compose UI mirror"]
+    Core --> Gtk["birch-gtk -> GTK4 native widgets"]
+    Core --> Ios["birch-ios -> UIKit or SwiftUI"]
 ```
 
 1. **Declarative UI (Compose Runtime):** You write standard `@Composable` functions using `remember`, `mutableStateOf`, `LaunchedEffect`, and `CompositionLocal`. When state changes, the Compose Runtime recomposes only the affected functions.
@@ -33,7 +33,7 @@ Birch keeps the **Compose Runtime** for state and diffing, replaces Compose UI w
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — `BirchNode`, `BirchRootNode`, `BirchContainerNode`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchApplier.kt` — `BirchApplier`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchComposition.kt` — `BirchComposition`, `BirchRoot`
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode`, `BirchRootNode`, `BirchContainerNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchApplier.kt` — `BirchApplier`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchComposition.kt` — `BirchComposition`, `BirchRoot`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `WidgetFactory`, `LocalWidgetFactory`

@@ -42,7 +42,7 @@ Birch currently ships **five render backends** across four platform families. Al
 
 ## Key files & symbols
 
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `BirchView`, `setBirchContent`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.startSwiftUI`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — `startBirchWeb`
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — `BirchView`, `setBirchContent`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.startSwiftUI`

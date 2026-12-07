@@ -115,7 +115,7 @@ Per-call `onVisibilityChanged`, and `birch-animation` adapters `TweenSpec.toOver
 ### Core contract
 
 `BirchOverlayNode` (`BirchDialogNode`, `BirchBottomSheetNode`, `BirchPopupNode` in
-`birch.core`) carries `presented`, `animationProgress`, `animation`, `onDismissRequest`,
+`dev.babananick.birch.core`) carries `presented`, `animationProgress`, `animation`, `onDismissRequest`,
 `dismissOnOutsideClick`, `dismissOnEscape`, `scrimColor`, `modifier`, `style`. New
 `WidgetFactory`/`BirchDirectRenderer` methods have **default no-op/throwing fallbacks**
 so existing renderers stay source-compatible. Theme keys `DefaultStyleKeys.Dialog`,
