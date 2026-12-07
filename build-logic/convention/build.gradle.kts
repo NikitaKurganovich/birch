@@ -48,10 +48,6 @@ gradlePlugin {
             id = "birch.android.app"
             implementationClass = "birch.convention.BirchAndroidApplicationPlugin"
         }
-        create("birchRaylib") {
-            id = "birch.raylib"
-            implementationClass = "birch.convention.BirchRaylibPlugin"
-        }
         create("birchGtk") {
             id = "birch.gtk"
             implementationClass = "birch.convention.BirchGtkPlugin"

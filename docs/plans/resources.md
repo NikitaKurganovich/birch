@@ -5,7 +5,7 @@
 
 `birch-resources` is Birch's planned multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.
 
-The central design rule is simple: **resources belong to the platform, not inside an opaque framework-private archive.** A shared Birch screen and its host native code (Android XML / Jetpack Compose, SwiftUI / UIKit / AppKit, Angular / TypeScript / CSS, C / Rust / GTK4, or C / raylib) consume the exact same compiled platform assets (`R.*`, `.bundle` + `Assets.car`, CSS variables + static URLs + ESM/TS, `GResource` + C headers, and `.rodata` binary blobs) with **zero Compose UI or Skiko dependency**.
+The central design rule is simple: **resources belong to the platform, not inside an opaque framework-private archive.** A shared Birch screen and its host native code (Android XML / Jetpack Compose, SwiftUI / UIKit / AppKit, Angular / TypeScript / CSS, or C / Rust / GTK4) consume the exact same compiled platform assets (`R.*`, `.bundle` + `Assets.car`, CSS variables + static URLs + ESM/TS, `GResource` + C headers, and `.rodata` binary blobs) with **zero Compose UI or Skiko dependency**.
 
 ---
 
@@ -14,7 +14,7 @@ The central design rule is simple: **resources belong to the platform, not insid
 | Capability / Constraint | Compose Resources (`components-resources`) | `moko-resources` (`0.27.x`) | **`birch-resources` (Planned)** |
 |---|---|---|---|
 | **Native host access** (Android `R.*`, Apple `.bundle`/`Assets.car`, CSS/ESM, GTK4 `GResource`) | No — packs resources into private `.cvr` / `composeResources/` blobs | Partial — Android `R.*` & Apple `.bundle`, no Swift/TS/C facades or CSS vars | **Yes — first-class native bundles + generated typed Swift/TS/C facades** |
-| **Linux & Windows Native (`linuxX64`, `mingwX64`)** | Not supported | Not supported (throws in Gradle plugin) | **First-class (`birch-gtk` & `birch-raylib`)** |
+| **Linux & Windows Native (`linuxX64`, `mingwX64`)** | Not supported | Not supported (throws in Gradle plugin) | **First-class (`birch-gtk` & Desktop Native)** |
 | **Zero Compose UI / Skiko bloat** | No — depends on `compose.foundation` & Skiko; `stringResource()` crashes outside Compose UI (`LocalDensity` missing) | Core is Skiko-free, `resources-compose` pulls Skiko | **Zero Compose UI / Skiko in core & runtime** |
 | **Heavy / invasive transitives** | Compose UI + Skiko (~2–4 MB Web) | `icu4j`, Apache `batik`, **5 npm/webpack pkgs** on Web, `bundleSearcher` cinterop (`#900`) | **Pure-Kotlin CLDR plurals, plain static CSS/JSON on Web, pure-Kotlin Apple bundle anchor** |
 | **Multi-module KMP transport** | Clean (KGP 2.0 `KotlinTargetResourcesPublication`) | Fragile manual `.klib` zip/unzip repacking (`PackAppleResourcesToKLibAction`) | **KGP 2.0 `KotlinTargetResourcesPublication` + AGP native `res/` merging** |
@@ -55,7 +55,7 @@ Keeping `:birch-core` minimal and resource-library-agnostic ensures that apps re
 `:birch-core` keeps resource contracts resource-library-agnostic so apps remain free to use raw strings/URLs, external libraries (including Compose Resources via `:birch-compose` or `moko-resources`), or `:birch-resources` interchangeably:
 
 - **`birch.core.image.ImageSource`** *(shipped in `PR #37`, `birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt`)*:
-  `PR #37` shipped `LocalFile(path)`, `Bytes(bytes)`, and `Remote(url, headers)` with native rendering across all six backends. Phase R0 extends `ImageSource` cleanly with `@Immutable` + cached/keyed `Bytes` equality (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)) and adds a `PlatformHandle(val handle: Any)` variant so Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, GTK4 `GdkTexture`/`GResource` URI, or raylib `Texture2D` plug directly into `Image(source = ...)` from `:birch-resources` or `moko-resources`.
+  `PR #37` shipped `LocalFile(path)`, `Bytes(bytes)`, and `Remote(url, headers)` with native rendering across all five backends. Phase R0 extends `ImageSource` cleanly with `@Immutable` + cached/keyed `Bytes` equality (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) and adds a `PlatformHandle(val handle: Any)` variant so Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, or GTK4 `GdkTexture`/`GResource` URI plug directly into `Image(source = ...)` from `:birch-resources` or `moko-resources`.
 - **`FontSource`** *(queued for Phase R0 in `birch.core.ui`)*:
   Extends [`TextStyle`](../core/units-and-typography.md) cleanly while keeping the existing `FontFamily` enum (`Default`, `Serif`, `Monospace`) backward-compatible:
   ```kotlin
@@ -175,10 +175,6 @@ birchResources {
         emitGResource.set(true)                          // .gresource + C header for GTK4 / Linux
         emitCHeader.set(true)                            // <module>_res.h for C/C++/Rust hosts
     }
-
-    vector {
-        raylibRasterScales.set(listOf(1f, 2f))           // build-time PNGs for birch-raylib
-    }
 }
 ```
 
@@ -230,7 +226,7 @@ Library Module (:feature-a)                   Library Module (:feature-b)
                      inlined base/small locales, and typed birch-resources.mjs + .d.ts
          • GTK4    : Compile .gresource.xml ONCE via `glib-compile-resources` → .gresource / .o
                      + GTK @define-color CSS + <module>_res.h
-         • Raylib  : Emit zero-copy C .o/.rodata (Release) or staged dir (Debug) + <module>_res.h
+         • Desktop : Emit zero-copy C .o/.rodata (Release fallback / mingwX64) or staged dir (Debug) + <module>_res.h
 ```
 
 ### Key Build Engineering Guarantees
@@ -326,27 +322,26 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
     const char *birch_res_css_color_brand_accent(void); // "@res_brand_accent"
     ```
 
-### 5. Desktop Native (`birch-raylib` / `mingwX64`) & JVM
+### 5. Desktop Native (`mingwX64` / Fallback) & JVM
 
-- **Zero-copy `.rodata` embedding (resolves Issue `#19`):**
-  In [the raylib profiling comparison](../../samples/COMPARISON.md#worth-optimizing-high-impact-reasonable-effort), embedding `NotoSans` via Base64 UTF-16 Kotlin literals (`BirchFontsData.kt` in [`BirchRaylibPlugin.kt`](../../build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt)) inflated the release binary by `+2.19 MiB` of `.data.rel.ro` and caused a `~1.9 MiB` startup decode spike.
-  - In `Release` / `Embedded` mode, Stage 2 emits raw binary assets into a generated C source/object file (`.rodata` `const uint8_t[]` symbols or assembler `.incbin`) linked into the Kotlin/Native binary, exposed as zero-copy `CPointer<ByteVar>` + length (and loaded directly via `LoadFontFromMemory` / `LoadImageFromMemory` in raylib).
+- **Zero-copy `.rodata` embedding (Windows / non-GResource desktop targets):**
+  - In `Release` / `Embedded` mode, Stage 2 emits raw binary assets into a generated C source/object file (`.rodata` `const uint8_t[]` symbols or assembler `.incbin`) linked into the Kotlin/Native binary, exposed as zero-copy `CPointer<ByteVar>` + length.
   - In `Debug` / `ExternalDir` mode, Stage 2 copies assets into an adjacent `birch-resources/` folder beside the executable for sub-second incremental rebuilds when assets change without relinking Kotlin/Native.
-- **Vectors for `birch-raylib`:** Build-time SVG rasterization (at `1x`/`2x` or configured `raylibRasterScales`) into PNGs during Stage 1/2 so `birch-raylib` renders crisp icons via `LoadTextureFromImage` with **zero runtime SVG parser**.
-- **Generated `<module>_res.h` C header:** Exposes raw embedded spans (`birch_res_bytes_<name>(size_t *out_len)`), localized strings, and ARGB colors for C/C++/Rust/Go raylib hosts.
+- **Vectors for non-GResource desktop fallbacks:** Build-time SVG rasterization (at `1x`/`2x`) into PNGs during Stage 1/2 so non-SVG desktop targets have zero runtime SVG parser dependency.
+- **Generated `<module>_res.h` C header:** Exposes raw embedded spans (`birch_res_bytes_<name>(size_t *out_len)`), localized strings, and ARGB colors for C/C++/Rust desktop hosts.
 - **JVM (`birch-preview` / Desktop JVM / Server tests):** Standard classpath packaging under `birch-resources/<package>/...` plus pure-Kotlin CLDR plurals and `Locale.getDefault()` matching (**zero `icu4j`**, **zero `batik`**).
 
 ---
 
 ## Asset Format & Pipeline Summary
 
-| Resource Type | Canonical Input | Android | Apple (iOS/macOS) | Web (`js` + `wasmJs`) | GTK4 (`linuxX64`) | Raylib / Native | JVM |
+| Resource Type | Canonical Input | Android | Apple (iOS/macOS) | Web (`js` + `wasmJs`) | GTK4 (`linuxX64`) | Desktop Fallback | JVM |
 |---|---|---|---|---|---|---|---|
 | **Strings & Plurals** | `values*/strings.xml` | `res/values*/strings.xml` (`R.*`) | `*.lproj/Localizable.strings` + `.stringsdict` | Hybrid inlined + `locales/*.json` + pure-Kotlin CLDR | Pure-Kotlin CLDR + C header lookup | Pure-Kotlin CLDR + C header lookup | Pure-Kotlin CLDR + classpath |
 | **Colors** | `values*/colors.xml` | `res/values*/colors.xml` (`R.color.*`) | `.colorset` (`Assets.car`) + `BirchRes.swift` | `--res-color-*` CSS vars (light/dark) + TS | `@define-color res_*` GTK CSS + C header | Typed `Color` light/dark table + C header | Typed `Color` light/dark table |
-| **Raster Images** | `drawable*/` (`png`/`webp`/`jpg`) | `res/drawable*/` (`R.drawable.*`) | `.imageset` (`Assets.car`) + Swift `Image` | Static URLs + `srcSet` + `Image` TS helper | `GResource` URI / `GdkTexture` | `.rodata` bytes / adjacent dir → `Texture2D` | Classpath bytes → `ImageSource.Bytes` |
+| **Raster Images** | `drawable*/` (`png`/`webp`/`jpg`) | `res/drawable*/` (`R.drawable.*`) | `.imageset` (`Assets.car`) + Swift `Image` | Static URLs + `srcSet` + `Image` TS helper | `GResource` URI / `GdkTexture` | `.rodata` bytes / adjacent dir → `ImageSource.Bytes` | Classpath bytes → `ImageSource.Bytes` |
 | **Vector Images** | `drawable*/` (`*.svg`) | Build-time `Svg2Vector` → `<vector>` XML | `.imageset` native SVG (`preserves-vector`) | Native SVG URL / inline | Native SVG via `GdkTexture` / `librsvg` | Build-time PNG raster (`1x`/`2x`) | Build-time PNG or raw SVG bytes |
-| **Fonts** | `font/*.ttf`, `*.otf` | `res/font/` (`R.font.*`) | `fonts/` + `CTFontManager` auto-register | Document `<head>` `@font-face` + static file | `GResource` / Fontconfig + Pango family | `.rodata` bytes → `LoadFontFromMemory` | Classpath bytes (`FontSource.Bytes`) |
+| **Fonts** | `font/*.ttf`, `*.otf` | `res/font/` (`R.font.*`) | `fonts/` + `CTFontManager` auto-register | Document `<head>` `@font-face` + static file | `GResource` / Fontconfig + Pango family | `.rodata` bytes (`FontSource.Bytes`) | Classpath bytes (`FontSource.Bytes`) |
 | **Raw Files** | `files/**` | `assets/birchResources/**` | Bundle `files/**` | Static URL + `fetch()` bytes | `GResource` URI + `readBytes()` | `.rodata` bytes / adjacent dir | Classpath stream |
 
 ---
@@ -357,8 +352,8 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 - **Scope:**
   - Add root `LICENSE` file (clarifying Birch's license before any external Apache-2.0 code adaptation or artifact publication).
   - Extend shipped `birch.core.image.ImageSource` (`birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt`) with `@Immutable`, cached/keyed `Bytes` equality, and `PlatformHandle`; add `FontSource` (updating `TextStyle` with optional `fontSource: FontSource?` while preserving `FontFamily`) and `DeviceLocale` + `LocalDeviceLocale` in `:birch-core`.
-  - Wire `LocalDeviceLocale` observation into [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) and host entry points (Android, Apple, Web, GTK4, raylib).
-  - Implement custom `FontSource` loading across all six renderers (building on `Image` support already shipped in `PR #37`).
+  - Wire `LocalDeviceLocale` observation into [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) and host entry points (Android, Apple, Web, GTK4).
+  - Implement custom `FontSource` loading across all five renderers (building on `Image` support already shipped in `PR #37`).
 - **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test` + `BirchNode` / `TextStyle` unit tests covering `DeviceLocale` & `FontSource`.
 
 ### Phase R1 — Pure Runtime & i18n Engine (`:birch-resources-core`)
@@ -394,11 +389,10 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
   - Implement Stage 2 Apple bundler: `.lproj/*.strings` + `.stringsdict`, `Assets.xcassets` (`colorset` + `imageset` + SVG preservation), link-time `xcrun actool` invocation on macOS (skipping gracefully during cross-compilation klib builds on Linux/Windows), pure-Kotlin `NSObject` anchor class, CoreText `CTFontManagerRegisterFontsForURL` auto-registration, framework / static-framework / XCFramework / SwiftPM bundle copying, and generated **`BirchRes.swift`** (SwiftUI + UIKit/AppKit).
 - **Verification:** Linux CI compilation check confirming Apple klibs build *without* Xcode/`xcrun`; macOS CI build + `iosSimulatorArm64Test` + `samples/birch/ios` & `samples/showcase/interop/ios` native SwiftUI test resolving shared strings, dark-mode colors, SVG icons, and custom fonts via `BirchRes`.
 
-### Phase R6 — Desktop Native Export (`birch-gtk`, `birch-raylib`, Windows) + Issue `#19` Cleanup
+### Phase R6 — Desktop Native Export (`birch-gtk`, Windows)
 - **Scope:**
-  - Implement Stage 2 Desktop Native emitter: `.gresource.xml` → `glib-compile-resources` (`.gresource`/`.o` with portable fallback) + GTK `@define-color res_*` CSS + Fontconfig registration for `birch-gtk`; zero-copy `.rodata` C/object embedding (`Release`) and external directory (`Debug`) + build-time SVG PNG rasterization for `birch-raylib`; generated `<module>_res.h` C header.
-  - Migrate `birch-raylib`'s bundled `NotoSans` fonts off UTF-16 Base64 `BirchFontsData.kt` onto the new `.rodata` binary embedder (resolving `#19` — reclaiming `~2.19 MiB` `.data.rel.ro` RAM and startup decode allocations).
-- **Verification:** `:birch-gtk:linuxX64Test` + `:samples:birch:gtk` + `:samples:birch:raylib` + native C host test in `samples/showcase/interop/` importing `<module>_res.h`, plus ELF size/`smaps` re-measurement confirming `#19` savings.
+  - Implement Stage 2 Desktop Native emitter: `.gresource.xml` → `glib-compile-resources` (`.gresource`/`.o` with portable fallback) + GTK `@define-color res_*` CSS + Fontconfig registration for `birch-gtk`; zero-copy `.rodata` C/object embedding (`Release`) and external directory (`Debug`) + build-time SVG PNG rasterization for non-GResource desktop targets; generated `<module>_res.h` C header.
+- **Verification:** `:birch-gtk:linuxX64Test` + `:samples:birch:gtk` + native C host test in `samples/showcase/interop/` importing `<module>_res.h`.
 
 ---
 
@@ -414,10 +408,10 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
    - Static framework resources must end up in the host `.app` root (not nested inside non-existent framework bundles), and Xcode 15+ `ENABLE_USER_SCRIPT_SANDBOXING` requires declaring all `inputPaths`/`outputPaths` (or copying via Gradle tasks wired into `embedAndSign*` rather than ad-hoc shell `cp`).
 5. **Web Bundle Size Guardrails:**
    - Hybrid mode keeps base/small locales fast and synchronous while preventing large translation catalogs (`20+` languages) from inflating `birch-web`'s ~167–244 KiB gzipped runtime payload ([Comparison](../../samples/COMPARISON.md)).
-6. **Build-Time SVG Rasterizer Choice for `birch-raylib`:**
+6. **Build-Time SVG Rasterizer Choice for Desktop Fallbacks:**
    - Avoid pulling Apache `batik` (~4+ MB + transitive XML deps) onto *runtime* classpaths. Keep any JVM rasterizer (`Svg2Vector` / `batik-transcoder` or native `resvg` CLI/JNI) strictly scoped to the Gradle plugin build classpath or an optional worker process.
 7. **Apache-2.0 Licensing & Birch's Root `LICENSE`:**
-   - Birch currently has no root `LICENSE` file in the repository (only [`birch-raylib/fonts/LICENSE-OFL.txt`](../../birch-raylib/fonts/LICENSE-OFL.txt)). Before starting Phase R0/R1 (or publishing artifacts), add a root `LICENSE` (Apache-2.0 is recommended to match Kotlin, Compose, Compose Resources, and `moko-resources`).
+   - Birch currently has no root `LICENSE` file in the repository. Before starting Phase R0/R1 (or publishing artifacts), add a root `LICENSE` (Apache-2.0 is recommended to match Kotlin, Compose, Compose Resources, and `moko-resources`).
    - If any code is adapted from Apache-2.0 upstreams — e.g., pure-Kotlin CLDR plural table generation from `JetBrains/compose-multiplatform` or CoreText `CTFontManagerRegisterFontsForURL` registration patterns from `icerockdev/moko-resources` — preserve original copyright headers, add prominent modification notices, and record attributions in `THIRD_PARTY_LICENSES` / `NOTICE` per Apache-2.0 Section 4.
 
 ---
@@ -425,10 +419,10 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 ## Open Decisions to Finalize Before Phase R0
 
 1. **Birch Repository License:** Confirm Apache-2.0 as the root repository license before publishing `:birch-resources*` or adapting any Apache-2.0 helper code.
-2. **Build-Time SVG Rasterizer for `birch-raylib`:** Standardize on build-time JVM rasterization (e.g., isolated Gradle Worker with `batik-transcoder` / Skia) vs. optional `resvg` binary for full SVG filter/gradient fidelity.
+2. **Build-Time SVG Rasterizer for Desktop Fallbacks:** Standardize on build-time JVM rasterization (e.g., isolated Gradle Worker with `batik-transcoder` / Skia) vs. optional `resvg` binary for full SVG filter/gradient fidelity.
 3. **Multi-Module `resourcePrefix` Default:** Auto-prefix generated Android `R.*` / Apple asset names by normalized Gradle module path to guarantee zero collisions across modules, or default to unprefixed names with a build-time duplicate check?
 4. **Swift Facade Delivery (`BirchRes.swift`):** Emit directly into the Xcode/SPM source dir configured via `apple.swiftOutputDir` vs. packaging as a generated local SwiftPM package alongside [`birch-swiftui`](../../birch-swiftui/README.md).
-5. **Windows (`mingwX64`) Asset Embedding:** Use the same `.rodata` C byte-array `.o` embedding as Linux `birch-raylib` (portable across MinGW/Clang) vs. Win32 `.rc` resource scripts.
+5. **Windows (`mingwX64`) Asset Embedding:** Use the same `.rodata` C byte-array `.o` embedding (portable across MinGW/Clang) vs. Win32 `.rc` resource scripts.
 
 ---
 
@@ -438,10 +432,8 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 - [`docs/plans/compose-interop.md`](compose-interop.md) — Implemented `:birch-compose` interop & `@BirchComposable` open-target rules
 - [`docs/plans/native-interop.md`](native-interop.md) — Core-implemented `:birch-interop` brownfield host embedding (`@BirchExport` KSP queued)
 - [`docs/plans/gtk-renderer.md`](gtk-renderer.md) & [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — GTK4 renderer & CSS priority ladder (`GtkStyleSheetManager`)
-- [`docs/renderers/desktop-raylib.md`](../renderers/desktop-raylib.md) & [`samples/COMPARISON.md`](../../samples/COMPARISON.md) — Raylib font embedding & `#19` binary/RAM footprint analysis
 - [`docs/styling/web-css-contract.md`](../styling/web-css-contract.md) — Web CSS variable contract (`--birch-*`) mirrored by `--res-color-*`
 - `birch-core/src/commonMain/kotlin/birch/core/image/ImageSource.kt` — Shipped `ImageSource` (`LocalFile`, `Bytes`, `Remote`) extended with `PlatformHandle` in R0
 - [`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`](../../birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt) — Target for `FontSource` and `TextStyle` integration
 - [`birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt`](../../birch-core/src/commonMain/kotlin/birch/core/style/DeviceTheme.kt) — Precedent for `DeviceLocale` & `LocalDeviceLocale`
 - [`birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt`](../../birch-core/src/commonMain/kotlin/birch/core/BirchRuntime.kt) — Shared host runtime lifecycle (`deviceTheme` / future `deviceLocale`)
-- [`build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt`](../../build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt) — Current `GenerateFontsTask` (`#19`) superseded by Stage 2 `.rodata` embedding

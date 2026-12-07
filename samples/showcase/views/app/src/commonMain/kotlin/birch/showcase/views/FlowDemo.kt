@@ -27,7 +27,7 @@ private val chipColors = listOf(
 
 private val tagNames = listOf(
     "Kotlin", "Multiplatform", "Compose", "Layout", "FlowRow", "FlowColumn",
-    "Wrap", "Android", "iOS", "Web", "Desktop", "GTK", "Raylib", "SwiftUI",
+    "Wrap", "Android", "iOS", "Web", "Desktop", "GTK", "SwiftUI",
     "Responsive", "Typography", "Grid", "Flex", "Modifier", "Theme",
 )
 

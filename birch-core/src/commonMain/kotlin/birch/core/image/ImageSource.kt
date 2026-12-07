@@ -4,7 +4,7 @@ package birch.core.image
  * Where a [birch.core.BirchImageNode] / [birch.core.widgets.Image] gets its
  * picture. Every renderer feeds these into the platform's *native* image view
  * (Android `ImageView`/Compose `Image`, iOS `UIImageView`, SwiftUI `Image`,
- * GTK `GtkImage`, web `<img>`, raylib texture draw); Birch never hand-decodes
+ * GTK `GtkImage`, web `<img>`); Birch never hand-decodes
  * pixels itself on top of the native tool.
  *
  * - [LocalFile]: a path on the local filesystem (or a `file:` / bundle-local

@@ -1,11 +1,11 @@
 ---
 name: compose-applier-native-testing
-description: Enforces rigorous Compose Applier tree-mutation tests, stale-closure checks, and Kotlin/Native C-interop/Obj-C memory leak verification across GTK, Raylib, and Apple UI backends. Use whenever creating or modifying widgets, Applier logic, layout nodes, Decompose extensions, or native platform bindings.
+description: Enforces rigorous Compose Applier tree-mutation tests, stale-closure checks, and Kotlin/Native C-interop/Obj-C memory leak verification across GTK and Apple UI backends. Use whenever creating or modifying widgets, Applier logic, layout nodes, Decompose extensions, or native platform bindings.
 ---
 
 # Compose Applier & Native Memory Leak Testing Skill
 
-You are testing a custom Kotlin Multiplatform Compose runtime library that drives native UI toolkits (GTK, Raylib, SwiftUI/UIKit, Android, Web) without Compose UI/Skia. 
+You are testing a custom Kotlin Multiplatform Compose runtime library that drives native UI toolkits (GTK, SwiftUI/UIKit, Android, Web) without Compose UI/Skia. 
 
 **CRITICAL RULE:** Never write shallow "happy-path" tests that only check if a widget mounts without crashing. Every test suite you write or update MUST validate tree invariants, closure freshness, and deterministic native resource disposal.
 
@@ -34,14 +34,14 @@ Compose widgets often pass `onClick` or `onValueChange` lambdas down to imperati
 - Assert zero `ArithmeticException`, `IllegalArgumentException`, or infinite recomposition loops (cap recomposition frames in tests and fail if exceeded).
 
 ### D. Deterministic Disposal & Native Reference Counting (`commonTest` + `nativeTest`)
-Every native wrapper (GTK `GtkWidget*`, Raylib textures/fonts/buffers, UIKit `UIView`) must implement an explicit disposal hook (`dispose()` / `unmount()`):
+Every native wrapper (GTK `GtkWidget*`, UIKit `UIView`) must implement an explicit disposal hook (`dispose()` / `unmount()`):
 - **Mount -> Unmount Cycle:** Mount a nested subtree (Parent -> Child -> Leaf with event listeners), then unmount/dispose the root. Assert `dispose()` was called **exactly once** on every node in bottom-up or safe-teardown order, and all event listeners/signals were disconnected.
 - **Idempotency:** Call `dispose()` twice on the same node and assert it does not crash or double-free C pointers.
 - **Re-parenting / Navigation Swap:** Simulate switching screens (e.g., via Decompose stack push/pop) and assert destroyed screen nodes are completely disposed while active screen nodes remain intact.
 
 ### E. Kotlin/Native Memory & Leak Checks (`nativeTest` / Linux / iOS)
 When writing tests in `linuxX64Test`, `macosArm64Test`, or `iosSimulatorArm64Test`:
-- **Active Handle Registry:** Track live native allocations in a debug counter (`NativeTracker.activeCount`) incremented on widget/C-struct creation (`nativeHeap.alloc`, `g_object_ref`, `LoadTexture`) and decremented in `dispose()`. Assert `NativeTracker.activeCount == 0` at the end of every test.
+- **Active Handle Registry:** Track live native allocations in a debug counter (`NativeTracker.activeCount`) incremented on widget/C-struct creation (`nativeHeap.alloc`, `g_object_ref`) and decremented in `dispose()`. Assert `NativeTracker.activeCount == 0` at the end of every test.
 - **WeakReference GC Verification:** Hold a `kotlin.native.ref.WeakReference` to a unmounted Kotlin node wrapper, trigger `kotlin.native.runtime.GC.collect()`, and assert `weakRef.get() == null` to prove native callbacks/closures do not hold strong reference cycles back to Kotlin objects.
 - **C-Interop Safety:** Ensure any `StableRef` passed into C callbacks (`g_signal_connect`, C function pointers) is explicitly `.dispose()`d when the widget unmounts. Assert zero leaked `StableRef` instances.
 

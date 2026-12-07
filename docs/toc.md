@@ -7,7 +7,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 ## Getting Started
 
 - [Quick Start](getting-started/quick-start.md) — Write one shared composable and mount it on Web, Android, Desktop, or iOS.
-- [Environment Setup](getting-started/environment-setup.md) — Toolchains, JDK 21 requirement, Android SDK, raylib, and Xcode prerequisites.
+- [Environment Setup](getting-started/environment-setup.md) — Toolchains, JDK 21 requirement, Android SDK, GTK4, and Xcode prerequisites.
 - [Running the Samples & Tests](getting-started/running-samples.md) — Launch the `samples` app via Android Studio run configurations or Gradle, and run unit tests.
 
 ## Core Concepts
@@ -43,11 +43,9 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Platform Renderers
 
-- [Renderers Overview](renderers/overview.md) — Feature support matrix and tradeoffs across Web, Android, Desktop (raylib & GTK4), iOS UIKit, and iOS SwiftUI.
+- [Renderers Overview](renderers/overview.md) — Feature support matrix and tradeoffs across Web, Android, Desktop (GTK4), iOS UIKit, and iOS SwiftUI.
 - [Web Renderer (`birch-web`)](renderers/web.md) — Unified `js(IR)` + `wasmJs` DOM renderer, `startBirchWeb`, Flexbox/Grid mapping, and safe areas.
 - [Android Renderer (`birch-android`)](renderers/android.md) — Compose UI mirror renderer, `BirchView`, `setBirchContent`, and edge-to-edge integration.
-- [Desktop Renderer (`birch-raylib`)](renderers/desktop-raylib.md) — Immediate-mode native desktop renderer, `BirchRaylib.runWindow`, `NodePainter` paint SPI, and bundled Noto Sans fonts.
-- [Desktop Raylib CPU & Memory Profiling](renderers/desktop-raylib-profiling.md) — Deep-dive native CPU, memory, ELF, and per-frame allocation comparison of Birch vs. Native C11 raylib.
 - [Desktop Renderer (`birch-gtk`)](renderers/desktop-gtk.md) — Native GTK4 desktop renderer, `BirchGtk.runWindow`, hybrid `BirchGtkContainer` + native leaves, and GTK4 CSS overrides.
 - [iOS UIKit Renderer (`birch-ios`)](renderers/ios-uikit.md) — `BirchKit.start`, UIKit view peers, `samples/birch/ios` Xcode build flow, and v1 limitations.
 - [iOS SwiftUI Renderer (`birch-swiftui`)](renderers/ios-swiftui.md) — Phase 2 SwiftUI bridge scaffold, `BirchKit.startSwiftUI`, Xcode integration, and current scaffold limits.
@@ -60,16 +58,16 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 - [Composition Runtime & Node Tree](internals/composition-and-nodes.md) — Deep dive into `BirchApplier`, `BirchNode`, snapshot-backed `NodeProp<T>`, `FramePulseClock`, and global snapshot notifications.
 - [Writing a Custom Renderer](internals/writing-a-renderer.md) — Implementing `WidgetFactory`, peer-sync vs. mirror architectures, and host lifecycle contracts.
-- [Build System & Project Layout](internals/build-system.md) — `build-logic` convention plugins, `RaylibLocator`, cinterop commonization, and the `samples` KMP hierarchy template.
+- [Build System & Project Layout](internals/build-system.md) — `build-logic` convention plugins, `GtkLocator`, cinterop commonization, and the `samples` KMP hierarchy template.
 
 ## Plans & Roadmap
 
 - [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through PR #42), locked architectural decisions, Core Hardening Wave 2, and upcoming v1.2/v2 work.
 - [Compose Multiplatform Interop Plan](plans/compose-interop.md) — Shipped (`PR #28`, extended in `PR #33`–`#42`): bidirectional Birch ↔ Compose Multiplatform interop (`birch-compose`) and zero-mirror direct `UiApplier` rendering.
-- [Raylib Removal Plan](plans/raylib-removal.md) — Audit of `birch-raylib`'s impact on `birch-core`, strategic rationale, and complete removal plan across modules, CI, IDE configs, samples, and docs.
+- [Raylib Removal Plan](plans/raylib-removal.md) — Completed removal record for `birch-raylib` across modules, CI, IDE configs, samples, and docs.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Extraction of `FlexLiteLayoutEngine` out of `birch-core` into `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`) so mobile and web targets ship zero dead flex-lite layout code.
 - [Native Interoperability Plan](plans/native-interop.md) — Core shipped (`PR #30`, hardened in `PR #42`): brownfield screen embedding (`birch-interop`), Shadow DOM Web, Android Compose, Direct SwiftUI, and GTK4/desktop C hosts (`@BirchExport` KSP queued).
-- [TextField Widget Plan](plans/text-field.md) — Planned (`P2.5` next active feature): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers (excluding `birch-raylib`).
+- [TextField Widget Plan](plans/text-field.md) — Planned (`P2.5` next active feature): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
 - [Preview Tooling Plan](plans/previews.md) — Planned headless JVM renderer (`birch-preview`), `@BirchPreview` PNG generation, and IntelliJ/Android Studio plugin.
 - [Native-First Resource System Plan](plans/resources.md) — Planned opt-in resource modules (`birch-resources-core`, `birch-resources`) and Gradle plugin (`Image` + `ImageSource` shipped in `PR #37`; `FontSource`, `DeviceLocale`, and resource codegen queued).
 - [Multiplatform Navigation Plan](plans/navigation.md) — Planned opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop (GTK4/desktop), and Web URL history.

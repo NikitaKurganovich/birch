@@ -138,7 +138,7 @@ public object BirchDevTools {
 
 /**
  * Frame timing from hosts (ROADMAP D1). Hosts call [recordFrame] once per frame:
- * web (RAF delta), raylib (inter-frame delta), iOS (CADisplayLink delta).
+ * web (RAF delta), GTK4 (`GdkFrameClock` tick delta), iOS (CADisplayLink delta).
  * Android's mirror has no frame clock of its own — documented as "N/A (hosted
  * frames)". All calls must come from the host's frame thread (single-threaded
  * everywhere Birch runs, so no locking).

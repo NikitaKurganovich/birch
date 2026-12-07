@@ -26,8 +26,7 @@
 
 Native image leaf. Every renderer shows pixels through the platform's **built-in
 image tool** — Android Compose `Image`, iOS `UIImageView`, SwiftUI
-`Image`, GTK4 `GtkPicture`, web `<img>`, and raylib `DrawTexture` (immediate-mode
-has no image widget; using the texture API is the native path, not a workaround).
+`Image`, GTK4 `GtkPicture`, and web `<img>`.
 Birch never hand-draws image pixels on top of those native views.
 
 ```kotlin
@@ -167,7 +166,7 @@ Button(
 }
 ```
 
-> **iOS UIKit note:** The UIKit backend (`BirchKit.start`) joins `Text` children into `UIButton`'s title and ignores non-text children. Web, Android, raylib, GTK4, and the SwiftUI backend render arbitrary button content.
+> **iOS UIKit note:** The UIKit backend (`BirchKit.start`) joins `Text` children into `UIButton`'s title and ignores non-text children. Web, Android, GTK4, and the SwiftUI backend render arbitrary button content.
 
 ### `Switch`
 
@@ -181,7 +180,7 @@ Switch(
 )
 ```
 
-Two-state toggle switch backed by native platform controls (`material3.Switch`, `<input type="checkbox" switch role="switch">`, `GtkSwitch`, `UISwitch`, SwiftUI `Toggle`, or immediate-mode raylib pill).
+Two-state toggle switch backed by native platform controls (`material3.Switch`, `<input type="checkbox" switch role="switch">`, `GtkSwitch`, `UISwitch`, or SwiftUI `Toggle`).
 
 ### `Checkbox`
 
@@ -195,7 +194,7 @@ Checkbox(
 )
 ```
 
-Two-state checkbox backed by native platform controls (`material3.Checkbox`, `<input type="checkbox">`, `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, SwiftUI `Toggle` with `.checkbox` on macOS / SF Symbols on iOS, or immediate-mode raylib checkbox).
+Two-state checkbox backed by native platform controls (`material3.Checkbox`, `<input type="checkbox">`, `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, or SwiftUI `Toggle` with `.checkbox` on macOS / SF Symbols on iOS).
 
 ### `RadioButton`
 
@@ -209,7 +208,7 @@ RadioButton(
 )
 ```
 
-Single radio button backed by native platform controls (`material3.RadioButton`, `<input type="radio">`, grouped `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, SwiftUI `Button` with SF Symbols, or immediate-mode raylib radio circle). Manage mutual exclusion in state by comparing `selectedOption == option` and updating `selectedOption` in `onClick`.
+Single radio button backed by native platform controls (`material3.RadioButton`, `<input type="radio">`, grouped `GtkCheckButton`, `UIButton` with SF Symbols on iOS UIKit, or SwiftUI `Button` with SF Symbols). Manage mutual exclusion in state by comparing `selectedOption == option` and updating `selectedOption` in `onClick`.
 
 > **Styling note for selection controls:** Only `style.foreground` (active/checked accent tint), `style.opacity`, and structural `Modifier`s (`padding`, `size`, `scale`, `grow`) are guaranteed to apply across native `Switch`, `Checkbox`, and `RadioButton` controls; `DefaultStyleKeys.Switch`, `DefaultStyleKeys.Checkbox`, and `DefaultStyleKeys.RadioButton` are left unpopulated in `BirchPresetThemes` so native platform chrome stays intact unless overridden.
 

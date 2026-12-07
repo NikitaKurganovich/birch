@@ -62,7 +62,7 @@ Standalone hosts (Web, Desktop, iOS — every host except Android's mirror) star
 
 ## 4. `FramePulseClock`
 
-`FramePulseClock` is the shared `MonotonicFrameClock` base class for Web (`RafFrameClock`), Desktop raylib (`RaylibFrameClock`), Desktop GTK4 (`GtkFrameClock`), and iOS (`DisplayLinkFrameClock`):
+`FramePulseClock` is the shared `MonotonicFrameClock` base class for Web (`RafFrameClock`), Desktop GTK4 (`GtkFrameClock`), and iOS (`DisplayLinkFrameClock`):
 - `withFrameNanos` calls `onWaiterRegistered()` (where demand-driven hosts like Web schedule an rAF), appends a `CompletableDeferred<Long>`, and removes it in `finally` if cancelled.
 - The host calls `protected fun pulse(frameNanos: Long)` once per frame with a **monotonic timestamp** (not a per-frame delta — `Animatable`'s `TweenSpec` treats frame times as absolute monotonic timestamps).
 

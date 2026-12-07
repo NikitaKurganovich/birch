@@ -1,6 +1,6 @@
 # Multiplatform Navigation Plan (`birch-decompose` & `birch-navigation3`)
 
-> **Status: Planned** (design proposal; dual-backend architecture validated via prototype across Linux `GTK4`/`raylib`, Android, and Web `js`/`wasmJs`).
+> **Status: Planned** (design proposal; dual-backend architecture validated via prototype across Linux `GTK4`, Android, and Web `js`/`wasmJs`).
 > **Priority: P3.6 — Planned (Opt-In Modules + Lightweight Host Back/Lifecycle SPI)** | **Complexity: Medium–High** | **Late-Change Risk: Low–Medium (Layer 0 Host SPI) / Low (Opt-In Modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 Birch's core stays **strictly navigation-agnostic** (honoring brownfield host ownership in [Native Interop](native-interop.md)). Instead of baking a mandatory router into `:birch-core` or rebuilding saved-state scoping and deep-link matchers from scratch, Birch will expose a tiny **host back-dispatch and lifecycle SPI (Layer 0)** across its renderers and ship two **first-class, zero-Skia opt-in navigation modules**:
@@ -18,7 +18,7 @@ Both libraries were compiled and verified directly on Linux (`linuxX64`), Androi
 
 For a non-Compose-UI multiplatform toolkit like Birch, **Decompose Core + Essenty is objectively more complete out of the box** than `androidx.navigation3:navigation3-runtime`:
 
-- **Decompose Core ships the whole navigation & component architecture without Compose UI:** `ChildStack`, `ChildSlot`, `ChildPages`, `ChildPanels`, Essenty `Lifecycle`, `StateKeeper`, `InstanceKeeper`, `BackHandler`, and two-way browser history (`WebNavigation` / `StackWebNavigation` / `WebHistoryNavigation` in `webMain`) all live in core `com.arkivanov.decompose:decompose` with **zero Compose UI or Skia**. On `linuxX64`, its `Lock` uses POSIX `pthread_mutex_t` (`PTHREAD_MUTEX_RECURSIVE`) with a `createCleaner` destructor and a no-op main-thread check — it runs natively inside GTK4's GLib loop and raylib's game loop immediately. Reaching full Birch support only requires ~150–250 LOC of `Value<T>` observation, animated Birch containers, and host lifecycle/back/hash glue.
+- **Decompose Core ships the whole navigation & component architecture without Compose UI:** `ChildStack`, `ChildSlot`, `ChildPages`, `ChildPanels`, Essenty `Lifecycle`, `StateKeeper`, `InstanceKeeper`, `BackHandler`, and two-way browser history (`WebNavigation` / `StackWebNavigation` / `WebHistoryNavigation` in `webMain`) all live in core `com.arkivanov.decompose:decompose` with **zero Compose UI or Skia**. On `linuxX64`, its `Lock` uses POSIX `pthread_mutex_t` (`PTHREAD_MUTEX_RECURSIVE`) with a `createCleaner` destructor and a no-op main-thread check — it runs natively inside GTK4's GLib loop immediately. Reaching full Birch support only requires ~150–250 LOC of `Value<T>` observation, animated Birch containers, and host lifecycle/back/hash glue.
 - **Navigation 3 deliberately splits headless runtime from UI (`navigation3-ui`):** Only `androidx.navigation3:navigation3-runtime` (and `androidx.navigationevent:navigationevent`, `androidx.savedstate`, `androidx.compose.runtime:runtime-saveable`) is Compose-UI-free. Both `androidx.navigation3:navigation3-ui` (Android + JVM/Linux stubs) and `org.jetbrains.androidx.navigation3:navigation3-ui` (Compose Multiplatform UI / Skia, omitting `linuxX64` and `mingwX64`) are unusable in pure Birch. Consequently, `navigation3-runtime` does not include `NavDisplay`, scenes/panes, predictive-back UI dispatchers, or Web `window.history` sync — Birch must supply those layers itself to match Decompose's out-of-the-box ergonomics.
 
 ### Why `:birch-navigation3` Is Still Essential Alongside `:birch-decompose`
@@ -76,11 +76,11 @@ The guiding boundary rule is **shared host plumbing once in Layer 0, zero naviga
                        │   • Full-bounds screen transitions (:birch-animation)
                        └──────────────┬─────────────────────────────────────┘
                                       │ wired by every platform host
-     ┌────────────────┬───────────────┼───────────────┬────────────────┬────────────────┐
-     ▼                ▼               ▼               ▼                ▼                ▼
-:birch-android   :birch-gtk     :birch-raylib    :birch-web       :birch-ios    :birch-compose
-(OnBackPressed   (GtkEventCtrl  (SetExitKey(0)   (popstate/hash   (UIApplication (BackHandler /
- + Lifecycle)     + map/unmap)   + focus/Escape)  + visibility)    + VC lifecycle) NavigationEvent)
+     ┌────────────────┬───────────────┴───┬────────────────┬────────────────┐
+     ▼                ▼                   ▼                ▼                ▼
+:birch-android   :birch-gtk          :birch-web       :birch-ios    :birch-compose
+(OnBackPressed   (GtkEventCtrl       (popstate/hash   (UIApplication (BackHandler /
+ + Lifecycle)     + map/unmap)        + visibility)    + VC lifecycle) NavigationEvent)
 ```
 
 ### Module Breakdown
@@ -99,7 +99,7 @@ The guiding boundary rule is **shared host plumbing once in Layer 0, zero naviga
 
 ### 1. Unified `BirchBackDispatcher` (Superseding `:birch-interop`'s `BackHandlerRegistry`)
 
-Today [`BackHandlerRegistry`](../../birch-interop/src/commonMain/kotlin/birch/interop/BirchScreenController.kt) lives inside `:birch-interop` and only wires embedded `BirchScreen` hosts (`BirchScreenHandle.dispatchBack()`). Standalone apps (`BirchGtk.runWindow`, `BirchRaylib.runWindow`, `startBirchWeb`, `BirchKit.start`) have no back-dispatch contract.
+Today [`BackHandlerRegistry`](../../birch-interop/src/commonMain/kotlin/birch/interop/BirchScreenController.kt) lives inside `:birch-interop` and only wires embedded `BirchScreen` hosts (`BirchScreenHandle.dispatchBack()`). Standalone apps (`BirchGtk.runWindow`, `startBirchWeb`, `BirchKit.start`) have no back-dispatch contract.
 
 Moving the back registry into `:birch-core` prevents duplicate back-stack conflicts between `BirchScreenScope.BackHandler`, `:birch-decompose`, and `:birch-navigation3`:
 
@@ -177,13 +177,12 @@ public val LocalBirchLifecycle: ProvidableCompositionLocal<BirchLifecycleOwner?>
 |---|---|---|
 | **Android** ([`birch-android`](../../birch-android/src/main/kotlin/birch/android/BirchView.kt), [`birch-compose`](../../birch-compose/src/commonMain/kotlin/birch/compose/BirchScreenView.kt)) | Bridge `LocalOnBackPressedDispatcherOwner` + `PredictiveBackHandler` (`BackEventCompat`) into `BirchBackDispatcher`. | Bridge `LocalLifecycleOwner` (`androidx.lifecycle.Lifecycle.Event`) into `BirchLifecycleOwner`. `rememberSaveable` & `StateKeeper` survive configuration changes automatically. |
 | **Linux / Desktop GTK4** ([`birch-gtk`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt), [`birch_gtk_bridge.h`](../../birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h)) | Reuses PR #42's `birch_gtk_widget_add_key_controller` (`birch_gtk_key_escape`) plus `Alt+GDK_KEY_Left` and mouse back (`GDK_BUTTON_8`), falling through to `BirchBackDispatcher` when overlays don't consume Escape. | Reuses PR #42's `birch_gtk_widget_on_map`/`on_unmap` (`Started`/`Created`), plus `notify::is-active` (`Resumed`/`Started`) and `close-request`/dispose (`Destroyed`). |
-| **Desktop raylib** ([`birch-raylib`](../../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt)) | `BirchRaylib.runWindow` already sets `SetExitKey(0)` (`PR #42`) and routes `KEY_ESCAPE` through `dispatchEscape`; Phase N0 falls through to `dispatcher.dispatchBack()` before closing the window (opt-out flag `escapeNavigatesBack = true`). | Emit `Started` → `Resumed` on window loop entry, toggle `Resumed`/`Started` via `IsWindowFocused()`, and emit `Destroyed` before `CloseWindow()`. |
 | **Web (`js` + `wasmJs`)** ([`birch-web`](../../birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt)) | Browser `popstate` / `hashchange` managed by `WebUrlHistory` adapter (plus optional Escape handler on top overlays). | Subscribe to `document.visibilitychange` (`visible` → `Resumed`, `hidden` → `Started`) and `window.pagehide` / `BirchMount.dispose()` (`Destroyed`). |
 | **iOS** ([`birch-ios`](../../birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt)) | Embedded `BirchKit.mount` / `BirchScreenHandle.dispatchBack()` connects to `BirchBackDispatcher`; native `UINavigationController` swipe-back coordination documented for brownfield hosts. | Observe `UIApplication` foreground/background notifications (or `UIViewController` `viewWillAppear`/`viewDidDisappear` when hosted in a controller) for `Resumed`/`Started`/`Destroyed`. |
 
 ### 4. Full-Bounds Screen Transitions (`:birch-animation`)
 
-In [`Transitions.kt`](../../birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt), `Crossfade` currently wraps each layer in `Box(style = style { opacity = entry.alpha.value })` **without** `Modifier.grow(1f)`. Because `DomBoxNode` (`birch-web`) and `FlexLiteLayoutEngine.layoutOverlay` (`birch-gtk`, `birch-raylib`) stretch a `Box` child only when `growWeight() > 0f`, a `ScrollableColumn(modifier = Modifier.grow(1f))` or `LazyColumn(modifier = Modifier.grow(1f))` screen placed inside `Crossfade` loses its bounded viewport height!
+In [`Transitions.kt`](../../birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt), `Crossfade` currently wraps each layer in `Box(style = style { opacity = entry.alpha.value })` **without** `Modifier.grow(1f)`. Because `DomBoxNode` (`birch-web`) and `FlexLiteLayoutEngine.layoutOverlay` (`birch-gtk`) stretch a `Box` child only when `growWeight() > 0f`, a `ScrollableColumn(modifier = Modifier.grow(1f))` or `LazyColumn(modifier = Modifier.grow(1f))` screen placed inside `Crossfade` loses its bounded viewport height!
 
 - **Required Phase N0 fix:** Add an internal or public `fillContentBounds: Boolean = false` parameter (or `BirchSceneFade` primitive) to `:birch-animation` so navigation containers apply `Modifier.grow(1f)` to every active/exiting transition layer.
 - **Future motion upgrades:** Once `Modifier.offset` lands on the v1.2 roadmap, extend `BirchTransitionSpec` with horizontal slide, scale+fade, and predictive-back progress scrubbing driven directly by `BirchBackEvent.progress`.
@@ -254,7 +253,7 @@ public fun <MC : Any, MT : Any, DC : Any, DT : Any, EC : Any, ET : Any> BirchChi
 
 - **`BirchComponentContext` helpers:**
   - `rememberBirchComponentContext(stateKeeper: StateKeeper? = null)`: inside any Birch composition on Desktop/Web/iOS, constructs a `DefaultComponentContext` automatically synchronized with `LocalBirchLifecycle.current` and `LocalBirchBackDispatcher.current`.
-  - Non-Compose root factory `createBirchComponentContext(lifecycleOwner, backDispatcher)` for hosts that create their `RootComponent` before `BirchGtk.runWindow` / `BirchRaylib.runWindow` / `startBirchWeb` starts.
+  - Non-Compose root factory `createBirchComponentContext(lifecycleOwner, backDispatcher)` for hosts that create their `RootComponent` before `BirchGtk.runWindow` / `startBirchWeb` starts.
   - **Android:** Apps continue using Decompose's built-in `retainedComponent { RootComponent(it) }` (or `defaultComponentContext()`) inside `ComponentActivity`, preserving components across configuration changes and hooking `OnBackPressedDispatcher`.
   - **Web History:** Helper `attachBirchWebNavigation(root: WebNavigationOwner, mode: WebHistoryMode = WebHistoryMode.Hash)` wrapping Decompose's `WebHistoryNavigation` (for History API `pushState`/`popstate`) alongside a lightweight `Hash` adapter (`#/...`) so deployments served under subpaths (like GitHub Pages or `publish_static_site.py`'s `/<slug>/nav-js/`) do not break relative asset URLs.
 
@@ -336,8 +335,8 @@ public fun interface BirchSceneStrategy<T : Any> {
 ## `:birch-compose` & `:birch-interop` Compatibility
 
 - **Shared `:birch-decompose` across Birch & CMP:** A `RootComponent` lives above UI; screens authored in Birch render via `BirchChildStack` inside `BirchView`, while individual CMP screens (`DatePicker`, rich forms) render via `ComposeView` or CMP `Children(...)` observing the same `Value<ChildStack>`.
-- **Shared `:birch-navigation3` across Birch & CMP:** Both `BirchNavDisplay` and CMP/Android `NavDisplay` consume the exact same `NavBackStack<NavKey>` (`SnapshotStateList`) and `NavEntryDecorator` stack, enabling incremental screen-by-screen migration inside [`BirchView` / `ComposeView`](../../docs/interop/compose-multiplatform.md).
-- **Embedded brownfield screens (`:birch-interop`):** Both `BirchChildStack` and `BirchNavDisplay` register with `LocalBirchBackDispatcher`, which [`BirchScreenHandle.dispatchBack()`](../../birch-interop/src/commonMain/kotlin/birch/interop/BirchScreen.kt) invokes directly on Web, iOS, GTK4, raylib, and Android hosts.
+- **Shared `:birch-navigation3` across Birch & CMP:** Both `BirchNavDisplay` and CMP/Android `NavDisplay` consume the exact same `NavBackStack<NavKey>` (`SnapshotStateList`) and `NavEntryDecorator` stack, enabling incremental screen-by-screen migration inside [`BirchView` / `ComposeView`](../interop/compose-multiplatform.md).
+- **Embedded brownfield screens (`:birch-interop`):** Both `BirchChildStack` and `BirchNavDisplay` register with `LocalBirchBackDispatcher`, which [`BirchScreenHandle.dispatchBack()`](../../birch-interop/src/commonMain/kotlin/birch/interop/BirchScreen.kt) invokes directly on Web, iOS, GTK4, and Android hosts.
 
 ---
 
@@ -348,9 +347,9 @@ public fun interface BirchSceneStrategy<T : Any> {
   - Add `birch.serialization` convention plugin to `build-logic` (`org.jetbrains.kotlin.plugin.serialization`).
   - Add `BirchBackDispatcher`, `BirchBackEvent`, `LocalBirchBackDispatcher`, `BirchLifecycleState`, `BirchLifecycleOwner`, and `LocalBirchLifecycle` to `:birch-core`.
   - Refactor `:birch-interop`'s `BackHandlerRegistry` to delegate to `BirchBackDispatcher`.
-  - Wire back & lifecycle into `:birch-android`, `:birch-compose`, `:birch-gtk` (reusing PR #42's `birch_gtk_widget_add_key_controller`, `birch_gtk_widget_on_map`, and `birch_gtk_widget_on_unmap` in [`birch_gtk_bridge.h`](../../birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h)), `:birch-raylib` (reusing PR #42's `SetExitKey(0)` + falling through after overlay Escape dispatch), `:birch-web` (`visibilitychange`, `pagehide`, reusable `WebUrlHistory` utility), and `:birch-ios` (`UIApplication` / `UIViewController` observers).
+  - Wire back & lifecycle into `:birch-android`, `:birch-compose`, `:birch-gtk` (reusing PR #42's `birch_gtk_widget_add_key_controller`, `birch_gtk_widget_on_map`, and `birch_gtk_widget_on_unmap` in [`birch_gtk_bridge.h`](../../birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h)), `:birch-web` (`visibilitychange`, `pagehide`, reusable `WebUrlHistory` utility), and `:birch-ios` (`UIApplication` / `UIViewController` observers).
   - Add full-bounds transition support (`Modifier.grow(1f)` on inner fade layers) in `:birch-animation`.
-- **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test`, `:birch-interop:*Test`, `:birch-animation:*Test`, `:birch-gtk:linuxX64Test` (synthetic key/window events via GTK bridge), `:birch-raylib:linuxX64Test`, and `:birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest`.
+- **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test`, `:birch-interop:*Test`, `:birch-animation:*Test`, `:birch-gtk:linuxX64Test` (synthetic key/window events via GTK bridge), and `:birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest`.
 
 ### Phase N1 — `:birch-decompose` Core + Host & Web Adapters
 - **Scope:**
@@ -380,10 +379,10 @@ public fun interface BirchSceneStrategy<T : Any> {
 
 ### Phase N5 — Production Showcase, Documentation & CI Integration
 - **Scope:**
-  - Add `samples/showcase/navigation/` (`app`, `android`, `gtk`, `raylib`, `ios` Xcode target/bridge) demonstrating real-world flows for both `:birch-decompose` and `:birch-navigation3`, plus a `mingwX64` target for `:birch-navigation3` verification.
+  - Add `samples/showcase/navigation/` (`app`, `android`, `gtk`, `ios` Xcode target/bridge) demonstrating real-world flows for both `:birch-decompose` and `:birch-navigation3`, plus a `mingwX64` target for `:birch-navigation3` verification.
   - Register targets in [`publish_static_site.py`](../../.agents/skills/pr-creation/scripts/publish_static_site.py) and [`capture_desktop_screenshots.py`](../../.agents/skills/pr-creation/scripts/capture_desktop_screenshots.py).
-  - Add user-facing documentation under `docs/navigation/` and update [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) to run `:birch-decompose:*Test` and `:birch-navigation3:*Test` on JVM, Linux x64 (GTK4/raylib), Web (JS/WasmJS), Android, and Apple.
-- **Verification:** Full CI gate passing across all jobs + visual inspection of Linux GTK4/raylib screenshots, Android APK build, and Web JS/WasmJS bundles.
+  - Add user-facing documentation under `docs/navigation/` and update [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) to run `:birch-decompose:*Test` and `:birch-navigation3:*Test` on JVM, Linux x64 (GTK4), Web (JS/WasmJS), Android, and Apple.
+- **Verification:** Full CI gate passing across all jobs + visual inspection of Linux GTK4 screenshots, Android APK build, and Web JS/WasmJS bundles.
 
 ---
 
@@ -405,7 +404,7 @@ Per [`.agents/skills/compose-applier-native-testing/SKILL.md`](../../.agents/ski
 2. **`SaveableStateHolder` Duplicate-Key Exception during Transitions:** `SaveableStateHolderImpl.SaveableStateProvider` throws `"Key ... was used multiple times"` if an incoming and outgoing transition layer share a `contentKey`. Key `BirchNavDisplay` transitions strictly on `NavEntry.contentKey` (not on wrapper `NavEntry` instances) and enforce unique `contentKey`s per back-stack entry (e.g., index/UUID-qualified keys if duplicate route instances are allowed).
 3. **JS `KClass` Simple-Name Collisions:** In Kotlin/JS, `key::class` only exposes simple class names, so `Nav3`'s default `contentKey` collides on nested routes (`FeatureA.Home` vs `FeatureB.Home`). Provide helper builders and lint/test guidance recommending explicit `clazzContentKey` factories.
 4. **Web `pushState` Subpath Asset Breakage:** Using `window.history.pushState` with paths like `/details/2` breaks relative `<script src="app.js">` resolution on nested reloads or subpath deployments unless `<base href>` / configured `basePath` or hash routing (`#/...`) is used. Support both modes explicitly and test subpath deployment.
-5. **Desktop `Escape` Window-Close Conflict:** `birch-raylib` already calls `SetExitKey(0)` (`PR #42`) and routes `KEY_ESCAPE` to overlays; ensure Phase N0 invokes `BirchBackDispatcher.dispatchBack()` only after overlay/focused-field handlers decline Escape, exiting cleanly when `dispatchBack()` returns `false`.
+5. **Desktop `Escape` Window-Close Conflict:** Ensure Phase N0 invokes `BirchBackDispatcher.dispatchBack()` on GTK4 Escape key presses only after overlay/focused-field handlers decline Escape, letting GTK handle normal close behavior when `dispatchBack()` returns `false`.
 6. **Back Dispatcher Duplication with `:birch-interop`:** Unifying `BackHandlerRegistry` onto `:birch-core`'s `BirchBackDispatcher` in Phase N0 prevents competing back stacks inside embedded `BirchScreen` instances.
 
 ---
@@ -430,7 +429,6 @@ Per [`.agents/skills/compose-applier-native-testing/SKILL.md`](../../.agents/ski
 - [`birch-interop/src/commonMain/kotlin/birch/interop/BirchScreenController.kt`](../../birch-interop/src/commonMain/kotlin/birch/interop/BirchScreenController.kt) — Current `BackHandlerRegistry` to unify into Layer 0 `BirchBackDispatcher`
 - [`birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt`](../../birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt) — `Crossfade` transition needing full-bounds `Modifier.grow(1f)` layer support
 - [`birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt) & [`birch_gtk_bridge.h`](../../birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h) — GTK4 host lifecycle & key/window signals
-- [`birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt`](../../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt) — raylib window loop (`InitWindow`, `WindowShouldClose`, `SetExitKey`)
 - [`birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt`](../../birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt) — Web entry points & `BirchWebRuntime`
 - [`birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt`](../../birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt) — iOS `BirchKit` host & `BirchIosRuntime`
 - [`birch-android/src/main/kotlin/birch/android/BirchView.kt`](../../birch-android/src/main/kotlin/birch/android/BirchView.kt) & [`birch-compose/src/commonMain/kotlin/birch/compose/BirchScreenView.kt`](../../birch-compose/src/commonMain/kotlin/birch/compose/BirchScreenView.kt) — Android `BackHandler` & Compose interop entry points

@@ -1,6 +1,6 @@
 # Raylib Removal Plan (`birch-raylib`)
 
-> **Status: Planned** (evaluated against `main`; recommended to execute before [Flex-Lite Layout Extraction](flex-layout-extraction.md)).
+> **Status: Completed** (executed ahead of [Flex-Lite Layout Extraction](flex-layout-extraction.md)).
 > **Priority: P1.5 — High (Pre-Widget Hardening & Cleanup)** | **Complexity: Low–Medium (Mechanical Deletion & Doc Scrub)** | **Late-Change Risk: High (Every New Widget Multiplies Raylib Debt)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 This plan documents the forensic audit of `birch-raylib`'s impact on `birch-core`, the strategic rationale for removing `birch-raylib`, and the exact step-by-step execution checklist to delete raylib and all of its build, CI, IDE, sample, and documentation references cleanly.
@@ -36,14 +36,14 @@ Birch's core proposition is **Compose Runtime driving real platform-native UI to
    - **13 of 26 commits (50%)** in repository history touched `birch-raylib/`.
    - In PR #42 (`8ebfeb09`), `birch-raylib/` accounted for **`+1,404 / -139` lines** — larger than `birch-web/` (`+1,049`) or `birch-compose/` (`+406`).
 3. **Not lightweight enough to justify the compromise:**
-   - Measured desktop benchmarks (see `samples/COMPARISON.md` and [Desktop Raylib Profiling](../renderers/desktop-raylib-profiling.md)) show ~75–109 MiB RSS (OpenGL/Mesa/raylib baseline + `+2.19 MiB` UTF-16 Base64 font constants) and idle CPU spent spinning in VSync/`WaitTime()`.
+   - Measured desktop benchmarks (see `samples/COMPARISON.md` and `docs/renderers/desktop-raylib-profiling.md` in git history) show ~75–109 MiB RSS (OpenGL/Mesa/raylib baseline + `+2.19 MiB` UTF-16 Base64 font constants) and idle CPU spent spinning in VSync/`WaitTime()`.
 4. **Freezing without removing is the worst option:** Keeping `:birch-raylib` in `settings.gradle.kts` and CI while "frozen" still forces every `WidgetFactory`, `BirchNode`, `Modifier`, or `RendererContractTest` change to patch `birch-raylib` and keeps CI paying the Linuxbrew raylib install cost.
 
 ### Benefits vs. Losses
 
 | Aspect | Impact of Removing `birch-raylib` |
 |---|---|
-| **Benefits** | • Unblocks faster delivery on `TextField`, `Modifier.clickable`/focus/semantics ([Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)), `birch-resources`, and navigation.<br>• Eliminates `brew install raylib` and `:birch-raylib:linuxX64Test` from GitHub Actions CI (`linux-native-tests`).<br>• Deletes 4 Gradle modules, `BirchRaylibPlugin` font codegen, `RaylibLocator`, ~860 KB of checked-in TTF binaries + OFL license notice, and the 356-line C `dlopen` shim.<br>• Aligns the entire framework around real native widget toolkits.<br>• Simplifies PR screenshot/site verification and IDE run configurations. |
+| **Benefits** | • Unblocks faster delivery on `TextField`, `Modifier.clickable`/focus/semantics ([Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)), `birch-resources`, and navigation.<br>• Eliminates `brew install raylib` and `:birch-raylib:linuxX64Test` from GitHub Actions CI (`linux-native-tests`).<br>• Deletes 4 Gradle modules, `BirchRaylibPlugin` font codegen, `RaylibLocator`, ~860 KB of checked-in TTF binaries + OFL license notice, and the 356-line C `dlopen` shim.<br>• Aligns the entire framework around real native widget toolkits.<br>• Simplifies PR screenshot/site verification and IDE run configurations. |
 | **Losses** | • Drops the game/C-host HUD embedding story (`BirchRaylibSurface` + `NodePainter` in `samples/showcase/interop/raylib`); note GTK4 retains C-host native interop via `samples/showcase/interop/gtk/c_host`.<br>• Removes the currently verified non-JVM macOS/Windows desktop backend until GTK4 G3 ([GTK Desktop Renderer Plan](gtk-renderer.md)) or native macOS/Windows backends land (`:birch-compose` continues to cover JVM Desktop).<br>• Removes the C11 + raylib desktop benchmark reference (`samples/native/desktop`). |
 
 ---
@@ -64,8 +64,8 @@ Delete these directories and files:
   - `build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt`
   - `build-logic/convention/src/main/kotlin/birch/convention/RaylibLocator.kt`
 - **Raylib-only documentation pages:**
-  - [desktop-raylib.md](../renderers/desktop-raylib.md)
-  - [desktop-raylib-profiling.md](../renderers/desktop-raylib-profiling.md)
+  - `docs/renderers/desktop-raylib.md`
+  - `docs/renderers/desktop-raylib-profiling.md`
 
 ### Step 2 — Unregister Gradle Modules, Plugin, `.gitignore` & `gradle.properties`
 
@@ -114,7 +114,7 @@ Delete these directories and files:
 ### Step 5 — Scrub Documentation & Root Markdown Files
 
 1. **Docs navigation & top-level indexes (required for `mkdocs build --strict`):**
-   - `docs/toc.md` — remove [desktop-raylib.md](../renderers/desktop-raylib.md) and [desktop-raylib-profiling.md](../renderers/desktop-raylib-profiling.md) entries and raylib wording.
+   - `docs/toc.md` — remove `desktop-raylib.md` and `desktop-raylib-profiling.md` entries and raylib wording.
    - `llms.txt`, `README.md`, `samples/showcase/interop/README.md`, and `samples/COMPARISON.md` (remove §3 Raylib Desktop benchmark and §8 Raylib optimization ROI).
 2. **Active documentation pages under `docs/`:**
    - `docs/renderers/`: [overview.md](../renderers/overview.md) (update renderer count from 6 to 5 and remove raylib columns/rows/links), [desktop-gtk.md](../renderers/desktop-gtk.md).

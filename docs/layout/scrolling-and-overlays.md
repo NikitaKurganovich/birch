@@ -62,7 +62,6 @@ ScrollableLayout(modifier = Modifier.grow(1f), measurePolicy = ...) { /* content
 |---|---|
 | Web (`birch-web`) | Native browser scrolling (`overflow-y: auto`) |
 | Android (`birch-android`) | Compose `Modifier.verticalScroll(rememberScrollState())` |
-| Desktop (`birch-raylib`) | Scissor-clipped viewport + mouse wheel / trackpad input (page-scroll fallback if cursor is outside the viewport) |
 | Desktop (`birch-gtk`) | Native `GtkScrolledWindow` hosting a `BirchGtkContainer` |
 | iOS SwiftUI (`birch-swiftui`) | Native `ScrollView` |
 | iOS UIKit (`birch-ios`) | **v1 stub for `ScrollableColumn`:** renders all children in a `UIStackView` without scrolling yet (`UIScrollView` is planned; `LazyColumn` / `LazyRow` already use a real `UIScrollView`) |
@@ -90,7 +89,7 @@ Place `Modifier.safeArea()` on your root screen container so notches, status bar
 - **Web:** Uses CSS `env(safe-area-inset-*)`. `startBirchWeb` automatically injects `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` if your HTML page does not declare one.
 - **iOS UIKit:** Enables `insetsLayoutMarginsFromSafeArea = true`.
 - **iOS SwiftUI:** Handled natively by SwiftUI safe areas.
-- **Desktop (raylib & GTK4):** No-op (desktop windows have no system cutouts).
+- **Desktop (GTK4):** No-op (desktop windows have no system cutouts).
 
 ## Key files & symbols
 

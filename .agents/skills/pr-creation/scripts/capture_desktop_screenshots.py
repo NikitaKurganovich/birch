@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture screenshots of built Birch desktop samples (core GTK4/raylib, views showcase GTK4/raylib,
-interop showcase Desktop JVM, and native C/raylib) using an offscreen Hyprland headless output
-(`hyprctl output create headless`) and `grim`, leaving the user's real monitors, focus, and
-desktop undisturbed.
+"""Capture screenshots of built Birch desktop samples (core GTK4, views showcase GTK4,
+interop showcase Desktop JVM, and interop showcase GTK4 C host) using an offscreen Hyprland
+headless output (`hyprctl output create headless`) and `grim`, leaving the user's real monitors,
+focus, and desktop undisturbed.
 """
 
 import argparse
@@ -157,22 +157,6 @@ def terminate_pid(pid, timeout=2.0):
         pass
 
 
-def resolve_native_binary(workspace, build_type, native_bin):
-    """Find the compiled C11 + raylib executable across release/debug output folders."""
-    if native_bin:
-        return native_bin
-    preferred_order = ["release", "debug"] if build_type == "release" else ["debug", "release"]
-    candidates = [
-        os.path.join(workspace, f"samples/native/desktop/build/{variant}/birch-native")
-        for variant in preferred_order
-    ]
-    candidates.append(os.path.join(workspace, "samples/native/desktop/build/birch-native"))
-    for candidate in candidates:
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
-    return candidates[0]
-
-
 def detect_java_home():
     """Prefer JDK 21 for Gradle/JVM desktop execution on hosts with newer default JDKs."""
     brew_jdk21 = "/home/linuxbrew/.linuxbrew/opt/openjdk@21"
@@ -188,7 +172,7 @@ def detect_java_home():
     return env_java_home or None
 
 
-def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, views_raylib_bin, native_bin):
+def target_specs(workspace, build_type, gtk_bin, views_gtk_bin):
     exec_dir = "releaseExecutable" if build_type == "release" else "debugExecutable"
     link_task = "linkReleaseExecutableLinuxX64" if build_type == "release" else "linkDebugExecutableLinuxX64"
     return {
@@ -203,17 +187,6 @@ def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, view
             "build_hint": f"./gradlew :samples:birch:gtk:{link_task}",
             "filename": "birch-gtk.png",
         },
-        "raylib": {
-            "label": "Birch Core (raylib)",
-            "launch_mode": "binary",
-            "binary": raylib_bin or os.path.join(
-                workspace, f"samples/birch/raylib/build/bin/linuxX64/{exec_dir}/raylib.kexe"
-            ),
-            "cwd": workspace,
-            "title_match": "Birch Demo",
-            "build_hint": f"./gradlew :samples:birch:raylib:{link_task}",
-            "filename": "birch-raylib.png",
-        },
         "views-gtk": {
             "label": "Views Showcase (GTK4)",
             "launch_mode": "binary",
@@ -224,27 +197,6 @@ def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, view
             "title_match": "Birch Views Showcase",
             "build_hint": f"./gradlew :samples:showcase:views:gtk:{link_task}",
             "filename": "views-gtk.png",
-        },
-        "views-raylib": {
-            "label": "Views Showcase (raylib)",
-            "launch_mode": "binary",
-            "binary": views_raylib_bin or os.path.join(
-                workspace, f"samples/showcase/views/raylib/build/bin/linuxX64/{exec_dir}/raylib.kexe"
-            ),
-            "cwd": workspace,
-            "title_match": "Birch Views Showcase",
-            "build_hint": f"./gradlew :samples:showcase:views:raylib:{link_task}",
-            "filename": "views-raylib.png",
-        },
-        "native": {
-            "label": "Native Desktop Sample (C11 + raylib)",
-            "launch_mode": "binary",
-            "binary": resolve_native_binary(workspace, build_type, native_bin),
-            # Native C sample loads external Noto Sans TTFs relative to samples/native/desktop.
-            "cwd": os.path.join(workspace, "samples/native/desktop"),
-            "title_match": "Birch Demo",
-            "build_hint": "make -C samples/native/desktop",
-            "filename": "native-desktop.png",
         },
         "interop-jvm": {
             "label": "Interop Showcase (JVM: Native Screen + CMP)",
@@ -266,15 +218,6 @@ def target_specs(workspace, build_type, gtk_bin, raylib_bin, views_gtk_bin, view
             "title_match": "Birch Interop Showcase",
             "build_hint": "make -C samples/showcase/interop/gtk/c_host",
             "filename": "interop-gtk.png",
-        },
-        "interop-raylib": {
-            "label": "Interop Showcase C Host (raylib)",
-            "launch_mode": "binary",
-            "binary": os.path.join(workspace, "samples/showcase/interop/raylib/c_host/build/birch-interop-raylib-host"),
-            "cwd": workspace,
-            "title_match": "Birch Interop Showcase",
-            "build_hint": "make -C samples/showcase/interop/raylib/c_host",
-            "filename": "interop-raylib.png",
         },
     }
 
@@ -514,15 +457,12 @@ def parse_args():
         "--targets",
         default=None,
         help=(
-            "Comma-separated targets: gtk,raylib,views-gtk,views-raylib,native,interop-jvm,interop-gtk,interop-raylib "
-            "(default: gtk,raylib plus any built views-gtk, views-raylib, native, interop-jvm, interop-gtk, interop-raylib)"
+            "Comma-separated targets: gtk,views-gtk,interop-jvm,interop-gtk "
+            "(default: gtk plus any built views-gtk, interop-jvm, interop-gtk)"
         ),
     )
     parser.add_argument("--gtk-bin", default=None, help="Explicit path to built core GTK4 executable")
-    parser.add_argument("--raylib-bin", default=None, help="Explicit path to built core raylib executable")
     parser.add_argument("--views-gtk-bin", default=None, help="Explicit path to built Views Showcase GTK4 executable")
-    parser.add_argument("--views-raylib-bin", default=None, help="Explicit path to built Views Showcase raylib executable")
-    parser.add_argument("--native-bin", default=None, help="Explicit path to built native desktop executable")
     parser.add_argument("--settle-seconds", type=float, default=1.5, help="Render settle delay before grim capture")
     return parser.parse_args()
 
@@ -541,10 +481,7 @@ def main():
         workspace,
         args.build_type,
         args.gtk_bin,
-        args.raylib_bin,
         args.views_gtk_bin,
-        args.views_raylib_bin,
-        args.native_bin,
     )
 
     if args.targets:
@@ -554,14 +491,11 @@ def main():
             print(f"error: unknown target(s): {', '.join(unknown)} (expected: {', '.join(specs)})", file=sys.stderr)
             return 2
     else:
-        selected = ["gtk", "raylib"]
+        selected = ["gtk"]
         for opt_target in (
             "views-gtk",
-            "views-raylib",
-            "native",
             "interop-jvm",
             "interop-gtk",
-            "interop-raylib",
         ):
             if is_target_built(specs[opt_target]):
                 selected.append(opt_target)

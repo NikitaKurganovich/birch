@@ -8,7 +8,7 @@ import androidx.compose.runtime.Immutable
  * Birch keeps [Modifier] strictly separate from `birch.core.style.StyleSpec`:
  * modifiers describe *layout structure*, styles describe *paint*. Every renderer
  * consumes them through separate paths (Compose modifiers / CSS layout props /
- * the raylib layout engine / UIKit sizing).
+ * `FlexLiteLayoutEngine` on GTK4 / UIKit sizing).
  *
  * Modeled after Compose's own design: an interface whose companion is the empty
  * modifier, so call sites read `Modifier.padding(8.dp)`.
@@ -70,7 +70,7 @@ public data class GrowElement(val weight: Float) : Modifier.Element
  * navigation bar, display cutout) on the sides the caller opts into. The renderer
  * maps it to its native mechanism (Compose `safeDrawingPadding`-family, CSS
  * `env(safe-area-inset-*)`, UIKit safe-area margins); on renderers without system
- * chrome (raylib) it is a no-op. Apps place their root inside it:
+ * chrome (GTK4 desktop) it is a no-op. Apps place their root inside it:
  * `Column(modifier = Modifier.safeArea(), ...)`.
  */
 @Immutable
@@ -90,7 +90,7 @@ public fun Modifier.safeArea(top: Boolean, bottom: Boolean, start: Boolean, end:
 
 /**
  * Visual-only scale around the node's layout center (web `transform: scale`,
- * Compose `graphicsLayer`, raylib matrix). Layout bounds are unchanged, so
+ * Compose `graphicsLayer`, GTK4 `GskTransform`). Layout bounds are unchanged, so
  * surrounding siblings are not pushed away — the scaled node can overlap them.
  */
 @Immutable

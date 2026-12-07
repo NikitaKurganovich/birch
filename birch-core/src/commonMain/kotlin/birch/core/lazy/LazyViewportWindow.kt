@@ -183,7 +183,7 @@ public data class ViewportSnapshot(
 
 /**
  * Pure-Kotlin viewport virtualization engine shared by viewport-driven renderers
- * (Web, Raylib, UIKit). Maintains scroll offset, active+overscan window bounds,
+ * (Web, GTK4, UIKit). Maintains scroll offset, active+overscan window bounds,
  * dynamic Fenwick-tree item extents, and scroll anchoring.
  */
 public class LazyViewportWindow(

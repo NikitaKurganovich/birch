@@ -60,7 +60,7 @@ fun AnimatedCard() {
 
 ## How frames are driven
 
-Every Birch host installs a `MonotonicFrameClock` in its composition coroutine context (`requestAnimationFrame` on web, Choreographer via Compose on Android, window frame tick on raylib, `CADisplayLink` on iOS). `birch-animation` reads that clock automatically — no platform-specific setup is required.
+Every Birch host installs a `MonotonicFrameClock` in its composition coroutine context (`requestAnimationFrame` on web, Choreographer via Compose on Android, `GdkFrameClock` on GTK4, `CADisplayLink` on iOS). `birch-animation` reads that clock automatically — no platform-specific setup is required.
 
 ## Going deeper
 

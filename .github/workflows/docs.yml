@@ -4,7 +4,15 @@ on:
   push:
     branches:
       - main
-      - dev
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "llms.txt"
+      - ".github/workflows/docs.yml"
+      - ".github/scripts/mkdocs_hooks.py"
+  pull_request:
+    branches:
+      - main
     paths:
       - "docs/**"
       - "mkdocs.yml"
@@ -19,8 +27,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -43,14 +51,17 @@ jobs:
         run: mkdocs build --strict
 
       - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./site
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

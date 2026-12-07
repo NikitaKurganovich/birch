@@ -5,9 +5,9 @@
 
 `birch-gtk` is a native desktop backend targeting **GTK4** (Linux `linuxX64` is **implemented and verified**; macOS via Quartz and Windows via MSYS2 remain queued best-effort bring-up tiers). Its goal is a native-looking Linux desktop renderer that brings real accessibility, IME/keyboard handling, and a **GTK CSS override story** matching `birch-web`.
 
-## Why GTK alongside raylib?
+## Why GTK4 for Desktop?
 
-`birch-raylib` already runs across Linux, macOS, and Windows with custom drawing. GTK4 adds three capabilities raylib cannot provide cheaply:
+GTK4 provides Birch's native Linux/desktop UI toolkit with three core capabilities:
 1. **Native Linux look, keyboard focus, and IME** on both Wayland and X11.
 2. **Real accessibility (AT-SPI)** for free on leaf widgets (`GtkLabel`, `GtkButton`, `GtkSwitch`, `GtkCheckButton`, `GtkPicture`, and upcoming `GtkEntry`/`GtkTextView`).
 3. **First-class CSS styling overrides** (`GtkCssProvider`), usable from both Kotlin and C (`gtk_css_provider_load_from_file`) with the same `.birch-*` class names and token contract as `birch-web`.
@@ -29,7 +29,7 @@ Pure `GtkBox` mapping cannot cleanly express `SpaceAround`/`SpaceEvenly` or over
 
 ### Key runtime pieces
 
-- **Shared layout extraction (shipped in PR #20):** `birch-core`'s `FlexLiteLayoutEngine` is parameterized by a `LayoutMeasurer` callback (`gtk_widget_measure` / Pango on GTK4, `MeasureTextEx` on raylib, future JVM AWT `FontMetrics`).
+- **Shared layout extraction (shipped in PR #20):** `birch-core`'s `FlexLiteLayoutEngine` is parameterized by a `LayoutMeasurer` callback (`gtk_widget_measure` / Pango on GTK4, future JVM AWT `FontMetrics`).
 - **Frame clock (shipped):** `GtkFrameClock` uses on-demand `gtk_widget_add_tick_callback` callbacks driving `FramePulseClock` (`MonotonicFrameClock`) and removes itself when idle (`G_SOURCE_REMOVE`).
 - **Main dispatcher (shipped):** `GlibMainDispatcher` schedules coroutines and `Delay` onto GLib's default `GMainContext`.
 - **Device theme (shipped):** `GtkDeviceThemeObserver` observes `GtkSettings` (`gtk-interface-color-scheme`, `gtk-application-prefer-dark-theme`, `gtk-theme-name`) via `notify` signals, falling back to `DeviceTheme.Light` on headless/tiling setups without a settings daemon.
@@ -46,7 +46,7 @@ Pure `GtkBox` mapping cannot cleanly express `SpaceAround`/`SpaceEvenly` or over
   - Core GTK4 architecture — `FlexLiteLayoutEngine` extraction, custom `BirchGtkContainer`, GObject refcount lifecycle, CSS provider priority layering (`@define-color birch_*`), `LocalDeviceTheme`, `LazyColumn`/`LazyRow`, interactive controls, `GtkPicture` native `Image`, overlays, custom `Layout`, and multi-mount `BirchGtk.mountWidget` — is **already shipped** on `linuxX64` (PRs #20, #21, #30, #33, #36–#39, #42).
   - Remaining **G3 (macOS Quartz / Windows MSYS2 bring-up & docs)** is isolated packaging/cinterop verification with low late-change risk, and becomes easier once `#13` (`birch-preview` CI) lands.
   - Remaining **G4 (Accerciser AT-SPI accessibility audit)** is far more valuable *after* `TextField` (`GtkEntry`/`GtkTextView` in [`text-field.md`](text-field.md)) and focus/semantics contracts land rather than auditing without text-input forms.
-  - Hot-path GTK4 layout memoization & CSS splitting are tracked under [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2).
+  - Hot-path GTK4 layout memoization & CSS splitting are tracked under [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2).
 
 ## Planned phases & open decisions
 

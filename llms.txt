@@ -1,6 +1,6 @@
 # Birch
 
-> Declarative UI library for Kotlin Multiplatform powered by `androidx.compose.runtime` (without Compose UI), rendered natively on Web (DOM for `js` IR & `wasmJs`), Android (Compose UI mirror), Desktop (raylib & GTK4 via Kotlin/Native), and iOS (UIKit & SwiftUI bridge).
+> Declarative UI library for Kotlin Multiplatform powered by `androidx.compose.runtime` (without Compose UI), rendered natively on Web (DOM for `js` IR & `wasmJs`), Android (Compose UI mirror), Desktop (GTK4 via Kotlin/Native), and iOS (UIKit & SwiftUI bridge).
 
 ## Documentation Index
 

@@ -9,7 +9,7 @@ import birch.core.ui.TextStyle
  * How a surface is painted. Mapped per renderer:
  *  - web: CSS background / `backdrop-filter`
  *  - iOS: `UIColor` / `UIVisualEffectView` + `UIGlassEffect` (iOS 26)
- *  - raylib: rounded-rect fills / translucent fill for glass
+ *  - GTK4: `GtkCssProvider` fills / translucent fill for glass
  *  - Android mirror: Compose `Brush` / scrim approximation
  */
 @Immutable

@@ -31,7 +31,7 @@ public interface BirchMount {
 
 /**
  * Shared, reference-counted Compose runtime for standalone Birch hosts (Web, iOS,
- * GTK4, raylib).
+ * GTK4).
  *
  * Lazily starts one [Recomposer], one global snapshot write observer, and one
  * DevTools apply observer on the first active [mount], and disposes them cleanly

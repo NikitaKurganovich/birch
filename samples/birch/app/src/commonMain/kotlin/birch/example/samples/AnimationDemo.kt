@@ -38,7 +38,7 @@ import birch.core.widgets.Text
 /**
  * Phase-E acceptance screen (ROADMAP §5): animated counter (spring), a
  * crossfading panel, and a fade visibility toggle — the same composition runs
- * on web, raylib, and Android.
+ * on web, GTK4, and Android.
  */
 @Composable
 public fun AnimationDemo() {

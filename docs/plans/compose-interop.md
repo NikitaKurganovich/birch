@@ -19,7 +19,7 @@ It serves two primary workflows:
 
 - **Why P1 (highest complexity & hardest to retrofit later):**
   - This plan alters core compiler contracts (`@BirchComposable`), widget dispatch (`BirchDirectRenderer`, `BirchHostNode`), and every host entry point, while bumping `composeMultiplatform` and `composeRuntime` across the entire repository. Every additional widget, modifier, or sample added beforehand multiplies retrofitting effort.
-  - Eliminating `:birch-android`'s mirror architecture directly resolves `#12` (Android divergent root, blank first frame, border-box mismatch) and `#17` (Android mirror recomposition blast radius), and **unblocks `#15`** (removing `SnapshotState` / `SnapshotStateList` backing from `BirchNode` across Web, iOS, GTK4, and raylib once no renderer observes core node snapshots).
+  - Eliminating `:birch-android`'s mirror architecture directly resolves `#12` (Android divergent root, blank first frame, border-box mismatch) and `#17` (Android mirror recomposition blast radius), and **unblocks `#15`** (removing `SnapshotState` / `SnapshotStateList` backing from `BirchNode` across Web, iOS, and GTK4 once no renderer observes core node snapshots).
   - `ComposeView` immediately unblocks production Birch apps with mature CMP/Material3 widgets (`TextInput`, `DatePicker`, rich forms, grids) before Birch's native equivalents ship.
 - **Cross-plan coordination (avoid double refactors with [`native-interop.md`](native-interop.md)):**
   - **Single foreign-UI node (`BirchHostNode`):** Keep `BirchHostNode` + `WidgetFactory.host()` as the sole foreign-host leaf in `birch-core`; [`native-interop.md`](native-interop.md)'s `NativeSlot` should build on top of `BirchHostNode` rather than adding a separate `BirchSlotNode`.
@@ -171,7 +171,7 @@ public fun Column(
 - **Zero mirroring across ALL 4 CMP targets (Android, Desktop JVM, iOS, Web):** `BirchView(ComposeDirect)` and `setBirchContent` simply provide `LocalBirchDirectRenderer provides ComposeDirectRenderer` and invoke `content()` directly inside CMP's `UiApplier`.
 - **Zero node/state overhead:** Eliminates `BirchNode`, `NodeProp`, `SnapshotStateList`, child `Composition`, double-pass recomposition, and the pass-1 `DisposableEffect` empty flash.
 - **Negligible runtime cost:** One `staticCompositionLocalOf` read (no snapshot tracking per frame) plus one virtual/interface call per widget.
-- **Core & tests untouched:** `:birch-core` keeps zero Compose UI dependencies; `TreeCompositionTest`, `ApplierTest`, `birch-web`, `birch-ios`, `birch-raylib`, and `birch-gtk` all keep `LocalBirchDirectRenderer == null` and never pay any cost.
+- **Core & tests untouched:** `:birch-core` keeps zero Compose UI dependencies; `TreeCompositionTest`, `ApplierTest`, `birch-web`, `birch-ios`, and `birch-gtk` all keep `LocalBirchDirectRenderer == null` and never pay any cost.
 - **Explicit boundary stays portable:** Keeping `BirchView` / `ComposeView` as explicit boundary composables ensures `commonMain` app code runs identically on Android, iOS, Web, and Desktop while compiling on Android/CMP to a near-zero-cost pass-through (`Box` + `CompositionLocalProvider`).
 
 ### Layout Semantics on Direct `UiApplier` (`BirchChildLayoutData` + Custom `Layout`)
@@ -225,7 +225,7 @@ import androidx.compose.runtime.ComposableTargetMarker
 public annotation class BirchComposable
 ```
 
-- **Annotated with `@BirchComposable`:** All 7 core widgets (`Box`, `Column`, `Row`, `ScrollableColumn`, `Text`, `Button`, `Spacer` + `BoxScope`), `ComposeView`, and all Birch host entry points (`BirchComposition`, `startBirchWeb`, `BirchKit.start`, `BirchKit.startSwiftUI`, `BirchRaylib.runWindow`, `BirchGtk.runWindow`, and `BirchView`'s `content` lambda).
+- **Annotated with `@BirchComposable`:** All 7 core widgets (`Box`, `Column`, `Row`, `ScrollableColumn`, `Text`, `Button`, `Spacer` + `BoxScope`), `ComposeView`, and all Birch host entry points (`BirchComposition`, `startBirchWeb`, `BirchKit.start`, `BirchKit.startSwiftUI`, `BirchGtk.runWindow`, and `BirchView`'s `content` lambda).
 - **Left unannotated (open target):** Node-less runtime utilities such as `rememberPresetTheme()`, `LocalBirchTheme`, and `birch-animation` state helpers (`animateFloatAsState`, `animateDpAsState`, `animateColorAsState`), so they remain usable in both Birch and CMP compositions.
 - **Targeted suppression at the bridge:** Because `ComposeDirectRenderer` implements `@BirchComposable` methods while calling `@UiComposable` Compose UI layouts inside them, only the internal `ComposeDirectRenderer` implementation and `BirchView`'s `ComposeDirect` branch carry:
   ```kotlin
@@ -253,17 +253,17 @@ In direct `UiApplier` mode, there is no `BirchRootNode` tree to walk.
 |---|---|---|---|
 | **Android** | **`ComposeDirect`** (direct `UiApplier`, zero mirror) | **Direct inline** inside `ComposeDirectRenderer.Host` (zero extra View/Surface) | Zero-cost recursive |
 | **Desktop (JVM)** | **`ComposeDirect`** (direct `UiApplier`, zero mirror) | **Direct inline** inside `ComposeDirectRenderer.Host` | Zero-cost recursive |
-| **Desktop (Kotlin/Native: `birch-raylib` / `birch-gtk`)** | N/A (CMP UI has no K/N desktop targets) | **Unsupported in-process** (use `cmpMain` vs `nativeDesktopMain` `expect`/`actual`) | N/A |
+| **Desktop (Kotlin/Native: `birch-gtk`)** | N/A (CMP UI has no K/N desktop targets) | **Unsupported in-process** (use `cmpMain` vs `nativeDesktopMain` `expect`/`actual`) | N/A |
 | **iOS (UIKit / SwiftUI)** | 1. **`ComposeDirect`** *(default)* — direct Skia/CMP, `LazyColumn`-safe, zero z-order glitches<br>2. **`NativeIfAvailable`** *(opt-in)* — `UIKitView` + linked `BirchComposition` | **Native host (`BirchKit`):** `ComposeUIView` (CMP 1.11+, `opaque = false`) via `UIKitHostNode` / `SwiftUIHostPeer`<br>**`BirchView(ComposeDirect)`:** Direct inline (zero extra Metal layer) | `ComposeDirect`: zero-cost<br>Native → CMP → `ComposeDirect`: 1 Metal layer |
 | **Web (`wasmJs` + `js(IR)`)** | 1. **`ComposeDirect`** *(default)* — direct Skia/CMP inside `ComposeViewport`<br>2. **`NativeIfAvailable`** *(opt-in)* — `HtmlElementView` (CMP 1.11+) + linked `BirchComposition` | **Native host (`startBirchWeb`):** `ComposeViewport(el)` inside `DomHostNode` `<div class="birch-host">`<br>**`BirchView(ComposeDirect)`:** Direct inline (zero extra WebGL context) | `ComposeDirect`: zero-cost<br>Native → CMP → `ComposeDirect`: 1 WebGL context |
 
-> **Desktop JVM vs. Kotlin/Native split:** Compose Multiplatform Desktop targets **JVM** (Skiko + AWT/Swing) and does not compile for Kotlin/Native desktop targets (`linuxX64`, `macosArm64`, `macosX64`, `mingwX64`). Conversely, `birch-raylib` and `birch-gtk` (now shipped on Linux `linuxX64`, both powered by `birch-core`'s shared `FlexLiteLayoutEngine`) target **Kotlin/Native** only. Apps targeting Desktop through CMP Desktop get full bidirectional interop via `:birch-compose`'s `jvm()` target; apps shipping native raylib/GTK4 binaries use `expect`/`actual` at the `cmpMain` / `nativeDesktopMain` boundary (see [Migration & Source-Set Playbooks](#8-migration-source-set-playbooks)).
+> **Desktop JVM vs. Kotlin/Native split:** Compose Multiplatform Desktop targets **JVM** (Skiko + AWT/Swing) and does not compile for Kotlin/Native desktop targets (`linuxX64`, `macosArm64`, `macosX64`, `mingwX64`). Conversely, `birch-gtk` (now shipped on Linux `linuxX64`, powered by `birch-core`'s shared `FlexLiteLayoutEngine`) targets **Kotlin/Native** only. Apps targeting Desktop through CMP Desktop get full bidirectional interop via `:birch-compose`'s `jvm()` target; apps shipping native GTK4 binaries use `expect`/`actual` at the `cmpMain` / `nativeDesktopMain` boundary (see [Migration & Source-Set Playbooks](#8-migration-source-set-playbooks)).
 
 ---
 
 ## 3. Module Topology & Version Alignment
 
-`:birch-core`, `:birch-animation`, `:birch-web`, `:birch-ios`, `:birch-raylib`, and `:birch-gtk` stay **100% free of Compose UI and Skiko** so apps without CMP interop pay zero binary/bundle overhead.
+`:birch-core`, `:birch-animation`, `:birch-web`, `:birch-ios`, and `:birch-gtk` stay **100% free of Compose UI and Skiko** so apps without CMP interop pay zero binary/bundle overhead.
 
 ```text
                     ┌──────────────────────────────────────────┐
@@ -273,20 +273,20 @@ In direct `UiApplier` mode, there is no `BirchRootNode` tree to walk.
                     │  • BirchHostNode + WidgetFactory.host()  │
                     │  • BirchDirectRenderer SPI               │
                     │  • nullable LocalBirchRoot + DevOverlay  │
-                    └────┬───────────┬────────────┬────────────┘
-                         │           │            │
-        ┌────────────────┤           │            ├──────────────────────┐
-        ▼                ▼           ▼            ▼                      ▼
-   :birch-web       :birch-ios  :birch-raylib :birch-gtk          :birch-compose (NEW)
-   (js, wasmJs)     (ios*)      (K/N desktop) (K/N desktop)       (android, jvm, ios*, js, wasmJs)
-   • DomHostNode    • UIKitHostNode                               ├─ commonMain:
-   • .birch-embedded• BirchHostContainerView                      │   • ComposeDirectRenderer
-   • scoped         • BirchKit.viewController                     │   • BirchLinearLayout / BoxLayout
-     ThemeCssSync   • SwiftUIHostPeer (KIND_HOST)                 │   • BirchView / ComposeView
-   • startBirchWebIn                                              │   • Theme & unit bridges
-        ▲                ▲                                        ├─ androidMain / jvmMain
-        └────────────────┴─── (platform source-set deps) ─────────├─ iosMain (UIKit + ComposeUIView)
-                                                                  └─ webMain (DOM + ComposeViewport)
+                    └────┬───────────────┬─────────────────────┘
+                         │               │
+        ┌────────────────┤               ├──────────────────────┐
+        ▼                ▼               ▼                      ▼
+   :birch-web       :birch-ios      :birch-gtk          :birch-compose (NEW)
+   (js, wasmJs)     (ios*)          (K/N desktop)       (android, jvm, ios*, js, wasmJs)
+   • DomHostNode    • UIKitHostNode                     ├─ commonMain:
+   • .birch-embedded• BirchHostContainerView            │   • ComposeDirectRenderer
+   • scoped         • BirchKit.viewController           │   • BirchLinearLayout / BoxLayout
+     ThemeCssSync   • SwiftUIHostPeer (KIND_HOST)       │   • BirchView / ComposeView
+   • startBirchWebIn                                    │   • Theme & unit bridges
+        ▲                ▲                              ├─ androidMain / jvmMain
+        └────────────────┴─── (platform source-set deps)├─ iosMain (UIKit + ComposeUIView)
+                                                        └─ webMain (DOM + ComposeViewport)
    :birch-android ──(thin compatibility facade, delegates to)──▶  :birch-compose
 ```
 
@@ -348,7 +348,7 @@ public interface WidgetFactory {
 }
 ```
 
-> **Bonus & Desktop Layout Integration:** `BirchHostNode` also doubles as the future foundation for raw platform escape hatches (`HtmlView`, `UIKitNativeView`, `GtkWidgetView`) with zero additional changes to `birch-core`. On native desktop renderers, `birch-core`'s shared `FlexLiteLayoutEngine` already accepts `LayoutMeasurer.measureNativeOuter(node: BirchNode)` for arbitrary `BirchNode` leaves, so a future GTK4/raylib `BirchHostNode` plugs straight into layout sizing while `GtkWidgetFactory` and `RaylibWidgetFactory` inherit `WidgetFactory.host()`'s default `UnsupportedOperationException` until opting in.
+> **Bonus & Desktop Layout Integration:** `BirchHostNode` also doubles as the future foundation for raw platform escape hatches (`HtmlView`, `UIKitNativeView`, `GtkWidgetView`) with zero additional changes to `birch-core`. On native desktop renderers, `birch-core`'s shared `FlexLiteLayoutEngine` already accepts `LayoutMeasurer.measureNativeOuter(node: BirchNode)` for arbitrary `BirchNode` leaves, so a GTK4 `BirchHostNode` plugs straight into layout sizing.
 
 ---
 
@@ -636,13 +636,13 @@ Every target supports `:birch-compose`, so the entire migration happens in `comm
 2. **Bottom-up widgets:** Rewrite individual cards/components in Birch and drop them into existing CMP screens via `BirchView(modifier = ..., theme = MaterialTheme.colorScheme.toBirchTheme()) { ... }`.
 3. **Screen flips with escape hatches:** Flip whole screens to Birch, wrapping any missing CMP widgets (`DatePicker`, rich `TextField`, `LazyVerticalGrid`) in `ComposeView { ... }`.
 4. **Host flip:** Switch entry points from `ComposeViewport` / `ComposeUIViewController` / `setContent` to `startBirchWeb` / `BirchKit.viewController` / `setBirchContent` — existing `ComposeView` islands keep running natively.
-5. **Cleanup:** Replace remaining `ComposeView` islands as Birch matures, drop `:birch-compose` (reclaiming Skiko Wasm/binary size), and optionally add `:birch-raylib` / `:birch-gtk` for native desktop builds.
+5. **Cleanup:** Replace remaining `ComposeView` islands as Birch matures, drop `:birch-compose` (reclaiming Skiko Wasm/binary size), and optionally add `:birch-gtk` for native desktop builds.
 
-### Playbook B: Birch-First App With Native Desktop (`birch-raylib` / `birch-gtk`) + CMP Escape Hatches
+### Playbook B: Birch-First App With Native Desktop (`birch-gtk`) + CMP Escape Hatches
 Using a custom `applyHierarchyTemplate` (matching `samples/birch/app/build.gradle.kts`, alongside standalone native desktop shells such as `samples/birch/gtk`):
 - **`commonMain`:** Pure Birch UI across all targets (no CMP dependency).
 - **`cmpMain` (`android`, `ios*`, `js`, `wasmJs`, optional `jvm`):** Depends on `:birch-compose`; provides `actual` implementations backed by `ComposeView { ... }` for widgets not yet implemented in Birch.
-- **`nativeDesktopMain` (`linuxX64`, `macos*`, `mingwX64`):** Provides native Birch / raylib `NodePainter` / GTK4 `actual` implementations consumed by `samples/birch/app` and `samples/birch/gtk`.
+- **`nativeDesktopMain` (`linuxX64`, `macos*`, `mingwX64`):** Provides native Birch / GTK4 `actual` implementations consumed by `samples/birch/app` and `samples/birch/gtk`.
 
 ---
 
@@ -663,14 +663,13 @@ Using a custom `applyHierarchyTemplate` (matching `samples/birch/app/build.gradl
 - `birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt` — `BirchDirectRenderer` & `LocalBirchDirectRenderer`
 - `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Plain equality-guarded widget node contracts (including `BirchHostNode`; `NodeProp` removed in `PR #42`)
 - `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — Core `@Composable` widgets (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `Layout`, `ScrollableLayout`, `ScrollableColumn`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Image`, `Host`)
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (used by `birch-raylib` and `birch-gtk`)
+- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (used by `birch-gtk`)
 - `birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt` — `DevOverlay` reading nullable `LocalBirchRoot`
 - `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Direct `UiApplier` renderer shared across Android, JVM, iOS, and Web
 - `birch-compose/src/commonMain/kotlin/birch/compose/Mapping.kt` — Compose UI style/modifier mappings (`paintModifier`, `visualLayer`, `toComposeTextStyle`)
 - `birch-android/src/main/kotlin/birch/android/BirchView.kt` — Thin compatibility facade delegating `BirchView` and `setBirchContent` to `:birch-compose`
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, base CSS injection, `ThemeCssSync`
 - `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomWidgetFactory`, `DomHostNode`, DOM peers
-- `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow` (`@BirchComposable` entry point)
 - `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow` (`@BirchComposable` entry point)
 - `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` (implements `host()`, `image()`, `layout()`, overlays, and controls)
 - `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit.start`, `BirchKit.viewController`, `BirchKit.startSwiftUI`, `BirchKitHost`
