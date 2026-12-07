@@ -31,10 +31,10 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 `birch-gtk` uses **GTK4** (`>= 4.10` recommended) discovered via `pkg-config --cflags --libs gtk4`:
 
 - **Linux (Arch / Ubuntu / Fedora):** install GTK4 development headers (`gtk4` on Arch, `libgtk-4-dev` on Ubuntu/Debian, `gtk4-devel` on Fedora) plus `pkg-config`.
-- **macOS (Homebrew):** `brew install gtk4 pkg-config`
-- **Windows (MSYS2):** `pacman -S mingw-w64-x86_64-gtk4 mingw-w64-x86_64-pkgconf`
+- **macOS (Homebrew):** `brew install gtk4 pkg-config webp-pixbuf-loader`
+- **Windows (MSYS2):** `pacman -S mingw-w64-x86_64-gtk4 mingw-w64-x86_64-pkgconf mingw-w64-x86_64-webp-pixbuf-loader`
 
-To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."` (or set `BIRCH_GTK_CFLAGS` / `BIRCH_GTK_LIBS`).
+To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."` / `-Pbirch.gtk.pkgConfig="..."` (or set `BIRCH_GTK_CFLAGS` / `BIRCH_GTK_LIBS` / `BIRCH_GTK_PKG_CONFIG`).
 
 ### IDE navigation for `birch.gtk.cinterop.*`
 
@@ -50,5 +50,5 @@ To override discovery, pass `-Pbirch.gtk.cflags="..."` / `-Pbirch.gtk.libs="..."
 
 - `gradle/libs.versions.toml` — Pinned Kotlin, AGP, Compose Runtime, SDK, and library versions
 - `gradle.properties` — Parallel builds, `kotlin.native.ignoreDisabledTargets`, `kotlin.mpp.enableCInteropCommonization`
-- `build-logic/convention/src/main/kotlin/birch/convention/GtkLocator.kt` — `gtkIncludeDirs`, `gtkDefineOpts`, `gtkLinkerOpts`
+- `build-logic/convention/src/main/kotlin/birch/convention/GtkLocator.kt` — `gtkIncludeDirs`, `gtkDefineOpts`, `gtkCompilerOpts`, `gtkLinkerOpts`
 - `samples/birch/ios/build-frameworks.sh` — Xcode build phase script invoking Gradle for iOS frameworks

@@ -116,6 +116,115 @@ jobs:
           path: "**/build/test-results/**/*.xml"
           if-no-files-found: ignore
 
+  macos-native-tests:
+    name: macOS Native & GTK4 Tests
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install gtk4 pkg-config webp-pixbuf-loader
+          BREW_PREFIX="$(brew --prefix)"
+          gdk-pixbuf-query-loaders --update-cache
+          PKG_CONFIG_PATH="${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          XDG_DATA_DIRS="${BREW_PREFIX}/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          export PKG_CONFIG_PATH XDG_DATA_DIRS
+          pkg-config --modversion gtk4
+          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run macOS arm64 native & GTK4 tests
+        env:
+          BIRCH_REQUIRE_GTK_DISPLAY: "1"
+          GSK_RENDERER: cairo
+        run: ./gradlew :birch-core:macosArm64Test :birch-interop:macosArm64Test :birch-animation:macosArm64Test :birch-gtk:macosArm64Test --console=plain
+
+      - name: Upload macOS native test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-native-test-results
+          path: "**/build/test-results/**/*.xml"
+          if-no-files-found: ignore
+
+  windows-native-tests:
+    name: Windows Native & GTK4 Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 via MSYS2 (MINGW64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-x86_64-gtk4
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-webp-pixbuf-loader
+
+      - name: Configure MSYS2 GTK4 environment
+        shell: msys2 {0}
+        run: |
+          gdk-pixbuf-query-loaders --update-cache
+          pkg-config --modversion gtk4
+          MINGW_BIN_WIN="$(cygpath -w /mingw64/bin)"
+          if [ -x /mingw64/bin/pkg-config.exe ]; then
+            PKG_CONFIG_EXE="$(cygpath -m /mingw64/bin/pkg-config.exe)"
+          else
+            PKG_CONFIG_EXE="$(cygpath -m /mingw64/bin/pkgconf.exe)"
+          fi
+          MINGW_PC_PATH="$(cygpath -m /mingw64/lib/pkgconfig);$(cygpath -m /mingw64/share/pkgconfig)"
+          MINGW_SHARE_WIN="$(cygpath -w /mingw64/share)"
+          echo "${MINGW_BIN_WIN}" >> "$GITHUB_PATH"
+          echo "BIRCH_GTK_PKG_CONFIG=${PKG_CONFIG_EXE}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${MINGW_PC_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${MINGW_SHARE_WIN}" >> "$GITHUB_ENV"
+
+      - name: Verify GTK4 pkg-config from Windows shell
+        run: |
+          & $env:BIRCH_GTK_PKG_CONFIG --modversion gtk4
+          & $env:BIRCH_GTK_PKG_CONFIG --cflags --libs gtk4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Windows x64 native & GTK4 tests
+        env:
+          BIRCH_REQUIRE_GTK_DISPLAY: "1"
+          GSK_RENDERER: cairo
+        run: .\gradlew.bat :birch-core:mingwX64Test :birch-interop:mingwX64Test :birch-animation:mingwX64Test :birch-gtk:mingwX64Test --console=plain
+
+      - name: Upload Windows native test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-native-test-results
+          path: "**/build/test-results/**/*.xml"
+          if-no-files-found: ignore
+
   ios-tests:
     name: iOS Simulator Tests
     runs-on: macos-latest
@@ -149,6 +258,8 @@ jobs:
     needs:
       - jvm-tests
       - linux-native-tests
+      - macos-native-tests
+      - windows-native-tests
       - web-tests
       - ios-tests
     if: always()
@@ -158,6 +269,8 @@ jobs:
           for result in \
             "${{ needs.jvm-tests.result }}" \
             "${{ needs.linux-native-tests.result }}" \
+            "${{ needs.macos-native-tests.result }}" \
+            "${{ needs.windows-native-tests.result }}" \
             "${{ needs.web-tests.result }}" \
             "${{ needs.ios-tests.result }}" ; do
             if [ "$result" != "success" ]; then

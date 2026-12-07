@@ -694,6 +694,9 @@ int birch_gtk_fetch_uri_bytes(
         g_byte_array_free(arr, TRUE);
         return 0;
     }
+#else
+    (void)headers;
+    (void)header_count;
 #endif
 
     GFile *file = g_file_new_for_uri(uri);
