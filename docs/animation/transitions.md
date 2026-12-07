@@ -7,8 +7,8 @@
 Transitions smoothly between views representing different states. Outgoing content fades out before being removed, while incoming content fades in inside a stacked `Box`:
 
 ```kotlin
-import birch.animation.Crossfade
-import birch.animation.tween
+import dev.babananick.birch.animation.Crossfade
+import dev.babananick.birch.animation.tween
 
 var tab by remember { mutableStateOf(0) }
 
@@ -30,10 +30,10 @@ If `targetState` changes rapidly while a crossfade is still running, the newest 
 Fades content in when `visible` becomes `true`, and keeps content composed while fading out to `0f` before removing it from the tree:
 
 ```kotlin
-import birch.animation.AnimatedVisibility
-import birch.animation.fadeIn
-import birch.animation.fadeOut
-import birch.animation.tween
+import dev.babananick.birch.animation.AnimatedVisibility
+import dev.babananick.birch.animation.fadeIn
+import dev.babananick.birch.animation.fadeOut
+import dev.babananick.birch.animation.tween
 
 AnimatedVisibility(
     visible = showBanner,
@@ -84,5 +84,5 @@ Box(
 
 ## Key files & symbols
 
-- `birch-animation/src/commonMain/kotlin/birch/animation/Transitions.kt` — `Crossfade`, `AnimatedVisibility`, `Fade`, `FadeIn`, `FadeOut`, `fadeIn`, `fadeOut`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/Transitions.kt` — `Crossfade`, `AnimatedVisibility`, `Fade`, `FadeIn`, `FadeOut`, `fadeIn`, `fadeOut`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`

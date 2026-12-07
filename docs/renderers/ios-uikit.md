@@ -7,12 +7,12 @@
 Because `@Composable` functions cannot be called directly from Objective-C/Swift, expose a small Kotlin entry point in your shared module's `iosMain` source set:
 
 ```kotlin
-// samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt
-package birch.example.ios
+// samples/birch/app/src/iosMain/kotlin/dev/babananick/birch/example/ios/BirchExampleApp.kt
+package dev.babananick.birch.example.ios
 
-import birch.ios.BirchKit
-import birch.ios.BirchKitHost
-import birch.example.samples.CounterApp
+import dev.babananick.birch.ios.BirchKit
+import dev.babananick.birch.ios.BirchKitHost
+import dev.babananick.birch.example.samples.CounterApp
 
 object BirchExampleApp {
     fun start(): BirchKitHost = BirchKit.start { CounterApp() }
@@ -80,7 +80,7 @@ Want real `ScrollView`, arbitrary `Button` content, and native SwiftUI views? Ch
 
 ## Key files & symbols
 
-- `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `BirchKit`, `BirchKit.start`, `BirchKitHost`, `DisplayLinkFrameClock` (internal)
-- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `UIKitWidgetFactory` and `UIKit*Node` peers (internal)
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/BirchKit.kt` — `BirchKit`, `BirchKit.start`, `BirchKitHost`, `DisplayLinkFrameClock` (internal)
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — `UIKitWidgetFactory` and `UIKit*Node` peers (internal)
 - `samples/birch/ios/build-frameworks.sh` — Xcode framework staging script
-- `samples/birch/app/src/iosMain/kotlin/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp.start`
+- `samples/birch/app/src/iosMain/kotlin/dev/babananick/birch/example/ios/BirchExampleApp.kt` — `BirchExampleApp.start`

@@ -174,34 +174,34 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install GTK4 via MSYS2 (MINGW64)
+      - name: Install GTK4 via MSYS2 (UCRT64)
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           path-type: inherit
           install: >-
-            mingw-w64-x86_64-gtk4
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-webp-pixbuf-loader
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-webp-pixbuf-loader
 
       - name: Configure MSYS2 GTK4 environment
         shell: msys2 {0}
         run: |
           gdk-pixbuf-query-loaders --update-cache
           pkg-config --modversion gtk4
-          MINGW_BIN_WIN="$(cygpath -w /mingw64/bin)"
-          if [ -x /mingw64/bin/pkg-config.exe ]; then
-            PKG_CONFIG_EXE="$(cygpath -m /mingw64/bin/pkg-config.exe)"
+          UCRT_BIN_WIN="$(cygpath -w /ucrt64/bin)"
+          if [ -x /ucrt64/bin/pkg-config.exe ]; then
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkg-config.exe)"
           else
-            PKG_CONFIG_EXE="$(cygpath -m /mingw64/bin/pkgconf.exe)"
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkgconf.exe)"
           fi
-          MINGW_PC_PATH="$(cygpath -m /mingw64/lib/pkgconfig);$(cygpath -m /mingw64/share/pkgconfig)"
-          MINGW_SHARE_WIN="$(cygpath -w /mingw64/share)"
-          echo "${MINGW_BIN_WIN}" >> "$GITHUB_PATH"
+          UCRT_PC_PATH="$(cygpath -m /ucrt64/lib/pkgconfig);$(cygpath -m /ucrt64/share/pkgconfig)"
+          UCRT_SHARE_WIN="$(cygpath -w /ucrt64/share)"
+          echo "${UCRT_BIN_WIN}" >> "$GITHUB_PATH"
           echo "BIRCH_GTK_PKG_CONFIG=${PKG_CONFIG_EXE}" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH=${MINGW_PC_PATH}" >> "$GITHUB_ENV"
-          echo "XDG_DATA_DIRS=${MINGW_SHARE_WIN}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${UCRT_PC_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${UCRT_SHARE_WIN}" >> "$GITHUB_ENV"
 
       - name: Verify GTK4 pkg-config from Windows shell
         run: |

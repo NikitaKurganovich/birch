@@ -35,13 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import birch.compose.BirchRenderMode
-import birch.compose.BirchView
-import birch.compose.toBirchTheme
-import birch.core.ui.Arrangement
-import birch.core.widgets.Button
-import birch.core.widgets.Column as BirchColumn
-import birch.core.widgets.Text as BirchText
+import dev.babananick.birch.compose.BirchRenderMode
+import dev.babananick.birch.compose.BirchView
+import dev.babananick.birch.compose.toBirchTheme
+import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.widgets.Button
+import dev.babananick.birch.core.widgets.Column as BirchColumn
+import dev.babananick.birch.core.widgets.Text as BirchText
 
 @Composable
 fun ProfileCard(name: String, onEdit: () -> Unit) {
@@ -80,18 +80,18 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import birch.compose.ComposeView
-import birch.compose.toMaterialColorScheme
-import birch.core.style.LocalBirchTheme
-import birch.core.ui.Arrangement
-import birch.core.ui.Modifier
-import birch.core.ui.dp
-import birch.core.ui.grow
-import birch.core.ui.height
-import birch.core.ui.padding
-import birch.core.widgets.Button
-import birch.core.widgets.Column
-import birch.core.widgets.Text
+import dev.babananick.birch.compose.ComposeView
+import dev.babananick.birch.compose.toMaterialColorScheme
+import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.grow
+import dev.babananick.birch.core.ui.height
+import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.widgets.Button
+import dev.babananick.birch.core.widgets.Column
+import dev.babananick.birch.core.widgets.Text
 
 @Composable
 fun BookingScreen(selectedDate: MutableState<Long?>) {
@@ -120,7 +120,7 @@ fun BookingScreen(selectedDate: MutableState<Long?>) {
 
 ## Theme & unit bridges
 
-`:birch-compose` provides opt-in converters in package `birch.compose`:
+`:birch-compose` provides opt-in converters in package `dev.babananick.birch.compose`:
 - `BirchTheme.toMaterialColorScheme()` / `BirchTheme.toMaterialColorScheme(isDark)` — maps `BirchPresetThemes` tokens and default style slots to a Material 3 `ColorScheme`.
 - `ColorScheme.toBirchTheme(radius = 12.dp)` — derives a `BirchTheme` from an enclosing Material 3 `ColorScheme`.
 - `BirchColor.toComposeColor()` / `ComposeColor.toBirchColor()`
@@ -141,8 +141,8 @@ All Birch widget composables (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyC
 package com.example.ui
 
 import androidx.compose.runtime.Composable
-import birch.core.BirchComposable
-import birch.core.BirchContent
+import dev.babananick.birch.core.BirchComposable
+import dev.babananick.birch.core.BirchContent
 
 interface CardRenderer {
     @Composable

@@ -9,7 +9,7 @@ Demonstrates both **Native brownfield interop (`native -> birch -> native`)** an
   - **Common / Desktop JVM (`InteropShowcaseApp`)**: 4-tab showcase (`Native Screen`, `Bidirectional`, `CMP Host`, `M3 Escape`).
   - **Web (Kotlin/JS & Kotlin/WasmJS)**: Combined Web host with a live switcher between **Native Web** (Shadow DOM `<birch-user-area>` / `mountWeb` + Light DOM `<slot name="native-widget">` + custom `--birch-*` token scoping) and **CMP Interop** (`InteropShowcaseApp` + `DevOverlay`).
   - **iOS framework**: Exports `BirchInteropShowcase.framework` combining `InteropShowcaseIos` and `UserAreaIos`.
-- **`samples/showcase/interop/android`** (`:samples:showcase:interop:android`, `birch.sample.interop`): 5-tab Android host (`Native Compose`, `Legacy View`, `Bidirectional`, `CMP Host`, `M3 Escape`).
+- **`samples/showcase/interop/android`** (`:samples:showcase:interop:android`, `dev.babananick.birch.sample.interop`): 5-tab Android host (`Native Compose`, `Legacy View`, `Bidirectional`, `CMP Host`, `M3 Escape`).
 - **`samples/showcase/interop/gtk`** (`:samples:showcase:interop:gtk` + `c_host/`): Pure C11 GTK4 host linking `libbirch_interop_gtk.so` and injecting a native C `GtkScale` + `GtkButton` box into Birch.
 - **`samples/showcase/interop/ios`**: Unified Swift/UIKit iOS host (`InteropShowcaseRootView`) combining Direct SwiftUI (`BirchDirectScreenView`), UIKit (`BirchIosHost`), and CMP (`InteropShowcaseIos`).
 
@@ -31,7 +31,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
   ```bash
   ./gradlew :samples:showcase:interop:app:runDesktop
   ```
-- **Android (`birch.sample.interop`)**:
+- **Android (`dev.babananick.birch.sample.interop`)**:
   ```bash
   ./gradlew :samples:showcase:interop:android:assembleDebug
   ```

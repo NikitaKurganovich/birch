@@ -1,4 +1,4 @@
-import birch.convention.gtkLinkerOpts
+import dev.babananick.birch.convention.gtkLinkerOpts
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 
 plugins {

@@ -9,7 +9,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 ## Motivation
 
-`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` (~1,020 LOC) was promoted into `birch-core` in PR #20 so desktop renderers could share one container/overlay layout solver:
+`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` (~1,020 LOC) was promoted into `birch-core` in PR #20 so desktop renderers could share one container/overlay layout solver:
 
 - **Unused on non-desktop/non-preview targets:** `birch-web` (CSS Flexbox/Grid), `birch-android` / `birch-compose` (`ComposeDirect`), `birch-ios` (UIKit Auto Layout & SwiftUI stacks), `birch-animation`, and `birch-interop` never call `FlexLiteLayoutEngine`, `LayoutMeasurer`, `LayoutRect`, `LayoutResult`, `LayoutInsets`, `ModifierLayoutSpec`, `toLayoutSpec()`, or `scaleElement()`.
 - **Needed only by native desktop & JVM preview targets:** Only `:birch-gtk` (and the planned headless JVM renderer `:birch-preview` in [Preview Tooling](previews.md)) consumes `FlexLiteLayoutEngine`.
@@ -22,17 +22,17 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 ### 1. Module Name & Package
 
 - **Gradle module:** `:birch-layout-flex` (directory `birch-layout-flex/`).
-- **Kotlin package:** `birch.layout.flex` (dedicated package name rather than reusing `birch.core.layout`, avoiding JVM/KMP split-package collisions with `:birch-core`).
+- **Kotlin package:** `dev.babananick.birch.layout.flex` (dedicated package name rather than reusing `dev.babananick.birch.core.layout`, avoiding JVM/KMP split-package collisions with `:birch-core`).
 
-### 2. What Stays in `:birch-core` (`package birch.core.layout`)
+### 2. What Stays in `:birch-core` (`package dev.babananick.birch.core.layout`)
 
-- All of `birch-core/src/commonMain/kotlin/birch/core/layout/CustomLayout.kt`: `LayoutConstraints`, `BirchMeasurable`, `BirchPlaceable`, `BirchPlacementScope`, `BirchLayoutResult`, `layout()`, `LayoutPolicy`.
-- **`LayoutSize`** (currently in `FlexLiteLayout.kt`) **must stay in `:birch-core`** — move it into `CustomLayout.kt` (preserving `birch.core.layout.LayoutSize`) because:
+- All of `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/CustomLayout.kt`: `LayoutConstraints`, `BirchMeasurable`, `BirchPlaceable`, `BirchPlacementScope`, `BirchLayoutResult`, `layout()`, `LayoutPolicy`.
+- **`LayoutSize`** (currently in `FlexLiteLayout.kt`) **must stay in `:birch-core`** — move it into `CustomLayout.kt` (preserving `dev.babananick.birch.core.layout.LayoutSize`) because:
   - `BirchMeasurable.intrinsicSize: LayoutSize` in `CustomLayout.kt` exposes it directly;
-  - `birch-web` (`DomRenderer.kt`) and `birch-compose` (`BirchCustomLayout.kt`) import `birch.core.layout.LayoutSize`.
+  - `birch-web` (`DomRenderer.kt`) and `birch-compose` (`BirchCustomLayout.kt`) import `dev.babananick.birch.core.layout.LayoutSize`.
 - *(Optional cleanup while editing `CustomLayout.kt`: delete unused `ChildPlacement`, which has zero references across the repository.)*
 
-### 3. What Moves to `:birch-layout-flex` (`package birch.layout.flex`)
+### 3. What Moves to `:birch-layout-flex` (`package dev.babananick.birch.layout.flex`)
 
 - `LayoutRect`, `LayoutInsets`, `ModifierLayoutSpec`, `Modifier.toLayoutSpec()`, `BirchNode.scaleElement()`, `LayoutMeasurer`, `LayoutResult`, and `FlexLiteLayoutEngine`.
 - **Zero `internal` dependencies:** Audit confirmed `FlexLiteLayout.kt` uses only `public` APIs from `:birch-core`, so `:birch-layout-flex` compiles against `:birch-core` without widening visibility on any core internal members.
@@ -55,40 +55,40 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 1. Register `include(":birch-layout-flex")` in `settings.gradle.kts`.
 2. Create `birch-layout-flex/build.gradle.kts` applying `id("birch.kmp")` and `id("birch.compose")` (needed for composable test harnesses in `commonTest`), declaring `jvm()`, `linuxX64()`, `macosArm64()`, and `mingwX64()` targets and the `commonMain` / `commonTest` dependencies above.
-3. Move `LayoutSize` from `FlexLiteLayout.kt` into `birch-core/src/commonMain/kotlin/birch/core/layout/CustomLayout.kt` (keeping `package birch.core.layout`).
-4. Move the remaining contents of `FlexLiteLayout.kt` into `birch-layout-flex/src/commonMain/kotlin/birch/layout/flex/FlexLiteLayout.kt`:
-   - Change `package birch.core.layout` → `package birch.layout.flex`.
-   - Import `birch.core.layout.*` (`BirchLayoutResult`, `BirchMeasurable`, `BirchPlaceable`, `BirchPlacementScope`, `LayoutConstraints`, `LayoutSize`).
+3. Move `LayoutSize` from `FlexLiteLayout.kt` into `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/CustomLayout.kt` (keeping `package dev.babananick.birch.core.layout`).
+4. Move the remaining contents of `FlexLiteLayout.kt` into `birch-layout-flex/src/commonMain/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayout.kt`:
+   - Change `package dev.babananick.birch.core.layout` → `package dev.babananick.birch.layout.flex`.
+   - Import `dev.babananick.birch.core.layout.*` (`BirchLayoutResult`, `BirchMeasurable`, `BirchPlaceable`, `BirchPlacementScope`, `LayoutConstraints`, `LayoutSize`).
    - Add default `= LayoutSize.Zero` on `LayoutMeasurer.measureText(node: BirchTextNode)`.
-5. Delete `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt`.
+5. Delete `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt`.
 
 ### Step 2 — Update `:birch-gtk`
 
 1. `birch-gtk/build.gradle.kts` — add `implementation(project(":birch-layout-flex"))` to `commonMain.dependencies`.
-2. `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt`:
-   - Keep `import birch.core.layout.LayoutSize`.
-   - Update `FlexLiteLayoutEngine`, `LayoutMeasurer`, `LayoutRect`, `LayoutResult`, `scaleElement`, and `toLayoutSpec` imports from `birch.core.layout.*` → `birch.layout.flex.*`.
+2. `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt`:
+   - Keep `import dev.babananick.birch.core.layout.LayoutSize`.
+   - Update `FlexLiteLayoutEngine`, `LayoutMeasurer`, `LayoutRect`, `LayoutResult`, `scaleElement`, and `toLayoutSpec` imports from `dev.babananick.birch.core.layout.*` → `dev.babananick.birch.layout.flex.*`.
    - Delete the unreachable `override fun measureText(node: BirchTextNode)` override.
-3. `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt` — update `import birch.core.layout.toLayoutSpec` → `import birch.layout.flex.toLayoutSpec`.
+3. `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt` — update `import dev.babananick.birch.core.layout.toLayoutSpec` → `import dev.babananick.birch.layout.flex.toLayoutSpec`.
 
 ### Step 3 — Split & Migrate Tests Cleanly
 
 **Test-visibility constraint:** `BirchNode.insertChildAt(...)` is `internal` to `:birch-core`, and `Test*Node` / `RecompositionBudgetHarness` live in `birch-core/src/commonTest`. Tests moved into `:birch-layout-flex/src/commonTest` cannot call `internal` core members directly.
 
-1. **Add `birch-layout-flex/src/commonTest/kotlin/birch/layout/flex/FlexTestSupport.kt`:**
+1. **Add `birch-layout-flex/src/commonTest/kotlin/dev/babananick/birch/layout/flex/FlexTestSupport.kt`:**
    - Provide lightweight `FlexTest*Node` subclasses extending the `public abstract` `Birch*Node` contracts plus a `FlexTestWidgetFactory` implementing `WidgetFactory`.
    - Implement `attach(parent: BirchNode, vararg children: BirchNode)` using `BirchApplier`'s **public** `down(parent)` / `insertBottomUp(index, child)` / `up()` APIs (zero visibility changes needed in `:birch-core`).
 2. **Move full FlexLite test suites (`birch-core` → `birch-layout-flex`):**
-   - `birch-core/src/commonTest/kotlin/birch/core/layout/FlexLiteLayoutTest.kt` → `birch-layout-flex/src/commonTest/kotlin/birch/layout/flex/FlexLiteLayoutTest.kt`
-   - `birch-core/src/commonTest/kotlin/birch/core/layout/FlowLayoutTest.kt` → `birch-layout-flex/src/commonTest/kotlin/birch/layout/flex/FlowLayoutTest.kt`
-   - Update imports to `birch.layout.flex.*` and use `FlexTestSupport`'s `attach(...)` helper.
+   - `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/layout/FlexLiteLayoutTest.kt` → `birch-layout-flex/src/commonTest/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayoutTest.kt`
+   - `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/layout/FlowLayoutTest.kt` → `birch-layout-flex/src/commonTest/kotlin/dev/babananick/birch/layout/flex/FlowLayoutTest.kt`
+   - Update imports to `dev.babananick.birch.layout.flex.*` and use `FlexTestSupport`'s `attach(...)` helper.
 3. **Split mixed test files (keep non-FlexLite tests inside `birch-core`):**
    - `LayoutAndViewportFuzzTest.kt`:
-     - Move `flexLiteLayoutHandlesBoundaryConstraintsNegativeValuesAndHugeText` → `birch-layout-flex/src/commonTest/kotlin/birch/layout/flex/FlexLiteFuzzTest.kt`.
-     - Keep `lazyViewportWindowFuzzHandlesExtremeOverscanExtentsAndScrollOffsets` and `extremeStateMutationsConvergeWithinCappedRecompositionBudget` in `birch-core` (renamed to `birch-core/src/commonTest/kotlin/birch/core/lazy/ViewportAndRecompositionFuzzTest.kt`).
+     - Move `flexLiteLayoutHandlesBoundaryConstraintsNegativeValuesAndHugeText` → `birch-layout-flex/src/commonTest/kotlin/dev/babananick/birch/layout/flex/FlexLiteFuzzTest.kt`.
+     - Keep `lazyViewportWindowFuzzHandlesExtremeOverscanExtentsAndScrollOffsets` and `extremeStateMutationsConvergeWithinCappedRecompositionBudget` in `birch-core` (renamed to `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/lazy/ViewportAndRecompositionFuzzTest.kt`).
    - `CustomLayoutTest.kt`:
      - Keep core composable, node-emission, and `LayoutConstraints` normalization tests in `birch-core` (`layoutEmitsBirchLayoutNodeWithChildrenInOrder`, `layoutPropagatesMeasurePolicyAndModifier`, `scrollableLayoutWrapsCustomNodeInScrollNode`, `scrollableModifierOnLayoutWrapsInScrollNode`, `layoutConstraintsNormalizeInvalidAndNanBoundsAndDynamicScrollablePreservesState`).
-     - Move the 5 `FlexLiteLayoutEngine` tests (`flexLiteCustomLayoutMeasuresAndPlacesChildren`, `flexLiteCustomLayoutReportsOwnSizeWhenNoExplicitSize`, `scrollableCustomLayoutReportsScrollContent`, `flexLiteCustomLayoutPaddingInsetsContent`, `scrollableGridLayoutReceivesBoundedWidthAndUnplacedChildrenGetZeroRect`) → `birch-layout-flex/src/commonTest/kotlin/birch/layout/flex/FlexLiteCustomLayoutTest.kt`, driven through `StandaloneRendererHarness` from `:birch-test`.
+     - Move the 5 `FlexLiteLayoutEngine` tests (`flexLiteCustomLayoutMeasuresAndPlacesChildren`, `flexLiteCustomLayoutReportsOwnSizeWhenNoExplicitSize`, `scrollableCustomLayoutReportsScrollContent`, `flexLiteCustomLayoutPaddingInsetsContent`, `scrollableGridLayoutReceivesBoundedWidthAndUnplacedChildrenGetZeroRect`) → `birch-layout-flex/src/commonTest/kotlin/dev/babananick/birch/layout/flex/FlexLiteCustomLayoutTest.kt`, driven through `StandaloneRendererHarness` from `:birch-test`.
 
 ### Step 4 — Wire CI, IDE Run Configs & Docs
 
@@ -100,7 +100,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
    - Add `:birch-layout-flex:jvmTest` to `Tests_JVM_and_Compose.xml`.
    - Add `:birch-layout-flex:linuxX64Test` to `Tests_Linux_Native_GTK4.xml`.
 3. Update module/package references in docs & plans:
-   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [TextField Widget Plan](text-field.md), and [Roadmap](roadmap.md) (including [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) to point at `:birch-layout-flex` (`birch.layout.flex.FlexLiteLayoutEngine`).
+   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [TextField Widget Plan](text-field.md), and [Roadmap](roadmap.md) (including [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) to point at `:birch-layout-flex` (`dev.babananick.birch.layout.flex.FlexLiteLayoutEngine`).
 
 ### Step 5 — Verification
 
@@ -129,16 +129,16 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 ## Pitfalls & Future Alignment
 
-- **Do not move `LayoutSize` out of `birch-core`:** `CustomLayout.kt`, `birch-web`, and `birch-compose` require `birch.core.layout.LayoutSize`.
-- **Do not keep `package birch.core.layout` inside `:birch-layout-flex`:** split packages across KMP/JVM modules cause resolution conflicts. Use `birch.layout.flex`.
+- **Do not move `LayoutSize` out of `birch-core`:** `CustomLayout.kt`, `birch-web`, and `birch-compose` require `dev.babananick.birch.core.layout.LayoutSize`.
+- **Do not keep `package dev.babananick.birch.core.layout` inside `:birch-layout-flex`:** split packages across KMP/JVM modules cause resolution conflicts. Use `dev.babananick.birch.layout.flex`.
 - **Alignment with [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2):** When unified cross-backend modifier precedence (`Modifier.resolveLayoutSpec()`) is added to `birch-core/ui/Modifier.kt`, `birch-layout-flex` can delegate `toLayoutSpec()` to it (or retire the duplicate parser) while keeping `FlexLiteLayoutEngine` itself out of `birch-core`.
 
 ---
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Current engine to move into `:birch-layout-flex`
-- `birch-core/src/commonMain/kotlin/birch/core/layout/CustomLayout.kt` — Shared custom-layout API staying in `birch-core` (receives `LayoutSize`)
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` & `GtkCss.kt` — Primary remaining consumer of `FlexLiteLayoutEngine`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Current engine to move into `:birch-layout-flex`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/CustomLayout.kt` — Shared custom-layout API staying in `birch-core` (receives `LayoutSize`)
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` & `GtkCss.kt` — Primary remaining consumer of `FlexLiteLayoutEngine`
 - `docs/plans/previews.md` — Planned JVM preview consumer ([Preview Tooling Plan](previews.md))
 - `docs/plans/roadmap.md` — Overall roadmap context

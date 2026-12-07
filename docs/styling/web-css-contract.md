@@ -67,5 +67,5 @@ Note that inline Kotlin `style { ... }` properties are written via `element.styl
 
 ## Key files & symbols
 
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, `ensureBirchWebBaseStyles`, `buildBirchWebBaseCss` (internal), `ThemeCssSync`, `cssTokenName` (internal)
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `cssColor`, `cssPaint`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — `startBirchWeb`, `startBirchWebIn`, `ensureBirchWebBaseStyles`, `buildBirchWebBaseCss` (internal), `ThemeCssSync`, `cssTokenName` (internal)
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `cssColor`, `cssPaint`

@@ -26,35 +26,35 @@ gradlePlugin {
     plugins {
         create("birchKmp") {
             id = "birch.kmp"
-            implementationClass = "birch.convention.BirchKmpPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchKmpPlugin"
         }
         create("birchCompose") {
             id = "birch.compose"
-            implementationClass = "birch.convention.BirchComposePlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchComposePlugin"
         }
         create("birchCmp") {
             id = "birch.cmp"
-            implementationClass = "birch.convention.BirchCmpPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchCmpPlugin"
         }
         create("birchAndroidLibrary") {
             id = "birch.android.library"
-            implementationClass = "birch.convention.BirchAndroidLibraryPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchAndroidLibraryPlugin"
         }
         create("birchAndroidLibraryKotlin") {
             id = "birch.android.library.kotlin"
-            implementationClass = "birch.convention.BirchAndroidLibraryKotlinPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchAndroidLibraryKotlinPlugin"
         }
         create("birchAndroidApp") {
             id = "birch.android.app"
-            implementationClass = "birch.convention.BirchAndroidApplicationPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchAndroidApplicationPlugin"
         }
         create("birchGtk") {
             id = "birch.gtk"
-            implementationClass = "birch.convention.BirchGtkPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchGtkPlugin"
         }
         create("birchWebLibrary") {
             id = "birch.web.library"
-            implementationClass = "birch.convention.BirchWebLibraryPlugin"
+            implementationClass = "dev.babananick.birch.convention.BirchWebLibraryPlugin"
         }
     }
 }

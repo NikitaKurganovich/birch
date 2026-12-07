@@ -105,7 +105,7 @@ kotlin {
 tasks.register<JavaExec>("runDesktop") {
     group = "application"
     description = "Runs the Birch Interop Showcase on Desktop JVM"
-    mainClass.set("birch.showcase.interop.desktop.MainKt")
+    mainClass.set("dev.babananick.birch.showcase.interop.desktop.MainKt")
     classpath = files(
         kotlin.jvm().compilations.getByName("main").output.allOutputs,
         configurations.getByName("jvmRuntimeClasspath"),

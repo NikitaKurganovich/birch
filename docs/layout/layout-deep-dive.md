@@ -51,10 +51,10 @@ How each renderer achieves this:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — `BirchNode.alignOf`, `BirchNode.growWeight`
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` (`layoutLinear`, `layoutScroll`, `layoutOverlay`)
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer.applyModifier`, `DomPeer.applyStackPlacement`, `DomBoxNode`
-- `birch-android/src/main/kotlin/birch/android/BirchView.kt` — `ColumnMirror`, `RowMirror`, `BoxMirror`, `ScrollColumnMirror`
-- `birch-android/src/main/kotlin/birch/android/Mapping.kt` — `visualLayer`, `toAndroidxModifier`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkHostContext`, `BirchGtkContainer` layout & transform allocation
-- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — `applyArrangement`, `applyStackAlignment`, `UIKitBoxNode`, `applyScale`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode.alignOf`, `BirchNode.growWeight`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` (`layoutLinear`, `layoutScroll`, `layoutOverlay`)
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomPeer.applyModifier`, `DomPeer.applyStackPlacement`, `DomBoxNode`
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — `ColumnMirror`, `RowMirror`, `BoxMirror`, `ScrollColumnMirror`
+- `birch-android/src/main/kotlin/dev/babananick/birch/android/Mapping.kt` — `visualLayer`, `toAndroidxModifier`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkHostContext`, `BirchGtkContainer` layout & transform allocation
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — `applyArrangement`, `applyStackAlignment`, `UIKitBoxNode`, `applyScale`

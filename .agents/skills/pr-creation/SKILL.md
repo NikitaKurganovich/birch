@@ -79,7 +79,7 @@ This skill defines the Birch-specific workflow for delivering a change in `Nikit
 samples/
 ├── birch/
 │   ├── app/         # Core 4-screen Birch parity gallery & Web/iOS entry points (commonMain, webMain, iosMain, pure native targets)
-│   ├── android/     # Android app hosting BirchView (applicationId: birch.sample.birchandroid)
+│   ├── android/     # Android app hosting BirchView (applicationId: dev.babananick.birch.sample.birchandroid)
 │   ├── gtk/         # Thin GTK4 desktop shell consuming :samples:birch:app + :birch-gtk
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
 ├── showcase/
@@ -87,7 +87,7 @@ samples/
 │   └── views/       # Pure-Birch Lazy/Grid/Paint/Theme views showcase (app + android + gtk)
 ├── native/
 │   ├── web/         # Vanilla ES6 + CSS reference implementation
-│   └── android/     # Idiomatic Jetpack Compose implementation (applicationId: birch.sample.nativeandroid)
+│   └── android/     # Idiomatic Jetpack Compose implementation (applicationId: dev.babananick.birch.sample.nativeandroid)
 └── COMPARISON.md    # Architecture analysis, feature parity matrix, and automated benchmarks
 ```
 
@@ -126,10 +126,10 @@ Use `*BrowserDistribution` (not `*BrowserProductionWebpack` alone) so Gradle cop
 ### B. Android Targets (Core, Native Compose, Interop & Views)
 
 - **Package IDs**:
-  - `:samples:birch:android` -> `birch.sample.birchandroid` (label: `Birch Demo`)
-  - `:samples:native:android` -> `birch.sample.nativeandroid` (label: `Birch Native Demo`)
-  - `:samples:showcase:interop:android` -> `birch.sample.interop` (label: `Birch Interop Showcase`)
-  - `:samples:showcase:views:android` -> `birch.sample.views` (label: `Birch Views Showcase`)
+  - `:samples:birch:android` -> `dev.babananick.birch.sample.birchandroid` (label: `Birch Demo`)
+  - `:samples:native:android` -> `dev.babananick.birch.sample.nativeandroid` (label: `Birch Native Demo`)
+  - `:samples:showcase:interop:android` -> `dev.babananick.birch.sample.interop` (label: `Birch Interop Showcase`)
+  - `:samples:showcase:views:android` -> `dev.babananick.birch.sample.views` (label: `Birch Views Showcase`)
 - **Debug Keystore Conflict Pitfall**:
   - Android refuses to install an APK if the same `applicationId` is already installed on the device signed by a different debug keystore (`~/.android/debug.keystore`). Uninstall any conflicting package or use distinct `applicationId`s as configured above.
 

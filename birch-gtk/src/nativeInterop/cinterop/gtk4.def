@@ -1,4 +1,4 @@
-package = birch.gtk.cinterop
+package = dev.babananick.birch.gtk.cinterop
 headers = birch_gtk_bridge.h
 headerFilter = birch_gtk_bridge.h
 ---

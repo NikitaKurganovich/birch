@@ -1,4 +1,4 @@
-import birch.convention.gtkLinkerOpts
+import dev.babananick.birch.convention.gtkLinkerOpts
 
 plugins {
     id("birch.kmp")
@@ -9,7 +9,7 @@ kotlin {
     val gtkTargets = listOf(linuxX64(), macosArm64(), mingwX64())
     gtkTargets.forEach { target ->
         target.binaries.executable {
-            entryPoint = "birch.example.gtk.main"
+            entryPoint = "dev.babananick.birch.example.gtk.main"
             linkerOpts.addAll(gtkLinkerOpts(target.targetName))
         }
     }

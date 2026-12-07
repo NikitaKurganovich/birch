@@ -15,32 +15,19 @@ This plan specifies a **native-first, three-tier text-field system** in `:birch-
 
 ## Architecture Overview & Three-Tier Layering
 
-Birch already uses the **bare primitive + styled/slotted wrapper** pattern for overlays (`BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup` in `birch-core/src/commonMain/kotlin/birch/core/widgets/Overlays.kt`). Applying the exact same layering to text fields avoids duplicating labels, icons, supporting text, error messages, and borders across five platform backends:
+Birch already uses the **bare primitive + styled/slotted wrapper** pattern for overlays (`BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup` in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Overlays.kt`). Applying the exact same layering to text fields avoids duplicating labels, icons, supporting text, error messages, and borders across five platform backends:
 
-```text
-  ┌────────────────────────────────────────────────────────────────────────────┐
-  │  Tier 3: OutlinedTextField  &  Tier 2: TextField (@BirchComposable, core)  │
-  │  • Pure Birch composition (Column, Row, Box, Text, StyleSpec, Colors)      │
-  │  • Slots: label, placeholder, leadingIcon, trailingIcon, prefix, suffix,   │
-  │           supportingText                                                   │
-  │  • States: unfocused / focused / disabled / isError                        │
-  │  • Wraps BasicTextField(decorationBox = ...) — ZERO per-renderer chrome!   │
-  └──────────────────────────────────┬─────────────────────────────────────────┘
-                                     │ delegates editing core
-                                     ▼
-  ┌────────────────────────────────────────────────────────────────────────────┐
-  │  Tier 1: BasicTextField (@BirchComposable, :birch-core)                    │
-  │  • Controlled (value, onValueChange) + state-holder (TextFieldState)       │
-  │  • Bare unstyled native text peer — zero forced borders/backgrounds/margins │
-  │  • InputTransformation, VisualTransformation, KeyboardOptions, Actions     │
-  │  • Emits BirchTextFieldNode (BirchApplier) or BirchDirectRenderer.TextField │
-  └──────────────────────────────────┬─────────────────────────────────────────┘
-                                     │ implemented per native backend
-       ┌──────────────┬──────────────┼──────────────┬──────────────┐
-       ▼              ▼              ▼              ▼              ▼
-  ComposeDirect   birch-web      birch-gtk      birch-ios    birch-swiftui
-  Foundation      <input> /      GtkEntry /     UITextField  TextField /
-  BasicTextField  <textarea>     GtkTextView    / UITextView SecureField
+```mermaid
+flowchart TD
+    Tier23["Tier 3: OutlinedTextField &amp; Tier 2: TextField (@BirchComposable, core)<br/>• Pure Birch composition (Column, Row, Box, Text, StyleSpec, Colors)<br/>• Slots: label, placeholder, leadingIcon, trailingIcon, prefix, suffix, supportingText<br/>• States: unfocused / focused / disabled / isError<br/>• Wraps BasicTextField(decorationBox = ...) — ZERO per-renderer chrome!"]
+    Tier1["Tier 1: BasicTextField (@BirchComposable, :birch-core)<br/>• Controlled (value, onValueChange) + state-holder (TextFieldState)<br/>• Bare unstyled native text peer — zero forced borders/backgrounds/margins<br/>• InputTransformation, VisualTransformation, KeyboardOptions, Actions<br/>• Emits BirchTextFieldNode (BirchApplier) or BirchDirectRenderer.TextField"]
+
+    Tier23 -->|"delegates editing core"| Tier1
+    Tier1 -->|"implemented per native backend"| BCompose["ComposeDirect<br/>Foundation BasicTextField"]
+    Tier1 -->|"implemented per native backend"| BWeb["birch-web<br/>&lt;input&gt; / &lt;textarea&gt;"]
+    Tier1 -->|"implemented per native backend"| BGtk["birch-gtk<br/>GtkEntry / GtkTextView"]
+    Tier1 -->|"implemented per native backend"| BIos["birch-ios<br/>UITextField / UITextView"]
+    Tier1 -->|"implemented per native backend"| BSwift["birch-swiftui<br/>TextField / SecureField"]
 ```
 
 ### Design Invariants
@@ -52,7 +39,7 @@ Birch already uses the **bare primitive + styled/slotted wrapper** pattern for o
    - **iOS UIKit (`birch-ios`):** `UITextField` for single-line and `UITextView` for multi-line, preserving UIKit keyboard types, autocorrect, `UITextContentType` autofill, and VoiceOver.
    - **iOS SwiftUI (`birch-swiftui`):** SwiftUI `TextField` / `SecureField`, preserving native SwiftUI focus (`@FocusState`) and dynamic type.
 2. **Tier 1 stays bare:** `BasicTextField` strips native default borders, shadows, inner margins, and focus rings so `decorationBox` (including `TextField`, `OutlinedTextField`, and custom designs like search pills or inline editable titles) owns 100% of container chrome.
-3. **Plain-field `BirchTextFieldNode` (post-PR #42 model):** Matches `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` and `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — equality-guarded plain fields notifying `BirchApplier` (`insertBottomUp` + `onEndChanges()` batched sync), with **zero** `NodeProp` / `SnapshotState` overhead.
+3. **Plain-field `BirchTextFieldNode` (post-PR #42 model):** Matches `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` and `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — equality-guarded plain fields notifying `BirchApplier` (`insertBottomUp` + `onEndChanges()` batched sync), with **zero** `NodeProp` / `SnapshotState` overhead.
 4. **Fail-fast SPI:** Both `WidgetFactory.textField()` and `BirchDirectRenderer.TextField(...)` default to throwing `UnsupportedOperationException` so unimplemented test or custom renderers fail loudly rather than silently dropping user inputs.
 
 ---
@@ -61,7 +48,7 @@ Birch already uses the **bare primitive + styled/slotted wrapper** pattern for o
 
 ### 1. Tier 1: `BasicTextField`
 
-Two primary overloads in `birch.core.widgets`:
+Two primary overloads in `dev.babananick.birch.core.widgets`:
 
 ```kotlin
 // 1. Controlled string value + callback (idiomatic for simple forms & existing state)
@@ -445,10 +432,10 @@ public data class KeyboardActions(
 
 ### 6. Styling, Typography, Colors & Theme Integration
 
-1. **Typography addition (`birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt`):**
+1. **Typography addition (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt`):**
    Add optional `public val letterSpacing: Dp = Dp.Unspecified` (with default value at the end of `TextStyle` constructor) and merge it in `TextStyle.merge(...)` so existing `TextStyle(...)` callers stay 100% source-compatible while text fields and labels gain tracking control.
 2. **Colors & Defaults (`TextFieldColors`, `TextFieldDefaults`):**
-   Mirror `OverlayDefaults` in `birch-core/src/commonMain/kotlin/birch/core/widgets/Overlays.kt` so text fields look coherent out of the box in both `DeviceTheme.Light` and `DeviceTheme.Dark`:
+   Mirror `OverlayDefaults` in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Overlays.kt` so text fields look coherent out of the box in both `DeviceTheme.Light` and `DeviceTheme.Dark`:
    ```kotlin
    @Immutable
    public data class TextFieldColors(
@@ -502,7 +489,7 @@ public data class KeyboardActions(
    - `MinWidth = 200.dp`, `MinHeight = 48.dp`, `CornerRadius = 10.dp`
    - `IndicatorUnfocusedWidth = 1.dp`, `IndicatorFocusedWidth = 2.dp`
    - `ContentPadding = Padding(left = 12.dp, top = 8.dp, right = 12.dp, bottom = 8.dp)`
-3. **Theme Keys (`birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt`):**
+3. **Theme Keys (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt`):**
    - Add to `DefaultStyleKeys`:
      - `BasicTextField = StyleKey("birch.basicTextField")`
      - `TextField = StyleKey("birch.textField")`
@@ -512,7 +499,7 @@ public data class KeyboardActions(
 
 ### 7. Node Contract, Factory & Layout (`:birch-core` / `:birch-layout-flex`)
 
-`BirchTextFieldNode` lives in `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` (package `birch.core`) and follows the post-PR #42 plain equality-guarded field pattern:
+`BirchTextFieldNode` lives in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` (package `dev.babananick.birch.core`) and follows the post-PR #42 plain equality-guarded field pattern:
 
 ```kotlin
 public abstract class BirchTextFieldNode : BirchNode() {
@@ -588,17 +575,17 @@ public abstract class BirchTextFieldNode : BirchNode() {
 }
 ```
 
-- **`birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt`:**
+- **`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt`:**
   ```kotlin
   public fun textField(): BirchTextFieldNode =
       throw UnsupportedOperationException(
           "${this::class.simpleName ?: "WidgetFactory"} does not support BirchTextFieldNode.",
       )
   ```
-- **`birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt`:**
+- **`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt`:**
   Add `@Composable @BirchComposable public fun TextField(...)` with default throwing `UnsupportedOperationException` (matching `Layout` rather than silent `{}`).
 - **Layout sizing (`FlexLiteLayoutEngine` — see [Flex-Lite Layout Extraction](flex-layout-extraction.md), `P1.5b`):**
-  `FlexLiteLayoutEngine` (in `birch-core`, planned to move into desktop/JVM-only `:birch-layout-flex` under `birch.layout.flex`) handles `BirchTextFieldNode` measurement via:
+  `FlexLiteLayoutEngine` (in `birch-core`, planned to move into desktop/JVM-only `:birch-layout-flex` under `dev.babananick.birch.layout.flex`) handles `BirchTextFieldNode` measurement via:
   - `measurer.measureNativeOuter(node, ...)` first on `:birch-gtk` so GTK4 measures native `GtkEntry` / `GtkTextView` metrics directly;
   - a minimal fallback intrinsic size (explicit `Modifier.width` or `200dp`, and `lineHeight * minLines` clamped by `maxLines` plus vertical padding) solely for unit tests and future headless JVM [Preview Tooling](previews.md).
 
@@ -640,7 +627,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 1. Android & Compose Multiplatform (`:birch-compose` & `:birch-android`)
 
-- **Files:** `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt`, `birch-compose/src/commonMain/kotlin/birch/compose/Mapping.kt`, `birch-compose/src/commonMain/kotlin/birch/compose/ThemeBridge.kt`.
+- **Files:** `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt`, `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/Mapping.kt`, `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ThemeBridge.kt`.
 - **Implementation:**
   - Implement `ComposeDirectRenderer.TextField(...)` delegating directly to `androidx.compose.foundation.text.BasicTextField` (and `BasicSecureTextField` / `PasswordVisualTransformation` when `VisualTransformations.Password` is used).
   - Map `letterSpacing` inside `TextStyle.toComposeTextStyle()` in `Mapping.kt`.
@@ -651,7 +638,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 2. Web DOM (`:birch-web` — unified `js(IR)` & `wasmJs`)
 
-- **Files:** `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt`, `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt`, `birch-web/src/commonMain/kotlin/birch/web/WebDomPlatform.kt` (+ `.js.kt` / `.wasmJs.kt`).
+- **Files:** `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt`, `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt`, `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/WebDomPlatform.kt` (+ `.js.kt` / `.wasmJs.kt`).
 - **Implementation (`DomTextFieldNode : BirchTextFieldNode()`):**
   - Manages `HTMLInputElement` when `singleLine = true` and `HTMLTextAreaElement` when `singleLine = false`, swapping cleanly inside its parent slot on dynamic `singleLine` toggles.
   - Applies `.birch-textfield-basic` CSS class by default to strip browser chrome (`appearance: none; border: none; outline: none; background: transparent; padding: 0; margin: 0; resize: none; font: inherit; color: inherit; width: 100%; min-width: 0;`), while forwarding `style` (`background`, `cornerRadius`, `border`, `caret-color`, `letter-spacing`, `opacity`, `TextStyle`) via `DomPeer`.
@@ -666,7 +653,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 3. Desktop GTK4 (`:birch-gtk` & C bridge)
 
-- **Files:** `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h`, `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge_impl.h`, `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt`, `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt`.
+- **Files:** `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h`, `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge_impl.h`, `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt`, `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt`.
 - **C Bridge Additions (`birch_gtk_bridge.h` / `birch_gtk_bridge_impl.h`):**
   - Entry (`GtkEntry`): `birch_gtk_entry_new()`, `birch_gtk_entry_set_text`, `birch_gtk_entry_get_text`, `birch_gtk_entry_set_placeholder`, `birch_gtk_entry_set_visibility`, `birch_gtk_entry_set_editable`, `birch_gtk_entry_set_alignment`, `birch_gtk_entry_set_input_purpose`, `birch_gtk_entry_set_input_hints`, `birch_gtk_entry_set_position`, `birch_gtk_entry_select_region`, `birch_gtk_entry_on_changed`, `birch_gtk_entry_on_activate`.
   - Multi-line (`GtkTextView` inside `GtkScrolledWindow`): `birch_gtk_text_view_new()`, `birch_gtk_text_view_set_text`, `birch_gtk_text_view_get_text`, `birch_gtk_text_view_set_editable`, `birch_gtk_text_view_set_wrap_mode`, `birch_gtk_text_view_set_input_purpose`, `birch_gtk_text_view_set_input_hints`, `birch_gtk_text_view_on_changed`.
@@ -680,7 +667,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 4. Apple iOS UIKit (`:birch-ios`)
 
-- **Files:** `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt`.
+- **Files:** `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt`.
 - **Implementation (`UIKitTextFieldNode : BirchTextFieldNode(), UIKitPeer`):**
   - Single-line (`singleLine = true`): `BirchUITextField : UITextField` overriding `textRectForBounds`/`editingRectForBounds` to honor `PaddingElement` insets and setting `borderStyle = UITextBorderStyleNone`, `backgroundColor = UIColor.clearColor`.
   - Multi-line (`singleLine = false`): `BirchUITextView : UITextView` with internal placeholder `UILabel` (auto-hidden when `text.isNotEmpty()`), dynamic `scrollEnabled` toggled once rendered lines exceed `maxLines`, and `textContainerInset` synced to padding.
@@ -689,7 +676,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 5. Apple iOS SwiftUI (`:birch-ios` & `birch-swiftui`)
 
-- **Files:** `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt`, `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUIKitRenderer.kt`, `birch-swiftui/Sources/BirchSwiftUI.swift`.
+- **Files:** `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt`, `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIKitRenderer.kt`, `birch-swiftui/Sources/BirchSwiftUI.swift`.
 - **Implementation:**
   - Add `SwiftUINode.KIND_TEXT_FIELD = 19` (`BirchKind.textField = 19` in Swift).
   - Add text-field properties to `SwiftUINode` & `BirchNodeModel`: `value`, `placeholder`, `placeholderArgb`, `cursorArgb`, `singleLine`, `minLines`, `maxLines`, `readOnly`, `isSecure`, `isError`, `keyboardType`, `capitalization`, `imeAction`, `autoCorrect`, `contentType`, `contentDescription`, `requestFocusVersion`, `clearFocusVersion`, plus Kotlin callbacks `textChangeHandler`, `focusChangeHandler`, `imeActionHandler` (`performTextChange`, `performFocusChange`, `performImeAction`).
@@ -705,7 +692,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 | Phase | Scope | Key Verification |
 |---|---|---|
-| **T0 — Core Contracts & `BasicTextField`** | Add `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and `FlexLiteLayoutEngine` (or `:birch-layout-flex`) intrinsic measurement. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; update `RecordingWidgetFactory` in `birch-test/src/commonMain/kotlin/birch/test/RendererContractTest.kt` and add `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching). |
+| **T0 — Core Contracts & `BasicTextField`** | Add `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and `FlexLiteLayoutEngine` (or `:birch-layout-flex`) intrinsic measurement. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; update `RecordingWidgetFactory` in `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` and add `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching). |
 | **T1 — Layered `TextField` & `OutlinedTextField`** | Implement `TextField`, `OutlinedTextField` (both controlled and `TextFieldState` overloads), `TextFieldLabelPosition` (`Floating` / `Above`), all 7 slot compositions, click-to-focus forwarding, and error/disabled/focused color transitions cleanly over `BasicTextField`. | `:birch-core:jvmTest` verifying zero per-renderer duplication, slot presence/absence toggling (`label`, `placeholder`, `leadingIcon`, `trailingIcon`, `prefix`, `suffix`, `supportingText`), `isError` / `enabled` style resolution, and `LazyColumn` slot deactivation/reuse/eviction stability. |
 | **T2 — `:birch-compose` & `:birch-web` Backends** | Implement `ComposeDirectRenderer.TextField` + `ThemeBridge` / `Mapping.kt` updates (`:birch-compose`, `:birch-android`); implement `DomTextFieldNode` + base `.birch-textfield*` CSS + IME/composition guards (`:birch-web` js & wasmJs). | `:birch-compose:jvmTest` (Compose UI focus, typing, `InputTransformation`, `VisualTransformation`, `TextField` & `OutlinedTextField` inside `BirchView` & nested `ComposeView`); `:birch-web:jsBrowserTest` & `:birch-web:wasmJsBrowserTest` (input echo suppression, `compositionstart`/`compositionend`, `singleLine` swap, `onDeactivate`/`onRemoved` listener cleanup). |
 | **T3 — `:birch-gtk` Desktop Backend** | Add `GtkEntry` / `GtkTextView` / focus / accessible C bridge (`birch_gtk_bridge*.h`), `GtkTextFieldNode`, and `.birch-textfield-basic` CSS (`:birch-gtk`). | Run GTK4 headless tests under `xvfb-run` (`:birch-gtk:linuxX64Test`): GObject refcounts + `WeakReference` + `GC.collect()`, zero leaked `StableRef`s, focus/IME/password-visibility toggles, and `GtkEntry` <-> `GtkTextView` `singleLine` swaps. |
@@ -749,17 +736,17 @@ Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:bir
 - [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5b` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
 - [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` move for `FlexLiteLayoutEngine`
 - [Overlays & App Readiness](../core/overlays.md) — Precedent `Basic*` + slotted wrapper architecture (`Overlays.kt`) and app-readiness checklist
-- `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — Plain equality-guarded `BirchNode` + `ComposeNodeLifecycleCallback` (`onDeactivate` / `onReuse` / `onRelease`)
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — Target for `BirchTextFieldNode`
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — Target for `WidgetFactory.textField()`
-- `birch-core/src/commonMain/kotlin/birch/core/BirchDirectRenderer.kt` — Target for `BirchDirectRenderer.TextField(...)`
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — Built-in widget composables & `componentStyle`
-- `birch-core/src/commonMain/kotlin/birch/core/ui/Units.kt` — Target for `TextStyle.letterSpacing`
-- `birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt` — Target for `DefaultStyleKeys` & `BirchPresetThemes.Error`
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` intrinsic sizing & `LayoutMeasurer.measureNativeOuter` (targeted for `:birch-layout-flex`)
-- `birch-compose/src/commonMain/kotlin/birch/compose/ComposeDirectRenderer.kt` — Compose Foundation `BasicTextField` target
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` & `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — Web `<input>`/`<textarea>` peer & `.birch-textfield*` CSS
-- `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h` & `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — GTK4 `GtkEntry` / `GtkTextView` C bridge & Kotlin peer
-- `birch-ios/src/iosMain/kotlin/birch/ios/Renderer.kt` — UIKit `UITextField` / `UITextView` peer & weak-ref delegate
-- `birch-ios/src/iosMain/kotlin/birch/ios/swiftui/SwiftUINode.kt` & `birch-swiftui/Sources/BirchSwiftUI.swift` — SwiftUI `KIND_TEXT_FIELD` & `BirchTextFieldView`
-- `birch-test/src/commonMain/kotlin/birch/test/RendererContractTest.kt` — Shared renderer contract verification suite
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — Plain equality-guarded `BirchNode` + `ComposeNodeLifecycleCallback` (`onDeactivate` / `onReuse` / `onRelease`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — Target for `BirchTextFieldNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — Target for `WidgetFactory.textField()`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt` — Target for `BirchDirectRenderer.TextField(...)`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — Built-in widget composables & `componentStyle`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — Target for `TextStyle.letterSpacing`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — Target for `DefaultStyleKeys` & `BirchPresetThemes.Error`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` intrinsic sizing & `LayoutMeasurer.measureNativeOuter` (targeted for `:birch-layout-flex`)
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt` — Compose Foundation `BasicTextField` target
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` & `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — Web `<input>`/`<textarea>` peer & `.birch-textfield*` CSS
+- `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h` & `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — GTK4 `GtkEntry` / `GtkTextView` C bridge & Kotlin peer
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — UIKit `UITextField` / `UITextView` peer & weak-ref delegate
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt` & `birch-swiftui/Sources/BirchSwiftUI.swift` — SwiftUI `KIND_TEXT_FIELD` & `BirchTextFieldView`
+- `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` — Shared renderer contract verification suite

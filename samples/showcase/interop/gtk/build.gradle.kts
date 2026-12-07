@@ -1,4 +1,4 @@
-import birch.convention.gtkLinkerOpts
+import dev.babananick.birch.convention.gtkLinkerOpts
 
 plugins {
     id("birch.kmp")

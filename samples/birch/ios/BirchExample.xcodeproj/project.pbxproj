@@ -236,7 +236,7 @@
 					"-framework",
 					BirchExample,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.birch.example;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.babananick.birch.example;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -266,7 +266,7 @@
 					"-framework",
 					BirchExample,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.birch.example;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.babananick.birch.example;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

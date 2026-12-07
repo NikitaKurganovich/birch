@@ -9,13 +9,13 @@ Android Studio's `@Preview` machinery relies on Compose UI bytecode transforms a
 
 Because `birch-core` is pure Kotlin with a JVM target, a `WidgetFactory` + tree walker can render any Birch composable directly to a `java.awt.image.BufferedImage` using `Graphics2D` — in milliseconds, with **zero Android SDK, emulator, or browser startup**:
 
-```text
-  @BirchPreview composable
-    └── HeadlessWidgetFactory + single-tick BirchComposition (JVM)
-          └── FlexLiteLayoutEngine (Rect bounds)
-                └── Java2D Graphics2D painter -> BufferedImage (PNG)
-                      ├── Phase 1: Gradle renderPreviews + golden pixel diff in CI
-                      └── Phase 2: IntelliJ / Android Studio Preview tool window
+```mermaid
+flowchart TD
+    Preview["@BirchPreview composable"] --> Factory["HeadlessWidgetFactory + single-tick BirchComposition (JVM)"]
+    Factory --> Layout["FlexLiteLayoutEngine (Rect bounds)"]
+    Layout --> Painter["Java2D Graphics2D painter -> BufferedImage (PNG)"]
+    Painter --> Phase1["Phase 1: Gradle renderPreviews + golden pixel diff in CI"]
+    Painter --> Phase2["Phase 2: IntelliJ / Android Studio Preview tool window"]
 ```
 
 ## Fidelity contract
@@ -32,7 +32,7 @@ A JVM preview is an approximation of native web, Android, GTK4, and iOS renderer
   - **Phases 0–1 (Headless JVM renderer + `@BirchPreview` Gradle golden-image CI task):** Build right after `TextField` and Core Hardening Wave 2 settle — directly closes `#13` (headless visual/renderer CI regression coverage) and exercises `birch-core`'s `FlexLiteLayoutEngine` with zero Skiko/Compose UI dependency (complementary to `:birch-compose`'s JVM target, which tests `ComposeDirectRenderer` via Skiko, and the Hyprland desktop screenshot script in `.agents/skills/pr-creation/`).
   - **Phase 2 (IntelliJ IDEA / Android Studio plugin):** Carries the highest ongoing maintenance overhead (IntelliJ Platform SDK churn, classloader isolation, Gradle Tooling API) and zero architectural lock-in penalty from waiting; defer to last across the roadmap until widgets and `@BirchPreview` stabilize.
 - **Current `WidgetFactory` surface (20 node factories + upcoming `textField()`):**
-  - `FlexLiteLayoutEngine` is **already extracted** in `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` (`PR #20`, extended with `FlowRow`/`FlowColumn` in `PR #38` and custom `Layout` in `PR #39`/`#42`), and is planned to move into desktop/JVM-only `:birch-layout-flex` (`birch.layout.flex`) per [Flex-Lite Layout Extraction](flex-layout-extraction.md).
+  - `FlexLiteLayoutEngine` is **already extracted** in `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` (`PR #20`, extended with `FlowRow`/`FlowColumn` in `PR #38` and custom `Layout` in `PR #39`/`#42`), and is planned to move into desktop/JVM-only `:birch-layout-flex` (`dev.babananick.birch.layout.flex`) per [Flex-Lite Layout Extraction](flex-layout-extraction.md).
   - `HeadlessWidgetFactory` must implement all current `WidgetFactory` contracts (`root`, `box`, `column`, `row`, `scrollColumn`, `flowRow`, `flowColumn`, `layout`, `lazyList`, `text`, `button`, `switch`, `checkbox`, `radioButton`, `spacer`, `image`, `dialog`, `bottomSheet`, `popup`, `host` placeholder tracked via `PreviewFlags`), plus upcoming `textField()` ([`text-field.md`](text-field.md)).
 
 ## Planned phases
@@ -58,8 +58,8 @@ A JVM preview is an approximation of native web, Android, GTK4, and iOS renderer
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — Interface `HeadlessWidgetFactory` will implement
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (targeted for `:birch-layout-flex`)
-- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` extraction (`birch.layout.flex`)
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — Interface `HeadlessWidgetFactory` will implement
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Shared `FlexLiteLayoutEngine` and `LayoutMeasurer` (targeted for `:birch-layout-flex`)
+- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` extraction (`dev.babananick.birch.layout.flex`)
 - [TextField Widget Plan](text-field.md) — Upcoming `BirchTextFieldNode` contract to render in `HeadlessWidgetFactory`
 - [Roadmap & Design Decisions](roadmap.md) — Overall roadmap context
