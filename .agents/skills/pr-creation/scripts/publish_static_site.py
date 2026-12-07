@@ -26,7 +26,7 @@ APK_SPECS = [
         "title": "Birch Core Android Sample",
         "badge": "Birch Core",
         "badge_class": "badge-birch",
-        "package_id": "birch.sample.birchandroid",
+        "package_id": "dev.babananick.birch.sample.birchandroid",
         "description": "Pure 4-screen Birch parity gallery (Counter, Animation, Layout, Scroll) on AndroidView with zero Skiko.",
     },
     {
@@ -36,7 +36,7 @@ APK_SPECS = [
         "title": "Native Android Sample",
         "badge": "Jetpack Compose",
         "badge_class": "badge-native",
-        "package_id": "birch.sample.nativeandroid",
+        "package_id": "dev.babananick.birch.sample.nativeandroid",
         "description": "Idiomatic Jetpack Compose 4-screen reference implementation for side-by-side comparison.",
     },
     {
@@ -46,7 +46,7 @@ APK_SPECS = [
         "title": "Interop Showcase (Native + CMP)",
         "badge": "Native + CMP",
         "badge_class": "badge-interop",
-        "package_id": "birch.sample.interop",
+        "package_id": "dev.babananick.birch.sample.interop",
         "description": "Unified Native (Compose BirchScreenView + Legacy ViewGroup/BirchAndroidView) and bidirectional Birch \u2194 Compose Multiplatform showcase.",
     },
     {
@@ -56,7 +56,7 @@ APK_SPECS = [
         "title": "Birch Views Showcase",
         "badge": "Pure Birch",
         "badge_class": "badge-wasm",
-        "package_id": "birch.sample.views",
+        "package_id": "dev.babananick.birch.sample.views",
         "description": "Pure-Birch LazyColumn, LazyRow, Grid, custom Paint, and BirchTheme showcase with zero Skiko.",
     },
 ]

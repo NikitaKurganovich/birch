@@ -7,9 +7,9 @@ Birch does not lock your app into Material Design or any fixed color scheme. Ins
 Create keys anywhere in your shared code with `tokenKey<T>(name)`:
 
 ```kotlin
-import birch.core.style.tokenKey
-import birch.core.ui.Color
-import birch.core.ui.Dp
+import dev.babananick.birch.core.style.tokenKey
+import dev.babananick.birch.core.ui.Color
+import dev.babananick.birch.core.ui.Dp
 
 object AppTokens {
     val Accent = tokenKey<Color>("accent")
@@ -26,8 +26,8 @@ On the web renderer, every declared `Color` and `Dp` token is automatically publ
 Register tokens first, then define styles that read those tokens via `token(key)`:
 
 ```kotlin
-import birch.core.style.*
-import birch.core.ui.*
+import dev.babananick.birch.core.style.*
+import dev.babananick.birch.core.ui.*
 
 val BrandStyleKey = StyleKey("app.card")
 
@@ -93,4 +93,4 @@ Both define tokens `"accent"`, `"surface"`, `"onSurface"`, and `"radius"` plus s
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt` — `TokenKey`, `tokenKey`, `StyleKey`, `DefaultStyleKeys`, `BirchTheme`, `ThemeBuilder`, `birchTheme`, `LocalBirchTheme`, `BirchPresetThemes`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — `TokenKey`, `tokenKey`, `StyleKey`, `DefaultStyleKeys`, `BirchTheme`, `ThemeBuilder`, `birchTheme`, `LocalBirchTheme`, `BirchPresetThemes`

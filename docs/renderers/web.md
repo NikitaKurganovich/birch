@@ -5,7 +5,7 @@
 ## Entry point
 
 ```kotlin
-import birch.web.startBirchWeb
+import dev.babananick.birch.web.startBirchWeb
 
 fun main() {
     val root = startBirchWeb(
@@ -57,7 +57,7 @@ For custom CSS overrides, class contracts, and `--birch-*` token variable naming
 
 ## Key files & symbols
 
-- `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `startBirchWeb`, `RafFrameClock` (internal), `ThemeCssSync` (internal)
-- `birch-web/src/commonMain/kotlin/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSwitchNode`, `DomCheckboxNode`, `DomRadioButtonNode`, `DomSpacerNode`
-- `birch-web/src/commonMain/kotlin/birch/web/DomLazyList.kt` — `DomLazyListNode`, `DomLazySlotNode`
-- `samples/birch/app/src/webMain/kotlin/birch/example/web/main.kt` — Sample web entry point
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — `startBirchWeb`, `RafFrameClock` (internal), `ThemeCssSync` (internal)
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomPeer`, `DomWidgetFactory`, `DomRootNode`, `DomBoxNode`, `DomColumnNode`, `DomRowNode`, `DomScrollNode`, `DomTextNode`, `DomButtonNode`, `DomSwitchNode`, `DomCheckboxNode`, `DomRadioButtonNode`, `DomSpacerNode`
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomLazyList.kt` — `DomLazyListNode`, `DomLazySlotNode`
+- `samples/birch/app/src/webMain/kotlin/dev/babananick/birch/example/web/main.kt` — Sample web entry point

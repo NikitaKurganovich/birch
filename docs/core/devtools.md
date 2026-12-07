@@ -7,12 +7,12 @@ Birch ships lightweight, always-on node mutation counters, composition apply-pas
 Place `DevOverlay()` anywhere inside your Birch composition (for example, anchored in a `Box` or below your root screen):
 
 ```kotlin
-import birch.core.devtools.DevOverlay
-import birch.core.ui.Alignment2D
-import birch.core.ui.Modifier
-import birch.core.ui.dp
-import birch.core.ui.padding
-import birch.core.widgets.Box
+import dev.babananick.birch.core.devtools.DevOverlay
+import dev.babananick.birch.core.ui.Alignment2D
+import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.widgets.Box
 
 @Composable
 fun AppWithDevTools(showOverlay: Boolean) {
@@ -70,6 +70,6 @@ Note that `propertyUpdates` counts **equality-guarded property writes** on `Birc
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/devtools/DevOverlay.kt` — `DevOverlay`, `DevOverlayStats`
-- `birch-core/src/commonMain/kotlin/birch/core/devtools/DevTools.kt` — `BirchNodeStats`, `BirchNode.devStats`, `BirchDevTools`, `FrameMonitor`
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `LocalBirchRoot`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/devtools/DevOverlay.kt` — `DevOverlay`, `DevOverlayStats`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/devtools/DevTools.kt` — `BirchNodeStats`, `BirchNode.devStats`, `BirchDevTools`, `FrameMonitor`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `LocalBirchRoot`

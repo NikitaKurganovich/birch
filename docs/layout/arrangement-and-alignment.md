@@ -2,14 +2,13 @@
 
 Birch uses two orthogonal concepts for linear stacks (`Column`, `Row`, `ScrollableColumn`) and a 2D anchor for overlays (`Box`). Every container names its alignment parameter `alignment` consistently.
 
-```text
-  Column (main = vertical, cross = horizontal)
-  ┌─────────────────────────┐
-  │  [child 1]   ▲          │  arrangement  -> vertical spacing / packing
-  │     gap      │ main     │  alignment    -> horizontal placement (Start/Center/End/Fill)
-  │  [child 2]   ▼          │
-  └─────────────────────────┘
-     ◄── cross ──►
+```mermaid
+flowchart TD
+    subgraph Col["Column (main = vertical, cross = horizontal)"]
+        C1["[child 1]"] -->|"gap (arrangement: vertical spacing / packing)"| C2["[child 2]"]
+    end
+    Axes["Main axis (vertical): arrangement<br/>Cross axis (horizontal): alignment (Start / Center / End / Fill)"]
+    Col ~~~ Axes
 ```
 
 ## Main-axis `Arrangement` (`Column`, `Row`, `ScrollableColumn`)
@@ -53,10 +52,24 @@ When `Arrangement.spacedBy(space, alignment)` supplies a non-null `alignment`, i
 
 `Box` stacks children in 2D space using a 9-point anchor enum:
 
-```text
-  TopStart       TopCenter       TopEnd
-  CenterStart    Center          CenterEnd
-  BottomStart    BottomCenter    BottomEnd
+```mermaid
+flowchart TB
+    subgraph BoxAnchors["Alignment2D 9-point Box anchors"]
+        direction TB
+        subgraph RowTop["Top"]
+            direction LR
+            TS["TopStart"] ~~~ TC["TopCenter"] ~~~ TE["TopEnd"]
+        end
+        subgraph RowMid["Center"]
+            direction LR
+            CS["CenterStart"] ~~~ CC["Center"] ~~~ CE["CenterEnd"]
+        end
+        subgraph RowBot["Bottom"]
+            direction LR
+            BS["BottomStart"] ~~~ BC["BottomCenter"] ~~~ BE["BottomEnd"]
+        end
+        RowTop ~~~ RowMid ~~~ RowBot
+    end
 ```
 
 Set a default anchor on `Box(alignment = ...)` and optionally override it per child via `BoxScope.align(...)`:
@@ -79,6 +92,6 @@ See [Layout Deep Dive](layout-deep-dive.md) for platform approximations (such as
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/ui/Layout.kt` — `Arrangement`, `Arrangement.SpacedBy`, `Arrangement.spacedBy`, `Alignment`, `Alignment2D`, `horizontalRank`, `verticalRank`
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope.align`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/LayoutGallery.kt` — `LayoutGallery`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Layout.kt` — `Arrangement`, `Arrangement.SpacedBy`, `Arrangement.spacedBy`, `Alignment`, `Alignment2D`, `horizontalRank`, `verticalRank`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/BoxScope.kt` — `BoxScope.align`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/LayoutGallery.kt` — `LayoutGallery`

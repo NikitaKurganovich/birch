@@ -36,12 +36,12 @@ To bound the viewport properly:
 1. Give the `ScrollableColumn` either an explicit `Modifier.height(...)` or `Modifier.grow(1f)`.
 2. If you use `Modifier.grow(1f)`, ensure **every ancestor `Column` up to the window root** also fills the viewport (for example with `Modifier.grow(1f)`).
 
-```text
-  Window (fixed height)
-   └── Root Column (Modifier.grow(1f))           <- bounded to window
-        ├── Header Text                          <- intrinsic height
-        ├── ScrollableColumn (Modifier.grow(1f)) <- gets remaining height; scrolls!
-        └── Footer Button                        <- intrinsic height
+```mermaid
+flowchart TD
+    Win["Window (fixed height)"] --> Root["Root Column (Modifier.grow(1f))<br/>bounded to window"]
+    Root --> Header["Header Text<br/>intrinsic height"]
+    Root --> Scroll["ScrollableColumn (Modifier.grow(1f))<br/>gets remaining height; scrolls!"]
+    Root --> Footer["Footer Button<br/>intrinsic height"]
 ```
 
 ## Scrollable custom layouts
@@ -93,7 +93,7 @@ Place `Modifier.safeArea()` on your root screen container so notches, status bar
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `ScrollableColumn`, `Box`
-- `birch-core/src/commonMain/kotlin/birch/core/ui/Modifier.kt` — `Modifier.safeArea`, `SafeAreaElement`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/ScrollDemo.kt` — `ScrollDemo`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/DemoSelection.kt` — `DemoSelection`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — `ScrollableColumn`, `Box`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Modifier.kt` — `Modifier.safeArea`, `SafeAreaElement`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/ScrollDemo.kt` — `ScrollDemo`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/DemoSelection.kt` — `DemoSelection`

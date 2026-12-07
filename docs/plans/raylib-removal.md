@@ -15,7 +15,7 @@ A full audit of `birch-core` on `main` shows that **`birch-core` is already isol
   - Legacy `NodeProp` / `SnapshotStateList` backing (which originated from the early Android mirror) was already removed in PR #42.
   - Raylib's `dlopen(libcurl)` / `dlopen(libwebp)` shim lives exclusively inside `birch-raylib/src/nativeInterop/cinterop/raylib.def`, never in `birch-core`.
   - Desktop native targets (`linuxX64`, `macosArm64`, `mingwX64`) in `birch-core/build.gradle.kts` are shared with `birch-gtk`, `birch-interop`, `birch-animation`, and `birch-test`, so they remain unchanged.
-- **Only one narrow raylib-originated area inside `birch-core`:** `FlexLiteLayoutEngine` (`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt`) retains ~110 LOC of synthetic (non-native) leaf sizing and button-child layout fallbacks that in production today are exercised only by `birch-raylib`:
+- **Only one narrow raylib-originated area inside `birch-core`:** `FlexLiteLayoutEngine` (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt`) retains ~110 LOC of synthetic (non-native) leaf sizing and button-child layout fallbacks that in production today are exercised only by `birch-raylib`:
   - 8 constructor sizing parameters (`buttonPaddingH`, `buttonPaddingV`, `emptyButtonWidth`, `emptyButtonHeight`, `switchWidth`, `switchHeight`, `checkboxSize`, `radioButtonSize`);
   - `LayoutMeasurer.measureText(node)` (which forces `birch-gtk` to keep an unreachable `override fun measureText` stub in `GtkNodes.kt`);
   - `intrinsicSize()` leaf branches (`BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`);
@@ -61,8 +61,8 @@ Delete these directories and files:
   - `samples/showcase/interop/raylib/` (including `c_host/`)
 - **Native C11 + raylib reference sample:** `samples/native/desktop/` *(open scope check: delete unless explicitly repurposed as a C11 + GTK4 benchmark counterpart)*
 - **Gradle convention plugin & locator:**
-  - `build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt`
-  - `build-logic/convention/src/main/kotlin/birch/convention/RaylibLocator.kt`
+  - `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/BirchRaylibPlugin.kt`
+  - `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/RaylibLocator.kt`
 - **Raylib-only documentation pages:**
   - `docs/renderers/desktop-raylib.md`
   - `docs/renderers/desktop-raylib-profiling.md`
@@ -76,7 +76,7 @@ Delete these directories and files:
    - `include(":samples:showcase:views:raylib")`
 2. `build.gradle.kts` — remove `id("birch.raylib") apply false`.
 3. `build-logic/convention/build.gradle.kts` — remove the `create("birchRaylib") { ... }` plugin descriptor.
-4. `gradle.properties` — **keep** `kotlin.mpp.enableCInteropCommonization=true` and `kotlin.mpp.enableCInteropCommonization.nowarn=true` (`birch-gtk` depends on them per `GtkLocator.kt`), and update the explanatory comment to reference `birch.gtk.cinterop.*` instead of `raylib.*`.
+4. `gradle.properties` — **keep** `kotlin.mpp.enableCInteropCommonization=true` and `kotlin.mpp.enableCInteropCommonization.nowarn=true` (`birch-gtk` depends on them per `GtkLocator.kt`), and update the explanatory comment to reference `dev.babananick.birch.gtk.cinterop.*` instead of `raylib.*`.
 5. `.gitignore` — remove `samples/native/desktop/build/` and `samples/showcase/interop/raylib/c_host/build/`.
 6. `samples/birch/app/build.gradle.kts` — remove `:samples:birch:raylib` comments while keeping `linuxX64()`, `macosArm64()`, and `mingwX64()` targets for GTK4.
 
@@ -103,12 +103,12 @@ Delete these directories and files:
 ### Step 4 — Scrub Code, UI Strings & KDoc Mentions in Remaining Modules
 
 1. **Runtime string & sample UI text:**
-   - `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — update `"BirchRaylib.runWindow on desktop"` to `"BirchGtk.runWindow on desktop"`.
-   - `samples/showcase/views/app/src/commonMain/kotlin/birch/showcase/views/FlowDemo.kt` — remove `"Raylib"` from the sample tag list.
-   - `samples/showcase/views/app/src/commonMain/kotlin/birch/showcase/views/BirchViewsDemo.kt` — remove `"and raylib"` from the gradient card description.
+   - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — update `"BirchRaylib.runWindow on desktop"` to `"BirchGtk.runWindow on desktop"`.
+   - `samples/showcase/views/app/src/commonMain/kotlin/dev/babananick/birch/showcase/views/FlowDemo.kt` — remove `"Raylib"` from the sample tag list.
+   - `samples/showcase/views/app/src/commonMain/kotlin/dev/babananick/birch/showcase/views/BirchViewsDemo.kt` — remove `"and raylib"` from the gradient card description.
 2. **KDoc & comment cleanup:**
    - Update KDoc examples in 15 `birch-core` files (`BirchComposition.kt`, `BirchRuntime.kt`, `Nodes.kt`, `DevTools.kt`, `BirchImageNode.kt`, `ImageSource.kt`, `ImageNetworkEngine.kt`, `FlexLiteLayout.kt`, `LazySlotManager.kt`, `LazyViewportWindow.kt`, `DeviceTheme.kt`, `Style.kt`, `Modifier.kt`, `Overlays.kt`, `Widgets.kt`) — replace raylib mentions with GTK4 or remove raylib from renderer lists.
-   - Update `birch-interop/src/commonMain/kotlin/birch/interop/BirchScreen.kt` KDoc.
+   - Update `birch-interop/src/commonMain/kotlin/dev/babananick/birch/interop/BirchScreen.kt` KDoc.
    - Update sample comments in `AnimationDemo.kt`, `LayoutGallery.kt`, `ScrollDemo.kt`, and `ImageDemo.kt`.
 
 ### Step 5 — Scrub Documentation & Root Markdown Files
@@ -160,7 +160,7 @@ Delete these directories and files:
 
 ## Pitfalls & Guardrails
 
-- **Do not remove `kotlin.mpp.enableCInteropCommonization=true` from `gradle.properties`:** `birch-gtk` requires it for IDE resolution of `birch.gtk.cinterop.*` in shared native source sets.
+- **Do not remove `kotlin.mpp.enableCInteropCommonization=true` from `gradle.properties`:** `birch-gtk` requires it for IDE resolution of `dev.babananick.birch.gtk.cinterop.*` in shared native source sets.
 - **Do not drop `linuxX64()`, `macosArm64()`, or `mingwX64()` from `birch-core`:** `birch-gtk`, `birch-interop`, `birch-animation`, and `birch-test` declare and compile those targets.
 - **Keep `docs/toc.md` in sync with deleted pages:** `.github/scripts/mkdocs_hooks.py` builds the MkDocs navigation directly from `docs/toc.md`, so leaving links to deleted `desktop-raylib*.md` pages will break `mkdocs build --strict`.
 
@@ -169,8 +169,8 @@ Delete these directories and files:
 ## Key files & symbols
 
 - `birch-raylib/` — Standalone immediate-mode desktop renderer module to remove
-- `build-logic/convention/src/main/kotlin/birch/convention/BirchRaylibPlugin.kt` & `RaylibLocator.kt` — Raylib Gradle cinterop/font-embedding plugin and install locator
-- `birch-core/src/commonMain/kotlin/birch/core/WidgetFactory.kt` — `LocalWidgetFactory` error message mentioning `BirchRaylib.runWindow`
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Shared layout engine (synthetic leaf defaults only used in production by raylib today; see [Flex-Lite Layout Extraction](flex-layout-extraction.md))
+- `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/BirchRaylibPlugin.kt` & `RaylibLocator.kt` — Raylib Gradle cinterop/font-embedding plugin and install locator
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `LocalWidgetFactory` error message mentioning `BirchRaylib.runWindow`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Shared layout engine (synthetic leaf defaults only used in production by raylib today; see [Flex-Lite Layout Extraction](flex-layout-extraction.md))
 - `.github/workflows/ci.yml` — CI job installing Linuxbrew `raylib` and running `:birch-raylib:linuxX64Test`
 - `docs/plans/roadmap.md` — Overall roadmap context

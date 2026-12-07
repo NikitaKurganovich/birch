@@ -78,11 +78,11 @@ Birch uses a hybrid virtualization model centered in `birch-core`:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyListScope.kt` — `LazyListScope`, `LazyItemScope`, `LazyItemProvider`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyListState.kt` — `LazyListState`, `rememberLazyListState`, `LazyListLayoutInfo`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyViewportWindow.kt` — `LazyViewportWindow`, `ItemExtentStore`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazySlotManager.kt` — `LazySlotManager`, `BirchLazySlotNode`, `LazyItemSlot`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
-- `birch-animation/src/commonMain/kotlin/birch/animation/LazyListScrollAnimation.kt` — `animateScrollToItem`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/LazyDemo.kt` — `LazyDemo`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyListScope.kt` — `LazyListScope`, `LazyItemScope`, `LazyItemProvider`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyListState.kt` — `LazyListState`, `rememberLazyListState`, `LazyListLayoutInfo`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyViewportWindow.kt` — `LazyViewportWindow`, `ItemExtentStore`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazySlotManager.kt` — `LazySlotManager`, `BirchLazySlotNode`, `LazyItemSlot`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/LazyListScrollAnimation.kt` — `animateScrollToItem`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/LazyDemo.kt` — `LazyDemo`

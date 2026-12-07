@@ -81,8 +81,8 @@ Asset breakdown (raw / `gzip -9`):
 
 ## 4. Android Comparison (Birch Android vs. Native Jetpack Compose)
 
-- **Birch:** `:samples:birch:android` (`birch.sample.birchandroid`, uses `:birch-android` mirror renderer + `:samples:birch:app` + Compose Runtime)
-- **Native:** `:samples:native:android` (`birch.sample.nativeandroid`, pure Jetpack Compose UI + Material 3)
+- **Birch:** `:samples:birch:android` (`dev.babananick.birch.sample.birchandroid`, uses `:birch-android` mirror renderer + `:samples:birch:app` + Compose Runtime)
+- **Native:** `:samples:native:android` (`dev.babananick.birch.sample.nativeandroid`, pure Jetpack Compose UI + Material 3)
 
 ### APK Size & Build Time
 
@@ -133,19 +133,19 @@ python3 -m http.server 8083 -d samples/birch/app/build/dist/wasmJs/productionExe
 ./gradlew :samples:birch:android:installDebug :samples:native:android:installDebug
 
 # Cold start latency
-adb shell am force-stop birch.sample.birchandroid && adb shell am start -W -n birch.sample.birchandroid/.MainActivity
-adb shell am force-stop birch.sample.nativeandroid && adb shell am start -W -n birch.sample.nativeandroid/.MainActivity
+adb shell am force-stop dev.babananick.birch.sample.birchandroid && adb shell am start -W -n dev.babananick.birch.sample.birchandroid/.MainActivity
+adb shell am force-stop dev.babananick.birch.sample.nativeandroid && adb shell am start -W -n dev.babananick.birch.sample.nativeandroid/.MainActivity
 
 # Memory footprint (Total PSS & Private Dirty)
-adb shell dumpsys meminfo birch.sample.birchandroid
-adb shell dumpsys meminfo birch.sample.nativeandroid
+adb shell dumpsys meminfo dev.babananick.birch.sample.birchandroid
+adb shell dumpsys meminfo dev.babananick.birch.sample.nativeandroid
 
 # Frame timing & jank % after interacting with Animation / Scroll screens
-adb shell dumpsys gfxinfo birch.sample.birchandroid reset
+adb shell dumpsys gfxinfo dev.babananick.birch.sample.birchandroid reset
 # ...interact on Animation / Scroll...
-adb shell dumpsys gfxinfo birch.sample.birchandroid framestats
+adb shell dumpsys gfxinfo dev.babananick.birch.sample.birchandroid framestats
 
-adb shell dumpsys gfxinfo birch.sample.nativeandroid reset
+adb shell dumpsys gfxinfo dev.babananick.birch.sample.nativeandroid reset
 # ...interact on Animation / Scroll...
-adb shell dumpsys gfxinfo birch.sample.nativeandroid framestats
+adb shell dumpsys gfxinfo dev.babananick.birch.sample.nativeandroid framestats
 ```

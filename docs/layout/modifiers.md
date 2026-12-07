@@ -46,5 +46,5 @@ For exact grow/shrink weight math, intrinsic sizing, and per-renderer quirks, se
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/ui/Modifier.kt` — `Modifier`, `Modifier.Element`, `Modifier.elements`, `PaddingElement`, `SizeElement`, `GrowElement`, `AlignElement`, `SafeAreaElement`, `ScaleElement`, `padding`, `size`, `width`, `height`, `grow`, `safeArea`, `scale`
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope.align`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Modifier.kt` — `Modifier`, `Modifier.Element`, `Modifier.elements`, `PaddingElement`, `SizeElement`, `GrowElement`, `AlignElement`, `SafeAreaElement`, `ScaleElement`, `padding`, `size`, `width`, `height`, `grow`, `safeArea`, `scale`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/BoxScope.kt` — `BoxScope.align`

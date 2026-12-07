@@ -1,0 +1,237 @@
+package dev.babananick.birch.core
+
+import androidx.compose.runtime.ComposeNodeLifecycleCallback
+import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.ui.AlignElement
+import dev.babananick.birch.core.ui.Alignment2D
+import dev.babananick.birch.core.ui.GrowElement
+import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.elements
+
+/**
+ * Base class of the Birch node tree — the tree the [BirchApplier] mutates and every
+ * renderer walks. Platform modules subclass the widget contracts (e.g. [BirchButtonNode])
+ * and sync a native peer inside the hooks below.
+ *
+ * DevTools counters (ROADMAP D1) are plain `Int` fields — always on, no heap
+ * allocation per update, incremented on the composition/apply thread by the internal
+ * mutators below. They count **property writes and structural edits**, not Compose
+ * scoped recompositions (documented in the plan; honest naming). Read them through
+ * `dev.babananick.birch.core.devtools` (`BirchNodeStats`).
+ */
+public abstract class BirchNode : ComposeNodeLifecycleCallback {
+    public var parent: BirchNode? = null
+        internal set
+    internal var applier: BirchApplier? = null
+    internal var isAttached: Boolean = false
+
+    internal val _children: ArrayList<BirchNode> = ArrayList()
+
+    // Every node carries structural + paint properties — renderers read them
+    // without type dispatch. Widget nodes declare only their extras (text,
+    // arrangement, ...).
+
+    /** Structural layout instructions; see [dev.babananick.birch.core.ui.Modifier]. */
+    public open var modifier: Modifier = Modifier
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Paint spec (background, border, radius, opacity, textStyle, ...). */
+    public open var style: StyleSpec = StyleSpec()
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Times a property write landed (equality-guarded property write fired). */
+    internal var propertyUpdates: Int = 0
+
+    /** Times this node was inserted into a tree. */
+    internal var insertions: Int = 0
+
+    /** Times this node was removed from a tree. */
+    internal var removals: Int = 0
+
+    /** Times this node was moved within its parent. */
+    internal var childMoves: Int = 0
+
+    /** Read-only view of the current children, in tree order. */
+    public val children: List<BirchNode> get() = _children
+
+    public val childCount: Int get() = _children.size
+
+    public fun childAt(index: Int): BirchNode = _children[index]
+
+    /** Called once when this node enters the tree (bottom-up: properties and children are already populated). */
+    public open fun onInserted() {}
+
+    /** Called once when this node leaves the tree. */
+    public open fun onRemoved() {}
+
+    /** Container hook: a child was inserted at [index]. Sync the native peer here. */
+    public open fun onChildInserted(index: Int, child: BirchNode) {}
+
+    /** Container hook: [count] children starting at [index] were removed. */
+    public open fun onChildrenRemoved(index: Int, count: Int) {}
+
+    /** Container hook: [count] children moved to start at [to] (post-removal index). */
+    public open fun onChildrenMoved(from: Int, to: Int, count: Int) {}
+
+    /** Hook fired after any declared property changes (batched per apply pass when attached via [BirchApplier]). */
+    public open fun onUpdated() {}
+
+    /** Compose reuse hook when a node is revived from a deactivated slot. */
+    public override fun onReuse() {}
+
+    /** Compose lifecycle hook when a node's slot is deactivated into a reuse pool. */
+    public override fun onDeactivate() {}
+
+    /** Compose lifecycle hook when a deactivated node is permanently released. */
+    public override fun onRelease() {}
+
+    /**
+     * Traverses children that count toward live DevTools tree stats. Containers
+     * owning external slot subtrees (e.g. `BirchLazyListNode`) override this.
+     */
+    internal open fun visitStatsChildren(visit: (BirchNode) -> Unit) {
+        _children.forEach(visit)
+    }
+
+    /**
+     * Hook fired after an already-attached child's property changed (batched in
+     * [BirchApplier.onEndChanges]). Containers whose placement depends on child
+     * properties (Box anchors/grow) can re-sync here.
+     */
+    public open fun onChildUpdated(child: BirchNode) {}
+
+    protected fun notifyPropertyChanged() {
+        propertyUpdates++
+        val activeApplier = applier
+        if (activeApplier != null && activeApplier.applyingChanges) {
+            if (isAttached) {
+                activeApplier.markDirty(this)
+            }
+            return
+        }
+        onUpdated()
+        parent?.onChildUpdated(this)
+    }
+
+    private fun propagateAttachment(activeApplier: BirchApplier?, attached: Boolean) {
+        if (activeApplier != null) {
+            applier = activeApplier
+        }
+        isAttached = attached
+        for (child in _children) {
+            child.propagateAttachment(activeApplier, attached)
+        }
+    }
+
+    internal fun insertChildAt(index: Int, child: BirchNode) {
+        require(child !== this) { "Cannot insert node into itself" }
+        require(child.parent == null) { "Node is already attached to a parent" }
+        require(index in 0.._children.size) {
+            "Insert index $index out of bounds for size ${_children.size}"
+        }
+        child.parent = this
+        child.propagateAttachment(applier, isAttached)
+        _children.add(index, child)
+        child.insertions++
+        child.onInserted()
+        onChildInserted(index, child)
+    }
+
+    internal fun removeChildrenAt(index: Int, count: Int) {
+        require(count >= 0) { "Remove count must be >= 0, got $count" }
+        if (count == 0) return
+        require(index >= 0 && index + count <= _children.size) {
+            "Remove range [$index, ${index + count}) out of bounds for size ${_children.size}"
+        }
+        // Detach from _children and null parent first, then notify this container while
+        // children are not yet disposed (GTK unparenting requires live child peers, while
+        // UIKitBoxNode inspects this.children), and finally dispose removed subtrees bottom-up.
+        val removed = _children.subList(index, index + count).toList()
+        _children.subList(index, index + count).clear()
+        for (child in removed) {
+            child.parent = null
+        }
+        onChildrenRemoved(index, count)
+        for (child in removed) {
+            child.notifySubtreeRemoved()
+        }
+    }
+
+    internal fun moveChildren(from: Int, to: Int, count: Int) {
+        require(count >= 0) { "Move count must be >= 0, got $count" }
+        if (count == 0) return
+        require(from >= 0 && from + count <= _children.size) {
+            "Move source [$from, ${from + count}) out of bounds for size ${_children.size}"
+        }
+        require(to in 0.._children.size) {
+            "Move destination $to out of bounds for size ${_children.size}"
+        }
+        require(to <= from || to >= from + count) {
+            "Move destination $to overlaps source range [$from, ${from + count})"
+        }
+        // Compose's Applier.move(from, to, count) passes `to` as a pre-removal
+        // index (matching AbstractApplier): convert to the post-removal destination.
+        val dest = if (from > to) to else to - count
+        if (dest == from) return
+        val moved = _children.subList(from, from + count).toList()
+        _children.subList(from, from + count).clear()
+        _children.addAll(dest, moved)
+        for (child in moved) child.childMoves++
+        onChildrenMoved(from, dest, count)
+    }
+
+    internal fun clearChildren() {
+        removeChildrenAt(0, _children.size)
+    }
+
+    private fun notifySubtreeRemoved() {
+        val descendants = if (_children.isEmpty()) emptyList() else _children.toList()
+        _children.clear()
+        for (descendant in descendants) {
+            descendant.parent = null
+            descendant.notifySubtreeRemoved()
+        }
+        isAttached = false
+        applier = null
+        removals++
+        onRemoved()
+    }
+}
+
+/**
+ * Root of every Birch tree; created by [WidgetFactory.root].
+ *
+ * Host-owned applier roots are never emitted by `ReusableComposeNode`, so
+ * [ComposeNodeLifecycleCallback.onDeactivate] and [ComposeNodeLifecycleCallback.onRelease]
+ * must NOT tear down the root peer (for example if a composable ever stores a root
+ * reference in the slot table). Host teardown uses [onRemoved] or explicit `dispose*()`.
+ */
+public open class BirchRootNode : BirchContainerNode() {
+    init {
+        isAttached = true
+    }
+
+    /** Hook fired at the end of an apply pass ([BirchApplier.onEndChanges]). */
+    public open fun onChangesApplied() {}
+}
+
+/** Base for nodes that hold children (Column, Row, Box, Button, ...). */
+public abstract class BirchContainerNode : BirchNode()
+
+/** Per-child overlay anchor ([dev.babananick.birch.core.widgets.BoxScope.align]); null = use the Box's default. */
+public fun BirchNode.alignOf(): Alignment2D? =
+    modifier.elements().filterIsInstance<AlignElement>().firstOrNull()?.alignment
+
+/** Main-axis grow weight from [dev.babananick.birch.core.ui.GrowElement]; 0 = fixed-size child. */
+public fun BirchNode.growWeight(): Float =
+    modifier.elements().filterIsInstance<GrowElement>().firstOrNull()?.weight ?: 0f

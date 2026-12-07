@@ -37,14 +37,10 @@ Why this split exists:
 
 When a built-in widget (`Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`) resolves its effective `StyleSpec` via `componentStyle(key, inline)`, Birch checks three levels in order:
 
-```text
-  1. Inline `style = style { ... }` passed to the widget   (wins outright)
-        │ (if null)
-        ▼
-  2. Theme style bound to the widget's DefaultStyleKeys    (from LocalBirchTheme)
-        │ (if null)
-        ▼
-  3. Empty StyleSpec()                                     (renderer defaults apply)
+```mermaid
+flowchart TD
+    Inline["1. Inline style = style { ... } passed to the widget<br/>(wins outright)"] -->|"if null"| Theme["2. Theme style bound to the widget's DefaultStyleKeys<br/>(from LocalBirchTheme)"]
+    Theme -->|"if null"| Empty["3. Empty StyleSpec()<br/>(renderer defaults apply)"]
 ```
 
 > **Important:** Passing a non-null inline `style` replaces the theme's slot outright rather than merging automatically. If you want to tweak a theme style instead of replacing it, read the base style and call `.merge(...)`:
@@ -69,6 +65,6 @@ Fresh Birch apps remain readable with zero theme setup:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/style/Style.kt` — `StyleSpec`, `StyleSpec.merge`, `style`
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `componentStyle`
-- `birch-core/src/commonMain/kotlin/birch/core/style/Theme.kt` — `DefaultStyleKeys`, `LocalBirchTheme`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Style.kt` — `StyleSpec`, `StyleSpec.merge`, `style`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — `componentStyle`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — `DefaultStyleKeys`, `LocalBirchTheme`

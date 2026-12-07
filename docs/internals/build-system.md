@@ -4,27 +4,39 @@ Birch is a multi-module Gradle build with all shared configuration centralized i
 
 ## Module map
 
-```text
-birch/
-├── build-logic/          Included Gradle build: convention plugins + GtkLocator
-├── birch-core/           KMP core (11 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools
-├── birch-animation/      KMP animation engine (11 targets): Animatable, specs, easing, transitions
-├── birch-web/            KMP web renderer (js IR + wasmJs, single commonMain implementation)
-├── birch-android/        Android library: Jetpack Compose UI mirror renderer + BirchView
-├── birch-gtk/            KMP native GTK4 desktop renderer (linuxX64, macosArm64, macosX64, mingwX64)
-├── birch-ios/            KMP Apple renderer (iosArm64, iosSimulatorArm64, iosX64) -> BirchKit framework
-├── birch-swiftui/        Swift source companion (`Sources/BirchSwiftUI.swift`) for the SwiftUI backend
-├── samples/
-│   ├── birch/app/        Core 4-screen Birch sample gallery + web/iOS entry points (exports BirchExample.framework)
-│   ├── birch/android/    Thin Android application shell consuming `:samples:birch:app` + `:birch-android`
-│   ├── birch/gtk/        Thin GTK4 desktop application shell consuming `:samples:birch:app` + `:birch-gtk`
-│   ├── birch/ios/        Thin Xcode project shell linking `:samples:birch:app`'s `BirchExample.framework`
-│   ├── showcase/interop/ Bidirectional Birch <-> CMP interop showcase (`app` + `android`)
-│   ├── showcase/views/   Pure-Birch views & virtualization showcase (`app` + `android` + `gtk`, zero Skiko)
-│   ├── native/web/       Native vanilla HTML/CSS/JS sample
-│   ├── native/android/   Native pure Jetpack Compose Android sample
-│   └── COMPARISON.md     Native vs. Birch executable size, build time, RAM, and performance report
-└── docs/                 Modular documentation indexed by docs/toc.md
+```mermaid
+flowchart LR
+    Root["birch/"] --> BuildLogic["build-logic/<br/>Convention plugins + GtkLocator"]
+    Root --> Docs["docs/<br/>Modular documentation indexed by docs/toc.md"]
+
+    subgraph CoreLibs["Core & Shared Modules"]
+        CoreMod["birch-core/<br/>KMP core (11 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools"]
+        AnimMod["birch-animation/<br/>KMP animation engine (11 targets): Animatable, specs, easing, transitions"]
+    end
+
+    subgraph Renderers["Platform Renderers"]
+        WebMod["birch-web/<br/>KMP web renderer (js IR + wasmJs, single commonMain)"]
+        AndroidMod["birch-android/<br/>Android library: Jetpack Compose UI mirror renderer + BirchView"]
+        GtkMod["birch-gtk/<br/>KMP native GTK4 desktop renderer (linuxX64, macosArm64, macosX64, mingwX64)"]
+        IosMod["birch-ios/<br/>KMP Apple renderer (iosArm64, iosSimulatorArm64, iosX64) -> BirchKit"]
+        SwiftUiMod["birch-swiftui/<br/>Swift source companion (Sources/BirchSwiftUI.swift)"]
+    end
+
+    subgraph Samples["samples/"]
+        SApp["birch/app/<br/>Core 4-screen Birch gallery + web/iOS entry points (BirchExample.framework)"]
+        SAnd["birch/android/<br/>Thin Android shell (:samples:birch:app + :birch-android)"]
+        SGtk["birch/gtk/<br/>Thin GTK4 desktop shell (:samples:birch:app + :birch-gtk)"]
+        SIos["birch/ios/<br/>Thin Xcode shell linking BirchExample.framework"]
+        SInterop["showcase/interop/<br/>Bidirectional Birch &lt;-&gt; CMP interop showcase (app + android)"]
+        SViews["showcase/views/<br/>Pure-Birch views & virtualization showcase (app + android + gtk, zero Skiko)"]
+        SNatWeb["native/web/<br/>Native vanilla HTML/CSS/JS sample"]
+        SNatAnd["native/android/<br/>Native pure Jetpack Compose Android sample"]
+        SComp["COMPARISON.md<br/>Native vs. Birch size, build time, RAM, and performance report"]
+    end
+
+    Root --> CoreLibs
+    Root --> Renderers
+    Root --> Samples
 ```
 
 ## Convention plugins (`build-logic`)
@@ -54,7 +66,7 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 
 - **Repository mode (`PREFER_PROJECT`):** `settings.gradle.kts` intentionally avoids `FAIL_ON_PROJECT_REPOS` because the Kotlin/JS plugin injects its Node.js distribution repository into the root project during webpack tasks.
 - **Cross-OS native targets:** `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties` lets Linux, macOS, and Windows hosts build their supported native targets without failing on unavailable toolchains.
-- **Cinterop commonization & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `GtkLocator.kt` handles GTK4 `pkg-config` discovery and linker flags for `BirchGtkPlugin` and `samples/birch/gtk/build.gradle.kts`.
+- **Cinterop commonization & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `dev.babananick.birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `GtkLocator.kt` handles GTK4 `pkg-config` discovery and linker flags for `BirchGtkPlugin` and `samples/birch/gtk/build.gradle.kts`.
 - **Custom KMP hierarchy in sample modules:** `:samples:birch:app` and `:samples:showcase:views:app` define a custom `applyHierarchyTemplate` splitting targets into `web`, `ios`, and `native` (`linuxX64`, `macosArm64`, `mingwX64`) while remaining 100% pure Birch (zero `:birch-compose` / zero Skiko); thin GTK4 desktop shells (`gtk`) link their renderer cleanly without mixing desktop cinterop code into iOS builds.
 
 ## Key files & symbols
@@ -63,5 +75,5 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 - `gradle/libs.versions.toml` — Version catalog
 - `gradle.properties` — JVM args, parallel sync, cinterop commonization
 - `build-logic/convention/build.gradle.kts` — Plugin registrations
-- `build-logic/convention/src/main/kotlin/birch/convention/` — Convention plugins, `Libs.kt`, `GtkLocator.kt`
+- `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/` — Convention plugins, `Libs.kt`, `GtkLocator.kt`
 - `samples/birch/app/build.gradle.kts` — Custom KMP hierarchy template & framework/executable setup

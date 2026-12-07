@@ -16,15 +16,15 @@ GTK4 provides Birch's native Linux/desktop UI toolkit with three core capabiliti
 
 Pure `GtkBox` mapping cannot cleanly express `SpaceAround`/`SpaceEvenly` or overlay `Box`, while pure custom `GtkDrawingArea` throws away GTK's accessibility and IME. The shipped architecture combines a custom `GtkWidget` container (`BirchGtkContainer`) with real native GTK4 leaf and scroll widgets:
 
-```text
-  BirchNode tree
-    ├── Shared FlexLiteLayoutEngine (in birch-core)
-    │     └── computes per-node LayoutRect allocations (measuring native widgets via gtk_widget_measure / Pango)
-    ├── Containers (Root / Column / Row / FlowRow / FlowColumn / Box / Layout / Spacer / Overlays) -> BirchGtkContainer ("birch-node")
-    ├── Scroll & Lazy Lists           -> GtkScrolledWindow + LazyViewportWindow (LazyColumn / LazyRow)
-    ├── Native leaf widgets           -> GtkLabel, GtkButton, GtkSwitch, GtkCheckButton, GtkPicture (upcoming: GtkEntry / GtkTextView)
-    ├── Foreign / embedded slots      -> GtkHostNode (GTKWidget* slots via BirchGtk.mountWidget)
-    └── Paint (StyleSpec + BirchTheme)  -> GtkStyleSheetManager (GtkCssProvider 600..603) + .birch-* + @define-color
+```mermaid
+flowchart LR
+    Tree["BirchNode tree"] --> Flex["Shared FlexLiteLayoutEngine (in birch-core)"]
+    Flex --> Measure["computes per-node LayoutRect allocations<br/>(measuring native widgets via gtk_widget_measure / Pango)"]
+    Tree --> Containers["Containers (Root / Column / Row / FlowRow / FlowColumn / Box / Layout / Spacer / Overlays)<br/>-> BirchGtkContainer ('birch-node')"]
+    Tree --> Scroll["Scroll & Lazy Lists<br/>-> GtkScrolledWindow + LazyViewportWindow (LazyColumn / LazyRow)"]
+    Tree --> Leaves["Native leaf widgets<br/>-> GtkLabel, GtkButton, GtkSwitch, GtkCheckButton, GtkPicture (upcoming: GtkEntry / GtkTextView)"]
+    Tree --> Host["Foreign / embedded slots<br/>-> GtkHostNode (GTKWidget* slots via BirchGtk.mountWidget)"]
+    Tree --> Paint["Paint (StyleSpec + BirchTheme)<br/>-> GtkStyleSheetManager (GtkCssProvider 600..603) + .birch-* + @define-color"]
 ```
 
 ### Key runtime pieces
@@ -63,10 +63,10 @@ Decisions finalized in G0–G2: target GTK `>= 4.10` (for CSS/IME capabilities),
 ## Key files & symbols
 
 - [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) — Shipped `birch-gtk` architecture and CSS override guide
-- `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` — Extracted `FlexLiteLayoutEngine` shared with `birch-gtk` (slated to move into `:birch-layout-flex` per [Flex-Lite Layout Extraction](flex-layout-extraction.md))
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`, `BirchGtk.mountWidget`
-- `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` and native GTK4 peers
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Extracted `FlexLiteLayoutEngine` shared with `birch-gtk` (slated to move into `:birch-layout-flex` per [Flex-Lite Layout Extraction](flex-layout-extraction.md))
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`, `BirchGtk.mountWidget`
+- `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory` and native GTK4 peers
 - [TextField Widget Plan](text-field.md) — Upcoming `GtkEntry` / `GtkTextView` design for GTK4
-- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` extraction (`birch.layout.flex`)
+- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` extraction (`dev.babananick.birch.layout.flex`)
 - [Roadmap & Design Decisions](roadmap.md) — Overall roadmap context
 - [Preview Tooling Plan](previews.md) — Also consumes the extracted layout engine

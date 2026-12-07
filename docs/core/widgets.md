@@ -223,8 +223,8 @@ Spacer(modifier = Modifier.grow(1f)) // pushes following siblings to the far edg
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/Widgets.kt` — `Box`, `Column`, `ScrollableColumn`, `Row`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Host`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
-- `birch-core/src/commonMain/kotlin/birch/core/widgets/BoxScope.kt` — `BoxScope`, `BoxScope.align`
-- `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` — `BirchBoxNode`, `BirchStackNode`, `BirchColumnNode`, `BirchRowNode`, `BirchScrollNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`
-- `birch-core/src/commonMain/kotlin/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — `Box`, `Column`, `ScrollableColumn`, `Row`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, `Host`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/LazyList.kt` — `LazyColumn`, `LazyRow`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/BoxScope.kt` — `BoxScope`, `BoxScope.align`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — `BirchBoxNode`, `BirchStackNode`, `BirchColumnNode`, `BirchRowNode`, `BirchScrollNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/lazy/BirchLazyListNode.kt` — `BirchLazyListNode`

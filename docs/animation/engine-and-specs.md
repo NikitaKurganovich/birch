@@ -54,9 +54,9 @@ Built-in converters are `FloatToVector`, `DpToVector`, and `ColorToVector` (4-co
 
 ## Key files & symbols
 
-- `birch-animation/src/commonMain/kotlin/birch/animation/Animatable.kt` — `Animatable`
-- `birch-animation/src/commonMain/kotlin/birch/animation/LazyListScrollAnimation.kt` — `LazyListState.animateScrollToItem`
-- `birch-animation/src/commonMain/kotlin/birch/animation/AnimationSpec.kt` — `AnimationVector`, `TwoWayConverter`, `FloatToVector`, `DpToVector`, `ColorToVector`, `AnimationSpec`, `TweenSpec`, `SpringSpec`, `SnapSpec`, `Spring`
-- `birch-animation/src/commonMain/kotlin/birch/animation/Easing.kt` — `Easing`, `LinearEasing`, `FastOutSlowInEasing`, `EaseOutEasing`, `CubicBezierEasing`
-- `birch-animation/src/jvmTest/kotlin/birch/animation/AnimatableTest.kt` — Unit tests for tween, spring, interruption, and converters
-- `birch-animation/src/jvmTest/kotlin/birch/animation/LazyScrollAnimationTest.kt` — Unit tests for `animateScrollToItem`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/Animatable.kt` — `Animatable`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/LazyListScrollAnimation.kt` — `LazyListState.animateScrollToItem`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/AnimationSpec.kt` — `AnimationVector`, `TwoWayConverter`, `FloatToVector`, `DpToVector`, `ColorToVector`, `AnimationSpec`, `TweenSpec`, `SpringSpec`, `SnapSpec`, `Spring`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/Easing.kt` — `Easing`, `LinearEasing`, `FastOutSlowInEasing`, `EaseOutEasing`, `CubicBezierEasing`
+- `birch-animation/src/jvmTest/kotlin/dev/babananick/birch/animation/AnimatableTest.kt` — Unit tests for tween, spring, interruption, and converters
+- `birch-animation/src/jvmTest/kotlin/dev/babananick/birch/animation/LazyScrollAnimationTest.kt` — Unit tests for `animateScrollToItem`

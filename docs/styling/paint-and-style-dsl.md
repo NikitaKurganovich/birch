@@ -5,10 +5,10 @@
 ## The `style { }` DSL
 
 ```kotlin
-import birch.core.style.Paint
-import birch.core.style.SolidColor
-import birch.core.style.style
-import birch.core.ui.*
+import dev.babananick.birch.core.style.Paint
+import dev.babananick.birch.core.style.SolidColor
+import dev.babananick.birch.core.style.style
+import dev.babananick.birch.core.ui.*
 
 val cardStyle = style {
     background = SolidColor(Color(0xFFF4F6FAu)) // or shorthand: background(Color(0xFFF4F6FAu))
@@ -78,4 +78,4 @@ Each renderer translates `Paint` using its native graphics capabilities:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/birch/core/style/Style.kt` — `Paint`, `Paint.Solid`, `Paint.Gradient`, `Paint.Glass`, `SolidColor`, `StyleSpec`, `StyleSpec.merge`, `StyleBuilder`, `BirchStyleDsl`, `style`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Style.kt` — `Paint`, `Paint.Solid`, `Paint.Gradient`, `Paint.Glass`, `SolidColor`, `StyleSpec`, `StyleSpec.merge`, `StyleBuilder`, `BirchStyleDsl`, `style`

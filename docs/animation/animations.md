@@ -8,11 +8,11 @@ For most UI motion, pass a target value to one of the `animate*AsState` composab
 
 ```kotlin
 import androidx.compose.runtime.*
-import birch.animation.*
-import birch.core.style.SolidColor
-import birch.core.style.style
-import birch.core.ui.*
-import birch.core.widgets.*
+import dev.babananick.birch.animation.*
+import dev.babananick.birch.core.style.SolidColor
+import dev.babananick.birch.core.style.style
+import dev.babananick.birch.core.ui.*
+import dev.babananick.birch.core.widgets.*
 
 @Composable
 fun AnimatedCard() {
@@ -69,5 +69,5 @@ Every Birch host installs a `MonotonicFrameClock` in its composition coroutine c
 
 ## Key files & symbols
 
-- `birch-animation/src/commonMain/kotlin/birch/animation/AnimateAsState.kt` — `animateFloatAsState`, `animateDpAsState`, `animateColorAsState`, `animateValueAsState`, `tween`, `spring`, `snap`
-- `samples/birch/app/src/commonMain/kotlin/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`
+- `birch-animation/src/commonMain/kotlin/dev/babananick/birch/animation/AnimateAsState.kt` — `animateFloatAsState`, `animateDpAsState`, `animateColorAsState`, `animateValueAsState`, `tween`, `spring`, `snap`
+- `samples/birch/app/src/commonMain/kotlin/dev/babananick/birch/example/samples/AnimationDemo.kt` — `AnimationDemo`
