@@ -22,7 +22,7 @@ kotlin {
 }
 ```
 
-> **Bundle-size tip:** `:birch-core`, `:birch-animation`, `:birch-web`, `:birch-ios`, `:birch-raylib`, and `:birch-gtk` have zero Compose UI / Skiko dependencies. Apps that do not depend on `:birch-compose` pay zero Skiko binary or Wasm bundle overhead.
+> **Bundle-size tip:** `:birch-core`, `:birch-animation`, `:birch-web`, `:birch-ios`, and `:birch-gtk` have zero Compose UI / Skiko dependencies. Apps that do not depend on `:birch-compose` pay zero Skiko binary or Wasm bundle overhead.
 
 ## Birch inside CMP: `BirchView`
 
@@ -162,13 +162,13 @@ data class SectionItem(
 - **Android & Desktop JVM:** `BirchView` and `ComposeView` always run inside the single enclosing `UiApplier` with zero extra `View` or surface allocation. `:birch-android` delegates directly to `:birch-compose` (zero Skiko dependency on Android).
 - **Web (`ComposeView` inside `startBirchWeb`):** Each native `ComposeView` mounts one `ComposeViewport(el)` backed by WebGL (browsers cap active WebGL contexts around 8–16) and bundles Skiko Web (~2–4 MB). Prefer one `ComposeView` per screen section rather than placing it inside every row of a `LazyColumn` or loop, and supply bounded sizing (`Modifier.height(...)` or `Modifier.grow(1f)`) when possible to avoid first-frame wrap-content relayout jumps.
 - **iOS (`ComposeView` inside `BirchKit`):** Native `ComposeView` mounts an unopaque `ComposeUIView` (`opaque = false`) inside `BirchHostContainerView` (which handles responder-chain `UIViewController` parenting and `intrinsicContentSize`). Prefer `BirchKit.viewController { ... }` for root hosting and include `CADisableMinimumFrameDurationOnPhone = true` in `Info.plist`. For `BirchView(NativeIfAvailable)`, `UIKitView` uses `UIKitInteropInteractionMode.NonCooperative` so interactive Birch controls inside CMP scroll containers respond immediately.
-- **Desktop Kotlin/Native (`birch-raylib`, `birch-gtk`):** CMP Desktop targets JVM only, not Kotlin/Native. Apps shipping native raylib or GTK4 binaries alongside CMP targets should isolate `ComposeView` behind an `expect`/`actual` composable between `cmpMain` (`android`, `ios*`, `js`, `wasmJs`, optional `jvm`) and `nativeMain` (`linuxX64`, `macos*`, `mingwX64`).
+- **Desktop Kotlin/Native (`birch-gtk`):** CMP Desktop targets JVM only, not Kotlin/Native. Apps shipping native GTK4 binaries alongside CMP targets should isolate `ComposeView` behind an `expect`/`actual` composable between `cmpMain` (`android`, `ios*`, `js`, `wasmJs`, optional `jvm`) and `nativeMain` (`linuxX64`, `macos*`, `mingwX64`).
 - **Custom `CompositionLocal`s:** Never bridge `currentCompositionLocalContext` into a standalone CMP root — use `ComposeView(locals = arrayOf(...))` so CMP's `LocalDensity`, `LocalLayoutDirection`, and `LocalLifecycleOwner` stay intact.
 
 ## Examples & showcase app
 
-See the unified cross-platform showcase under `samples/showcase/interop/` (`:samples:showcase:interop:shared`, `:samples:showcase:interop:app`, `:samples:showcase:interop:android`, `:samples:showcase:interop:gtk`, `:samples:showcase:interop:raylib`, and `samples/showcase/interop/ios/`), featuring:
-- Shared `@BirchExport("user-area")` `BirchScreen` (`UserAreaScreen`) with `BackHandler` and `NativeSlot("native-widget")` hosted inside CMP (`NativeScreenInteropDemo`), HTML/JS/Wasm Shadow DOM + Light DOM `<slot>`, Android Compose (`UserAreaBirchView`) & Legacy `ViewGroup` (`BirchAndroidView`), C11 GTK4/raylib hosts, and UIKit / Direct SwiftUI.
+See the unified cross-platform showcase under `samples/showcase/interop/` (`:samples:showcase:interop:shared`, `:samples:showcase:interop:app`, `:samples:showcase:interop:android`, `:samples:showcase:interop:gtk`, and `samples/showcase/interop/ios/`), featuring:
+- Shared `@BirchExport("user-area")` `BirchScreen` (`UserAreaScreen`) with `BackHandler` and `NativeSlot("native-widget")` hosted inside CMP (`NativeScreenInteropDemo`), HTML/JS/Wasm Shadow DOM + Light DOM `<slot>`, Android Compose (`UserAreaBirchView`) & Legacy `ViewGroup` (`BirchAndroidView`), C11 GTK4 host, and UIKit / Direct SwiftUI.
 - Recursive bidirectional `Birch -> ComposeView (Material 3) -> BirchView` nesting and `toMaterialColorScheme()` / `toBirchTheme()` theme syncing (`BidirectionalInteropDemo`).
 - Enclosing CMP screens hosting `BirchView` islands with live `BirchRenderMode` switching (`CmpHostingBirchDemo`).
 - Birch screens using `ComposeView` escape hatches for `OutlinedTextField`, `FilterChip`, `LinearProgressIndicator`, and `LazyVerticalGrid` (`EscapeHatchWidgetsDemo`).

@@ -10,9 +10,9 @@ public enum class DeviceTheme { Light, Dark }
 
 /**
  * [DeviceTheme] observed by the host (web prefers-color-scheme, Android
- * UI_MODE_NIGHT_MASK, iOS traitCollection; raylib has no OS signal and defaults to
- * Light unless the app passes one). **Observation is the host's job; applying it is
- * the app's decision** — auto-switch theming is opt-in through [rememberPresetTheme].
+ * UI_MODE_NIGHT_MASK, iOS traitCollection, GTK4 GtkSettings). **Observation is
+ * the host's job; applying it is the app's decision** — auto-switch theming is
+ * opt-in through [rememberPresetTheme].
  */
 public val LocalDeviceTheme: ProvidableCompositionLocal<DeviceTheme> =
     staticCompositionLocalOf { DeviceTheme.Light }

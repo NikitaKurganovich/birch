@@ -1,6 +1,6 @@
 # Desktop Renderer (`birch-gtk`)
 
-`birch-gtk` is a native desktop backend built on **GTK4** via Kotlin/Native cinterop (`linuxX64`, with `macosArm64`, `macosX64`, and `mingwX64` target declarations). Unlike `birch-raylib`'s immediate-mode canvas loop, `birch-gtk` mounts real native GTK4 controls for interactive leaves (`GtkLabel`, `GtkButton`, `GtkSwitch`, `GtkCheckButton`, `GtkScrolledWindow`) inside a custom `GtkWidget` container (`BirchGtkContainer`) driven by `birch-core`'s shared `FlexLiteLayoutEngine`.
+`birch-gtk` is a native desktop backend built on **GTK4** via Kotlin/Native cinterop (`linuxX64`, with `macosArm64`, `macosX64`, and `mingwX64` target declarations). `birch-gtk` mounts real native GTK4 controls for interactive leaves (`GtkLabel`, `GtkButton`, `GtkSwitch`, `GtkCheckButton`, `GtkScrolledWindow`) inside a custom `GtkWidget` container (`BirchGtkContainer`) driven by `birch-core`'s shared `FlexLiteLayoutEngine`.
 
 ## Entry point
 

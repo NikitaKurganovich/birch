@@ -51,11 +51,9 @@ Birch already uses the **bare primitive + styled/slotted wrapper** pattern for o
    - **Desktop GTK4 (`birch-gtk`):** `GtkEntry` for single-line (`gtk_entry_set_visibility(false)` for passwords) and `GtkScrolledWindow` + `GtkTextView` for multi-line, preserving Wayland/X11 IME (`GtkIMContext`), Pango font rendering, and AT-SPI accessibility.
    - **iOS UIKit (`birch-ios`):** `UITextField` for single-line and `UITextView` for multi-line, preserving UIKit keyboard types, autocorrect, `UITextContentType` autofill, and VoiceOver.
    - **iOS SwiftUI (`birch-swiftui`):** SwiftUI `TextField` / `SecureField`, preserving native SwiftUI focus (`@FocusState`) and dynamic type.
-2. **Out of Scope (`birch-raylib`):**
-   - `birch-raylib` is scheduled for removal ahead of interactive form widgets (see [Raylib Removal Plan](raylib-removal.md), `P1.5a`), so **no raylib text-field peer or custom immediate-mode text editor will be built**. If Phase T0 runs prior to removal, `RaylibWidgetFactory` simply inherits `WidgetFactory.textField()`'s default `UnsupportedOperationException`.
-3. **Tier 1 stays bare:** `BasicTextField` strips native default borders, shadows, inner margins, and focus rings so `decorationBox` (including `TextField`, `OutlinedTextField`, and custom designs like search pills or inline editable titles) owns 100% of container chrome.
-4. **Plain-field `BirchTextFieldNode` (post-PR #42 model):** Matches `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` and `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — equality-guarded plain fields notifying `BirchApplier` (`insertBottomUp` + `onEndChanges()` batched sync), with **zero** `NodeProp` / `SnapshotState` overhead.
-5. **Fail-fast SPI:** Both `WidgetFactory.textField()` and `BirchDirectRenderer.TextField(...)` default to throwing `UnsupportedOperationException` so unimplemented test or custom renderers fail loudly rather than silently dropping user inputs.
+2. **Tier 1 stays bare:** `BasicTextField` strips native default borders, shadows, inner margins, and focus rings so `decorationBox` (including `TextField`, `OutlinedTextField`, and custom designs like search pills or inline editable titles) owns 100% of container chrome.
+3. **Plain-field `BirchTextFieldNode` (post-PR #42 model):** Matches `birch-core/src/commonMain/kotlin/birch/core/Nodes.kt` and `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — equality-guarded plain fields notifying `BirchApplier` (`insertBottomUp` + `onEndChanges()` batched sync), with **zero** `NodeProp` / `SnapshotState` overhead.
+4. **Fail-fast SPI:** Both `WidgetFactory.textField()` and `BirchDirectRenderer.TextField(...)` default to throwing `UnsupportedOperationException` so unimplemented test or custom renderers fail loudly rather than silently dropping user inputs.
 
 ---
 
@@ -741,15 +739,14 @@ Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:bir
 1. **Controlled `value`/`onValueChange` vs Async IME Latency:** Native toolkits fire edit events imperatively; if a host app updates `value` asynchronously or rejects an edit, immediate `isApplyingFromKotlin` echo suppression + `InputTransformation` synchronous filtering prevents flicker while keeping state authoritative.
 2. **`VisualTransformation` on Single-Buffer Native Widgets:** Web `<input>`, GTK `GtkEntry`, UIKit `UITextField`, and SwiftUI `TextField` have only one native text buffer. Document whether custom `VisualTransformation` maps displayed text via `OffsetMapping` in `T0`/`T2` or whether `Mask`/`NumberFormat` initially targets `ComposeDirect` first and native single-buffer peers in a follow-up (while `Password` ships on all 5 renderers immediately).
 3. **`OutlinedTextField` Notched Label on Non-Solid Surfaces:** Using a `Box` chip matching the surface fill for `TextFieldLabelPosition.Floating` works identically across all 5 backends with zero Skia clipping paths, while `TextFieldLabelPosition.Above` serves transparent/gradient/glass surfaces cleanly.
-4. **Container Click-to-Focus (`TextField` / `OutlinedTextField`) Sequencing:** Full `Modifier.clickable` / `Modifier.focusable` (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)) has not yet landed. Either implement `Modifier.Element` unsealing + `clickable`/`focusable`/`semantics` right before `T1`, or expose a narrow internal container tap-focus hook that migrates cleanly onto `Modifier.clickable` when Wave 2 lands.
+4. **Container Click-to-Focus (`TextField` / `OutlinedTextField`) Sequencing:** Full `Modifier.clickable` / `Modifier.focusable` (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) has not yet landed. Either implement `Modifier.Element` unsealing + `clickable`/`focusable`/`semantics` right before `T1`, or expose a narrow internal container tap-focus hook that migrates cleanly onto `Modifier.clickable` when Wave 2 lands.
 5. **Password Visibility Toggle Across `SingleLine` & Caret Retention:** On SwiftUI (`SecureField` <-> `TextField`), swapping view types can drop focus/caret unless state is preserved in `BirchNodeModel` + `@FocusState` re-applied on toggle; on GTK4 (`gtk_entry_set_visibility`), Web (`input.type`), and UIKit (`secureTextEntry`), toggling visibility mutates the existing peer in-place without losing focus.
 
 ---
 
 ## Key Files & Symbols
 
-- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5a` Raylib Removal, `P1.5b` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
-- [Raylib Removal Plan](raylib-removal.md) — Rationale and checklist explaining why `birch-raylib` is out of scope for `TextField`
+- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5b` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
 - [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` move for `FlexLiteLayoutEngine`
 - [Overlays & App Readiness](../core/overlays.md) — Precedent `Basic*` + slotted wrapper architecture (`Overlays.kt`) and app-readiness checklist
 - `birch-core/src/commonMain/kotlin/birch/core/BirchNode.kt` — Plain equality-guarded `BirchNode` + `ComposeNodeLifecycleCallback` (`onDeactivate` / `onReuse` / `onRelease`)

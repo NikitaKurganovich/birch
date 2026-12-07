@@ -20,7 +20,7 @@ Because `birch-core` is pure Kotlin with a JVM target, a `WidgetFactory` + tree 
 
 ## Fidelity contract
 
-A JVM preview is an approximation of native web, Android, raylib, and iOS renderers, and will advertise that honestly rather than hiding differences:
+A JVM preview is an approximation of native web, Android, GTK4, and iOS renderers, and will advertise that honestly rather than hiding differences:
 - `PreviewFlags` track active approximations (`GLASS_APPROX`, `FONT_SUBSTITUTE`, `PLATFORM_EXACT`).
 - Rendered preview images include an opt-out footer strip displaying the renderer (`birch-jvm`) and active flags.
 - Fonts and canvas dimensions are locked for deterministic golden-image diffs across machines.

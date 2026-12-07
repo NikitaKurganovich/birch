@@ -75,7 +75,6 @@ ScrollableLayout(
 | Renderer | Custom measure + place | Scrollable custom view |
 |---|---|---|
 | `birch-compose` `BirchRenderMode.ComposeDirect` (incl. Android `BirchView`, iOS, Web-CMP, Desktop) | ✅ maps to Compose `Layout` | ✅ `verticalScroll` |
-| `birch-raylib` | ✅ shared `FlexLiteLayoutEngine` | ✅ scroll node + clip/wheel |
 | `birch-gtk` (Linux) | ✅ shared `FlexLiteLayoutEngine` | ✅ `BirchScrollNode` + `GtkScrolledWindow` |
 | `birch-web` (DOM, js + wasmJs) | ✅ measure DOM children + absolute placement | ✅ CSS `overflow` on wrapping scroll node |
 | `birch-core` test renderer | ✅ | ✅ (scroll content reported; renderer does clipping) |

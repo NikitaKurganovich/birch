@@ -109,7 +109,6 @@ Per-call `onVisibilityChanged`, and `birch-animation` adapters `TweenSpec.toOver
 | **iOS** (`birch-ios`) | not yet overridden → `WidgetFactory.dialog()` default throws unless a renderer opts in; native `UIAlertController`/`.fullScreenCover` binding is a follow-up | not yet | not yet | — |
 | **Web** (`birch-web`, js + wasmJs) | native `<dialog>` `showModal()`/`show()`, `cancel`, backdrop click; fallback top-layer | native `<dialog>` sheet `showModal()`, CSS `::backdrop`, bottom-aligned; `BottomSheetDetent` sizing | native `popover="manual"` top-layer + `:popover-open`, fallback z-index; `document` Escape/outside listeners | CSS `opacity`/`transform`, `--_birch-scrim`, `OverlayAnimation.resolveVisualTransform`, `@keyframes`-free frame-driven progress |
 | **GTK4** (`birch-gtk`) | `GtkDialogNode` custom `GtkContainer`-style surface (native `GtkWindow` dialog is a follow-up); excluded from flow | `GtkBottomSheetNode` (native `GtkRevealer` sheet is a follow-up) | `GtkPopupNode` (native `GtkPopover` is a follow-up) | `syncContainerPeer`, style sheet, `ctx.markDirty` |
-| **raylib** (`birch-raylib`) | `RaylibDialogNode` + `drawOverlays` second pass; scrim + centered surface; `FlexLiteLayoutEngine.layoutOverlayContent` | `RaylibBottomSheetNode` + `drawOverlays`; `BottomSheetDetent`; scrim | `RaylibPopupNode` + `drawOverlays`; `Alignment2D` + offset | scrim rect, `styleOf`, `drawBackground`, progress-scaled alpha |
 | **`BirchDirectRenderer`** | `Dialog(...)` | `BottomSheet(...)` | `Popup(...)` | `animationProgress`, `animation`, no-op defaults |
 | **`WidgetFactory`** | `dialog(): BirchDialogNode` | `bottomSheet(): BirchBottomSheetNode` | `popup(): BirchPopupNode` | `BirchOverlayNode` `NodeProp`s; `presented`, `animationProgress`, `animation`, `onDismissRequest`, `dismissOnOutsideClick`, `dismissOnEscape`, `scrimColor`, `modifier`, `style` |
 
@@ -133,7 +132,7 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 ✅ `Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Spacer`, `Host`
 ✅ `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`
 ✅ `BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup`
-✅ Native per-backend rendering (Compose; Web `<dialog>`/`popover`; Android; raylib custom; GTK containers)
+✅ Native per-backend rendering (Compose; Web `<dialog>`/`popover`; Android; GTK containers)
 
 ### Overlay-adjacent but still missing
 - ✖ **Snackbar / Toast** (transient, auto-dismiss, action, queue, `SnackbarHostState`)
@@ -141,7 +140,7 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 - ✖ **ActionSheet** (iOS-style; can be a bottom-sheet preset — no ready slot)
 - ✖ **Tooltip / rich tooltip** (native hover/long-press)
 - ✖ **ConfirmDialog presets** (`AlertDialog` covers shell; no `confirm`/`destructive`/`neutral` variants)
-- ✖ **Sheet detents beyond FitContent/Half/Expanded**, swipe-to-dismiss gesture, velocity, `sheetPeekHeight`, drag callbacks (GTK/raylib native sheet TODO; Compose uses `ModalBottomSheet`, Web CSS-only)
+- ✖ **Sheet detents beyond FitContent/Half/Expanded**, swipe-to-dismiss gesture, velocity, `sheetPeekHeight`, drag callbacks (GTK native sheet TODO; Compose uses `ModalBottomSheet`, Web CSS-only)
 - ✖ **Popup anchoring to a target** (`Popover` anchored to a node, not screen-center; Compose `Popup` anchors in-parent; Web top-layer fixed; `GtkPopover` native TODO)
 - ✖ **Non-modal side panel / Drawer / NavigationDrawer / SideSheet**, `modal=false` scrimless presentation (core `modal` flag; rendering varies)
 - ✖ **Focus trap / `autoFocus` / focus restoration** (Compose `focusable`, Web `<dialog>`; no explicit API)
@@ -180,7 +179,6 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 - Compose `Dialog` maps outside-click to `OutsideClick` via a manual scrim; Compose `dismissOnClickOutside` is disabled to avoid double-firing.
 - Web uses native `<dialog>` + `popover`; degrades gracefully on older browsers (`open` + z-index).
 - GTK4 currently renders overlays as custom containers (native `GtkWindow`/`GtkPopover`/`GtkRevealer` bindings are explicit follow-ups); they are excluded from flow.
-- raylib is immediate-mode; overlays are a second draw pass with software scrim (not OS-native windows).
 - iOS does not yet override `dialog()`/`bottomSheet()`/`popup()`; the `WidgetFactory` defaults throw unless a renderer opts in. Native `UIViewController.present` / `UISheetPresentationController` / `UIAlertController` / `.popover` binding is a follow-up (iOS couldn't be compiled/verified on this host).
 - Bottom-sheet drag/gesture and popup anchoring are not yet exposed uniformly across backends.
 
@@ -196,4 +194,4 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 9. **Form validation** + **Date/Time/Color/File pickers**
 10. **Rich text + selection + Clipboard**
 11. **Platform embeds** (`WebView`, `Video`, `Camera`, `Map`) + **Drag&Drop** + **animated transitions**
-12. **iOS/GTK/raylib native overlay parity** (see scope notes)
+12. **iOS/GTK native overlay parity** (see scope notes)

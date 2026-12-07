@@ -26,7 +26,7 @@ import birch.core.widgets.Text
  * Layout acceptance artifact: exercises every arrangement mode, cross-axis
  * alignment, and Box anchor. Mount it via the samples module (web `#layout`
  * routing / DemoSelection "Layout") and compare rendering across
- * web / Android / raylib.
+ * web / Android / GTK4.
  *
  * Every demo container carries a faint tint plus a 1px border so the space each
  * layout mode allocates is actually visible (paint-only — it can't distort the

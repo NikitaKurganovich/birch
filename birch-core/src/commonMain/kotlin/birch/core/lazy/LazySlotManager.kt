@@ -56,7 +56,7 @@ public class LazyItemSlot internal constructor(
 
 /**
  * Manages subcompositions and bounded `contentType`-keyed recycling pools for
- * [BirchLazyListNode]. Supports both window-based binding (Web/Raylib/UIKit) and
+ * [BirchLazyListNode]. Supports both window-based binding (Web/GTK4/UIKit) and
  * native-pull slot acquisition (Android/SwiftUI).
  */
 public class LazySlotManager(

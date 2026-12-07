@@ -8,7 +8,6 @@ Birch runs on the **Compose Runtime only** (`androidx.compose.runtime` — no Co
 |---|---|---|
 | **Web (`js` IR + `wasmJs`)** | Native DOM via `kotlinx-browser` | `birch-web` |
 | **Android** | Jetpack Compose UI mirror renderer | `birch-android` |
-| **Desktop (raylib)** | raylib immediate-mode renderer (Kotlin/Native) | `birch-raylib` |
 | **Desktop (GTK4)** | Native GTK4 widgets + `GtkCssProvider` (Kotlin/Native) | `birch-gtk` |
 | **iOS** | UIKit peers (`BirchKit`) + SwiftUI bridge (Phase 2 scaffold) | `birch-ios`, `birch-swiftui` |
 
@@ -34,7 +33,7 @@ fun CounterApp() {
 Read the hosted docs at **[nikitakurganovich.github.io/birch](https://nikitakurganovich.github.io/birch/)** (also available for LLMs at `/llms.txt` and `/toc.md`), or browse locally starting at the **[Table of Contents](docs/toc.md)** — every topic lives in a short, focused page designed for both humans and LLMs.
 
 - **[Quick Start](docs/getting-started/quick-start.md)** — Write a composable and mount it on any platform.
-- **[Environment Setup](docs/getting-started/environment-setup.md)** — JDK 21, Android SDK, raylib, GTK4, and Xcode setup.
+- **[Environment Setup](docs/getting-started/environment-setup.md)** — JDK 21, Android SDK, GTK4, and Xcode setup.
 - **[Running the Samples & Tests](docs/getting-started/running-samples.md)** — Run the Birch & native demo galleries and unit tests.
 - **[Native vs. Birch Comparison](samples/COMPARISON.md)** — Binary size, build time, RAM, and frame/latency comparison.
 - **[Mental Model](docs/core/mental-model.md)** — How Birch turns composables into native platform UI.
@@ -50,12 +49,10 @@ Requires **JDK 21**:
 ./gradlew :birch-gtk:linuxX64Test                         # GTK4 desktop unit tests (Linux; needs GTK4)
 ./gradlew :samples:birch:app:jsBrowserDevelopmentRun     # Birch web sample (http://localhost:8080)
 ./gradlew :samples:birch:android:assembleDebug           # Birch Android APK
-./gradlew :samples:birch:raylib:runDebugExecutableLinuxX64 # Birch raylib desktop sample (Linux; needs raylib)
 ./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64    # Birch GTK4 desktop sample (Linux; needs GTK4)
 open samples/birch/ios/BirchExample.xcodeproj            # Birch iOS sample (macOS + Xcode)
 
-make -C samples/native/desktop run                       # Native C + raylib desktop sample
 ./gradlew :samples:native:android:assembleDebug          # Native Jetpack Compose Android APK
 ```
 
-For the full run matrix (including native Web/Desktop/Android samples), IDE run configurations, and troubleshooting, see [Running the Samples & Tests](docs/getting-started/running-samples.md).
+For the full run matrix (including native Web/Android samples), IDE run configurations, and troubleshooting, see [Running the Samples & Tests](docs/getting-started/running-samples.md).

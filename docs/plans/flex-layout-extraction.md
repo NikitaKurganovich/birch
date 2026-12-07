@@ -1,6 +1,6 @@
 # Flex-Lite Layout Extraction Plan (`birch-layout-flex`)
 
-> **Status: Planned** (independent of, and cleanest to execute after, [Raylib Removal](raylib-removal.md)).
+> **Status: Planned** (independent of, and sequenced right after, [Raylib Removal](raylib-removal.md)).
 > **Priority: P1.5 — High (Core Surface Slimming)** | **Complexity: Low–Medium** | **Late-Change Risk: Low** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types out of `:birch-core` into a dedicated Kotlin Multiplatform module `:birch-layout-flex` so Android, Web (`js` / `wasmJs`), iOS (`UIKit` / `SwiftUI`), `:birch-compose`, `:birch-animation`, and `:birch-interop` stop compiling and shipping dead flex-lite layout code.
@@ -9,10 +9,10 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 ## Motivation
 
-`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` (~1,020 LOC) originated in `birch-raylib` and was promoted into `birch-core` in PR #20 so `birch-gtk` could reuse the same container/overlay layout solver:
+`birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt` (~1,020 LOC) was promoted into `birch-core` in PR #20 so desktop renderers could share one container/overlay layout solver:
 
 - **Unused on non-desktop/non-preview targets:** `birch-web` (CSS Flexbox/Grid), `birch-android` / `birch-compose` (`ComposeDirect`), `birch-ios` (UIKit Auto Layout & SwiftUI stacks), `birch-animation`, and `birch-interop` never call `FlexLiteLayoutEngine`, `LayoutMeasurer`, `LayoutRect`, `LayoutResult`, `LayoutInsets`, `ModifierLayoutSpec`, `toLayoutSpec()`, or `scaleElement()`.
-- **Needed only by native desktop & JVM preview targets:** Only `:birch-gtk` (and the planned headless JVM renderer `:birch-preview` in [Preview Tooling](previews.md), plus `:birch-raylib` if not yet removed) consumes `FlexLiteLayoutEngine`.
+- **Needed only by native desktop & JVM preview targets:** Only `:birch-gtk` (and the planned headless JVM renderer `:birch-preview` in [Preview Tooling](previews.md)) consumes `FlexLiteLayoutEngine`.
 - **Target scoping eliminates dead code everywhere else:** Declaring only `jvm()`, `linuxX64()`, `macosArm64()`, and `mingwX64()` in `:birch-layout-flex` keeps `FlexLiteLayoutEngine` completely out of Android DEX, Web JS/Wasm bundles, and iOS frameworks.
 
 ---
@@ -36,7 +36,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 - `LayoutRect`, `LayoutInsets`, `ModifierLayoutSpec`, `Modifier.toLayoutSpec()`, `BirchNode.scaleElement()`, `LayoutMeasurer`, `LayoutResult`, and `FlexLiteLayoutEngine`.
 - **Zero `internal` dependencies:** Audit confirmed `FlexLiteLayout.kt` uses only `public` APIs from `:birch-core`, so `:birch-layout-flex` compiles against `:birch-core` without widening visibility on any core internal members.
-- **Default `measureText` cleanup (cleanest after raylib removal):** Give `LayoutMeasurer.measureText(node: BirchTextNode): LayoutSize = LayoutSize.Zero` a default implementation in `:birch-layout-flex` so `:birch-gtk` can delete its dead `override fun measureText` boilerplate in `GtkNodes.kt`, while keeping `measureText` overridable for unit tests and future headless JVM [Preview Tooling](previews.md).
+- **Default `measureText` cleanup:** Give `LayoutMeasurer.measureText(node: BirchTextNode): LayoutSize = LayoutSize.Zero` a default implementation in `:birch-layout-flex` so `:birch-gtk` can delete its dead `override fun measureText` boilerplate in `GtkNodes.kt`, while keeping `measureText` overridable for unit tests and future headless JVM [Preview Tooling](previews.md).
 
 ### 4. Target Set & Dependency Visibility
 
@@ -62,7 +62,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
    - Add default `= LayoutSize.Zero` on `LayoutMeasurer.measureText(node: BirchTextNode)`.
 5. Delete `birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt`.
 
-### Step 2 — Update `:birch-gtk` (and `:birch-raylib` if Still Present)
+### Step 2 — Update `:birch-gtk`
 
 1. `birch-gtk/build.gradle.kts` — add `implementation(project(":birch-layout-flex"))` to `commonMain.dependencies`.
 2. `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkNodes.kt`:
@@ -70,7 +70,6 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
    - Update `FlexLiteLayoutEngine`, `LayoutMeasurer`, `LayoutRect`, `LayoutResult`, `scaleElement`, and `toLayoutSpec` imports from `birch.core.layout.*` → `birch.layout.flex.*`.
    - Delete the unreachable `override fun measureText(node: BirchTextNode)` override.
 3. `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt` — update `import birch.core.layout.toLayoutSpec` → `import birch.layout.flex.toLayoutSpec`.
-4. *(Only if executed before [Raylib Removal](raylib-removal.md))*: add `implementation(project(":birch-layout-flex"))` to `birch-raylib/build.gradle.kts` and update imports in `BirchRaylibHost.kt` and `RaylibApplierAndMemoryTest.kt`.
 
 ### Step 3 — Split & Migrate Tests Cleanly
 
@@ -99,9 +98,9 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
    - *(Deliberately omit `:birch-layout-flex` from `web-tests` and `ios-tests`.)*
 2. `.idea/runConfigurations/`:
    - Add `:birch-layout-flex:jvmTest` to `Tests_JVM_and_Compose.xml`.
-   - Add `:birch-layout-flex:linuxX64Test` to `Tests_Linux_Native_GTK4.xml` (or `Tests_Linux_Native_GTK4_and_Raylib.xml` if before Plan 1).
+   - Add `:birch-layout-flex:linuxX64Test` to `Tests_Linux_Native_GTK4.xml`.
 3. Update module/package references in docs & plans:
-   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [TextField Widget Plan](text-field.md), and [Roadmap](roadmap.md) (including [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)) to point at `:birch-layout-flex` (`birch.layout.flex.FlexLiteLayoutEngine`).
+   - [Desktop GTK4 Renderer](../renderers/desktop-gtk.md), [Build System](../internals/build-system.md), [Layout Deep Dive](../layout/layout-deep-dive.md), [Custom Layout](../layout/custom-layout.md), [GTK Desktop Renderer Plan](gtk-renderer.md), [Preview Tooling Plan](previews.md), [TextField Widget Plan](text-field.md), and [Roadmap](roadmap.md) (including [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) to point at `:birch-layout-flex` (`birch.layout.flex.FlexLiteLayoutEngine`).
 
 ### Step 5 — Verification
 
@@ -132,7 +131,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 - **Do not move `LayoutSize` out of `birch-core`:** `CustomLayout.kt`, `birch-web`, and `birch-compose` require `birch.core.layout.LayoutSize`.
 - **Do not keep `package birch.core.layout` inside `:birch-layout-flex`:** split packages across KMP/JVM modules cause resolution conflicts. Use `birch.layout.flex`.
-- **Alignment with [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2):** When unified cross-backend modifier precedence (`Modifier.resolveLayoutSpec()`) is added to `birch-core/ui/Modifier.kt`, `birch-layout-flex` can delegate `toLayoutSpec()` to it (or retire the duplicate parser) while keeping `FlexLiteLayoutEngine` itself out of `birch-core`.
+- **Alignment with [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2):** When unified cross-backend modifier precedence (`Modifier.resolveLayoutSpec()`) is added to `birch-core/ui/Modifier.kt`, `birch-layout-flex` can delegate `toLayoutSpec()` to it (or retire the duplicate parser) while keeping `FlexLiteLayoutEngine` itself out of `birch-core`.
 
 ---
 

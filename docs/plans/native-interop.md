@@ -1,15 +1,15 @@
 # Native Interoperability Plan (`birch-interop`)
 
-> **Status: Core Implemented** (Phases I0–I3 core runtime, contracts, and platform adapters shipped in `PR #30` and hardened in `PR #42` across `:birch-core`, `:birch-interop`, `:birch-web`, `:birch-android`, `:birch-compose`, `:birch-ios`, `birch-swiftui`, `:birch-gtk`, `:birch-raylib`, and `:samples:showcase:interop:*`; `defineBirchElement` / `birch.web.library`, macOS SwiftUI polish, and Phase I4 `birch-interop-ksp` remain queued).
+> **Status: Core Implemented** (Phases I0–I3 core runtime, contracts, and platform adapters shipped in `PR #30` and hardened in `PR #42` across `:birch-core`, `:birch-interop`, `:birch-web`, `:birch-android`, `:birch-compose`, `:birch-ios`, `birch-swiftui`, `:birch-gtk`, and `:samples:showcase:interop:*`; `defineBirchElement` / `birch.web.library`, macOS SwiftUI polish, and Phase I4 `birch-interop-ksp` remain queued).
 > **Priority: P2 — Core Shipped; Polish & `@BirchExport` KSP Queued After Core Interactive Widgets** | **Complexity: Very High** | **Late-Change Risk: High (Layer 0 & Layer 2)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
-`birch-interop` is a cross-platform embedding layer for **brownfield adoption**. Instead of rewriting an existing application from scratch in Birch, teams with separate native codebases—such as TypeScript/Angular on Web and Kotlin/Jetpack Compose on Android, alongside iOS UIKit/SwiftUI or Desktop GTK4/raylib—can author shared screens (for example, a User Area, Settings, or Onboarding flow) once in Birch and embed them inside existing native hosts.
+`birch-interop` is a cross-platform embedding layer for **brownfield adoption**. Instead of rewriting an existing application from scratch in Birch, teams with separate native codebases—such as TypeScript/Angular on Web and Kotlin/Jetpack Compose on Android, alongside iOS UIKit/SwiftUI or Desktop GTK4—can author shared screens (for example, a User Area, Settings, or Onboarding flow) once in Birch and embed them inside existing native hosts.
 
 ## Prerequisites & Remaining Gaps
 
 The embedding core (`BirchRuntime`, `BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `NativeSlot` over `BirchHostNode`, and platform mount APIs) shipped in `PR #30`, while `WidgetFactory` now exposes **20** node factories (`root`, `box`, `column`, `row`, `flowRow`, `flowColumn`, `layout`, `scrollColumn`, `lazyList`, `text`, `button`, `switch`, `checkbox`, `radioButton`, `image`, `dialog`, `bottomSheet`, `popup`, `spacer`, `host`) and `UIKitScrollNode` uses real `UIScrollView` backing (`PR #42`). Remaining prerequisites before Phases I4 (`birch-interop-ksp`) and final packaging polish:
 
-- **Remaining core UI primitive:** `BasicTextField` / `TextField` / `OutlinedTextField` ([`text-field.md`](text-field.md)) plus `Modifier.clickable`, `Modifier.focusable`, and `Modifier.semantics` (see [Core Hardening Wave 2](roadmap.md#core-hardening--base-contracts-wave-2)).
+- **Remaining core UI primitive:** `BasicTextField` / `TextField` / `OutlinedTextField` ([`text-field.md`](text-field.md)) plus `Modifier.clickable`, `Modifier.focusable`, and `Modifier.semantics` (see [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)).
 - **Remaining renderer parity & packaging polish:**
   - Remaining `birch-swiftui` modifiers (`Modifier.scale`, per-side padding, `BoxScope.align`) and Apple custom `WidgetFactory.layout()`.
   - `defineBirchElement` Web Component helper + `birch.web.library` convention plugin on Web (`birch-web`), plus macOS/Windows verification for `birch-gtk` (Linux `linuxX64` is already shipped; see [GTK4 Desktop Renderer](../renderers/desktop-gtk.md)).
@@ -17,7 +17,7 @@ The embedding core (`BirchRuntime`, `BirchScreen`, `BirchScreenHandle`, `BirchSc
 ## Priority & Sequencing Notes
 
 - **Shipped core (`PR #30`, hardened in `PR #42`):**
-  - Layer 0 (`BirchRuntime` multi-root lifecycle), Layer 1 (`BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `NativeSlot` unified onto [`compose-interop.md`](compose-interop.md)'s `BirchHostNode` + `WidgetFactory.host()`), and Layer 2 embed isolation (`ShadowDom` / host-scoped `--birch-*` vars in `BirchWebInterop.kt`, consolidated `BirchAndroidView` / `BirchView` on `:birch-compose`, `BirchIosHost` + Direct SwiftUI mode, GTK4 `BirchGtk.mountWidget` + `SharedEmbeddedBaseCss` + global atomic node IDs, and `BirchRaylibSurface`) are already shipped and tested in `:samples:showcase:interop:*`.
+  - Layer 0 (`BirchRuntime` multi-root lifecycle), Layer 1 (`BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `NativeSlot` unified onto [`compose-interop.md`](compose-interop.md)'s `BirchHostNode` + `WidgetFactory.host()`), and Layer 2 embed isolation (`ShadowDom` / host-scoped `--birch-*` vars in `BirchWebInterop.kt`, consolidated `BirchAndroidView` / `BirchView` on `:birch-compose`, `BirchIosHost` + Direct SwiftUI mode, and GTK4 `BirchGtk.mountWidget` + `SharedEmbeddedBaseCss` + global atomic node IDs) are already shipped and tested in `:samples:showcase:interop:*`.
 - **Remaining queued work:**
   - **Remaining I1–I3 polish:** Complete `defineBirchElement`, `birch.web.library`, and SwiftUI/macOS polish alongside/after [`text-field.md`](text-field.md) and Core Hardening Wave 2 (or pair with `ComposeView` escape hatches from [`compose-interop.md`](compose-interop.md)).
   - **Do last in this track — Phase I4 (`birch-interop-ksp`):** Build after core interactive widgets settle and Tier 1 manual wrappers continue validating the FFI boundary subset.
@@ -51,7 +51,7 @@ The guiding rule for brownfield interop is **clear ownership at the boundary**: 
      │  • Direct Kotlin call       │  │  • iOS UIKit (birch-ios): UIView     │
      │  • BirchView(modifier, ...) │  │  • SwiftUI (birch-swiftui): View     │
      │  • Shared parent Recomposer │  │  • GTK4 (birch-gtk): GtkWidget + C   │
-     │  • MaterialTheme bridge     │  │  • raylib (birch-raylib): Surface    │
+     │  • MaterialTheme bridge     │  │                                      │
      │  • @Composable slots        │  │                                      │
      └─────────────────────────────┘  └──────────────────────────────────────┘
 ```
@@ -60,7 +60,7 @@ The guiding rule for brownfield interop is **clear ownership at the boundary**: 
 
 - **Layer 0 — Multi-Root Runtime (`birch-core`):** Separates process-level Compose runtime plumbing (`BirchRuntime`) from individual mounted screens (`BirchMount`), so mounting multiple embedded screens never duplicates `Recomposer`s, frame clocks, or global snapshot observers.
 - **Layer 1 — Screen Contract (`birch-interop`):** Defines typed `BirchScreen<Props, Events>`, a reactive `BirchScreenHandle<Props>` for imperative hosts, and `BirchScreenScope` (`BackHandler` + `NativeSlot`) for in-screen back navigation and reverse interop.
-- **Layer 2 — Platform Mount & Isolation Adapters:** Makes each renderer embed-safe inside a host container (Shadow DOM & host-scoped CSS variables on Web, `Modifier`-sized zero-flash `BirchView` on Android, Direct SwiftUI `View` mode on Apple, multi-mount CSS scoping on GTK4, viewport-scoped frame callbacks on raylib).
+- **Layer 2 — Platform Mount & Isolation Adapters:** Makes each renderer embed-safe inside a host container (Shadow DOM & host-scoped CSS variables on Web, `Modifier`-sized zero-flash `BirchView` on Android, Direct SwiftUI `View` mode on Apple, multi-mount CSS scoping on GTK4).
 - **Layer 3 — Packaging & `@BirchExport` KSP Codegen:** Produces native-friendly bindings (`@JsExport` ES modules + `.d.ts` + Custom Elements on Web, `XCFramework` + Swift shims on Apple, `@CName` shared libraries + C headers on Desktop).
 
 > **Single Umbrella Binary Rule:** On every non-Kotlin host (Web ESM package, iOS/macOS `XCFramework`, Desktop `.so`/`.a`), export all shared screens from **one** umbrella KMP module (`:shared-ui`). Compiling one bundle per screen duplicates Kotlin stdlib, Compose Runtime, and `birch-core` $N$ times—and on Kotlin/Native creates incompatible runtime instances and colliding Objective-C symbols.
@@ -106,7 +106,7 @@ public interface BirchMount {
 ```kotlin
 // birch-interop (commonMain)
 
-/** Reactive handle returned to imperative hosts (Web/TS, UIKit, SwiftUI, GTK, raylib). */
+/** Reactive handle returned to imperative hosts (Web/TS, UIKit, SwiftUI, GTK). */
 public interface BirchScreenHandle<Props : Any> {
     /** Updates props in-place via Compose Snapshot state (no remount; preserves remember state). */
     public fun update(props: Props)
@@ -151,7 +151,7 @@ To let a shared Birch layout embed a host-native widget (e.g., an Angular billin
 
 - **Web (`ShadowDom`):** Renders `<div class="birch-slot"><slot name="..."></slot></div>`, letting the host project Light DOM elements natively.
 - **Android Compose:** Invokes `slots[node.slotName]?.invoke()` directly inside `RenderNode`.
-- **iOS UIKit / SwiftUI / GTK4 / raylib:** Hosts a pinned `UIView`, SwiftUI `AnyView`, measured `GtkWidget*`, or custom draw/input `Frame` callback.
+- **iOS UIKit / SwiftUI / GTK4:** Hosts a pinned `UIView`, SwiftUI `AnyView`, or measured `GtkWidget*`.
 
 ### Boundary Type Subset
 
@@ -590,7 +590,6 @@ The exact same `BirchRuntime` + `BirchScreen<Props, Events>` + `BirchScreenHandl
 | **iOS UIKit (`birch-ios`)** | Swift / ObjC | `UIView` + `BirchIosHost<Props>` | Single `XCFramework` (SwiftPM) | ObjC / Swift Export + Swift wrapper | `UIView` pinned with Auto Layout |
 | **iOS & macOS SwiftUI (`birch-swiftui`)** | Swift | **Direct `SwiftUI.View`** (`BirchNodeView`, no `UIHostingController`) | `XCFramework` + SwiftPM `BirchSwiftUI` | `SwiftUIBridge` + `@StateObject` | SwiftUI `AnyView` / `@ViewBuilder` |
 | **Desktop GTK4 (`birch-gtk`)** | C / C++ / Rust (`gtk4-rs`) / Python / Vala | Native `GtkWidget*` | Single `.so`/`.dylib`/`.dll` + `.h` | `@CName` flat C ABI | Host `GtkWidget*` (measured natively) |
-| **Desktop raylib (`birch-raylib`)** | C / C++ / Rust / Go / Zig | Immediate-mode `BirchRaylibSurface` | `.a` or `.so` + `.h` *(1 shared raylib)* | `@CName` flat C ABI | Host `onDraw(Frame)` / `onInput(Frame)` |
 
 ### 1. iOS — UIKit (`birch-ios`)
 
@@ -718,55 +717,13 @@ let birch_widget: gtk4::Widget = unsafe { glib::translate::from_glib_none(raw_wi
 content_box.append(&birch_widget);
 ```
 
-### 4. Desktop — raylib (`birch-raylib`)
-
-Unlike retained OS toolkits, [`BirchRaylibHost.kt`](../../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt) currently owns `InitWindow` and the `while (!WindowShouldClose())` loop. A native C/C++/Rust/Go/Zig raylib host owns that loop and needs an **inverted-loop surface**:
-
-```kotlin
-public class BirchRaylibSurface<Props : Any> internal constructor(...) : BirchScreenHandle<Props> {
-    public fun tick(nowNanos: Long)                   // drains Compose recomposition & animations
-    public fun handleInput(viewport: Frame): Boolean  // returns true if click/wheel hit this surface
-    public fun layout(viewport: Frame)
-    public fun draw(viewport: Frame)                  // caller owns BeginDrawing()/EndDrawing()
-}
-```
-
-Required changes in `birch-raylib`:
-1. **Viewport-relative layout & clipping:** `BirchRaylibHost.kt` now delegates layout to `birch-core`'s shared [`FlexLiteLayoutEngine`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt). `BirchRaylibHost.runLayout` currently invokes `layoutEngine.layout(root, width, height, raylibMeasurer)` (anchored at `(0, 0)`); switching it to the already-available `layoutEngine.layoutSubtree(root, LayoutRect(viewport.x, viewport.y, viewport.width, viewport.height), raylibMeasurer)` enables arbitrary panel rects `(x, y, w, h)` immediately. Move file-global `scissorStack` onto each surface context.
-2. **Input consumption & hit-guarding:** Guard `handleInput` (and `firstScrollable` wheel fallback) with `viewport.contains(mx, my)` and return `Boolean` (`consumed`) so the host game ignores clicks/scrolls handled by the Birch overlay.
-3. **Reference-counted fonts:** Ref-count `BirchFonts` instead of calling `BirchFonts.discard()` unconditionally on a single surface's disposal.
-4. **Reverse interop (`RaylibSlotNode`):** Expose its laid-out `Frame` and invoke a host `onDraw(x, y, w, h)` callback (e.g., to embed a 3D `RenderTexture2D` preview inside a Birch layout); host-reported slot dimensions integrate cleanly with `FlexLiteLayoutEngine` via [`LayoutMeasurer.measureNativeOuter`](../../birch-core/src/commonMain/kotlin/birch/core/layout/FlexLiteLayout.kt).
-
-> **Critical Native Linking Hazard (`libraylib.a`):** Today `samples/birch/app/build.gradle.kts` links static `libraylib.a`. If a C/C++ raylib host *also* links static `libraylib.a` alongside a `libshared_ui.so`, raylib's global `CORE` state is duplicated across binaries and corrupts OpenGL/GLFW state. Embedded raylib hosts must either link one shared `libraylib.so/.dylib/.dll` across both binaries, or link Birch as a `binaries.staticLib` that omits `libraylib.a` so the final host executable links `libraylib` once.
-
-```c
-BirchUserAreaSurface *user_area = birch_raylib_mount_user_area(props_json, &callbacks);
-
-while (!WindowShouldClose()) {
-    BirchRect panel = { GetScreenWidth() - 380.0f, 48.0f, 360.0f, GetScreenHeight() - 64.0f };
-
-    birch_raylib_tick(user_area, monotonic_nanos());
-    if (!birch_raylib_handle_input(user_area, panel)) {
-        update_game_camera_and_input();
-    }
-    birch_raylib_layout(user_area, panel);
-
-    BeginDrawing();
-        ClearBackground(DARKGRAY);
-        draw_3d_scene();
-        birch_raylib_draw(user_area, panel);
-    EndDrawing();
-}
-birch_raylib_dispose(user_area);
-```
-
 ### Data-Marshaling Strategy Across ABIs
 
 Rather than forcing one serialization mechanism everywhere, match the host language's native boundary tier:
 
 1. **Zero-copy Kotlin tier (Android Compose, Android Views, future JVM):** Pass Kotlin data classes, lambdas, and `BirchTheme` directly.
 2. **Typed Managed FFI tier (Web `js(IR)`, Apple ObjC/Swift):** Generate typed DTOs and event interfaces (`@JsExport` + `.d.ts` on Web; ObjC/Swift wrappers on Apple) with direct closure callbacks.
-3. **Flat C-ABI tier (GTK4 in C/C++/Rust/Python/Vala, raylib in C/C++/Rust/Go/Zig):** Passing nested strings and variable-length lists as raw C structs forces error-prone manual `malloc`/`free` ownership rules across callers. Using UTF-8 JSON (or CBOR/MessagePack for frame-hot paths) for `Props` paired with C function pointers + `void *user_data` + `destroy_notify` for `Events` keeps the C header tiny, memory-safe, and immediately bindable across languages.
+3. **Flat C-ABI tier (GTK4 in C/C++/Rust/Python/Vala):** Passing nested strings and variable-length lists as raw C structs forces error-prone manual `malloc`/`free` ownership rules across callers. Using UTF-8 JSON (or CBOR/MessagePack for frame-hot paths) for `Props` paired with C function pointers + `void *user_data` + `destroy_notify` for `Events` keeps the C header tiny, memory-safe, and immediately bindable across languages.
 
 ---
 
@@ -790,7 +747,7 @@ To keep adoption incremental without blocking teams on compiler tooling:
 | **I0** | Shared `BirchRuntime` (`birch-core`); embed-safe `birch-web` (`mountWeb`, Shadow DOM, host-scoped `--birch-*` vars) and `birch-android` (`BirchView(modifier, theme, slots)` on `:birch-compose`, `rememberBirchThemeFromMaterial`) | **Shipped** (`PR #30`, hardened in `PR #42`) |
 | **I1** | `:birch-interop` contracts (`BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`), `BirchHostNode` (`BirchNativeSlotSpec`), `BirchAndroidView`, Web `mountWeb` + Angular/Compose User Area showcase (`defineBirchElement` Web Components & `birch.web.library` remaining) | **Core Shipped** (`PR #30`; `defineBirchElement` & `birch.web.library` queued) |
 | **I2** | iOS UIKit `BirchIosHost<Props>` + attachment timing fixes + Direct SwiftUI Mode (`birch-swiftui` `KIND_SLOT`) + macOS SwiftUI | **Core Shipped** (`PR #30` / `PR #42`; standalone SwiftPM & macOS SwiftUI polish queued) |
-| **I3** | Desktop interop: GTK4 `mountWidget` + multi-mount CSS scoping + C-ABI `sharedLib` sample (C host), and raylib `BirchRaylibSurface` + C host | **Shipped** (`PR #30`, hardened in `PR #42`) |
+| **I3** | Desktop interop: GTK4 `mountWidget` + multi-mount CSS scoping + C-ABI `sharedLib` sample (C host) | **Shipped** (`PR #30`, hardened in `PR #42`) |
 | **I4** | `birch-interop-ksp` (`@BirchExport` boundary validator & multi-target facade generator) | **Queued** (after [`text-field.md`](text-field.md)) |
 
 ### Remaining Open Decisions Before Packaging / Phase I4
@@ -798,7 +755,7 @@ To keep adoption incremental without blocking teams on compiler tooling:
 - **Web isolation default:** Default `mountWeb` to `ShadowDom` while documenting `@font-face` `<head>` loading and E2E selector rules, or make `ScopedLightDom` opt-in vs default for Tailwind/Bootstrap-heavy apps.
 - **Angular wrapper distribution:** Ship a tiny `@birch/angular` npm helper (`NgZone` + Signal `effect()` directive) alongside raw ESM + Web Components, or keep Angular integration as generated/documented copy-paste wrappers.
 - **Codegen vs compiler plugin:** Start with KSP (`birch-interop-ksp`) for transparent generated Kotlin/TS/C sources before evaluating a Kotlin compiler plugin.
-- **C-ABI payload encoding:** Standardize on UTF-8 JSON (`kotlinx.serialization`) for simplicity in I3 vs optional binary CBOR/MessagePack or flat C structs for high-frequency game/raylib props.
+- **C-ABI payload encoding:** Standardize on UTF-8 JSON (`kotlinx.serialization`) for simplicity in I3 vs optional binary CBOR/MessagePack or flat C structs for high-frequency native C props.
 - **Swift ergonomics:** Emit small generated Swift wrapper structs/async shims alongside `@BirchExport` vs adopting Kotlin Swift Export / SKIE once target toolchain versions stabilize.
 
 ## Key files & symbols (current post-PR #42 locations)
@@ -823,7 +780,6 @@ To keep adoption incremental without blocking teams on compiler tooling:
 - [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkCss.kt) — `GtkStyleSheetManager`, `SharedEmbeddedBaseCss`, `ThemeGtkCssSync`, `buildNodeRuleCss`
 - [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkFrameClock.kt) — `GtkFrameClock`
 - [`birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt`](../../birch-gtk/src/nativeMain/kotlin/birch/gtk/GlibMainDispatcher.kt) — `GlibMainDispatcher`
-- [`birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt`](../../birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt) — `BirchRaylib.runWindow`, `BirchRaylibSurface`, `BirchRaylibRuntime`
 - [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — Shipped GTK4 desktop renderer guide
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap context
 - [`docs/plans/text-field.md`](text-field.md) — Planned `BasicTextField` / `TextField` / `OutlinedTextField` widget suite

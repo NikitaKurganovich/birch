@@ -9,7 +9,7 @@ import birch.core.ui.TextStyle
 
 /**
  * Widget node contracts. Platform renderer modules subclass these, holding their
- * native peer (DOM element, UIView, raylib scene object, GTK widget) and
+ * native peer (DOM element, UIView, GTK widget) and
  * syncing it inside [BirchNode.onInserted] / [BirchNode.onChildInserted] /
  * [BirchNode.onUpdated].
  *
@@ -99,8 +99,8 @@ public abstract class BirchFlowColumnNode : BirchColumnNode() {
 /**
  * Vertical scroll container. Children stack like [BirchColumnNode] inside a
  * viewport: content taller than the node's own height scrolls. Renderers own
- * the scrolling mechanics (DOM overflow, Compose verticalScroll, raylib
- * clipping + wheel); the node itself carries only the layout properties.
+ * the scrolling mechanics (DOM overflow, Compose verticalScroll, GTK
+ * `GtkScrolledWindow`); the node itself carries only the layout properties.
  */
 public abstract class BirchScrollNode : BirchStackNode()
 

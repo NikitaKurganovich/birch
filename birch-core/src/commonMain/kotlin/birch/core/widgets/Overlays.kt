@@ -155,7 +155,7 @@ private fun slottedOverlayStyle(
 /**
  * Bare, unstyled dialog overlay backed by native platform presentation where
  * available (`<dialog>` on Web, Compose `Dialog`, `UIViewController`/`.fullScreenCover`
- * on iOS; GTK/raylib render a custom top-layer surface).
+ * on iOS; GTK renders a custom top-layer surface).
  *
  * Supplies zero forced surface chrome (`style ?: StyleSpec()`), giving callers full
  * control over appearance and layout. Use [AlertDialog] for a ready-to-use slotted dialog.
@@ -385,7 +385,7 @@ private fun AlertDialogSlotsContent(
 /**
  * Bare, unstyled bottom sheet backed by native platform sheet presentation where
  * available (`ModalBottomSheet` on Android/CMP, `<dialog>` sheet on Web,
- * `UISheetPresentationController`/`.sheet` on iOS; GTK/raylib render a custom
+ * `UISheetPresentationController`/`.sheet` on iOS; GTK renders a custom
  * bottom-aligned top-layer surface).
  *
  * Supplies zero forced chrome (`style ?: StyleSpec()`). Use [BottomSheet] for
@@ -613,7 +613,7 @@ private fun BottomSheetSlotsContent(
 /**
  * Bare, unstyled popup overlay backed by native platform popover/popup primitives
  * where available (Compose `Popup`, HTML top-layer `popover="manual"`,
- * `GtkPopover`/`.popover`; raylib renders a custom top-layer surface).
+ * `GtkPopover`/`.popover`).
  *
  * Supplies zero forced chrome (`style ?: StyleSpec()`). Use [Popup] for themed chrome and slots.
  */

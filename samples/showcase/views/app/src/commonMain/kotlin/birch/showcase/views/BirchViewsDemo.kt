@@ -142,7 +142,7 @@ public fun BirchViewsDemo() {
                         textStyle = TextStyle(fontSize = 15.dp, fontWeight = FontWeight.Bold, color = Color.White),
                     )
                     Text(
-                        "Multi-stop directional gradient mapped to CSS, Compose Brush, GTK CSS, CoreGraphics, and raylib.",
+                        "Multi-stop directional gradient mapped to CSS, Compose Brush, GTK CSS, and CoreGraphics.",
                         textStyle = TextStyle(fontSize = 12.dp, color = Color.White),
                     )
                 }

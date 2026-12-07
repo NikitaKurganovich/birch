@@ -49,7 +49,6 @@ You can also override `LocalDeviceTheme` explicitly in a subtree (for example, t
 | **Web (`birch-web`)** | `window.matchMedia("(prefers-color-scheme: dark)")` + `"change"` listener | Yes |
 | **Android (`birch-android`)** | `rememberDeviceTheme()` reading `LocalConfiguration.current.uiMode` (`UI_MODE_NIGHT_MASK`) | Yes |
 | **iOS (`birch-ios` UIKit & SwiftUI)** | Hidden `TraitObservingView` listening to `traitCollectionDidChange` (`UIUserInterfaceStyleDark`) | Yes |
-| **Desktop (`birch-raylib`)** | No OS signal in v1 — defaults to `DeviceTheme.Light`; pass `deviceTheme` to `BirchRaylib.runWindow(...)` | Manual parameter |
 | **Desktop (`birch-gtk`)** | `GtkDeviceThemeObserver` observing `GtkSettings` `notify` signals (falls back to `Light` without a settings daemon) | Yes |
 
 > **Theme-less web apps:** Even if an app never sets `LocalBirchTheme`, `birch-web`'s default stylesheet includes `@media (prefers-color-scheme: dark)` fallbacks so unstyled pages still adapt cleanly.
@@ -60,5 +59,4 @@ You can also override `LocalDeviceTheme` explicitly in a subtree (for example, t
 - `birch-web/src/commonMain/kotlin/birch/web/BirchWeb.kt` — `observeDeviceTheme` (internal)
 - `birch-android/src/main/kotlin/birch/android/DeviceThemeAndroid.kt` — `rememberDeviceTheme`
 - `birch-ios/src/iosMain/kotlin/birch/ios/BirchKit.kt` — `TraitObservingView` (private)
-- `birch-raylib/src/nativeMain/kotlin/birch/raylib/BirchRaylibHost.kt` — `BirchRaylib.runWindow(deviceTheme = ...)`
 - `birch-gtk/src/nativeMain/kotlin/birch/gtk/GtkDeviceTheme.kt` — `GtkDeviceThemeObserver` (internal)

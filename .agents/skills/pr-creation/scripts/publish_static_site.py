@@ -152,15 +152,6 @@ SCREENSHOT_SPECS = [
         "description": "Linux x64 GTK4 core 4-screen sample rendered via BirchGtk and FlexLiteLayoutEngine.",
     },
     {
-        "filename": "birch-raylib.png",
-        "title": "Birch Core (raylib)",
-        "badge": "raylib Desktop",
-        "badge_class": "badge-birch",
-        "module": ":samples:birch:raylib",
-        "optional": False,
-        "description": "Linux x64 raylib core 4-screen sample rendered via BirchRaylib.",
-    },
-    {
         "filename": "views-gtk.png",
         "title": "Views Showcase (GTK4)",
         "badge": "GTK4 \u00b7 Pure Birch",
@@ -168,15 +159,6 @@ SCREENSHOT_SPECS = [
         "module": ":samples:showcase:views:gtk",
         "optional": False,
         "description": "Pure-Birch Lazy, Grid, and Custom Paint views showcase built for Linux x64 GTK4.",
-    },
-    {
-        "filename": "views-raylib.png",
-        "title": "Views Showcase (raylib)",
-        "badge": "raylib \u00b7 Pure Birch",
-        "badge_class": "badge-birch",
-        "module": ":samples:showcase:views:raylib",
-        "optional": False,
-        "description": "Pure-Birch Lazy, Grid, and Custom Paint views showcase built for Linux x64 raylib.",
     },
     {
         "filename": "interop-jvm.png",
@@ -188,15 +170,6 @@ SCREENSHOT_SPECS = [
         "description": "Desktop JVM Compose Multiplatform host embedding BirchScreenView (UserAreaScreen + Material slot) and bidirectional Birch <-> CMP demos.",
     },
     {
-        "filename": "native-desktop.png",
-        "title": "Native Desktop Sample",
-        "badge": "C11 + raylib",
-        "badge_class": "badge-native",
-        "module": "samples/native/desktop",
-        "optional": True,
-        "description": "Native C11 + raylib 4-screen desktop reference build for visual parity comparison.",
-    },
-    {
         "filename": "interop-gtk.png",
         "title": "Interop Showcase C Host (GTK4)",
         "badge": "C11 GTK4 \u2192 Birch \u2192 GTK4",
@@ -204,15 +177,6 @@ SCREENSHOT_SPECS = [
         "module": "samples/showcase/interop/gtk/c_host",
         "optional": True,
         "description": "Native C11 GTK4 host embedding Birch UserAreaScreen via libbirch_interop_gtk.so with a native C GtkScale + GtkButton slot inside Birch.",
-    },
-    {
-        "filename": "interop-raylib.png",
-        "title": "Interop Showcase C Host (raylib)",
-        "badge": "C11 raylib \u2192 Birch \u2192 raylib",
-        "badge_class": "badge-interop",
-        "module": "samples/showcase/interop/raylib/c_host",
-        "optional": True,
-        "description": "Native C11 raylib game loop embedding Birch UserAreaScreen via libbirch_interop_raylib.so with a native C raylib interactive slot inside Birch.",
     },
 ]
 

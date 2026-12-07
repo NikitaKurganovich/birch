@@ -1,6 +1,12 @@
 <component name="ProjectRunConfigurationManager">
-  <configuration default="false" name="Samples - Desktop Raylib (macOS)" type="GradleRunConfiguration" factoryName="Gradle" folderName="Samples - Birch">
+  <configuration default="false" name="Tests - Linux Native (GTK4)" type="GradleRunConfiguration" factoryName="Gradle" folderName="Tests">
     <ExternalSystemSettings>
+      <option name="env">
+        <map>
+          <entry key="BIRCH_REQUIRE_GTK_DISPLAY" value="1" />
+          <entry key="GSK_RENDERER" value="cairo" />
+        </map>
+      </option>
       <option name="executionName" />
       <option name="externalProjectPath" value="$PROJECT_DIR$" />
       <option name="externalSystemIdString" value="GRADLE" />
@@ -10,7 +16,10 @@
       </option>
       <option name="taskNames">
         <list>
-          <option value=":samples:birch:raylib:runDebugExecutableMacosArm64" />
+          <option value=":birch-core:linuxX64Test" />
+          <option value=":birch-interop:linuxX64Test" />
+          <option value=":birch-animation:linuxX64Test" />
+          <option value=":birch-gtk:linuxX64Test" />
         </list>
       </option>
       <option name="vmOptions" value="" />
@@ -18,7 +27,7 @@
     <ExternalSystemDebugServerProcess>false</ExternalSystemDebugServerProcess>
     <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>
     <DebugAllEnabled>false</DebugAllEnabled>
-    <RunAsTest>false</RunAsTest>
+    <RunAsTest>true</RunAsTest>
     <method v="2" />
   </configuration>
 </component>

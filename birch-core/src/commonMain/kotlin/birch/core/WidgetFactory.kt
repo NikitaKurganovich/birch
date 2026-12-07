@@ -110,7 +110,7 @@ public val LocalWidgetFactory: ProvidableCompositionLocal<WidgetFactory> =
         error(
             "No Birch WidgetFactory provided. " +
                 "Use a platform entry point (BirchView on Android, BirchWeb.start on web, " +
-                "BirchRaylib.runWindow on desktop, BirchIosRoot on iOS) or provide one explicitly."
+                "BirchGtk.runWindow on desktop, BirchIosRoot on iOS) or provide one explicitly."
         )
     }
 

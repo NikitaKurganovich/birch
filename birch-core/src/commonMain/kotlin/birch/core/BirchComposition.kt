@@ -37,7 +37,7 @@ internal fun birchCoroutineExceptionHandler(onError: ((Throwable) -> Unit)?): Co
 /**
  * Installs the global-snapshot write observer that converts writes made outside an
  * active snapshot into apply notifications, batched onto [scope]. Standalone hosts
- * (web, raylib, iOS) must call this once per process; [BirchComposition] does it for
+ * (web, GTK4, iOS) must call this once per process; [BirchComposition] does it for
  * you. Dispose the returned [ObserverHandle] when the composition is torn down —
  * without that, the observer leaks and pushes notifications into a dead scope.
  */
@@ -123,7 +123,7 @@ public fun BirchMount.asBirchRoot(): BirchRoot = BirchRoot(this)
 
 /**
  * Base for host frame clocks: hosts keep their own frame source (rAF, CADisplayLink,
- * raylib loop) and call [pulse] once per frame with a monotonic frame timestamp.
+ * GdkFrameClock) and call [pulse] once per frame with a monotonic frame timestamp.
  * Waiter registration, resume-all and cancellation cleanup live here so every host
  * shares one correct implementation.
  */
@@ -173,9 +173,9 @@ public abstract class FramePulseClock : MonotonicFrameClock {
  *
  * The platform entry point provides:
  *  - [mainDispatcher]: a dispatcher confined to the platform's main/owner thread
- *    (web event loop, raylib frame loop queue, iOS main queue).
+ *    (web event loop, GLib main loop, iOS main queue).
  *  - [frameClock]: a [MonotonicFrameClock] driven by the platform frame source
- *    (requestAnimationFrame, Choreographer, raylib frame time).
+ *    (requestAnimationFrame, Choreographer, GdkFrameClock).
  *
  * Initial composition runs synchronously before this returns.
  */
@@ -241,8 +241,8 @@ public fun BirchComposition(
 
 /**
  * Host convenience overload: the host supplies an observable [deviceTheme] state
- * (rAF-driven `prefers-color-scheme` on web, trait observation on iOS, a fixed
- * value on raylib) and this composes it into [LocalDeviceTheme] for the content.
+ * (rAF-driven `prefers-color-scheme` on web, trait observation on iOS, `GtkSettings`
+ * observation on GTK4) and this composes it into [LocalDeviceTheme] for the content.
  * The host entry points stay per-platform; only this glue is shared.
  */
 public fun BirchComposition(

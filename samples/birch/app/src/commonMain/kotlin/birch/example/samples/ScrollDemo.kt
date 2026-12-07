@@ -18,7 +18,7 @@ import birch.core.widgets.Text
  * Scroll acceptance artifact: a ScrollableColumn with a visible viewport border
  * inside a fixed-ish layout, plus a Button below it (outside the scroll) so the
  * scroll extent and clipping are obvious. Mount it via DemoSelection "Scroll"
- * and compare rendering across web / Android / raylib.
+ * and compare rendering across web / Android / GTK4.
  */
 @Composable
 public fun ScrollDemo() {

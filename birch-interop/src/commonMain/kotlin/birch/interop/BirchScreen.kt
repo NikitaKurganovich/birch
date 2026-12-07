@@ -7,7 +7,7 @@ import birch.core.style.DeviceTheme
 import birch.core.ui.Modifier
 
 /**
- * Reactive handle returned to imperative hosts (Web/TS, UIKit, SwiftUI, GTK4, raylib, Android View).
+ * Reactive handle returned to imperative hosts (Web/TS, UIKit, SwiftUI, GTK4, Android View).
  */
 public interface BirchScreenHandle<Props : Any> {
     /** Updates props in-place via Compose Snapshot state (no remount; preserves `remember` state). */

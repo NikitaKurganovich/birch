@@ -24,12 +24,12 @@ This skill defines the Birch-specific workflow for delivering a change in `Nikit
    export PATH="$JAVA_HOME/bin:$PATH"
 
    ./gradlew :birch-core:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest --console=plain
-   ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test :birch-raylib:linuxX64Test --console=plain
+   ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test --console=plain
    ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest --console=plain
    ```
 
 ### Step 2: Build Samples & Capture Desktop Screenshots
-1. Build the sample targets relevant to your changes (or the full sample matrix below) — Web JS/Wasm bundles (`*BrowserDistribution`), Android APKs (`assembleDebug`), and Linux desktop binaries (`gtk`, `raylib`, `interop:app:compileKotlinJvm`, native C hosts).
+1. Build the sample targets relevant to your changes (or the full sample matrix below) — Web JS/Wasm bundles (`*BrowserDistribution`), Android APKs (`assembleDebug`), and Linux desktop binaries (`gtk`, `interop:app:compileKotlinJvm`, native GTK4 C host).
 2. Capture offscreen desktop screenshots using the Hyprland headless capture script:
    ```bash
    /usr/bin/python3 .agents/skills/pr-creation/scripts/capture_desktop_screenshots.py
@@ -81,13 +81,11 @@ samples/
 │   ├── app/         # Core 4-screen Birch parity gallery & Web/iOS entry points (commonMain, webMain, iosMain, pure native targets)
 │   ├── android/     # Android app hosting BirchView (applicationId: birch.sample.birchandroid)
 │   ├── gtk/         # Thin GTK4 desktop shell consuming :samples:birch:app + :birch-gtk
-│   ├── raylib/      # Thin raylib desktop shell consuming :samples:birch:app + :birch-raylib
 │   └── ios/         # iOS app hosting BirchUIKitView (SwiftUI + Birch framework)
 ├── showcase/
-│   ├── interop/     # Unified Native + CMP interop showcase (shared + app + android + gtk + raylib + ios)
-│   └── views/       # Pure-Birch Lazy/Grid/Paint/Theme views showcase (app + android + gtk + raylib)
+│   ├── interop/     # Unified Native + CMP interop showcase (shared + app + android + gtk + ios)
+│   └── views/       # Pure-Birch Lazy/Grid/Paint/Theme views showcase (app + android + gtk)
 ├── native/
-│   ├── desktop/     # Native C99 + raylib desktop implementation
 │   ├── web/         # Vanilla ES6 + CSS reference implementation
 │   └── android/     # Idiomatic Jetpack Compose implementation (applicationId: birch.sample.nativeandroid)
 └── COMPARISON.md    # Architecture analysis, feature parity matrix, and automated benchmarks
@@ -147,20 +145,17 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 `publish_static_site.py` reads the Gradle outputs directly (`samples/**/build/outputs/apk/debug/android-debug.apk`) and also falls back to `build/apks/*.apk` (picking whichever is newer).
 
-### C. Desktop Birch (GTK4, raylib & JVM) & Native (C + raylib)
+### C. Desktop Birch (GTK4 & JVM)
 
 1. **Interactive Local Runs**:
    ```bash
    export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
    export PATH="$JAVA_HOME/bin:$PATH"
    ./gradlew :samples:birch:gtk:runDebugExecutableLinuxX64
-   ./gradlew :samples:birch:raylib:runDebugExecutableLinuxX64
    ./gradlew :samples:showcase:interop:app:runDesktop
    ./gradlew :samples:showcase:views:gtk:runDebugExecutableLinuxX64
-   ./gradlew :samples:showcase:views:raylib:runDebugExecutableLinuxX64
-   make -C samples/native/desktop run
    ```
-   Optional flags: GTK4 (`:samples:birch:gtk`, `:samples:showcase:views:gtk`) and raylib (`:samples:birch:raylib`, `:samples:showcase:views:raylib`) samples accept `--devtools`; GTK4 targets also accept `--css <path>`.
+   Optional flags: GTK4 samples (`:samples:birch:gtk`, `:samples:showcase:views:gtk`) accept `--devtools` and `--css <path>`.
 
 2. **Link & Capture Offscreen Desktop Screenshots**:
    Uses a temporary Hyprland `headless` virtual output (`hyprctl output create headless`) + `grim` + Pillow crop so screenshots are captured offscreen without disturbing active monitors or focus:
@@ -169,20 +164,16 @@ export PATH="$JAVA_HOME/bin:$PATH"
    export PATH="$JAVA_HOME/bin:$PATH"
    ./gradlew \
      :samples:birch:gtk:linkDebugExecutableLinuxX64 \
-     :samples:birch:raylib:linkDebugExecutableLinuxX64 \
      :samples:showcase:views:gtk:linkDebugExecutableLinuxX64 \
-     :samples:showcase:views:raylib:linkDebugExecutableLinuxX64 \
      :samples:showcase:interop:app:compileKotlinJvm
-   make -C samples/native/desktop
-   # Optional Interop C hosts:
+   # Optional Interop C host:
    # ./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/gtk/c_host
-   # ./gradlew :samples:showcase:interop:raylib:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/raylib/c_host
 
    /usr/bin/python3 .agents/skills/pr-creation/scripts/capture_desktop_screenshots.py
    ```
-   - Filter targets with `--targets gtk,raylib,views-gtk,views-raylib,native,interop-jvm,interop-gtk,interop-raylib`.
+   - Filter targets with `--targets gtk,views-gtk,interop-jvm,interop-gtk`.
    - Pass `--build-type release` (after `linkReleaseExecutableLinuxX64`) for release binaries.
-   - Outputs land in `build/screenshots/`: `birch-gtk.png`, `birch-raylib.png`, `views-gtk.png`, `views-raylib.png`, `interop-jvm.png`, `interop-gtk.png`, `interop-raylib.png`, `native-desktop.png`.
+   - Outputs land in `build/screenshots/`: `birch-gtk.png`, `views-gtk.png`, `interop-jvm.png`, `interop-gtk.png`.
    - Inspect captured PNGs with `read_file` before publishing.
 
 ---
@@ -208,7 +199,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 # Publish current branch's built samples (auto-slug from branch name)
 /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py \
   --title "Add XYZ widget" \
-  --summary "Web JS/Wasm, Android APKs, and desktop GTK4/raylib screenshots"
+  --summary "Web JS/Wasm, Android APKs, and desktop GTK4/JVM screenshots"
 
 # Override slug or generate static files without starting systemd/Tailscale Serve
 /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py --slug pr-42 --no-serve

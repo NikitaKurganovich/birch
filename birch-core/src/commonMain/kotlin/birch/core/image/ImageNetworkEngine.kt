@@ -7,8 +7,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * Fetches remote image bytes for [ImageSource.Remote] sources.
  *
  * Birch keeps networking *out of* the display layer: the native image view
- * (`ImageView`, `UIImageView`, `GtkImage`, `<img>`, Compose `Image`, raylib
- * texture) always renders local data, and this SPI supplies the encoded bytes
+ * (`ImageView`, `UIImageView`, `GtkImage`, `<img>`, Compose `Image`) always
+ * renders local data, and this SPI supplies the encoded bytes
  * for `http(s)` links. Swap the engine to back remote images with **Ktor**,
  * **OkHttp**, **Retrofit**, `NSURLSession`, `libsoup`, `HttpClient`, a cache,
  * or a test fake — return the raw encoded bytes (PNG/JPEG/...); the native

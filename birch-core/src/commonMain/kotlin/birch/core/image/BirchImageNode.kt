@@ -9,7 +9,7 @@ private val EmptyImageSource: ImageSource = ImageSource.Bytes(ByteArray(0))
  *
  * Renderers map [source] onto their toolkit widget and never hand-draw pixels
  * on top of it: Android `ImageView` / Compose `Image`, iOS `UIImageView`,
- * SwiftUI `Image`, GTK `GtkImage`, web `<img>`, raylib texture (`DrawTexture`).
+ * SwiftUI `Image`, GTK `GtkImage`, web `<img>`.
  *
  * @see ImageSource for local files, byte arrays, and remote links.
  * @see ImageNetworkEngine for overriding remote-link fetching.

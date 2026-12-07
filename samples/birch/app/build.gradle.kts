@@ -13,7 +13,6 @@ plugins {
 // Standalone platform shells consuming this module:
 //   - :samples:birch:android depends on :samples:birch:app's androidTarget.
 //   - :samples:birch:gtk consumes :samples:birch:app + :birch-gtk.
-//   - :samples:birch:raylib consumes :samples:birch:app + :birch-raylib.
 //   - samples/birch/ios links :samples:birch:app's BirchExample framework (see build-frameworks.sh).
 
 kotlin {
@@ -57,8 +56,7 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
-    // Desktop native targets compiled as KMP libraries consumed by :samples:birch:gtk
-    // and :samples:birch:raylib.
+    // Desktop native targets compiled as KMP libraries consumed by :samples:birch:gtk.
     linuxX64()
     mingwX64()
     macosArm64()

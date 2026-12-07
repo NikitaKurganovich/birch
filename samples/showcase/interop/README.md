@@ -11,7 +11,6 @@ Demonstrates both **Native brownfield interop (`native -> birch -> native`)** an
   - **iOS framework**: Exports `BirchInteropShowcase.framework` combining `InteropShowcaseIos` and `UserAreaIos`.
 - **`samples/showcase/interop/android`** (`:samples:showcase:interop:android`, `birch.sample.interop`): 5-tab Android host (`Native Compose`, `Legacy View`, `Bidirectional`, `CMP Host`, `M3 Escape`).
 - **`samples/showcase/interop/gtk`** (`:samples:showcase:interop:gtk` + `c_host/`): Pure C11 GTK4 host linking `libbirch_interop_gtk.so` and injecting a native C `GtkScale` + `GtkButton` box into Birch.
-- **`samples/showcase/interop/raylib`** (`:samples:showcase:interop:raylib` + `c_host/`): Pure C11 raylib host linking `libbirch_interop_raylib.so` + shared `libraylib.so`, owning `InitWindow` and `BeginDrawing()`/`EndDrawing()`, and drawing an interactive native C raylib slot inside Birch.
 - **`samples/showcase/interop/ios`**: Unified Swift/UIKit iOS host (`InteropShowcaseRootView`) combining Direct SwiftUI (`BirchDirectScreenView`), UIKit (`BirchIosHost`), and CMP (`InteropShowcaseIos`).
 
 ## Build & Run Commands
@@ -40,11 +39,6 @@ export ANDROID_HOME="$HOME/Android/Sdk"
   ```bash
   ./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64
   make -C samples/showcase/interop/gtk/c_host run
-  ```
-- **Desktop raylib (C Host)**:
-  ```bash
-  ./gradlew :samples:showcase:interop:raylib:linkDebugSharedLinuxX64
-  make -C samples/showcase/interop/raylib/c_host run
   ```
 - **iOS (macOS + Xcode)**:
   ```bash

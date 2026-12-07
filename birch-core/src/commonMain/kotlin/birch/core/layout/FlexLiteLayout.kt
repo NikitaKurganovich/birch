@@ -180,8 +180,8 @@ public data class LayoutResult(
 }
 
 /**
- * Shared two-phase flex-lite layout engine used by desktop renderers (`birch-raylib`,
- * `birch-gtk`) and preview tooling.
+ * Shared two-phase flex-lite layout engine used by desktop renderers (`birch-gtk`)
+ * and preview tooling.
  *
  * Phase 1 computes memoized outer sizes bottom-up via [LayoutMeasurer].
  * Phase 2 places children top-down along stacks (`Column`, `Row`), overlays (`Box`),

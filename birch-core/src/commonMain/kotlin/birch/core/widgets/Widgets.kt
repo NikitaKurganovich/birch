@@ -122,7 +122,7 @@ public fun Box(
  *
  * Renderer support: full custom measure+placement on `birch-compose`
  * (`BirchRenderMode.ComposeDirect`, incl. Android), `FlexLiteLayoutEngine`
- * renderers (`birch-raylib`, `birch-gtk`, previews), `birch-web` DOM, and
+ * renderers (`birch-gtk`, previews), `birch-web` DOM, and
  * `birch-core`'s test renderer. Renderers without custom-layout support throw
  * `UnsupportedOperationException` (e.g. `birch-ios` native UIKit/SwiftUI)
  * rather than silently inventing placements; see the feature report.

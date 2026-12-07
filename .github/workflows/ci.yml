@@ -42,7 +42,7 @@ jobs:
           if-no-files-found: ignore
 
   linux-native-tests:
-    name: Linux Native, GTK4 & Raylib Tests
+    name: Linux Native & GTK4 Tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -54,15 +54,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install GTK4, Xvfb, and Raylib
+      - name: Install GTK4 and Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config xvfb xauth libgl1-mesa-dev libxkbcommon-dev
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install raylib
-          RAYLIB_PREFIX="$(brew --prefix raylib)"
-          echo "BIRCH_RAYLIB_ROOT=$RAYLIB_PREFIX" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=${RAYLIB_PREFIX}/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config xvfb xauth libxkbcommon-dev
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -72,7 +67,7 @@ jobs:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test :birch-raylib:linuxX64Test --console=plain
+          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test --console=plain
 
       - name: Upload Linux native test results
         if: always()

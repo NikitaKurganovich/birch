@@ -8,7 +8,7 @@ Every Birch backend plugs into `birch-core` through one interface (`WidgetFactor
 |---|---|---|---|
 | **Peer-sync** | `birch-web`, `birch-gtk`, `birch-ios` (UIKit), `birch-swiftui` | Subclass each node contract, own a native peer (DOM node, `GtkWidget`, `UIView`, bridge model), and sync inside `onInserted` / `onUpdated` / `onChild*` hooks | Target toolkit is retained-mode (DOM, UIKit, GTK, SwiftUI bridge) |
 | **Mirror composition** | `birch-android` | Empty node subclasses; read `node.children` and properties directly inside another declarative runtime that observes Compose snapshots | Target toolkit already runs on Compose Runtime |
-| **Immediate-mode walk** | `birch-raylib` | Minimal node subclasses storing computed `bounds`; walk the tree every frame to lay out, hit-test, and draw | Target toolkit is a canvas / GPU / immediate-mode loop (raylib, Skia, Java2D) |
+| **Immediate-mode walk** | *(custom canvas/GPU renderer)* | Minimal node subclasses storing computed `bounds`; walk the tree every frame to lay out, hit-test, and draw | Target toolkit is a canvas / GPU / immediate-mode loop (Java2D, Skia, custom GPU canvas) |
 
 ## 2. Implement `WidgetFactory`
 
