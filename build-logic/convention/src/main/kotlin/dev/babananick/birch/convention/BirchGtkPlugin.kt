@@ -24,9 +24,9 @@ class BirchGtkPlugin : Plugin<Project> {
                     if (gtkIncludes.isNotEmpty()) {
                         includeDirs(*gtkIncludes.toTypedArray())
                     }
-                    val defines = gtkDefineOpts()
-                    if (defines.isNotEmpty()) {
-                        compilerOpts(*defines.toTypedArray())
+                    val compilerFlags = gtkCompilerOpts(targetName)
+                    if (compilerFlags.isNotEmpty()) {
+                        compilerOpts(*compilerFlags.toTypedArray())
                     }
                 }
             }

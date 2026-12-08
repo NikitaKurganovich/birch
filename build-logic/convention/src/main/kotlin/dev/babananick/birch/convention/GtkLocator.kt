@@ -9,24 +9,79 @@ import java.io.File
  *
  * Overrides (checked in order):
  *  1. Gradle / system properties: `birch.gtk.cflags`, `birch.gtk.libs`, `birch.gtk.pkgConfig`
- *  2. Environment variables: `BIRCH_GTK_CFLAGS`, `BIRCH_GTK_LIBS`
+ *  2. Environment variables: `BIRCH_GTK_CFLAGS`, `BIRCH_GTK_LIBS`, `BIRCH_GTK_PKG_CONFIG`
  *  3. `pkg-config --cflags gtk4` / `pkg-config --libs gtk4` / `pkg-config --variable=libdir gtk4`
  */
+private val MINGW_SYSTEM_LIBS = setOf(
+    "gdi32",
+    "user32",
+    "kernel32",
+    "ole32",
+    "uuid",
+    "imm32",
+    "winmm",
+    "dwmapi",
+    "usp10",
+    "comdlg32",
+    "shell32",
+    "advapi32",
+    "ws2_32",
+    "shlwapi",
+    "dwrite",
+    "d2d1",
+    "crypt32",
+    "secur32",
+    "bcrypt",
+    "ntdll",
+    "m",
+    "pthread",
+)
+
+private fun normalizePath(path: String): String =
+    path.replace('\\', '/').trimEnd('/')
+
 private fun Project.gtkProp(name: String): String? =
     providers.gradleProperty(name)
         .orElse(providers.systemProperty(name))
         .orNull
 
+private fun Project.pkgConfigCandidates(): List<String> {
+    val explicit = gtkProp("birch.gtk.pkgConfig")
+        ?: providers.environmentVariable("BIRCH_GTK_PKG_CONFIG").orNull
+    if (!explicit.isNullOrBlank()) return listOf(explicit)
+
+    val osName = System.getProperty("os.name").orEmpty().lowercase()
+    return buildList {
+        add("pkg-config")
+        when {
+            osName.contains("windows") -> {
+                add("C:/msys64/ucrt64/bin/pkg-config.exe")
+                add("C:/msys64/ucrt64/bin/pkgconf.exe")
+                add("C:/msys64/mingw64/bin/pkg-config.exe")
+                add("C:/msys64/mingw64/bin/pkgconf.exe")
+            }
+            osName.contains("mac") || osName.contains("darwin") -> {
+                add("/opt/homebrew/bin/pkg-config")
+                add("/usr/local/bin/pkg-config")
+            }
+        }
+    }
+}
+
 private fun Project.runPkgConfig(vararg args: String): String? {
-    val pkgConfig = gtkProp("birch.gtk.pkgConfig") ?: "pkg-config"
-    return runCatching {
-        val process = ProcessBuilder(pkgConfig, *args)
-            .redirectErrorStream(false)
-            .start()
-        val output = process.inputStream.bufferedReader().readText().trim()
-        val exitCode = process.waitFor()
-        if (exitCode == 0 && output.isNotEmpty()) output else null
-    }.getOrNull()
+    for (candidate in pkgConfigCandidates()) {
+        if (File(candidate).isAbsolute && !File(candidate).isFile) continue
+        val output = runCatching {
+            val process = ProcessBuilder(candidate, *args)
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            val text = process.inputStream.bufferedReader().readText().trim()
+            val exitCode = process.waitFor()
+            if (exitCode == 0 && text.isNotEmpty()) text else null
+        }.getOrNull()
+        if (output != null) return output
+    }
+    return null
 }
 
 private fun splitFlags(raw: String?): List<String> =
@@ -46,15 +101,26 @@ private fun Project.rawGtkLibs(): List<String> {
     return splitFlags(runPkgConfig("--libs", "gtk4"))
 }
 
+private fun Project.gtkIncludeRoot(): String? =
+    runPkgConfig("--variable=includedir", "gtk4")?.let(::normalizePath)
+
+private fun isMingwRootIncludeDir(path: String, includeRoot: String?): Boolean =
+    (includeRoot != null && path.equals(includeRoot, ignoreCase = true)) ||
+        path.endsWith("/mingw64/include", ignoreCase = true) ||
+        path.endsWith("/ucrt64/include", ignoreCase = true)
+
 /**
  * Header include directories passed to Kotlin/Native cinterop (`-I` paths only).
  * GCC-only flags such as `-mfpmath=sse`, `-msse`, or `-pthread` are intentionally
  * omitted so cinterop's Clang frontend stays portable.
  */
 public fun Project.gtkIncludeDirs(targetName: String): List<String> {
+    val isMingw = targetName.startsWith("mingw")
+    val includeRoot = if (isMingw) gtkIncludeRoot() else null
     val fromFlags = rawGtkCflags()
         .filter { it.startsWith("-I") && it.length > 2 }
-        .map { it.substring(2) }
+        .map { normalizePath(it.substring(2)) }
+        .filterNot { isMingw && isMingwRootIncludeDir(it, includeRoot) }
     if (fromFlags.isNotEmpty()) return fromFlags
 
     // Conventional fallback paths if pkg-config is unavailable during IDE/non-host config.
@@ -62,7 +128,7 @@ public fun Project.gtkIncludeDirs(targetName: String): List<String> {
         targetName.startsWith("linux") -> listOf("/usr/include/gtk-4.0", "/usr/local/include/gtk-4.0")
         targetName == "macosArm64" -> listOf("/opt/homebrew/include/gtk-4.0", "/usr/local/include/gtk-4.0")
         targetName == "macosX64" -> listOf("/usr/local/include/gtk-4.0", "/opt/homebrew/include/gtk-4.0")
-        targetName.startsWith("mingw") -> listOf("C:/msys64/mingw64/include/gtk-4.0")
+        targetName.startsWith("mingw") -> listOf("C:/msys64/ucrt64/include/gtk-4.0", "C:/msys64/mingw64/include/gtk-4.0")
         else -> emptyList()
     }
     return fallbackCandidates.filter { File(it).isDirectory }
@@ -73,6 +139,36 @@ public fun Project.gtkDefineOpts(): List<String> =
     rawGtkCflags().filter { it.startsWith("-D") }
 
 /**
+ * C compiler options passed to Kotlin/Native cinterop for `gtk4.def`.
+ * On MinGW targets, enables `-mms-bitfields` to match GTK4's Win32 struct
+ * layout and places bare MSYS2 include roots after the bundled sysroot via
+ * `-idirafter` so MSYS2 CRT headers never shadow Kotlin/Native's sysroot.
+ */
+public fun Project.gtkCompilerOpts(targetName: String): List<String> = buildList {
+    addAll(gtkDefineOpts())
+    if (targetName.startsWith("mingw")) {
+        add("-mms-bitfields")
+        val includeRoot = gtkIncludeRoot()
+        val seenRoots = LinkedHashSet<String>()
+        val rootCandidates = buildList {
+            rawGtkCflags()
+                .filter { it.startsWith("-I") && it.length > 2 }
+                .map { normalizePath(it.substring(2)) }
+                .filterTo(this) { isMingwRootIncludeDir(it, includeRoot) }
+            if (includeRoot != null) {
+                add(includeRoot)
+            }
+        }
+        for (dir in rootCandidates) {
+            if (File(dir).isDirectory && seenRoots.add(dir.lowercase())) {
+                add("-idirafter")
+                add(dir)
+            }
+        }
+    }
+}
+
+/**
  * Linker flags that bind a GTK4-consuming native binary to `libgtk-4` and its
  * required transitive libraries. Because `kotlin.mpp.enableCInteropCommonization`
  * stops library cinterop `linkerOpts` from propagating to executables/tests,
@@ -80,40 +176,98 @@ public fun Project.gtkDefineOpts(): List<String> =
  */
 public fun Project.gtkLinkerOpts(targetName: String): List<String> = buildList {
     val rawLibs = rawGtkLibs()
-    val libDir = runPkgConfig("--variable=libdir", "gtk4")
-
-    if (rawLibs.isNotEmpty()) {
-        for (token in rawLibs) {
-            if (token.startsWith("-L") || token.startsWith("-l")) {
-                add(token)
-            }
-        }
-    } else {
-        add("-lgtk-4")
-    }
-
-    if (!libDir.isNullOrBlank()) {
-        val flag = "-L$libDir"
-        if (flag !in this) add(0, flag)
-    }
+    val libDir = runPkgConfig("--variable=libdir", "gtk4")?.let(::normalizePath)
 
     when {
-        targetName.startsWith("linux") -> {
-            // Kotlin/Native's bundled ld.lld runs against its own sysroot; ensure
-            // system libdir is searchable and unresolved transitive shlib symbols
-            // inside system shared libraries don't abort the link.
-            if ("-L/usr/lib" !in this && File("/usr/lib").isDirectory) add("-L/usr/lib")
-            if ("-L/usr/lib64" !in this && File("/usr/lib64").isDirectory) add("-L/usr/lib64")
-            add("--allow-shlib-undefined")
-            if (!libDir.isNullOrBlank() && libDir != "/usr/lib" && libDir != "/usr/lib64") {
-                addAll(listOf("-rpath", libDir))
+        targetName.startsWith("mingw") -> {
+            val searchDirs = mutableListOf<String>()
+            val seenSearchDirs = LinkedHashSet<String>()
+            fun addSearchDir(dir: String?) {
+                if (dir.isNullOrBlank()) return
+                val normalized = normalizePath(dir)
+                if (normalized.isNotEmpty() && seenSearchDirs.add(normalized.lowercase())) {
+                    searchDirs.add(normalized)
+                }
             }
+            addSearchDir(libDir)
+            for (token in rawLibs) {
+                if (token.startsWith("-L") && token.length > 2) {
+                    addSearchDir(token.substring(2))
+                }
+            }
+
+            var needsSearchDirs = false
+            val resolvedFlags = mutableListOf<String>()
+            if (rawLibs.isNotEmpty()) {
+                for (token in rawLibs) {
+                    if (!token.startsWith("-l") || token.length <= 2) continue
+                    val name = token.substring(2)
+                    val dllArchive = searchDirs
+                        .asSequence()
+                        .map { dir -> File(dir, "lib$name.dll.a") }
+                        .firstOrNull { it.isFile }
+                    if (dllArchive != null) {
+                        val normalizedArchive = normalizePath(dllArchive.path)
+                        if (normalizedArchive !in resolvedFlags) {
+                            resolvedFlags.add(normalizedArchive)
+                        }
+                    } else {
+                        resolvedFlags.add(token)
+                        if (name.lowercase() !in MINGW_SYSTEM_LIBS) {
+                            needsSearchDirs = true
+                        }
+                    }
+                }
+            } else {
+                resolvedFlags.add("-lgtk-4")
+                needsSearchDirs = true
+            }
+
+            if (needsSearchDirs) {
+                for (dir in searchDirs) {
+                    add("-L$dir")
+                }
+            }
+            addAll(resolvedFlags)
         }
-        targetName.startsWith("macos") -> {
+        else -> {
+            if (rawLibs.isNotEmpty()) {
+                for (token in rawLibs) {
+                    if (token.startsWith("-L") || token.startsWith("-l")) {
+                        add(token)
+                    }
+                }
+            } else {
+                add("-lgtk-4")
+            }
+
             if (!libDir.isNullOrBlank()) {
-                addAll(listOf("-rpath", libDir))
+                val flag = "-L$libDir"
+                if (flag !in this) add(0, flag)
+            }
+
+            when {
+                targetName.startsWith("linux") -> {
+                    // Kotlin/Native's bundled ld.lld runs against its own sysroot; ensure
+                    // system libdir is searchable and unresolved transitive shlib symbols
+                    // inside system shared libraries don't abort the link.
+                    if ("-L/usr/lib" !in this && File("/usr/lib").isDirectory) add("-L/usr/lib")
+                    if ("-L/usr/lib64" !in this && File("/usr/lib64").isDirectory) add("-L/usr/lib64")
+                    add("--allow-shlib-undefined")
+                    if (!libDir.isNullOrBlank() && libDir != "/usr/lib" && libDir != "/usr/lib64") {
+                        addAll(listOf("-rpath", libDir))
+                    }
+                }
+                targetName.startsWith("macos") -> {
+                    if (!libDir.isNullOrBlank()) {
+                        addAll(listOf("-rpath", libDir))
+                    }
+                    val homebrewLib = "/opt/homebrew/lib"
+                    if (File(homebrewLib).isDirectory && libDir != homebrewLib) {
+                        addAll(listOf("-rpath", homebrewLib))
+                    }
+                }
             }
         }
-        targetName.startsWith("mingw") -> Unit
     }
 }

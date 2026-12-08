@@ -53,6 +53,7 @@ import kotlinx.coroutines.awaitCancellation
 import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fwrite
+import platform.posix.getenv
 import platform.posix.getpid
 import platform.posix.remove
 import platform.posix.usleep
@@ -616,7 +617,19 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             82, 73, 70, 70, 28, 0, 0, 0, 87, 69, 66, 80, 86, 80, 56, 76, 15, 0, 0, 0,
             47, 3, 64, 0, 0, 7, 16, -3, -113, -2, 7, 34, -94, -1, 1, 0,
         )
-        val tmpPath = "/tmp/birch_gtk_test_${getpid()}.webp"
+        val tmpDir = (
+            getenv("TMPDIR")?.toKString()?.takeIf { it.isNotBlank() }
+                ?: getenv("TEMP")?.toKString()?.takeIf { it.isNotBlank() }
+                ?: getenv("TMP")?.toKString()?.takeIf { it.isNotBlank() }
+                ?: "/tmp"
+            ).replace('\\', '/').trimEnd('/')
+        val tmpPath = "$tmpDir/birch_gtk_test_${getpid()}.webp"
+        val encodedTmpPath = tmpPath.replace(" ", "%20")
+        val tmpUri = if (encodedTmpPath.startsWith("/")) {
+            "file://$encodedTmpPath"
+        } else {
+            "file:///$encodedTmpPath"
+        }
         val file = fopen(tmpPath, "wb")
         assertTrue(file != null, "Failed to create temp webp file at $tmpPath")
         try {
@@ -642,14 +655,14 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             harness.setContent {
                 Column {
                     dev.babananick.birch.core.widgets.Image(source = ImageSource.LocalFile(tmpPath))
-                    dev.babananick.birch.core.widgets.Image(source = ImageSource.Remote("file://$tmpPath"))
+                    dev.babananick.birch.core.widgets.Image(source = ImageSource.Remote(tmpUri))
                 }
             }
             val col = harness.root.childAt(0)
             val localImg = col.childAt(0) as GtkImageNode
             val remoteImg = col.childAt(1) as GtkImageNode
 
-            repeat(200) {
+            repeat(500) {
                 harness.pump()
                 hostContext.flushPendingUpdates()
                 drainGtkLoop()
