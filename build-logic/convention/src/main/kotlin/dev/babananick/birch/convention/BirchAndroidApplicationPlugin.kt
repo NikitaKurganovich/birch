@@ -10,11 +10,10 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 class BirchAndroidApplicationPlugin : Plugin<Project> {
     override fun apply(project: Project) = with(project) {
         pluginManager.apply("com.android.application")
-        pluginManager.apply("org.jetbrains.kotlin.android")
         extensions.configure(KotlinAndroidProjectExtension::class.java) {
             jvmToolchain(21)
             compilerOptions {
-                jvmTarget.set(JvmTarget.JVM_21)
+                jvmTarget.set(JvmTarget.JVM_11)
             }
         }
         extensions.configure(ApplicationExtension::class.java) {
@@ -33,8 +32,8 @@ class BirchAndroidApplicationPlugin : Plugin<Project> {
                 }
             }
             compileOptions {
-                sourceCompatibility = JavaVersion.VERSION_21
-                targetCompatibility = JavaVersion.VERSION_21
+                sourceCompatibility = JavaVersion.VERSION_11
+                targetCompatibility = JavaVersion.VERSION_11
             }
         }
         Unit

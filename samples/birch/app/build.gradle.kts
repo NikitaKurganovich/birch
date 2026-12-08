@@ -1,4 +1,3 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 
 plugins {
@@ -11,7 +10,7 @@ plugins {
 // web entry points. CMP interop showcases live in samples/showcase/interop/, and
 // Birch-specific views (LazyColumn/LazyRow, grids, paints) live in samples/showcase/views/.
 // Standalone platform shells consuming this module:
-//   - :samples:birch:android depends on :samples:birch:app's androidTarget.
+//   - :samples:birch:android depends on :samples:birch:app's Android target.
 //   - :samples:birch:gtk consumes :samples:birch:app + :birch-gtk.
 //   - samples/birch/ios links :samples:birch:app's BirchExample framework (see build-frameworks.sh).
 
@@ -35,11 +34,6 @@ kotlin {
         }
     }
 
-    androidTarget {
-        compilerOptions {
-            jvmTarget = JvmTarget.JVM_21
-        }
-    }
     js(IR) {
         browser {
             binaries.executable()

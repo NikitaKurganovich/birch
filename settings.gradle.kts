@@ -39,6 +39,7 @@ include(":birch-animation")
 include(":birch-web")
 include(":birch-ios")
 include(":birch-compose")
+include(":birch-bom")
 include(":samples:birch:app")
 
 include(":birch-android")

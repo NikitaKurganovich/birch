@@ -1,7 +1,10 @@
 plugins {
     id("birch.android.library.kotlin")
     id("birch.compose")
+    id("birch.publish")
 }
+
+description = "Android Activity and Jetpack Compose compatibility facade for Birch."
 
 dependencies {
     api(project(":birch-core"))

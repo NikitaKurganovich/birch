@@ -1,17 +1,15 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("birch.publish")
 }
 
+description = "Testing harness and renderer contract test utilities for Birch."
+
 kotlin {
-    jvm {
-        compilerOptions {
-            jvmTarget = JvmTarget.JVM_21
-        }
-    }
+    jvm()
     js(IR) {
         browser {
             testTask {

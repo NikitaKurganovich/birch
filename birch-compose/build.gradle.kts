@@ -1,13 +1,15 @@
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("birch.kmp")
     id("birch.compose")
     id("birch.cmp")
     id("birch.android.library")
+    id("birch.publish")
 }
+
+description = "Direct Compose UI renderer and bidirectional Compose Multiplatform interop for Birch."
 
 kotlin {
     @OptIn(ExperimentalKotlinGradlePluginApi::class)
@@ -24,16 +26,7 @@ kotlin {
         }
     }
 
-    androidTarget {
-        compilerOptions {
-            jvmTarget = JvmTarget.JVM_21
-        }
-    }
-    jvm {
-        compilerOptions {
-            jvmTarget = JvmTarget.JVM_21
-        }
-    }
+    jvm()
     js(IR) {
         browser()
     }

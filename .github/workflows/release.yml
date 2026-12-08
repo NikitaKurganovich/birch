@@ -1,0 +1,635 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Stage and verify without publishing to GitHub Packages or creating a release"
+        required: true
+        type: boolean
+        default: true
+      version_override:
+        description: "Optional non-SNAPSHOT version override (defaults to birch.version in gradle.properties)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  BIRCH_GROUP: dev.babananick.birch
+
+jobs:
+  validate:
+    name: Validate Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate LICENSE and release version
+        id: meta
+        run: |
+          if [ ! -f LICENSE ]; then
+            echo "ERROR: Root LICENSE file is missing."
+            exit 1
+          fi
+
+          PROPS_VERSION="$(grep -E '^birch\.version=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')"
+          if [ -z "$PROPS_VERSION" ]; then
+            echo "ERROR: birch.version is missing from gradle.properties."
+            exit 1
+          fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$PROPS_VERSION" ]; then
+              echo "ERROR: Tag '$GITHUB_REF_NAME' ($TAG_VERSION) does not match birch.version='$PROPS_VERSION' in gradle.properties."
+              exit 1
+            fi
+            VERSION="$TAG_VERSION"
+          else
+            OVERRIDE="${{ inputs.version_override }}"
+            VERSION="${OVERRIDE:-$PROPS_VERSION}"
+          fi
+
+          if [[ "$VERSION" == *-SNAPSHOT ]]; then
+            echo "ERROR: Release version must not end with -SNAPSHOT (got '$VERSION')."
+            exit 1
+          fi
+
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Validated release version: $VERSION (prerelease=$IS_PRERELEASE)"
+
+  stage-macos:
+    name: Stage macOS / Apple / JVM / Android / Web / BOM
+    needs: validate
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Install GTK4 via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install gtk4 pkg-config webp-pixbuf-loader
+          BREW_PREFIX="$(brew --prefix)"
+          gdk-pixbuf-query-loaders --update-cache
+          PKG_CONFIG_PATH="${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          XDG_DATA_DIRS="${BREW_PREFIX}/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          export PKG_CONFIG_PATH XDG_DATA_DIRS
+          pkg-config --modversion gtk4
+          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage publications to localStaging
+        run: |
+          rm -rf build/staging-repo
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-core:publishJvmPublicationToLocalStagingRepository \
+            :birch-core:publishAndroidPublicationToLocalStagingRepository \
+            :birch-core:publishJsPublicationToLocalStagingRepository \
+            :birch-core:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-core:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-core:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-core:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-animation:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-animation:publishJvmPublicationToLocalStagingRepository \
+            :birch-animation:publishAndroidPublicationToLocalStagingRepository \
+            :birch-animation:publishJsPublicationToLocalStagingRepository \
+            :birch-animation:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-animation:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-animation:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-animation:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-interop:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-interop:publishJvmPublicationToLocalStagingRepository \
+            :birch-interop:publishAndroidPublicationToLocalStagingRepository \
+            :birch-interop:publishJsPublicationToLocalStagingRepository \
+            :birch-interop:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-interop:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-interop:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-interop:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-test:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-test:publishJvmPublicationToLocalStagingRepository \
+            :birch-test:publishJsPublicationToLocalStagingRepository \
+            :birch-test:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-test:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-test:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-test:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-compose:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-compose:publishJvmPublicationToLocalStagingRepository \
+            :birch-compose:publishAndroidPublicationToLocalStagingRepository \
+            :birch-compose:publishJsPublicationToLocalStagingRepository \
+            :birch-compose:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-compose:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-compose:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-web:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-web:publishJsPublicationToLocalStagingRepository \
+            :birch-web:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-ios:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-ios:publishIosArm64PublicationToLocalStagingRepository \
+            :birch-ios:publishIosSimulatorArm64PublicationToLocalStagingRepository \
+            :birch-gtk:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-android:publishMavenPublicationToLocalStagingRepository \
+            :birch-bom:publishMavenPublicationToLocalStagingRepository \
+            --console=plain
+
+      - name: Upload macOS staging repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-macos
+          path: build/staging-repo
+          if-no-files-found: error
+
+  stage-linux:
+    name: Stage Linux Native & GTK4
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config libxkbcommon-dev
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage Linux publications to localStaging
+        run: |
+          rm -rf build/staging-repo
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishLinuxX64PublicationToLocalStagingRepository \
+            :birch-animation:publishLinuxX64PublicationToLocalStagingRepository \
+            :birch-interop:publishLinuxX64PublicationToLocalStagingRepository \
+            :birch-test:publishLinuxX64PublicationToLocalStagingRepository \
+            :birch-gtk:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-gtk:publishLinuxX64PublicationToLocalStagingRepository \
+            --console=plain
+
+      - name: Upload Linux staging repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-linux
+          path: build/staging-repo
+          if-no-files-found: error
+
+  stage-windows:
+    name: Stage Windows Native (mingwX64)
+    needs: validate
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 via MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+
+      - name: Configure MSYS2 GTK4 environment
+        shell: msys2 {0}
+        run: |
+          gdk-pixbuf-query-loaders --update-cache
+          pkg-config --modversion gtk4
+          UCRT_BIN_WIN="$(cygpath -w /ucrt64/bin)"
+          if [ -x /ucrt64/bin/pkg-config.exe ]; then
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkg-config.exe)"
+          else
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkgconf.exe)"
+          fi
+          UCRT_PC_PATH="$(cygpath -m /ucrt64/lib/pkgconfig);$(cygpath -m /ucrt64/share/pkgconfig)"
+          UCRT_SHARE_WIN="$(cygpath -w /ucrt64/share)"
+          echo "${UCRT_BIN_WIN}" >> "$GITHUB_PATH"
+          echo "BIRCH_GTK_PKG_CONFIG=${PKG_CONFIG_EXE}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${UCRT_PC_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${UCRT_SHARE_WIN}" >> "$GITHUB_ENV"
+
+      - name: Verify GTK4 pkg-config from Windows shell
+        run: |
+          & $env:BIRCH_GTK_PKG_CONFIG --modversion gtk4
+          & $env:BIRCH_GTK_PKG_CONFIG --cflags --libs gtk4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage Windows publications to localStaging
+        env:
+          BIRCH_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          if (Test-Path build/staging-repo) { Remove-Item -Recurse -Force build/staging-repo }
+          .\gradlew.bat "-Pbirch.version=$env:BIRCH_VERSION" `
+            :birch-core:publishMingwX64PublicationToLocalStagingRepository `
+            :birch-animation:publishMingwX64PublicationToLocalStagingRepository `
+            :birch-interop:publishMingwX64PublicationToLocalStagingRepository `
+            :birch-test:publishMingwX64PublicationToLocalStagingRepository `
+            :birch-gtk:publishMingwX64PublicationToLocalStagingRepository `
+            --console=plain
+
+      - name: Upload Windows staging repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-windows
+          path: build/staging-repo
+          if-no-files-found: error
+
+  verify-staging:
+    name: Merge & Verify Complete Staging Tree
+    needs:
+      - validate
+      - stage-macos
+      - stage-linux
+      - stage-windows
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download OS staging artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: build/staging-parts
+
+      - name: Merge staging trees without file collisions
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, sys
+
+          parts = [
+              pathlib.Path("build/staging-parts/staging-macos"),
+              pathlib.Path("build/staging-parts/staging-linux"),
+              pathlib.Path("build/staging-parts/staging-windows"),
+          ]
+          merged = pathlib.Path("build/staging-merged")
+          if merged.exists():
+              shutil.rmtree(merged)
+          merged.mkdir(parents=True)
+
+          collisions = []
+          for part in parts:
+              if not part.is_dir():
+                  print(f"ERROR: Missing staging part {part}", file=sys.stderr)
+                  sys.exit(1)
+              for src in part.rglob("*"):
+                  if not src.is_file():
+                      continue
+                  rel = src.relative_to(part)
+                  dst = merged / rel
+                  if dst.exists():
+                      collisions.append(f"{rel} (from {part.name})")
+                  else:
+                      dst.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, dst)
+
+          if collisions:
+              print("ERROR: Duplicate relative paths across OS staging trees:", file=sys.stderr)
+              for c in collisions:
+                  print(f"  - {c}", file=sys.stderr)
+              sys.exit(1)
+
+          print("Merged all OS staging trees cleanly with zero collisions.")
+          PY
+
+      - name: Verify staging repository completeness and bytecode metadata
+        run: |
+          python3 .github/scripts/verify_staging_repo.py \
+            --staging-dir build/staging-merged \
+            --group "${{ env.BIRCH_GROUP }}" \
+            --version "${{ needs.validate.outputs.version }}" \
+            --mode full
+
+      - name: Upload merged staging repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-merged
+          path: build/staging-merged
+          if-no-files-found: error
+
+  publish-macos:
+    name: Publish macOS / Apple / JVM / Android / Web / BOM to GitHub Packages
+    needs:
+      - validate
+      - verify-staging
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Install GTK4 via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install gtk4 pkg-config webp-pixbuf-loader
+          BREW_PREFIX="$(brew --prefix)"
+          gdk-pixbuf-query-loaders --update-cache
+          PKG_CONFIG_PATH="${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          XDG_DATA_DIRS="${BREW_PREFIX}/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          export PKG_CONFIG_PATH XDG_DATA_DIRS
+          pkg-config --modversion gtk4
+          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish macOS-owned artifacts to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-core:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-core:publishJsPublicationToGitHubPackagesRepository \
+            :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-animation:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-animation:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-animation:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-interop:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-interop:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-interop:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-interop:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-test:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-test:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-test:publishJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-test:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-test:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-compose:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-compose:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-compose:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-web:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-web:publishJsPublicationToGitHubPackagesRepository \
+            :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-ios:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-ios:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-ios:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-gtk:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-android:publishMavenPublicationToGitHubPackagesRepository \
+            :birch-bom:publishMavenPublicationToGitHubPackagesRepository \
+            --console=plain
+
+  publish-linux:
+    name: Publish Linux Native & GTK4 to GitHub Packages
+    needs:
+      - validate
+      - verify-staging
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 development headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config libxkbcommon-dev
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish Linux-owned artifacts to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-animation:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-interop:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-test:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-gtk:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-gtk:publishLinuxX64PublicationToGitHubPackagesRepository \
+            --console=plain
+
+  publish-windows:
+    name: Publish Windows Native (mingwX64) to GitHub Packages
+    needs:
+      - validate
+      - verify-staging
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 via MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+
+      - name: Configure MSYS2 GTK4 environment
+        shell: msys2 {0}
+        run: |
+          gdk-pixbuf-query-loaders --update-cache
+          pkg-config --modversion gtk4
+          UCRT_BIN_WIN="$(cygpath -w /ucrt64/bin)"
+          if [ -x /ucrt64/bin/pkg-config.exe ]; then
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkg-config.exe)"
+          else
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkgconf.exe)"
+          fi
+          UCRT_PC_PATH="$(cygpath -m /ucrt64/lib/pkgconfig);$(cygpath -m /ucrt64/share/pkgconfig)"
+          UCRT_SHARE_WIN="$(cygpath -w /ucrt64/share)"
+          echo "${UCRT_BIN_WIN}" >> "$GITHUB_PATH"
+          echo "BIRCH_GTK_PKG_CONFIG=${PKG_CONFIG_EXE}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${UCRT_PC_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${UCRT_SHARE_WIN}" >> "$GITHUB_ENV"
+
+      - name: Verify GTK4 pkg-config from Windows shell
+        run: |
+          & $env:BIRCH_GTK_PKG_CONFIG --modversion gtk4
+          & $env:BIRCH_GTK_PKG_CONFIG --cflags --libs gtk4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish Windows-owned artifacts to GitHub Packages
+        env:
+          BIRCH_VERSION: ${{ needs.validate.outputs.version }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          .\gradlew.bat "-Pbirch.version=$env:BIRCH_VERSION" `
+            :birch-core:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-animation:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-interop:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-test:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-gtk:publishMingwX64PublicationToGitHubPackagesRepository `
+            --console=plain
+
+  github-release:
+    name: Create GitHub Release
+    needs:
+      - validate
+      - publish-macos
+      - publish-linux
+      - publish-windows
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package BirchSwiftUI companion and release notes
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          mkdir -p build/release-assets
+          cp birch-swiftui/Sources/BirchSwiftUI.swift build/release-assets/BirchSwiftUI.swift
+          (cd build/release-assets && sha256sum BirchSwiftUI.swift > BirchSwiftUI.swift.sha256)
+          SWIFTUI_SHA="$(cut -d' ' -f1 build/release-assets/BirchSwiftUI.swift.sha256)"
+
+          cat <<EOF > build/release-assets/RELEASE_NOTES.md
+          ## Birch $VERSION
+
+          Published to **GitHub Packages** (`dev.babananick.birch:*:$VERSION`).
+
+          ### Gradle setup
+
+          \`\`\`kotlin
+          repositories {
+              maven {
+                  url = uri("https://maven.pkg.github.com/nikitakurganovich/birch")
+                  credentials {
+                      username = providers.gradleProperty("gpr.user").orElse(System.getenv("GITHUB_ACTOR")).orNull
+                      password = providers.gradleProperty("gpr.key").orElse(System.getenv("GITHUB_TOKEN")).orNull
+                  }
+              }
+              google()
+              mavenCentral()
+          }
+
+          dependencies {
+              implementation(platform("dev.babananick.birch:birch-bom:$VERSION"))
+              implementation("dev.babananick.birch:birch-core")
+          }
+          \`\`\`
+
+          ### SwiftUI companion (`birch-swiftui`)
+
+          - `BirchSwiftUI.swift` (SHA-256: \`$SWIFTUI_SHA\`) is attached below for Xcode targets using the SwiftUI backend.
+          - Note: `birch-compose` depends transitively on Compose Multiplatform Material 3 `1.11.0-alpha07` during pre-release.
+          EOF
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
+        run: |
+          TAG="v${VERSION}"
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG" \
+            build/release-assets/BirchSwiftUI.swift \
+            build/release-assets/BirchSwiftUI.swift.sha256 \
+            --title "Birch $VERSION" \
+            --notes-file build/release-assets/RELEASE_NOTES.md \
+            --target "${{ github.sha }}" \
+            $PRERELEASE_FLAG
