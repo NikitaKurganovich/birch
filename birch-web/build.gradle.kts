@@ -3,7 +3,10 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("birch.publish")
 }
+
+description = "Native DOM renderer for Kotlin/JS and Kotlin/WasmJs web targets in Birch."
 
 kotlin {
     js(IR) {

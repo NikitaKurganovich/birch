@@ -4,7 +4,10 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 plugins {
     id("birch.gtk")
     id("birch.compose")
+    id("birch.publish")
 }
+
+description = "Native GTK4 desktop renderer via Kotlin/Native cinterop for Birch."
 
 kotlin {
     linuxX64()

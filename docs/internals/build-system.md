@@ -10,16 +10,20 @@ flowchart LR
     Root --> Docs["docs/<br/>Modular documentation indexed by docs/toc.md"]
 
     subgraph CoreLibs["Core & Shared Modules"]
-        CoreMod["birch-core/<br/>KMP core (11 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools"]
-        AnimMod["birch-animation/<br/>KMP animation engine (11 targets): Animatable, specs, easing, transitions"]
+        BomMod["birch-bom/<br/>Java platform BOM aligning published dev.babananick.birch:* versions"]
+        CoreMod["birch-core/<br/>KMP core (9 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools"]
+        AnimMod["birch-animation/<br/>KMP animation engine (9 targets): Animatable, specs, easing, transitions"]
+        InteropMod["birch-interop/<br/>KMP brownfield interop core (9 targets): BirchScreen, BirchRuntime, NativeSlot"]
     end
 
-    subgraph Renderers["Platform Renderers"]
+    subgraph Renderers["Platform Renderers & Test"]
         WebMod["birch-web/<br/>KMP web renderer (js IR + wasmJs, single commonMain)"]
-        AndroidMod["birch-android/<br/>Android library: Jetpack Compose UI mirror renderer + BirchView"]
-        GtkMod["birch-gtk/<br/>KMP native GTK4 desktop renderer (linuxX64, macosArm64, macosX64, mingwX64)"]
-        IosMod["birch-ios/<br/>KMP Apple renderer (iosArm64, iosSimulatorArm64, iosX64) -> BirchKit"]
+        AndroidMod["birch-android/<br/>Android library: Jetpack Compose UI mirror compatibility facade + BirchView"]
+        ComposeMod["birch-compose/<br/>KMP direct Compose UI renderer & bidirectional CMP interop"]
+        GtkMod["birch-gtk/<br/>KMP native GTK4 desktop renderer (linuxX64, macosArm64, mingwX64)"]
+        IosMod["birch-ios/<br/>KMP Apple renderer (iosArm64, iosSimulatorArm64) -> BirchKit"]
         SwiftUiMod["birch-swiftui/<br/>Swift source companion (Sources/BirchSwiftUI.swift)"]
+        TestMod["birch-test/<br/>KMP renderer contract test harness (jvm, web, native)"]
     end
 
     subgraph Samples["samples/"]
@@ -41,16 +45,19 @@ flowchart LR
 
 ## Convention plugins (`build-logic`)
 
-`settings.gradle.kts` includes `build-logic` via `includeBuild("build-logic")`. Convention plugins are registered in `build-logic/convention/build.gradle.kts`:
+The build uses **Gradle 9.4.1**, **AGP 9.0.1**, and a **JDK 21** toolchain (`JvmTarget.JVM_11` bytecode on published JVM/Android libraries). `settings.gradle.kts` includes `build-logic` via `includeBuild("build-logic")`. Convention plugins are registered in `build-logic/convention/build.gradle.kts`:
 
 | Plugin ID | Class | Purpose |
 |---|---|---|
-| `birch.kmp` | `BirchKmpPlugin` | Applies `org.jetbrains.kotlin.multiplatform` and `-Xexpect-actual-classes` |
+| `birch.kmp` | `BirchKmpPlugin` | Applies `org.jetbrains.kotlin.multiplatform`, `-Xexpect-actual-classes`, and JVM 11 target bytecode (`-Xjdk-release=11`) |
 | `birch.compose` | `BirchComposePlugin` | Applies the Kotlin Compose compiler plugin |
-| `birch.android.library` | `BirchAndroidLibraryPlugin` | Configures Android library target inside KMP modules (`compileSdk`/`minSdk`) |
-| `birch.android.library.kotlin` | `BirchAndroidLibraryKotlinPlugin` | Configures pure Android Kotlin library modules (`birch-android`) |
-| `birch.android.app` | `BirchAndroidApplicationPlugin` | Configures Android application modules (`:samples:birch:android`, `:samples:native:android`) |
-| `birch.gtk` | `BirchGtkPlugin` | Applies `birch.kmp` and configures the `gtk4` cinterop (`GtkLocator` + `birch_gtk_bridge.h`) per native target |
+| `birch.cmp` | `BirchCmpPlugin` | Applies the JetBrains Compose Multiplatform Gradle plugin |
+| `birch.android.library` | `BirchAndroidLibraryPlugin` | Configures AGP 9's `com.android.kotlin.multiplatform.library` target inside KMP modules (`compileSdk`/`minSdk`, `JVM_11`) |
+| `birch.android.library.kotlin` | `BirchAndroidLibraryKotlinPlugin` | Configures pure Android Kotlin library modules (`birch-android`) via `com.android.library` + AGP 9 built-in Kotlin (`JVM_11`) |
+| `birch.android.app` | `BirchAndroidApplicationPlugin` | Configures Android application modules (`:samples:birch:android`, `:samples:native:android`) via AGP 9 built-in Kotlin |
+| `birch.gtk` | `BirchGtkPlugin` | Applies `birch.kmp`, configures `gtk4` cinterop (`GtkLocator` + `birch_gtk_bridge.h`) per native target, and disables non-host target cinterop/compile/publish tasks so single-OS builds succeed while keeping all desktop targets in Gradle Module Metadata |
+| `birch.web.library` | `BirchWebLibraryPlugin` | Configures `js(IR)` ES module + `.d.ts` output for brownfield web interop |
+| `birch.publish` | `BirchPublishPlugin` | Configures `dev.babananick.birch` Maven POMs, Dokka Javadoc + sources JARs, `GitHubPackages`, and `localStaging` |
 
 ### Type-safe `libs` catalog inside `build-logic`
 

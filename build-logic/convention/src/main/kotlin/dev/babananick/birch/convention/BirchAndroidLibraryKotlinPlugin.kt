@@ -9,23 +9,33 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
  * Android library module with a single-platform (non-KMP) Kotlin setup:
- * AGP + org.jetbrains.kotlin.android, targets aligned at JVM 21.
- * For KMP modules with an androidTarget, use [BirchAndroidLibraryPlugin] instead.
+ * `com.android.library` with AGP 9 built-in Kotlin, bytecode aligned at JVM 11.
+ * For KMP modules with an Android target, use [BirchAndroidLibraryPlugin] instead.
  */
 class BirchAndroidLibraryKotlinPlugin : Plugin<Project> {
     override fun apply(project: Project) = with(project) {
-        pluginManager.apply("birch.android.library")
-        pluginManager.apply("org.jetbrains.kotlin.android")
+        pluginManager.apply("com.android.library")
         extensions.configure(KotlinAndroidProjectExtension::class.java) {
             jvmToolchain(21)
             compilerOptions {
-                jvmTarget.set(JvmTarget.JVM_21)
+                jvmTarget.set(JvmTarget.JVM_11)
             }
         }
         extensions.configure(LibraryExtension::class.java) {
+            namespace = project.birchAndroidNamespace()
+            compileSdk = libs.versions.compileSdk.get().toInt()
+            defaultConfig {
+                minSdk = libs.versions.minSdk.get().toInt()
+            }
             compileOptions {
-                sourceCompatibility = JavaVersion.VERSION_21
-                targetCompatibility = JavaVersion.VERSION_21
+                sourceCompatibility = JavaVersion.VERSION_11
+                targetCompatibility = JavaVersion.VERSION_11
+            }
+            testOptions {
+                // Local JVM unit tests run against the stub android.jar; Compose
+                // runtime calls android.os.Trace internally, which otherwise fails
+                // with "not mocked". Default values keep those tests on the JVM.
+                unitTests.isReturnDefaultValues = true
             }
         }
         Unit

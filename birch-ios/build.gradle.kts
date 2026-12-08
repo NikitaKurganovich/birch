@@ -1,7 +1,10 @@
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("birch.publish")
 }
+
+description = "Native iOS UIKit renderer and SwiftUI observable bridge for Birch."
 
 kotlin {
     iosArm64()

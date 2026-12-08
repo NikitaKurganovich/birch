@@ -19,7 +19,7 @@ No extra setup is required. Gradle downloads Node.js/Yarn automatically, and `ko
 
 ## 3. Android
 
-- Install **Android Studio** (Ladybug or newer) and **Android SDK 36** (`compileSdk = 36`, `minSdk = 24`).
+- Install **Android Studio** (Ladybug or newer) and **Android SDK 36** (`compileSdk = 36`, `minSdk = 23`).
 - Point Gradle at your SDK via `local.properties` (Android Studio writes this automatically on sync):
 
 ```bash

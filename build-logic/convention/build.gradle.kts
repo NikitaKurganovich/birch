@@ -20,6 +20,8 @@ dependencies {
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.compose.compiler.gradle.plugin)
     implementation(libs.compose.multiplatform.gradle.plugin)
+    implementation(libs.vanniktech.maven.publish.plugin)
+    implementation(libs.dokka.gradle.plugin)
 }
 
 gradlePlugin {
@@ -55,6 +57,10 @@ gradlePlugin {
         create("birchWebLibrary") {
             id = "birch.web.library"
             implementationClass = "dev.babananick.birch.convention.BirchWebLibraryPlugin"
+        }
+        create("birchPublish") {
+            id = "birch.publish"
+            implementationClass = "dev.babananick.birch.convention.BirchPublishPlugin"
         }
     }
 }
