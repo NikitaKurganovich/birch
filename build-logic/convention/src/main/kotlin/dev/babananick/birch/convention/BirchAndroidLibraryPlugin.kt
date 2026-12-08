@@ -17,12 +17,7 @@ class BirchAndroidLibraryPlugin : Plugin<Project> {
         pluginManager.apply("com.android.kotlin.multiplatform.library")
         extensions.configure(KotlinMultiplatformExtension::class.java) {
             targets.withType(KotlinMultiplatformAndroidLibraryTarget::class.java).configureEach {
-                val suffix = project.path.trimStart(':').replace(':', '.').replace('-', '.')
-                namespace = if (suffix.startsWith("birch.")) {
-                    "dev.babananick.$suffix"
-                } else {
-                    "dev.babananick.birch.$suffix"
-                }
+                namespace = project.birchAndroidNamespace()
                 compileSdk = libs.versions.compileSdk.get().toInt()
                 minSdk = libs.versions.minSdk.get().toInt()
                 compilerOptions {
@@ -32,4 +27,10 @@ class BirchAndroidLibraryPlugin : Plugin<Project> {
         }
         Unit
     }
+}
+
+/** Derives a `dev.babananick.birch.*` Android namespace from the Gradle project path. */
+internal fun Project.birchAndroidNamespace(): String {
+    val suffix = path.trimStart(':').replace(':', '.').replace('-', '.').removePrefix("birch.")
+    return "dev.babananick.birch.$suffix"
 }

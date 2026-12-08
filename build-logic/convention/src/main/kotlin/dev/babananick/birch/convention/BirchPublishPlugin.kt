@@ -38,16 +38,14 @@ class BirchPublishPlugin : Plugin<Project> {
             }
 
             pluginManager.withPlugin("com.android.library") {
-                if (!pluginManager.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
-                    pluginManager.apply("org.jetbrains.dokka")
-                    configure(
-                        AndroidSingleVariantLibrary(
-                            javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationHtml"),
-                            sourcesJar = SourcesJar.Sources(),
-                            variant = "release",
-                        ),
-                    )
-                }
+                pluginManager.apply("org.jetbrains.dokka")
+                configure(
+                    AndroidSingleVariantLibrary(
+                        javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationHtml"),
+                        sourcesJar = SourcesJar.Sources(),
+                        variant = "release",
+                    ),
+                )
             }
 
             pluginManager.withPlugin("java-platform") {

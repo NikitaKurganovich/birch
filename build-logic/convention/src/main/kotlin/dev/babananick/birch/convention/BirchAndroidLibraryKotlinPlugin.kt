@@ -22,12 +22,7 @@ class BirchAndroidLibraryKotlinPlugin : Plugin<Project> {
             }
         }
         extensions.configure(LibraryExtension::class.java) {
-            val suffix = project.path.trimStart(':').replace(':', '.').replace('-', '.')
-            namespace = if (suffix.startsWith("birch.")) {
-                "dev.babananick.$suffix"
-            } else {
-                "dev.babananick.birch.$suffix"
-            }
+            namespace = project.birchAndroidNamespace()
             compileSdk = libs.versions.compileSdk.get().toInt()
             defaultConfig {
                 minSdk = libs.versions.minSdk.get().toInt()
