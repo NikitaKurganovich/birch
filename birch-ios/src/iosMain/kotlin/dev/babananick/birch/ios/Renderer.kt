@@ -1401,6 +1401,10 @@ internal class UIKitImageNode : dev.babananick.birch.core.image.BirchImageNode()
                     }
                 }
             }
+            // Platform-native handles aren't recognized yet; render empty.
+            is ImageSource.PlatformHandle -> {
+                imageView.image = null
+            }
         }
     }
 

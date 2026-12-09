@@ -1028,6 +1028,10 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
                     }
                 }
             }
+            // Platform-native handles aren't recognized yet; render empty.
+            is ImageSource.PlatformHandle -> {
+                img.removeAttribute("src")
+            }
         }
     }
 

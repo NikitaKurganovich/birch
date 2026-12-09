@@ -1,0 +1,134 @@
+package dev.babananick.birch.resources
+
+/**
+ * Minimal BCP-47 tag handling: `language[-Script][-REGION]`, case-normalized.
+ * Region may be ISO-3166 alpha-2 / UN M.49 numeric, or Android `rXX` form.
+ */
+public data class LocaleTag(
+    public val language: String,
+    public val script: String? = null,
+    public val region: String? = null,
+) {
+    /** Canonical `language[-Script][-REGION]` rendering. */
+    public fun toCanonicalString(): String = buildString {
+        append(language)
+        if (script != null) append('-').append(script)
+        if (region != null) append('-').append(region)
+    }
+
+    public companion object {
+        public fun parse(rawTag: String): LocaleTag? {
+            val trimmed = rawTag.trim()
+            if (trimmed.isEmpty()) return null
+            // Accept `_` separators and Android `b+sr+Latn` style minimally.
+            val normalized = trimmed.replace('_', '-')
+            if (normalized.startsWith("b+") || normalized.startsWith("B+")) {
+                val parts = normalized.drop(2).split('+').filter { it.isNotEmpty() }
+                if (parts.isEmpty()) return null
+                var script: String? = null
+                var region: String? = null
+                for (part in parts.drop(1)) {
+                    when {
+                        script == null && part.length == 4 && part.all { it.isLetter() } ->
+                            script = part.first().uppercaseChar() + part.drop(1).lowercase()
+                        region == null -> region = normalizeRegion(part)
+                        else -> { /* extra variants ignored in baseline */ }
+                    }
+                }
+                return LocaleTag(parts[0].lowercase(), script, region)
+            }
+            val parts = normalized.split('-').filter { it.isNotEmpty() }
+            if (parts.isEmpty()) return null
+            val language = parts[0].lowercase()
+            if (language.length !in 2..8 || !language.all { it.isLetter() }) return null
+            var script: String? = null
+            var region: String? = null
+            for (part in parts.drop(1)) {
+                when {
+                    script == null && region == null && part.length == 4 && part.all { it.isLetter() } ->
+                        script = part.first().uppercaseChar() + part.drop(1).lowercase()
+                    region == null -> region = normalizeRegion(part)
+                    else -> { /* variants / extensions ignored in baseline */ }
+                }
+            }
+            return LocaleTag(language, script, region)
+        }
+
+        private fun normalizeRegion(raw: String): String? {
+            val cleaned = if (raw.length == 3 && raw.first().lowercaseChar() == 'r' &&
+                raw.drop(1).all { it.isLetter() }
+            ) {
+                raw.drop(1)
+            } else {
+                raw
+            }
+            return when {
+                cleaned.length == 2 && cleaned.all { it.isLetter() } -> cleaned.uppercase()
+                cleaned.length == 3 && cleaned.all { it.isDigit() } -> cleaned
+                else -> null
+            }
+        }
+    }
+}
+
+/** Canonical rendering of [rawTag], or `null` if it can't be parsed. */
+public fun normalizeLocaleTag(rawTag: String): String? = LocaleTag.parse(rawTag)?.toCanonicalString()
+
+/**
+ * Ordered fallback chain for [rawTag], most specific first, without duplicates:
+ * `zh-Hans-CN` → `zh-Hans-CN`, `zh-Hans`, `zh-CN`, `zh`. `fr-CA` → `fr-CA`, `fr`.
+ * Returns an empty list if [rawTag] can't be parsed. No `root`/wildcard entry;
+ * callers append their own base-locale fallback.
+ */
+public fun localeFallbackChain(rawTag: String): List<String> {
+    val tag = LocaleTag.parse(rawTag) ?: return emptyList()
+    val chain = mutableListOf<String>()
+    fun add(candidate: LocaleTag) {
+        val rendered = candidate.toCanonicalString()
+        if (rendered !in chain) chain.add(rendered)
+    }
+    add(tag)
+    if (tag.script != null && tag.region != null) {
+        add(tag.copy(region = null))   // language + script
+        add(tag.copy(script = null))   // language + region
+    }
+    if (tag.script != null || tag.region != null) {
+        add(LocaleTag(tag.language))
+    }
+    return chain
+}
+
+/**
+ * Best [availableTags] match for [preferredTags] (OS priority order):
+ * for each preferred tag, walk [localeFallbackChain]; first available hit
+ * wins. Matching is case-insensitive; [fallbackTag] is tried last. Returns
+ * the available tag *as provided*, or `null`. `availableTags` entries that
+ * can't be parsed are skipped.
+ */
+public fun bestLocaleMatch(
+    preferredTags: List<String>,
+    availableTags: List<String>,
+    fallbackTag: String? = null,
+): String? {
+    if (availableTags.isEmpty()) return null
+    // canonical -> first-provided original spelling
+    val available = LinkedHashMap<String, String>()
+    for (tag in availableTags) {
+        val canonical = normalizeLocaleTag(tag) ?: continue
+        if (canonical !in available) available[canonical] = tag
+    }
+    if (available.isEmpty()) return null
+
+    fun matchChain(rawTag: String): String? {
+        for (candidate in localeFallbackChain(rawTag)) {
+            available[candidate]?.let { return it }
+        }
+        return null
+    }
+
+    for (preferred in preferredTags) {
+        matchChain(preferred)?.let { return it }
+    }
+    if (fallbackTag != null) matchChain(fallbackTag)?.let { return it }
+    return null
+}

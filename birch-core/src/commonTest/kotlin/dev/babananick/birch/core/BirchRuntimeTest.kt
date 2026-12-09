@@ -1,9 +1,12 @@
 package dev.babananick.birch.core
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.widgets.Text
 import kotlinx.coroutines.CancellationException
@@ -14,6 +17,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class BirchRuntimeTest {
+
+    @Test
+    fun exposesDeviceLocaleAndAllowsSubtreeOverride() = runTest {
+        val clock = ManualFrameClock()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            deviceLocale = mutableStateOf(DeviceLocale(listOf("fr-CA", "en-US"))),
+        )
+        var provided: DeviceLocale? = null
+        var overridden: DeviceLocale? = null
+        val mount = runtime.mount(TestWidgetFactory()) {
+            provided = LocalDeviceLocale.current
+            CompositionLocalProvider(LocalDeviceLocale provides DeviceLocale(listOf("de"))) {
+                overridden = LocalDeviceLocale.current
+            }
+        }
+        assertEquals(DeviceLocale(listOf("fr-CA", "en-US")), provided)
+        assertEquals(DeviceLocale(listOf("de")), overridden)
+        mount.dispose()
+    }
 
     @Test
     fun multiRootMountsShareEngineAndLifecycleHooks() = runTest {
