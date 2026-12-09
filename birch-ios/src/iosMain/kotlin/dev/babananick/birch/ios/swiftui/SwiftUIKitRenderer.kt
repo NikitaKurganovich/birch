@@ -605,6 +605,8 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
                     } catch (_: Throwable) { /* leave image empty */ }
                 }
             }
+            // Platform-native handles aren't recognized yet; render empty.
+            is ImageSource.PlatformHandle -> { /* leave image empty */ }
         }
     }
 

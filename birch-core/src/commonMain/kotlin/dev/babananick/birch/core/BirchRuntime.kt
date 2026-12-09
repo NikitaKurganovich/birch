@@ -9,7 +9,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.ObserverHandle
 import dev.babananick.birch.core.devtools.BirchDevTools
+import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -45,6 +47,7 @@ public class BirchRuntime(
     private val onStart: (() -> Unit)? = null,
     private val onStop: (() -> Unit)? = null,
     private val onError: ((Throwable) -> Unit)? = null,
+    public val deviceLocale: State<DeviceLocale> = mutableStateOf(DeviceLocale.Default),
 ) {
     private class EngineState(
         val scope: CoroutineScope,
@@ -82,6 +85,7 @@ public class BirchRuntime(
                     LocalWidgetFactory provides widgetFactory,
                     LocalBirchRoot provides root,
                     LocalDeviceTheme provides deviceTheme.value,
+                    LocalDeviceLocale provides deviceLocale.value,
                 ) {
                     content()
                 }

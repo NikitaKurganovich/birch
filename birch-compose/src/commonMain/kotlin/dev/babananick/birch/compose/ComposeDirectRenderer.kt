@@ -798,6 +798,8 @@ private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetwor
             decodeImageBitmap(bytes)?.let { BitmapPainter(it) }
         }
     }
+    // Platform-native handles aren't recognized yet; render empty.
+    is ImageSource.PlatformHandle -> null
 }
 
 private fun ContentScale.toComposeContentScale(): androidx.compose.ui.layout.ContentScale = when (this) {
