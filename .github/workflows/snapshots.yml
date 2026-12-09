@@ -1,7 +1,10 @@
 name: Snapshots
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:
@@ -11,19 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
+  actions: read
   contents: read
   packages: write
 
 jobs:
   prepare:
     name: Compute Snapshot Version
-    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_SNAPSHOT_PUBLISHING != 'false'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       vars.ENABLE_SNAPSHOT_PUBLISHING != 'false')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
+      should_publish: ${{ steps.changes.outputs.should_publish }}
+      target_sha: ${{ steps.ver.outputs.target_sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
 
       - name: Resolve snapshot version
         id: ver
@@ -38,16 +53,101 @@ jobs:
           else
             SNAPSHOT_VERSION="${BASE_VERSION}-SNAPSHOT"
           fi
+          TARGET_SHA="$(git rev-parse HEAD)"
           echo "version=$SNAPSHOT_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Publishing snapshot version: $SNAPSHOT_VERSION"
+          echo "target_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          echo "Publishing snapshot version: $SNAPSHOT_VERSION (target_sha=$TARGET_SHA)"
+
+      - name: Check whether publishable files changed
+        id: changes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "Manual workflow_dispatch: publishing snapshots."
+            exit 0
+          fi
+
+          HEAD_SHA="$(git rev-parse HEAD)"
+          PREV_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/snapshots.yml/runs?branch=main&status=success&per_page=10" \
+            --jq "[.workflow_runs[] | select(.id != ${GITHUB_RUN_ID})][0].head_sha // empty" 2>/dev/null || true)"
+
+          DIFF_RANGE=""
+          if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$HEAD_SHA" ] && git merge-base --is-ancestor "$PREV_SHA" HEAD >/dev/null 2>&1; then
+            DIFF_RANGE="${PREV_SHA}..HEAD"
+          elif [ "$PREV_SHA" = "$HEAD_SHA" ] && git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            DIFF_RANGE="HEAD~1..HEAD"
+          else
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "No comparable ancestor snapshot run found (prev='${PREV_SHA}', head='${HEAD_SHA}'); publishing snapshots."
+            exit 0
+          fi
+
+          echo "Evaluating changed files across ${DIFF_RANGE}"
+          SHOULD_PUBLISH="$(DIFF_RANGE="$DIFF_RANGE" python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          IGNORED_PREFIXES = (
+              "docs/",
+              "samples/",
+              ".agents/",
+              "birch-swiftui/",
+          )
+          IGNORED_EXACT = {
+              "mkdocs.yml",
+              "llms.txt",
+              ".gitignore",
+              ".github/workflows/docs.yml",
+              ".github/workflows/ci.yml",
+              ".github/workflows/release.yml",
+              ".github/scripts/mkdocs_hooks.py",
+          }
+
+          def is_ignored(path: str) -> bool:
+              if path in IGNORED_EXACT:
+                  return True
+              if path.startswith(IGNORED_PREFIXES):
+                  return True
+              if path.lower().endswith(".md"):
+                  return True
+              return False
+
+          diff_range = os.environ["DIFF_RANGE"]
+          raw = subprocess.check_output(["git", "diff", "--name-only", diff_range], text=True)
+          changed = [line.strip() for line in raw.splitlines() if line.strip()]
+          relevant = [p for p in changed if not is_ignored(p)]
+          skipped = [p for p in changed if is_ignored(p)]
+
+          if skipped:
+              print("Ignored non-publishable paths:", file=sys.stderr)
+              for p in skipped:
+                  print(f"  - {p}", file=sys.stderr)
+
+          if relevant:
+              print("Publishable paths changed:", file=sys.stderr)
+              for p in relevant:
+                  print(f"  - {p}", file=sys.stderr)
+              print("true")
+          else:
+              print("No publishable paths changed; skipping snapshot publishing.", file=sys.stderr)
+              print("false")
+          PY
+          )"
+          echo "should_publish=${SHOULD_PUBLISH}" >> "$GITHUB_OUTPUT"
 
   publish-macos:
-    name: Publish macOS / Apple / JVM / Android / Web / BOM Snapshot
+    name: Publish macOS / Apple / KMP Roots Snapshot
     needs: prepare
+    if: needs.prepare.outputs.should_publish == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -86,50 +186,84 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.prepare.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-core:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-core:publishJsPublicationToGitHubPackagesRepository \
-            :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-animation:publishJsPublicationToGitHubPackagesRepository \
-            :birch-animation:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-animation:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-interop:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-interop:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-interop:publishJsPublicationToGitHubPackagesRepository \
-            :birch-interop:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-interop:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-test:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-test:publishJsPublicationToGitHubPackagesRepository \
-            :birch-test:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-test:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-compose:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-compose:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-compose:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-compose:publishJsPublicationToGitHubPackagesRepository \
-            :birch-compose:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-compose:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-compose:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
-            :birch-web:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-web:publishJsPublicationToGitHubPackagesRepository \
-            :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-ios:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-ios:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-ios:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-gtk:publishMacosArm64PublicationToGitHubPackagesRepository \
+            --console=plain
+
+  publish-jvm-android-web:
+    name: Publish JVM / Android / Web / BOM Snapshot
+    needs: prepare
+    if: needs.prepare.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish JVM / Android / Web / BOM snapshot artifacts to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew -Pbirch.version="${{ needs.prepare.outputs.version }}" \
+            :birch-core:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-core:publishJsPublicationToGitHubPackagesRepository \
+            :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-interop:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-test:publishJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-compose:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-web:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-web:publishJsPublicationToGitHubPackagesRepository \
+            :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-android:publishMavenPublicationToGitHubPackagesRepository \
             :birch-bom:publishMavenPublicationToGitHubPackagesRepository \
             --console=plain
@@ -137,10 +271,13 @@ jobs:
   publish-linux:
     name: Publish Linux Native & GTK4 Snapshot
     needs: prepare
+    if: needs.prepare.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -173,10 +310,13 @@ jobs:
   publish-windows:
     name: Publish Windows Native (mingwX64) Snapshot
     needs: prepare
+    if: needs.prepare.outputs.should_publish == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4

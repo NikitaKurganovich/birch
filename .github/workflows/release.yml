@@ -77,7 +77,7 @@ jobs:
           echo "Validated release version: $VERSION (prerelease=$IS_PRERELEASE)"
 
   stage-macos:
-    name: Stage macOS / Apple / JVM / Android / Web / BOM
+    name: Stage macOS / Apple / KMP Roots
     needs: validate
     runs-on: macos-latest
     steps:
@@ -119,58 +119,94 @@ jobs:
           rm -rf build/staging-repo
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-core:publishJvmPublicationToLocalStagingRepository \
-            :birch-core:publishAndroidPublicationToLocalStagingRepository \
-            :birch-core:publishJsPublicationToLocalStagingRepository \
-            :birch-core:publishWasmJsPublicationToLocalStagingRepository \
             :birch-core:publishIosArm64PublicationToLocalStagingRepository \
             :birch-core:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-core:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-animation:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-animation:publishJvmPublicationToLocalStagingRepository \
-            :birch-animation:publishAndroidPublicationToLocalStagingRepository \
-            :birch-animation:publishJsPublicationToLocalStagingRepository \
-            :birch-animation:publishWasmJsPublicationToLocalStagingRepository \
             :birch-animation:publishIosArm64PublicationToLocalStagingRepository \
             :birch-animation:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-animation:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-interop:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-interop:publishJvmPublicationToLocalStagingRepository \
-            :birch-interop:publishAndroidPublicationToLocalStagingRepository \
-            :birch-interop:publishJsPublicationToLocalStagingRepository \
-            :birch-interop:publishWasmJsPublicationToLocalStagingRepository \
             :birch-interop:publishIosArm64PublicationToLocalStagingRepository \
             :birch-interop:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-interop:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-test:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-test:publishJvmPublicationToLocalStagingRepository \
-            :birch-test:publishJsPublicationToLocalStagingRepository \
-            :birch-test:publishWasmJsPublicationToLocalStagingRepository \
             :birch-test:publishIosArm64PublicationToLocalStagingRepository \
             :birch-test:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-test:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-compose:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-compose:publishJvmPublicationToLocalStagingRepository \
-            :birch-compose:publishAndroidPublicationToLocalStagingRepository \
-            :birch-compose:publishJsPublicationToLocalStagingRepository \
-            :birch-compose:publishWasmJsPublicationToLocalStagingRepository \
             :birch-compose:publishIosArm64PublicationToLocalStagingRepository \
             :birch-compose:publishIosSimulatorArm64PublicationToLocalStagingRepository \
-            :birch-web:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-web:publishJsPublicationToLocalStagingRepository \
-            :birch-web:publishWasmJsPublicationToLocalStagingRepository \
             :birch-ios:publishKotlinMultiplatformPublicationToLocalStagingRepository \
             :birch-ios:publishIosArm64PublicationToLocalStagingRepository \
             :birch-ios:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-gtk:publishMacosArm64PublicationToLocalStagingRepository \
-            :birch-android:publishMavenPublicationToLocalStagingRepository \
-            :birch-bom:publishMavenPublicationToLocalStagingRepository \
             --console=plain
 
       - name: Upload macOS staging repository
         uses: actions/upload-artifact@v4
         with:
           name: staging-macos
+          path: build/staging-repo
+          if-no-files-found: error
+
+  stage-jvm-android-web:
+    name: Stage JVM / Android / Web / BOM
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Stage JVM / Android / Web / BOM publications to localStaging
+        run: |
+          rm -rf build/staging-repo
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishJvmPublicationToLocalStagingRepository \
+            :birch-core:publishAndroidPublicationToLocalStagingRepository \
+            :birch-core:publishJsPublicationToLocalStagingRepository \
+            :birch-core:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-animation:publishJvmPublicationToLocalStagingRepository \
+            :birch-animation:publishAndroidPublicationToLocalStagingRepository \
+            :birch-animation:publishJsPublicationToLocalStagingRepository \
+            :birch-animation:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-interop:publishJvmPublicationToLocalStagingRepository \
+            :birch-interop:publishAndroidPublicationToLocalStagingRepository \
+            :birch-interop:publishJsPublicationToLocalStagingRepository \
+            :birch-interop:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-test:publishJvmPublicationToLocalStagingRepository \
+            :birch-test:publishJsPublicationToLocalStagingRepository \
+            :birch-test:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-compose:publishJvmPublicationToLocalStagingRepository \
+            :birch-compose:publishAndroidPublicationToLocalStagingRepository \
+            :birch-compose:publishJsPublicationToLocalStagingRepository \
+            :birch-compose:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-web:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-web:publishJsPublicationToLocalStagingRepository \
+            :birch-web:publishWasmJsPublicationToLocalStagingRepository \
+            :birch-android:publishMavenPublicationToLocalStagingRepository \
+            :birch-bom:publishMavenPublicationToLocalStagingRepository \
+            --console=plain
+
+      - name: Upload JVM / Android / Web / BOM staging repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-jvm-android-web
           path: build/staging-repo
           if-no-files-found: error
 
@@ -291,6 +327,7 @@ jobs:
     needs:
       - validate
       - stage-macos
+      - stage-jvm-android-web
       - stage-linux
       - stage-windows
     runs-on: ubuntu-latest
@@ -310,6 +347,7 @@ jobs:
 
           parts = [
               pathlib.Path("build/staging-parts/staging-macos"),
+              pathlib.Path("build/staging-parts/staging-jvm-android-web"),
               pathlib.Path("build/staging-parts/staging-linux"),
               pathlib.Path("build/staging-parts/staging-windows"),
           ]
@@ -359,7 +397,7 @@ jobs:
           if-no-files-found: error
 
   publish-macos:
-    name: Publish macOS / Apple / JVM / Android / Web / BOM to GitHub Packages
+    name: Publish macOS / Apple / KMP Roots to GitHub Packages
     needs:
       - validate
       - verify-staging
@@ -406,50 +444,84 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-core:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-core:publishJsPublicationToGitHubPackagesRepository \
-            :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-animation:publishJsPublicationToGitHubPackagesRepository \
-            :birch-animation:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-animation:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-interop:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-interop:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-interop:publishJsPublicationToGitHubPackagesRepository \
-            :birch-interop:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-interop:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-interop:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-test:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-test:publishJsPublicationToGitHubPackagesRepository \
-            :birch-test:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-test:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-test:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-compose:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-compose:publishJvmPublicationToGitHubPackagesRepository \
-            :birch-compose:publishAndroidPublicationToGitHubPackagesRepository \
-            :birch-compose:publishJsPublicationToGitHubPackagesRepository \
-            :birch-compose:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-compose:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-compose:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
-            :birch-web:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-web:publishJsPublicationToGitHubPackagesRepository \
-            :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-ios:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-ios:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-ios:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-gtk:publishMacosArm64PublicationToGitHubPackagesRepository \
+            --console=plain
+
+  publish-jvm-android-web:
+    name: Publish JVM / Android / Web / BOM to GitHub Packages
+    needs:
+      - validate
+      - verify-staging
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish JVM / Android / Web / BOM artifacts to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
+            :birch-core:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-core:publishJsPublicationToGitHubPackagesRepository \
+            :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-animation:publishJsPublicationToGitHubPackagesRepository \
+            :birch-animation:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-interop:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-interop:publishJsPublicationToGitHubPackagesRepository \
+            :birch-interop:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-test:publishJsPublicationToGitHubPackagesRepository \
+            :birch-test:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-compose:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-compose:publishJsPublicationToGitHubPackagesRepository \
+            :birch-compose:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-web:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-web:publishJsPublicationToGitHubPackagesRepository \
+            :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-android:publishMavenPublicationToGitHubPackagesRepository \
             :birch-bom:publishMavenPublicationToGitHubPackagesRepository \
             --console=plain
@@ -566,6 +638,7 @@ jobs:
     needs:
       - validate
       - publish-macos
+      - publish-jvm-android-web
       - publish-linux
       - publish-windows
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
@@ -583,14 +656,14 @@ jobs:
           (cd build/release-assets && sha256sum BirchSwiftUI.swift > BirchSwiftUI.swift.sha256)
           SWIFTUI_SHA="$(cut -d' ' -f1 build/release-assets/BirchSwiftUI.swift.sha256)"
 
-          cat <<EOF > build/release-assets/RELEASE_NOTES.md
-          ## Birch $VERSION
+          cat <<'EOF' > build/release-assets/RELEASE_NOTES.md.in
+          ## Birch __VERSION__
 
-          Published to **GitHub Packages** (`dev.babananick.birch:*:$VERSION`).
+          Published to **GitHub Packages** (`dev.babananick.birch:*:__VERSION__`).
 
           ### Gradle setup
 
-          \`\`\`kotlin
+          ```kotlin
           repositories {
               maven {
                   url = uri("https://maven.pkg.github.com/nikitakurganovich/birch")
@@ -604,16 +677,29 @@ jobs:
           }
 
           dependencies {
-              implementation(platform("dev.babananick.birch:birch-bom:$VERSION"))
+              implementation(platform("dev.babananick.birch:birch-bom:__VERSION__"))
               implementation("dev.babananick.birch:birch-core")
           }
-          \`\`\`
+          ```
 
           ### SwiftUI companion (`birch-swiftui`)
 
-          - `BirchSwiftUI.swift` (SHA-256: \`$SWIFTUI_SHA\`) is attached below for Xcode targets using the SwiftUI backend.
+          - `BirchSwiftUI.swift` (SHA-256: `__SWIFTUI_SHA__`) is attached below for Xcode targets using the SwiftUI backend.
           - Note: `birch-compose` depends transitively on Compose Multiplatform Material 3 `1.11.0-alpha07` during pre-release.
           EOF
+
+          SWIFTUI_SHA="$SWIFTUI_SHA" python3 - <<'PY'
+          import os
+          import pathlib
+
+          template = pathlib.Path("build/release-assets/RELEASE_NOTES.md.in")
+          output = pathlib.Path("build/release-assets/RELEASE_NOTES.md")
+          text = template.read_text(encoding="utf-8")
+          text = text.replace("__VERSION__", os.environ["VERSION"])
+          text = text.replace("__SWIFTUI_SHA__", os.environ["SWIFTUI_SHA"])
+          output.write_text(text, encoding="utf-8")
+          template.unlink()
+          PY
 
       - name: Create or update GitHub Release
         env:
@@ -622,14 +708,25 @@ jobs:
           IS_PRERELEASE: ${{ needs.validate.outputs.is_prerelease }}
         run: |
           TAG="v${VERSION}"
-          PRERELEASE_FLAG=""
-          if [ "$IS_PRERELEASE" = "true" ]; then
-            PRERELEASE_FLAG="--prerelease"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "Birch $VERSION" \
+              --notes-file build/release-assets/RELEASE_NOTES.md \
+              --prerelease="$IS_PRERELEASE"
+            gh release upload "$TAG" \
+              build/release-assets/BirchSwiftUI.swift \
+              build/release-assets/BirchSwiftUI.swift.sha256 \
+              --clobber
+          else
+            PRERELEASE_ARGS=()
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_ARGS=(--prerelease)
+            fi
+            gh release create "$TAG" \
+              build/release-assets/BirchSwiftUI.swift \
+              build/release-assets/BirchSwiftUI.swift.sha256 \
+              --title "Birch $VERSION" \
+              --notes-file build/release-assets/RELEASE_NOTES.md \
+              --target "${{ github.sha }}" \
+              "${PRERELEASE_ARGS[@]}"
           fi
-          gh release create "$TAG" \
-            build/release-assets/BirchSwiftUI.swift \
-            build/release-assets/BirchSwiftUI.swift.sha256 \
-            --title "Birch $VERSION" \
-            --notes-file build/release-assets/RELEASE_NOTES.md \
-            --target "${{ github.sha }}" \
-            $PRERELEASE_FLAG
