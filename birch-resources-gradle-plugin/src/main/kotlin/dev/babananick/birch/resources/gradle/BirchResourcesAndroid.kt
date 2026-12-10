@@ -1,8 +1,6 @@
 package dev.babananick.birch.resources.gradle
 
-import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.variant.AndroidComponentsExtension
-import java.io.File
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
@@ -18,7 +16,6 @@ object BirchResourcesAndroid {
     ) {
         val outputPath = "generated/birchResources/" + sourceSet.get() + "/android-res"
         val outputDir: Provider<Directory> = project.layout.buildDirectory.dir(outputPath)
-        val outputFile: Provider<File> = outputDir.map { it.asFile }
         val generate = project.tasks.register("generateBirchResourcesAndroidRes", GenerateBirchResourcesAndroidResTask::class.java) { task ->
             task.group = "birch resources"
             task.description = "Generate Android res/ output (localized values, Svg2Vector drawables, fonts) from birchResources."
@@ -32,8 +29,8 @@ object BirchResourcesAndroid {
             variant.sources.res?.addGeneratedSourceDirectory(generate) { task -> task.outputDir }
         }
 
-        if (!registerIdeSourceDirs) return
-        val android = project.extensions.findByName("android") as? CommonExtension ?: return
-        android.sourceSets.getByName("main").res.srcDir(outputFile.get().absolutePath)
+        // `addGeneratedSourceDirectory` wires both Gradle execution and Android Studio IDE source discovery.
+        // Separately adding the same generated dir to `srcDir` would double-register it without task ordering.
+        // [registerIdeSourceDirs] selects consumers that require generated `R.*` discovery for classic Android projects.
     }
 }
