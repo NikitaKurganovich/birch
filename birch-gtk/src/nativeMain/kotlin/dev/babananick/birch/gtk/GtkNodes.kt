@@ -1952,9 +1952,27 @@ internal class GtkImageNode(private val ctx: GtkHostContext) : dev.babananick.bi
                     }
                 }
             }
-            // Platform-native handles aren't recognized yet; render empty.
             is ImageSource.PlatformHandle -> {
-                dev.babananick.birch.gtk.cinterop.birch_gtk_image_clear(widget)
+                when (val handle = src.handle) {
+                    is String -> {
+                        if ("://" in handle) {
+                            dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_uri(widget, handle)
+                        } else {
+                            dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_file(widget, handle)
+                        }
+                        sourceLoaded = true
+                    }
+                    is CPointer<*> -> {
+                        dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_texture(
+                            widget,
+                            handle,
+                        )
+                        sourceLoaded = true
+                    }
+                    else -> {
+                        dev.babananick.birch.gtk.cinterop.birch_gtk_image_clear(widget)
+                    }
+                }
             }
         }
     }

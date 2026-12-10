@@ -10,6 +10,7 @@
 // a hand-written SwiftUI app.
 //
 
+import CoreText
 import SwiftUI
 import UIKit
 
@@ -81,6 +82,11 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var fontSize: CGFloat = 17
     @Published public var fontWeightIndex = 3
     @Published public var textAlignIndex = 0
+    @Published public var fontKind = 0
+    @Published public var fontFamilyName = ""
+    @Published public var fontDataBase64 = ""
+    @Published public var fontFilePath = ""
+    @Published public var fontHandle: UIFont?
     @Published public var backgroundArgb: Int64 = -1
     @Published public var foregroundArgb: Int64 = -1
     @Published public var borderColorArgb: Int64 = -1
@@ -157,6 +163,12 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if fontWeightIndex != nextFontWeight { fontWeightIndex = nextFontWeight }
         let nextTextAlign = Int(node.textAlign)
         if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
+        let nextFontKind = Int(node.fontKind)
+        if fontKind != nextFontKind { fontKind = nextFontKind }
+        if fontFamilyName != node.fontFamilyName { fontFamilyName = node.fontFamilyName }
+        if fontDataBase64 != node.fontDataBase64 { fontDataBase64 = node.fontDataBase64 }
+        if fontFilePath != node.fontFilePath { fontFilePath = node.fontFilePath }
+        if fontHandle !== node.fontHandle { fontHandle = node.fontHandle }
         if backgroundArgb != node.backgroundArgb { backgroundArgb = node.backgroundArgb }
         if foregroundArgb != node.foregroundArgb { foregroundArgb = node.foregroundArgb }
         if borderColorArgb != node.borderColorArgb { borderColorArgb = node.borderColorArgb }
@@ -194,9 +206,10 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         let nextScrollVersion = Int(node.scrollToVersion)
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
 
-        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath
+        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath || decodedImage !== node.imageHandle
         if imageDataBase64 != node.imageDataBase64 { imageDataBase64 = node.imageDataBase64 }
         if imagePath != node.imagePath { imagePath = node.imagePath }
+        if decodedImage !== node.imageHandle { decodedImage = node.imageHandle }
         if imageURL != node.imageURL { imageURL = node.imageURL }
         let nextContentScale = Int(node.contentScaleIndex)
         if contentScaleIndex != nextContentScale { contentScaleIndex = nextContentScale }
@@ -207,7 +220,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
             let nextB64 = node.imageDataBase64
             let nextPath = node.imagePath
             if nextB64.isEmpty && nextPath.isEmpty {
-                if decodedImage != nil { decodedImage = nil }
+                if node.imageHandle == nil && decodedImage != nil { decodedImage = nil }
             } else {
                 let workItem = DispatchWorkItem { [weak self] in
                     let decoded: UIImage?
@@ -277,10 +290,49 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     var backgroundColor: Color? { color(backgroundArgb) }
     var borderColor: Color? { color(borderColorArgb) }
 
+    private var customFontCache: Font?
+    private var customFontCacheKey = ""
+
     var font: Font {
         let weights: [Font.Weight] = [.thin, .ultraLight, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
         let w = weights.indices.contains(fontWeightIndex) ? weights[fontWeightIndex] : .regular
-        return .system(size: fontSize, weight: w)
+        switch fontKind {
+        case 1:
+            return .system(size: fontSize, weight: w, design: .serif)
+        case 2:
+            return .system(size: fontSize, weight: w, design: .monospaced)
+        case 3:
+            return fontFamilyName.isEmpty ? .system(size: fontSize, weight: w) : .custom(fontFamilyName, size: fontSize)
+        case 4, 5:
+            let key = "\(fontKind)|\(fontSize)|\(fontDataBase64.count)|\(fontFilePath)"
+            if customFontCacheKey == key, let cached = customFontCache { return cached }
+            let resolved = customFontFromData() ?? .system(size: fontSize, weight: w)
+            customFontCache = resolved
+            customFontCacheKey = key
+            return resolved
+        case 6:
+            if let handle = fontHandle {
+                return .custom(handle.fontName, size: fontSize)
+            }
+            return .system(size: fontSize, weight: w)
+        default:
+            return .system(size: fontSize, weight: w)
+        }
+    }
+
+    private func customFontFromData() -> Font? {
+        let data: Data?
+        if fontKind == 4 {
+            data = Data(base64Encoded: fontDataBase64)
+        } else {
+            data = try? Data(contentsOf: URL(fileURLWithPath: fontFilePath))
+        }
+        guard let data, !data.isEmpty,
+              let provider = CGDataProvider(data: data as CFData),
+              let cgFont = CGFont(provider) else { return nil }
+        let ctFont = CTFontCreateWithGraphicsFont(cgFont, fontSize, nil, nil)
+        let uiFont = UIFont.font(withCTFont: ctFont)
+        return .custom(uiFont.fontName, size: fontSize)
     }
 
     var textAlignment: TextAlignment {

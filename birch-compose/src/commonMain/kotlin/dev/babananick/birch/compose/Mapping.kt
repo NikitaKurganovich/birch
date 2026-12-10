@@ -32,6 +32,7 @@ import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Dp as BirchDp
 import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.PaddingElement
@@ -69,6 +70,10 @@ internal fun TextAlign.toCompose(): androidx.compose.ui.text.style.TextAlign =
         TextAlign.End -> androidx.compose.ui.text.style.TextAlign.End
     }
 
+@Composable
+internal expect fun FontSource.toComposeFontFamily(): androidx.compose.ui.text.font.FontFamily
+
+@Composable
 internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle {
     val lineSize: TextUnit =
         if (fontSize.isSpecified) fontSize.value.sp else TextUnit.Unspecified
@@ -79,7 +84,7 @@ internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle 
     return androidx.compose.ui.text.TextStyle(
         fontSize = lineSize,
         fontWeight = fontWeight?.toCompose(),
-        fontFamily = fontFamily?.toCompose(),
+        fontFamily = fontSource?.toComposeFontFamily() ?: fontFamily?.toCompose(),
         textAlign = alignment,
         lineHeight = lineHeightValue,
         color = color?.toComposeColor() ?: ComposeColor.Unspecified,

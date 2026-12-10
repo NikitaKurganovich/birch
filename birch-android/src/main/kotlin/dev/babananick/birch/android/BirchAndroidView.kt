@@ -22,6 +22,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.interop.BirchScreen
 import dev.babananick.birch.interop.BirchScreenHandle
@@ -155,6 +156,7 @@ public class BirchAndroidView @JvmOverloads constructor(
         MaterialTheme(colorScheme = colorScheme) {
             CompositionLocalProvider(
                 LocalDeviceTheme provides (if (systemDark) DeviceTheme.Dark else DeviceTheme.Light),
+                LocalDeviceLocale provides rememberDeviceLocale(),
             ) {
                 BirchView(
                     modifier = Modifier,

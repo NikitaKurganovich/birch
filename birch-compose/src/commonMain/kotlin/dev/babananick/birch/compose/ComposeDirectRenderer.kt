@@ -752,8 +752,9 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         networkEngine: ImageNetworkEngine?,
     ) {
-        val painter by produceState<Painter?>(initialValue = null, source, networkEngine) {
-            value = try {
+        val handlePainter = (source as? ImageSource.PlatformHandle)?.let { platformHandlePainter(it.handle) }
+        val painter by produceState<Painter?>(initialValue = handlePainter, source, networkEngine, handlePainter) {
+            value = handlePainter ?: try {
                 resolveImagePainter(source, networkEngine)
             } catch (ce: CancellationException) {
                 throw ce
@@ -785,6 +786,10 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
  */
 internal expect fun readLocalImageFile(path: String): ByteArray?
 
+/** Resolves a platform-native image handle (Android `@DrawableRes Int`/`Bitmap`/`Drawable`, Skia `Image`, ...) to a [Painter]. */
+@Composable
+internal expect fun platformHandlePainter(handle: Any): Painter?
+
 private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetworkEngine?): Painter? = when (source) {
     is ImageSource.Bytes -> withContext(imageDecodeDispatcher) {
         decodeImageBitmap(source.bytes)?.let { BitmapPainter(it) }
@@ -798,7 +803,7 @@ private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetwor
             decodeImageBitmap(bytes)?.let { BitmapPainter(it) }
         }
     }
-    // Platform-native handles aren't recognized yet; render empty.
+    // Platform handles are resolved earlier via platformHandlePainter in Image().
     is ImageSource.PlatformHandle -> null
 }
 

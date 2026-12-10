@@ -1,5 +1,7 @@
 package dev.babananick.birch.ios.swiftui
 
+import platform.UIKit.UIImage
+import platform.UIKit.UIFont
 import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 
@@ -62,6 +64,12 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var fontSize: Double = 17.0
     public var fontWeight: Int = 3              // FontWeight.ordinal (0=Thin … 8=Black)
     public var textAlign: Int = TEXT_ALIGN_START
+    // FontSource snapshot: 0=system sans, 1=serif, 2=monospaced, 3=named, 4=bytes(base64), 5=file path, 6=UIFont handle
+    public var fontKind: Int = 0
+    public var fontFamilyName: String = ""
+    public var fontDataBase64: String = ""
+    public var fontFilePath: String = ""
+    public var fontHandle: UIFont? = null
 
     public var backgroundArgb: Long = -1L
     public var foregroundArgb: Long = -1L
@@ -92,6 +100,7 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var imagePath: String = ""
     public var imageDataBase64: String = ""
     public var imageURL: String = ""
+    public var imageHandle: UIImage? = null
     public var contentScaleIndex: Int = 0
     public var imageDescription: String? = null
 

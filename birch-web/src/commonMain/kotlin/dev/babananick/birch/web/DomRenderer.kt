@@ -124,7 +124,8 @@ internal class DomPeer(val el: HTMLElement) {
     internal fun applyTextStyle(ts: TextStyle) {
         if (ts.fontSize.isSpecified) set("font-size", "${ts.fontSize.value}px") else clear("font-size")
         ts.fontWeight?.let { set("font-weight", cssFontWeight(it).toString()) } ?: clear("font-weight")
-        ts.fontFamily?.let { set("font-family", cssFontFamily(it)) } ?: clear("font-family")
+        cssFontFamilyForStyle(ts.fontSource, ts.fontFamily)?.let { set("font-family", it) }
+            ?: clear("font-family")
         ts.textAlign?.let { set("text-align", it.name.lowercase()) } ?: clear("text-align")
         if (ts.lineHeight.isSpecified) set("line-height", "${ts.lineHeight.value}px") else clear("line-height")
     }
@@ -1028,9 +1029,14 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
                     }
                 }
             }
-            // Platform-native handles aren't recognized yet; render empty.
             is ImageSource.PlatformHandle -> {
-                img.removeAttribute("src")
+                val url = (src.handle as? String) ?: platformImageSourceUrl(src.handle)
+                if (url == null) {
+                    img.removeAttribute("src")
+                } else {
+                    if (img.getAttribute("src") != url) img.setAttribute("src", url)
+                    sourceLoaded = true
+                }
             }
         }
     }

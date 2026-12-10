@@ -43,13 +43,21 @@ import kotlin.time.TimeSource
  */
 internal object BirchIosRuntime {
     private val clock = DisplayLinkFrameClock()
+    private val localeObserver = AppleDeviceLocaleObserver()
 
     val runtime: BirchRuntime = BirchRuntime(
         mainDispatcher = Dispatchers.Main,
         frameClock = clock,
         deviceTheme = mutableStateOf(DeviceTheme.Light),
-        onStart = { clock.install() },
-        onStop = { clock.invalidate() },
+        deviceLocale = localeObserver.state,
+        onStart = {
+            localeObserver.start()
+            clock.install()
+        },
+        onStop = {
+            localeObserver.dispose()
+            clock.invalidate()
+        },
     )
 }
 

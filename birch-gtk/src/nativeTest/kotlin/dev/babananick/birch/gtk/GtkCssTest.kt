@@ -10,6 +10,7 @@ import dev.babananick.birch.core.style.tokenKey
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
@@ -135,5 +136,53 @@ class GtkCssTest {
         assertContains(textRule, "line-height: 26.0px;")
         assertContains(textRule, "padding: 8.0px 4.0px 8.0px 4.0px;")
         assertFalse(textRule.contains("opacity"))
+    }
+
+    @Test
+    fun fontSourceWinsOverFontFamily() {
+        val namedRule = buildNodeRuleCss(
+            nodeId = 11L,
+            style = style {
+                textStyle = TextStyle(
+                    fontSize = 16.dp,
+                    fontFamily = FontFamily.Monospace,
+                    fontSource = FontSource.Named("Inter SemiBold"),
+                )
+            },
+            nodeTextStyle = null,
+            modifier = Modifier,
+            emitModifierPadding = false,
+        )
+        requireNotNull(namedRule)
+        assertContains(namedRule, "font-family: 'Inter SemiBold';")
+        assertFalse(namedRule.contains("monospace"))
+
+        val systemRule = buildNodeRuleCss(
+            nodeId = 12L,
+            style = style {
+                textStyle = TextStyle(
+                    fontSize = 16.dp,
+                    fontFamily = FontFamily.Default,
+                    fontSource = FontSource.System(FontFamily.Serif),
+                )
+            },
+            nodeTextStyle = null,
+            modifier = Modifier,
+            emitModifierPadding = false,
+        )
+        requireNotNull(systemRule)
+        assertContains(systemRule, "font-family: 'serif';")
+
+        val handleRule = buildNodeRuleCss(
+            nodeId = 13L,
+            style = style {
+                textStyle = TextStyle(fontSource = FontSource.PlatformHandle("Fira Code"))
+            },
+            nodeTextStyle = null,
+            modifier = Modifier,
+            emitModifierPadding = false,
+        )
+        requireNotNull(handleRule)
+        assertContains(handleRule, "font-family: 'Fira Code';")
     }
 }
