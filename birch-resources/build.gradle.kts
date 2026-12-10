@@ -41,5 +41,8 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }
+        jvmTest.dependencies {
+            implementation(project(":birch-compose"))
+        }
     }
 }

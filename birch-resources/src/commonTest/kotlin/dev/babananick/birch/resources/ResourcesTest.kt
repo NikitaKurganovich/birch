@@ -106,6 +106,45 @@ class ResourcesTest {
     }
 
     @Test
+    fun deviceLocaleAndThemeSwapsRecomposeStringAndColorResources() = runTest {
+        val deviceLocale = mutableStateOf(DeviceLocale(listOf("en")))
+        val deviceTheme = mutableStateOf(DeviceTheme.Light)
+        val runtime = testRuntime(deviceLocale = deviceLocale, deviceTheme = deviceTheme)
+        val catalog = ResourceCatalog(
+            strings = mapOf(
+                "greeting" to mapOf("en" to "Hello", "fr" to "Bonjour"),
+            ),
+        )
+        val media = ResourceMediaCatalog(
+            colors = mapOf(
+                "brand" to LightDarkResource(light = Color.Black, dark = Color.White),
+            ),
+        )
+        var text = ""
+        var color: Color? = null
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides catalog,
+                LocalResourceMediaCatalog provides media,
+            ) {
+                text = stringResource(StringResource("greeting"))
+                color = colorResource(ColorResource("brand"))
+            }
+        }
+        assertEquals("Hello", text)
+        assertEquals(Color.Black, color)
+
+        deviceLocale.value = DeviceLocale(listOf("fr"))
+        kotlinx.coroutines.yield()
+        assertEquals("Bonjour", text)
+
+        deviceTheme.value = DeviceTheme.Dark
+        kotlinx.coroutines.yield()
+        assertEquals(Color.White, color)
+        mount.dispose()
+    }
+
+    @Test
     fun pluralStringResourceAndStringArrayResource() = runTest {
         val runtime = testRuntime()
         val catalog = ResourceCatalog(
@@ -183,6 +222,50 @@ class ResourcesTest {
         assertEquals(listOf(1.toByte(), 2.toByte(), 3.toByte()), fileBytes?.toList())
         assertTrue(missingFile)
         originalBytes[0] = 99
+        mount.dispose()
+    }
+
+    @Test
+    fun imageResourceSelectsDensityAndDarkVariants() = runTest {
+        val runtime = testRuntime()
+        val mdpi = ImageSource.LocalFile("logo-mdpi.png")
+        val xhdpi = ImageSource.LocalFile("logo-xhdpi.png")
+        val darkXhdpi = ImageSource.LocalFile("logo-xhdpi-dark.png")
+        val media = ResourceMediaCatalog(
+            densityImages = mapOf(
+                "logo" to LightDarkResource(
+                    light = mapOf(1f to mdpi, 2f to xhdpi),
+                    dark = mapOf(1f to mdpi, 2f to darkXhdpi),
+                ),
+            ),
+        )
+        var light: ImageSource? = null
+        var dark: ImageSource? = null
+        var highDensity: ImageSource? = null
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceMediaCatalog provides media,
+                LocalResourceEnvironment provides ResourceEnvironment(densityScale = 1.5f),
+            ) {
+                light = imageResource(DrawableResource("logo"))
+                CompositionLocalProvider(
+                    LocalResourceEnvironment provides ResourceEnvironment(
+                        darkMode = true,
+                        densityScale = 2f,
+                    ),
+                ) {
+                    dark = imageResource(DrawableResource("logo"))
+                }
+                CompositionLocalProvider(
+                    LocalResourceEnvironment provides ResourceEnvironment(densityScale = 3f),
+                ) {
+                    highDensity = imageResource(DrawableResource("logo"))
+                }
+            }
+        }
+        assertEquals(xhdpi, light)
+        assertEquals(darkXhdpi, dark)
+        assertEquals(xhdpi, highDensity)
         mount.dispose()
     }
 

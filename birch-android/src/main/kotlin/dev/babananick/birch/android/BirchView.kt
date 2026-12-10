@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
+import androidx.compose.ui.platform.LocalContext
 import dev.babananick.birch.compose.BirchRenderMode
 import dev.babananick.birch.compose.BirchScreenView as ComposeBirchScreenView
 import dev.babananick.birch.compose.BirchView as ComposeBirchView
@@ -21,6 +22,7 @@ import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.ThemeBuilder
 import dev.babananick.birch.interop.BackHandlerRegistry
 import dev.babananick.birch.interop.BirchScreen
+import dev.babananick.birch.resources.BirchResourceContext
 
 /**
  * Compatibility facade over [dev.babananick.birch.compose.BirchView] using direct `UiApplier`
@@ -29,6 +31,7 @@ import dev.babananick.birch.interop.BirchScreen
 @Composable
 @UiComposable
 public fun BirchView(content: @Composable @BirchComposable () -> Unit) {
+    rememberBirchResourceContext()
     ComposeBirchView(
         modifier = Modifier.fillMaxSize(),
         renderMode = BirchRenderMode.ComposeDirect,
@@ -48,6 +51,7 @@ public fun BirchView(
     slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
     content: @Composable @BirchComposable () -> Unit,
 ) {
+    rememberBirchResourceContext()
     ComposeBirchView(
         modifier = modifier,
         renderMode = BirchRenderMode.ComposeDirect,
@@ -104,9 +108,18 @@ public fun <Props : Any, Events : Any> BirchScreenView(
  * `enableEdgeToEdge()` beforehand if the root should draw under system bars.
  */
 public fun ComponentActivity.setBirchContent(content: @Composable @BirchComposable () -> Unit) {
+    BirchResourceContext.initialize(this)
     setContent {
         MaterialTheme {
             BirchView(content)
         }
+    }
+}
+
+@Composable
+private fun rememberBirchResourceContext() {
+    val context = LocalContext.current
+    remember(context) {
+        BirchResourceContext.initialize(context)
     }
 }
