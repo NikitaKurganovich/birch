@@ -1,6 +1,7 @@
 package dev.babananick.birch.resources.gradle
 
 import org.gradle.api.Action
+import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -27,6 +28,12 @@ abstract class BirchResourcesExtension @Inject constructor(objectFactory: Object
 
     /** Nested `birchResources { web { ... } }` block for the Web native export (R4). */
     fun web(configure: Action<BirchWebExtension>) = configure.execute(web)
+
+    /** Stage 2 Apple bundler options (iOS / macOS targets); see [BirchAppleExtension]. */
+    val apple: BirchAppleExtension = objectFactory.newInstance(BirchAppleExtension::class.java)
+
+    /** Nested `birchResources { apple { ... } }` block for the Apple native export (R5). */
+    fun apple(configure: Action<BirchAppleExtension>) = configure.execute(apple)
 }
 
 /**
@@ -60,4 +67,34 @@ abstract class BirchWebExtension {
         }
         return mode
     }
+}
+
+/**
+ * Stage 2 Apple bundler policy (R5): `*.lproj/Localizable.strings` +
+ * `.stringsdict`, `Assets.xcassets` (colorset + imageset + SVG preservation),
+ * link-time `xcrun actool` on macOS hosts, bundled fonts, `files/`, and the
+ * generated `BirchRes.swift` (SwiftUI + UIKit/AppKit) facade.
+ */
+abstract class BirchAppleExtension {
+    /** Generates `BirchRes.swift` next to the resource bundle; default `true`. */
+    abstract val emitSwiftFacade: Property<Boolean>
+
+    /**
+     * Resource-bundle name (without the `.bundle` suffix); default
+     * `<SanitizedModuleName>Resources` (e.g. `sharedUiResources.bundle`).
+     */
+    abstract val bundleName: Property<String>
+
+    /**
+     * Minimum deployment target passed to `xcrun actool` on macOS hosts;
+     * default `15.0` (iOS 13+ / macOS 10.15+ is required for SVG preservation).
+     */
+    abstract val minDeploymentTarget: Property<String>
+
+    /**
+     * Optional extra directory the generated `BirchRes.swift` is copied to
+     * (e.g. an Xcode/SPM source folder). The Swift facade always ships inside
+     * the resource bundle; this adds a second copy for direct source builds.
+     */
+    abstract val swiftOutputDir: DirectoryProperty
 }
