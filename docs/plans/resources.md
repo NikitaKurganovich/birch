@@ -1,6 +1,6 @@
 # Native-First Resource System Plan (`birch-resources`)
 
-> **Status: In progress** (Phase R0 SPI contracts & renderer loading implemented in `PR #51`: `PlatformHandle` / `@Immutable` hardening, `FontSource` loading in all five renderers, and `DeviceLocale` host observation; resource codegen phases R1+ follow this plan).
+> **Status: In progress** (Phases R0–R1 implemented in `PR #51`: `PlatformHandle` / `@Immutable` hardening, `FontSource` loading in all five renderers, `DeviceLocale` host observation, and the pure-KMP resource runtime with Android `androidx.startup` context fallback, pinned CLDR 49 generation + reproducibility checks, BCP-47 matching, and placeholder formatting; resource codegen phases R2+ follow this plan).
 > **Priority: P3.5 — After Core Interactive Widgets & CI Previews** | **Complexity: High** | **Late-Change Risk: Medium (SPI in `birch-core`) / Low (opt-in modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-resources` is Birch's planned multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.
@@ -327,6 +327,7 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 - **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test` + `BirchNode` / `TextStyle` unit tests covering `DeviceLocale` & `FontSource`.
 
 ### Phase R1 — Pure Runtime & i18n Engine (`:birch-resources-core`)
+- **Status: Shipped in `PR #51`** — `:birch-resources-core` targets `android`, `jvm`, `js(IR)`, `wasmJs`, Apple, `linuxX64`, and `mingwX64` with zero Compose dependency; CLDR 49 tables are regenerated from the pinned `src/cldr` snapshot by `:birch-resources-core:cldrGenerate` and verified by JVM reproducibility/checksum tests; Android ships a process-startup `androidx.startup.Initializer` context holder for non-UI callers.
 - **Scope:**
   - Create `:birch-resources-core` KMP module (`android`, `jvm`, `js(IR)`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `mingwX64`) with **zero Compose dependency**.
   - Implement descriptor types, `ResourceEnvironment`, BCP-47 locale fallback matcher, pure-Kotlin CLDR plural rule engine (generating rule tables at build time), and placeholder format engine (`%1$s`, `%1$d`, `%2$.2f`, positional & precision specifiers).

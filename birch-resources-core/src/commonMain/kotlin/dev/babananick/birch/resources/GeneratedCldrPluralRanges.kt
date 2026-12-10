@@ -3,7 +3,8 @@ package dev.babananick.birch.resources
 /**
  * GENERATED from Unicode CLDR 49
  * `pluralRanges` (Unicode 16.0.0); DO NOT EDIT.
- * Source: unicode-org/cldr-json `cldr-core/supplemental/pluralRanges.json`.
+ * Source: unicode-org/cldr-json `cldr-core/supplemental/pluralRanges.json`
+ * at `49.0.0` (SHA-256 `abe011d90159ccb3da91f21f879afbe7e32d7e057a8df098b15c14c90dbb5fbc`).
  * Missing range keys fall back to [PluralCategory.Other].
  */
 internal object GeneratedCldrPluralRanges {

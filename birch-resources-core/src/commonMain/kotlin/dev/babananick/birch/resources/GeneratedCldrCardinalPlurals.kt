@@ -3,7 +3,8 @@ package dev.babananick.birch.resources
 /**
  * GENERATED from Unicode CLDR 49
  * `plurals-type-cardinal` (Unicode 16.0.0); DO NOT EDIT.
- * Source: unicode-org/cldr-json `cldr-core/supplemental/plurals.json`.
+ * Source: unicode-org/cldr-json `cldr-core/supplemental/plurals.json`
+ * at `49.0.0` (SHA-256 `166cc4c4d7f45a3888c781e4e48974aab40f50bd42e592eacdcc79419f280353`).
  * Empty `other` rules are the evaluator default; `root` has no cardinal rules in CLDR.
  */
 internal object GeneratedCldrCardinalPlurals {

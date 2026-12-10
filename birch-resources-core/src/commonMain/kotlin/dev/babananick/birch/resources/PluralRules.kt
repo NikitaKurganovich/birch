@@ -79,9 +79,9 @@ public fun pluralRangeCategory(
     for (candidate in chain) {
         val ranges = GeneratedCldrPluralRanges.rules[candidate] ?: continue
         ranges[key]?.let { return it }
-        // CLDR lists only non-`other` result ranges in many locales, but explicit `other`
-        // entries are honored. A missing key itself means `other`.
-        return PluralCategory.Other
+        // CLDR lists only non-`other` result ranges in many locales. Continue
+        // through the fallback chain before defaulting: a regional table may
+        // omit a key that its base locale ships.
     }
     return PluralCategory.Other
 }

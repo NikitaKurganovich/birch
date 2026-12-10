@@ -3,7 +3,8 @@ package dev.babananick.birch.resources
 /**
  * GENERATED from Unicode CLDR 49
  * `plurals-type-ordinal` (Unicode 16.0.0); DO NOT EDIT.
- * Source: unicode-org/cldr-json `cldr-core/supplemental/ordinals.json`.
+ * Source: unicode-org/cldr-json `cldr-core/supplemental/ordinals.json`
+ * at `49.0.0` (SHA-256 `3d2b2e70009e0d655f459683d1a32a124b13e75438c7ddc084e6597d3b460e6a`).
  * Empty `other` rules are the evaluator default.
  */
 internal object GeneratedCldrOrdinalPlurals {
