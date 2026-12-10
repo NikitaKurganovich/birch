@@ -1,6 +1,6 @@
 # Native-First Resource System Plan (`birch-resources`)
 
-> **Status: Planned** (design proposal; native `Image` & `dev.babananick.birch.core.image.ImageSource` already shipped in `PR #37`, while `PlatformHandle` / `@Immutable` hardening, `FontSource`, `DeviceLocale`, and resource codegen remain queued after [`text-field.md`](text-field.md) & Core Hardening Wave 2).
+> **Status: In progress** (Phase R0 SPI contracts & renderer loading implemented in `PR #51`: `PlatformHandle` / `@Immutable` hardening, `FontSource` loading in all five renderers, and `DeviceLocale` host observation; resource codegen phases R1+ follow this plan).
 > **Priority: P3.5 — After Core Interactive Widgets & CI Previews** | **Complexity: High** | **Late-Change Risk: Medium (SPI in `birch-core`) / Low (opt-in modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 `birch-resources` is Birch's planned multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.

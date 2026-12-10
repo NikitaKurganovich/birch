@@ -814,6 +814,102 @@ void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text) {
     gtk_picture_set_alternative_text(GTK_PICTURE(image), text);
 }
 
+void birch_gtk_image_set_from_texture(GtkWidget *image, void *texture) {
+    if (!image) return;
+    GtkPicture *pic = GTK_PICTURE(image);
+    if (texture && GDK_IS_TEXTURE(texture)) {
+        gtk_picture_set_paintable(pic, GDK_PAINTABLE((GdkTexture *)texture));
+    } else {
+        gtk_picture_set_paintable(pic, NULL);
+    }
+}
+
+/* Fontconfig is weak-linked: GTK4 bundles on some platforms ship without it,
+ * and a missing symbol must degrade to "use the family hint" rather than
+ * failing to link the whole binary. */
+typedef struct FcConfig FcConfig;
+typedef struct FcPattern FcPattern;
+typedef struct FcSet FcSet;
+#if defined(__GNUC__) || defined(__clang__)
+#define BIRCH_FC_WEAK __attribute__((weak))
+#else
+#define BIRCH_FC_WEAK
+#endif
+BIRCH_FC_WEAK FcConfig *FcConfigGetCurrent(void);
+BIRCH_FC_WEAK int FcConfigAppFontAddFile(FcConfig *config, const unsigned char *file, int force);
+BIRCH_FC_WEAK FcSet *FcConfigGetFonts(FcConfig *config, int set_name);
+BIRCH_FC_WEAK int FcSetSize(const FcSet *s);
+BIRCH_FC_WEAK FcPattern *FcSetEltGetPattern(const FcSet *s, int i);
+BIRCH_FC_WEAK int FcPatternGetString(const FcPattern *p, const char *object, int n, unsigned char **s);
+
+static char *birch_gtk_font_discover_family(const char *path) {
+    if (!FcConfigGetCurrent || !FcConfigGetFonts || !FcSetSize || !FcSetEltGetPattern || !FcPatternGetString) {
+        return NULL;
+    }
+    FcConfig *config = FcConfigGetCurrent();
+    if (!config) return NULL;
+    /* FcSetApplication == 1 */
+    FcSet *set = FcConfigGetFonts(config, 1);
+    if (!set) return NULL;
+    int count = FcSetSize(set);
+    for (int i = 0; i < count; i++) {
+        FcPattern *pattern = FcSetEltGetPattern(set, i);
+        if (!pattern) continue;
+        unsigned char *file = NULL;
+        if (FcPatternGetString(pattern, "file", 0, &file) != 0 || !file) continue;
+        if (strcmp((const char *)file, path) != 0) continue;
+        unsigned char *family = NULL;
+        if (FcPatternGetString(pattern, "family", 0, &family) == 0 && family) {
+            return g_strdup((const char *)family);
+        }
+        return NULL;
+    }
+    return NULL;
+}
+
+char *birch_gtk_font_register_file(const char *path, const char *family_hint) {
+    if (!path || !*path) return family_hint ? g_strdup(family_hint) : NULL;
+    if (FcConfigGetCurrent && FcConfigAppFontAddFile) {
+        FcConfig *config = FcConfigGetCurrent();
+        if (config) {
+            FcConfigAppFontAddFile(config, (const unsigned char *)path, 0);
+            char *family = birch_gtk_font_discover_family(path);
+            if (family) return family;
+        }
+    }
+    return family_hint ? g_strdup(family_hint) : NULL;
+}
+
+char *birch_gtk_font_register_bytes(const unsigned char *data, size_t len, const char *family_hint) {
+    if (!data || len == 0) return family_hint ? g_strdup(family_hint) : NULL;
+    char *filename = g_strdup_printf("birch-font-%08x.ttf", g_random_int());
+    char *path = g_build_filename(g_get_tmp_dir(), filename, NULL);
+    g_free(filename);
+    GError *err = NULL;
+    if (!g_file_set_contents(path, (const gchar *)data, (gssize)len, &err)) {
+        if (err) g_error_free(err);
+        g_free(path);
+        return family_hint ? g_strdup(family_hint) : NULL;
+    }
+    char *family = birch_gtk_font_register_file(path, family_hint);
+    g_free(path);
+    return family;
+}
+
+char *birch_gtk_font_family_from_pango_font(void *font) {
+    if (!font || !PANGO_IS_FONT(font)) return NULL;
+    PangoFontDescription *desc = pango_font_describe(PANGO_FONT(font));
+    if (!desc) return NULL;
+    const char *family = pango_font_description_get_family(desc);
+    char *result = (family && *family) ? g_strdup(family) : NULL;
+    pango_font_description_free(desc);
+    return result;
+}
+
+void birch_gtk_free_string(char *s) {
+    g_free(s);
+}
+
 void birch_gtk_label_set_text(GtkWidget *label, const char *text) {
     if (label) gtk_label_set_text(GTK_LABEL(label), text ? text : "");
 }

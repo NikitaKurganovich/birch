@@ -19,6 +19,7 @@ import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
@@ -29,9 +30,17 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_load_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_new
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_add_css_provider
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_remove_css_provider
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_family_from_pango_font
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_register_bytes
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_register_file
+import dev.babananick.birch.gtk.cinterop.birch_gtk_free_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.toKString
+import kotlinx.cinterop.usePinned
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.roundToInt
@@ -122,6 +131,54 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
         "background-image: none;",
         "background-color: rgba(255, 255, 255, 0.22);",
     )
+}
+
+/**
+ * Registers custom fonts (bytes/files) with Fontconfig once per distinct source and
+ * resolves the CSS `font-family` name for a [FontSource]. System families return null
+ * here so the generic serif/monospace mapping in [buildNodeRuleCss] applies.
+ */
+internal object GtkFontRegistry {
+    private val families = mutableMapOf<String, String?>()
+
+    fun cssFamily(source: FontSource): String? = when (source) {
+        is FontSource.System -> when (source.family) {
+            FontFamily.Serif -> "serif"
+            FontFamily.Monospace -> "monospace"
+            FontFamily.Default -> null
+        }
+        is FontSource.Named -> source.familyName.takeIf { it.isNotBlank() }
+        is FontSource.Bytes -> {
+            val key = "bytes:${source.data.contentHashCode()}:${source.data.size}:${source.familyHint}"
+            families.getOrPut(key) {
+                val registered = if (source.data.isEmpty()) {
+                    null
+                } else {
+                    source.data.usePinned { pinned ->
+                        birch_gtk_font_register_bytes(
+                            pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
+                            source.data.size.toULong(),
+                            source.familyHint,
+                        )
+                    }
+                }
+                registered?.toKString()?.also { birch_gtk_free_string(registered) }
+                    ?: source.familyHint
+            }
+        }
+        is FontSource.FilePath -> families.getOrPut("file:${source.path}") {
+            val registered = birch_gtk_font_register_file(source.path, null)
+            registered?.toKString()?.also { birch_gtk_free_string(registered) }
+        }
+        is FontSource.PlatformHandle -> when (val handle = source.handle) {
+            is String -> handle.takeIf { it.isNotBlank() }
+            is CPointer<*> -> {
+                val registered = birch_gtk_font_family_from_pango_font(handle)
+                registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            }
+            else -> null
+        }
+    }
 }
 
 internal fun gtkFontWeight(weight: FontWeight): Int = when (weight) {
@@ -392,11 +449,16 @@ internal fun buildNodeRuleCss(
         effectiveText.fontWeight?.let {
             decls.add("font-weight: ${gtkFontWeight(it)};")
         }
-        effectiveText.fontFamily?.let { family ->
-            when (family) {
-                FontFamily.Serif -> decls.add("font-family: serif;")
-                FontFamily.Monospace -> decls.add("font-family: monospace;")
-                FontFamily.Default -> Unit
+        val fontSourceFamily = effectiveText.fontSource?.let { GtkFontRegistry.cssFamily(it) }
+        if (fontSourceFamily != null) {
+            decls.add("font-family: '${fontSourceFamily.replace("'", "\\'")}';")
+        } else {
+            effectiveText.fontFamily?.let { family ->
+                when (family) {
+                    FontFamily.Serif -> decls.add("font-family: serif;")
+                    FontFamily.Monospace -> decls.add("font-family: monospace;")
+                    FontFamily.Default -> Unit
+                }
             }
         }
         if (style.foreground == null && effectiveText.color != null) {

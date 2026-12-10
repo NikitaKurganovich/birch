@@ -17,6 +17,7 @@ import dev.babananick.birch.core.devtools.BirchDevTools
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
@@ -57,21 +58,23 @@ public fun BirchView(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val deviceTheme = if (isSystemInDarkTheme()) DeviceTheme.Dark else DeviceTheme.Light
-    when (renderMode) {
-        BirchRenderMode.ComposeDirect -> BirchDirectContent(
-            modifier = modifier,
-            theme = theme,
-            deviceTheme = deviceTheme,
-            slots = slots,
-            content = content,
-        )
-        BirchRenderMode.NativeIfAvailable -> BirchNativeView(
-            modifier = modifier,
-            theme = theme,
-            deviceTheme = deviceTheme,
-            slots = slots,
-            content = content,
-        )
+    CompositionLocalProvider(LocalDeviceLocale provides rememberHostDeviceLocale()) {
+        when (renderMode) {
+            BirchRenderMode.ComposeDirect -> BirchDirectContent(
+                modifier = modifier,
+                theme = theme,
+                deviceTheme = deviceTheme,
+                slots = slots,
+                content = content,
+            )
+            BirchRenderMode.NativeIfAvailable -> BirchNativeView(
+                modifier = modifier,
+                theme = theme,
+                deviceTheme = deviceTheme,
+                slots = slots,
+                content = content,
+            )
+        }
     }
 }
 
