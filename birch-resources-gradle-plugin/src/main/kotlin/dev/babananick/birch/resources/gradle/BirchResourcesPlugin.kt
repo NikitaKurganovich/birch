@@ -22,6 +22,10 @@ class BirchResourcesPlugin : Plugin<Project> {
         extension.sourceSet.convention("commonMain")
         extension.fallbackLocale.convention("en")
         extension.visibility.convention("public")
+        extension.web.localizationMode.convention("hybrid")
+        extension.web.inlineLocales.convention(emptyList())
+        extension.web.inlineThresholdKb.convention(24)
+        extension.web.emitTypeScriptFacade.convention(true)
 
         val inputDir: Provider<Directory> = extension.sourceSet.map { sourceSet ->
             project.layout.projectDirectory.dir("src/$sourceSet/birchResources")
@@ -38,6 +42,8 @@ class BirchResourcesPlugin : Plugin<Project> {
             task.fallbackLocale.set(extension.fallbackLocale)
             task.visibility.set(extension.visibility)
         }
+
+        registerWebEmitter(project, extension, inputDir)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
             val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
@@ -95,6 +101,74 @@ class BirchResourcesPlugin : Plugin<Project> {
         project.plugins.withId("com.android.library") { registerAndroid(true) }
         project.plugins.withId("com.android.application") { registerAndroid(true) }
         project.plugins.withId("com.android.kotlin.multiplatform.library") { registerAndroid(false) }
+    }
+
+    /**
+     * Registers the Stage 2 Web emitter and wires its outputs into the
+     * `js(IR)` / `wasmJs` source sets: `birch-resources/` assets as
+     * packable resources (they ship next to the bundle) and `<Res>Web.kt`
+     * as web-only generated Kotlin.
+     */
+    private fun registerWebEmitter(
+        project: Project,
+        extension: BirchResourcesExtension,
+        inputDir: Provider<Directory>,
+    ) {
+        val sourceSetProvider = extension.sourceSet
+        val webGenerate = project.tasks.register("generateBirchResourcesWeb", GenerateBirchResourcesWebTask::class.java) { task ->
+            task.group = "birch resources"
+            task.description = "Emit the birch-resources Web distribution (CSS contract, assets, hybrid locale chunks, ESM/TS facade)."
+            task.inputDir.set(inputDir)
+            task.webOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/web")
+            })
+            task.webKotlinOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/webKotlin")
+            })
+            task.packageName.set(extension.packageName)
+            task.objectName.set(extension.objectName)
+            task.fallbackLocale.set(extension.fallbackLocale)
+            task.localizationMode.set(extension.web.localizationMode)
+            task.inlineLocales.set(extension.web.inlineLocales)
+            task.inlineThresholdKb.set(extension.web.inlineThresholdKb)
+            task.emitTypeScriptFacade.set(extension.web.emitTypeScriptFacade)
+        }
+
+        project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
+            project.afterEvaluate {
+                val webSourceSets = webTargetSourceSets(kotlin)
+                if (webSourceSets.isEmpty()) return@afterEvaluate
+                for (name in webSourceSets) {
+                    val sourceSet = kotlin.sourceSets.getByName(name)
+                    sourceSet.kotlin.srcDir(webGenerate.map { it.webKotlinOutputDir })
+                    sourceSet.resources.srcDir(webGenerate.map { it.webOutputDir })
+                }
+            }
+            // Touch the provider so the task wiring participates even when the
+            // consumer only reads the extension (keeps lazy resolution honest).
+            project.afterEvaluate { sourceSetProvider.get() }
+        }
+    }
+
+    /**
+     * Web target main source sets to wire. Prefers an existing shared
+     * `webMain` (custom hierarchy templates); otherwise registers into
+     * `jsMain` and `wasmJsMain` directly (each compilation sees one copy).
+     */
+    private fun webTargetSourceSets(kotlin: KotlinMultiplatformExtension): List<String> {
+        val targetNames = kotlin.targets.names
+        val hasJs = "js" in targetNames
+        val hasWasmJs = "wasmJs" in targetNames
+        if (!hasJs && !hasWasmJs) return emptyList()
+        val existing = kotlin.sourceSets.names
+        return when {
+            "webMain" in existing -> listOf("webMain")
+            else -> buildList {
+                if (hasJs && "jsMain" in existing) add("jsMain")
+                if (hasWasmJs && "wasmJsMain" in existing) add("wasmJsMain")
+            }
+        }
     }
 
     private fun defaultPackageName(project: Project): String {

@@ -41,8 +41,19 @@ kotlin {
             // (ViewModels, repositories, background workers).
             api(libs.androidx.startup)
         }
+        commonMain.dependencies {
+            // Async Web locale-chunk / file-asset reads (R4 preload + fetch).
+            implementation(libs.coroutines.core)
+        }
+        matching { it.name == "jsMain" || it.name == "wasmJsMain" }.configureEach {
+            dependencies {
+                // Typed DOM interop (window.fetch, org.khronos.webgl); zero runtime code.
+                implementation(libs.kotlinx.browser)
+            }
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.coroutines.test)
         }
     }
 }
