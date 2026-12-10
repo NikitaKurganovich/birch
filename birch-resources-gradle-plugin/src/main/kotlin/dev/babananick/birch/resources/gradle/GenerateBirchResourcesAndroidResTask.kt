@@ -15,7 +15,7 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
-import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
@@ -25,7 +25,7 @@ import org.gradle.api.tasks.TaskAction
 /** Android `res/` output: localized values, drawable vectors/rasters, and bundled fonts. */
 @CacheableTask
 abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
-    @get:InputDirectory @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty

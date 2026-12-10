@@ -3,6 +3,8 @@ package dev.babananick.birch.resources.gradle
 import java.io.File
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.tasks.Copy
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
 import org.jetbrains.kotlin.gradle.ComposeKotlinGradlePluginApi
@@ -66,6 +68,19 @@ class BirchResourcesPlugin : Plugin<Project> {
             project.afterEvaluate {
                 kotlin.sourceSets.getByName(extension.sourceSet.get()).kotlin.srcDir(generate)
             }
+
+            project.rootProject.gradle.projectsEvaluated {
+                for (target in kotlin.targets.filterIsInstance<KotlinJvmTarget>()) {
+                    val processResourcesName = target.name + "ProcessResources"
+                    val processResources = project.tasks.findByName(processResourcesName)
+                    if (processResources !is Copy) continue
+                    for (dependencyProject in transitiveProjectDependencies(project)) {
+                        if (!dependencyProject.plugins.hasPlugin("dev.babananick.birch.resources")) continue
+                        if (dependencyProject.tasks.findByName(processResourcesName) == null) continue
+                        processResources.from(dependencyProject.tasks.named(processResourcesName))
+                    }
+                }
+            }
         }
 
         fun registerAndroid(registerIdeSourceDirs: Boolean) {
@@ -88,4 +103,19 @@ class BirchResourcesPlugin : Plugin<Project> {
         val prefix = if (group.isEmpty()) module else "$group.$module"
         return "$prefix.resources"
     }
+}
+
+
+private fun transitiveProjectDependencies(project: Project, visited: MutableSet<Project> = mutableSetOf()): Set<Project> {
+    if (project in visited) return emptySet()
+    visited += project
+    val result = mutableSetOf<Project>()
+    for (configuration in project.configurations) {
+        for (dependency in configuration.dependencies.withType(ProjectDependency::class.java)) {
+            val dependencyProject = project.rootProject.project(dependency.path)
+            if (dependencyProject == project || !result.add(dependencyProject)) continue
+            result += transitiveProjectDependencies(dependencyProject, visited)
+        }
+    }
+    return result
 }
