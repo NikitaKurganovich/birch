@@ -109,26 +109,42 @@ public fun bestLocaleMatch(
     preferredTags: List<String>,
     availableTags: List<String>,
     fallbackTag: String? = null,
-): String? {
-    if (availableTags.isEmpty()) return null
+): String? = bestLocaleMatches(preferredTags, availableTags, fallbackTag).firstOrNull()
+
+/**
+ * Every available match for [preferredTags], most specific first, without
+ * duplicates — the plural resolver uses this to fall back per category
+ * across locales (`fr-CA` templates missing `Other` fall through to `fr`).
+ * Each preferred tag contributes its whole [localeFallbackChain] in order
+ * before the next preferred tag, and [fallbackTag] is appended last.
+ * Entries return the available tag *as provided*; unparseable available tags
+ * are skipped.
+ */
+public fun bestLocaleMatches(
+    preferredTags: List<String>,
+    availableTags: List<String>,
+    fallbackTag: String? = null,
+): List<String> {
+    if (availableTags.isEmpty()) return emptyList()
     // canonical -> first-provided original spelling
     val available = LinkedHashMap<String, String>()
     for (tag in availableTags) {
         val canonical = normalizeLocaleTag(tag) ?: continue
         if (canonical !in available) available[canonical] = tag
     }
-    if (available.isEmpty()) return null
+    if (available.isEmpty()) return emptyList()
 
-    fun matchChain(rawTag: String): String? {
+    val matches = mutableListOf<String>()
+    val matchedCanonicals = mutableSetOf<String>()
+
+    fun matchChain(rawTag: String) {
         for (candidate in localeFallbackChain(rawTag)) {
-            available[candidate]?.let { return it }
+            val original = available[candidate] ?: continue
+            if (matchedCanonicals.add(candidate)) matches += original
         }
-        return null
     }
 
-    for (preferred in preferredTags) {
-        matchChain(preferred)?.let { return it }
-    }
-    if (fallbackTag != null) matchChain(fallbackTag)?.let { return it }
-    return null
+    for (preferred in preferredTags) matchChain(preferred)
+    if (fallbackTag != null) matchChain(fallbackTag)
+    return matches
 }

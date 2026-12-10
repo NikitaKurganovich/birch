@@ -116,6 +116,28 @@ class LocalizedResourceResolverTest {
     }
 
     @Test
+    fun pluralFallsBackAcrossLocaleChainPerCategory() {
+        val translations = mapOf(
+            "fr" to mapOf(
+                PluralCategory.One to "%1\$d point",
+                PluralCategory.Other to "%1\$d points",
+            ),
+            // Regional override ships only the singular; plural quantities must
+            // fall through to the base locale instead of returning null.
+            "fr-CA" to mapOf(PluralCategory.One to "%1\$d point, eh"),
+        )
+        fun render(locale: String, n: Int) = resolvePlural(
+            translations,
+            quantity = n,
+            environment = ResourceEnvironment(localeTags = listOf(locale)),
+            args = listOf(n),
+        )
+        assertEquals("1 point, eh", render("fr-CA", 1))
+        assertEquals("2 points", render("fr-CA", 2))
+        assertEquals("0 point", render("fr-FR", 0))
+    }
+
+    @Test
     fun resolvesLocalizedStringArrays() {
         val translations = mapOf(
             "en" to listOf("One", "Two"),

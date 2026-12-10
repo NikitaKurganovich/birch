@@ -22,12 +22,14 @@ public fun resolveString(
  * Resolve a localized plural. [translations] maps locale tag → per-category
  * templates; per-locale maps need not contain every category but `Other`
  * should always be present. Category selection uses generated CLDR rules for
- * the *matched* locale. [quantity] does not automatically become `%1$d`;
+ * each candidate locale. [quantity] does not automatically become `%1$d`;
  * include it in [args], e.g. `args = listOf(quantity)`.
  *
- * If CLDR selects `Few` / `Many` / ... but that category isn't shipped for
- * the matched locale, `Other` is used. Returns `null` when no locale or
- * template (including `Other`) matches.
+ * Locale fallback is per key *and* per category: if the best locale lacks the
+ * selected category and `Other`, the next [bestLocaleMatches] candidate is
+ * tried (for example `fr-CA` → `fr`). If CLDR selects `Few` / `Many` / ...
+ * but that category isn't shipped for a candidate, that candidate's `Other`
+ * is used. Returns `null` when no candidate has a usable template.
  */
 public fun resolvePlural(
     translations: Map<String, Map<PluralCategory, String>>,
@@ -36,13 +38,15 @@ public fun resolvePlural(
     args: List<Any?> = emptyList(),
     fallbackLocale: String? = "en",
 ): String? {
-    val matchingLocale = selectLocale(translations.keys, environment.localeTags, fallbackLocale) ?: return null
-    val category = pluralCategory(matchingLocale, quantity)
-    val localizedTemplates = translations[matchingLocale] ?: return null
-    val template = localizedTemplates[category]
-        ?: localizedTemplates[PluralCategory.Other]
-        ?: return null
-    return formatPlaceholders(template, args)
+    for (matchingLocale in matchLocales(translations.keys, environment.localeTags, fallbackLocale)) {
+        val localizedTemplates = translations[matchingLocale] ?: continue
+        val category = pluralCategory(matchingLocale, quantity)
+        val template = localizedTemplates[category]
+            ?: localizedTemplates[PluralCategory.Other]
+            ?: continue
+        return formatPlaceholders(template, args)
+    }
+    return null
 }
 
 /**
@@ -64,6 +68,16 @@ private fun selectLocale(
     preferredLocales: List<String>,
     fallbackLocale: String?,
 ): String? = bestLocaleMatch(
+    preferredTags = preferredLocales,
+    availableTags = availableLocales.toList(),
+    fallbackTag = fallbackLocale,
+)
+
+private fun matchLocales(
+    availableLocales: Set<String>,
+    preferredLocales: List<String>,
+    fallbackLocale: String?,
+): List<String> = bestLocaleMatches(
     preferredTags = preferredLocales,
     availableTags = availableLocales.toList(),
     fallbackTag = fallbackLocale,

@@ -49,4 +49,26 @@ class LocaleMatcherTest {
         // case + separator insensitivity; original spelling returned
         assertEquals("EN_us", bestLocaleMatch(listOf("en-US"), listOf("EN_us")))
     }
+
+    @Test
+    fun allMatchesKeepChainOrderWithoutDuplicates() {
+        assertEquals(
+            listOf("fr-CA", "fr", "en"),
+            bestLocaleMatches(
+                preferredTags = listOf("fr-CA"),
+                availableTags = listOf("fr", "fr-CA", "en"),
+                fallbackTag = "en-US",
+            ),
+        )
+        assertEquals(
+            listOf("zh-Hans-CN", "zh-Hans", "zh"),
+            bestLocaleMatches(listOf("zh-Hans-CN"), listOf("zh", "zh-Hans", "zh-Hans-CN")),
+        )
+        // A repeated preferred tag does not duplicate matches.
+        assertEquals(
+            listOf("fr"),
+            bestLocaleMatches(listOf("fr-CA", "fr-FR"), listOf("fr")),
+        )
+        assertEquals(emptyList(), bestLocaleMatches(listOf("fr"), emptyList()))
+    }
 }
