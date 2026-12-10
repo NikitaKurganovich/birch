@@ -115,7 +115,14 @@ internal object BirchResourceAssetScan {
 
         val keys = (light.keys + dark.keys).toSortedSet()
         return keys.associateWith { key ->
-            ColorAsset(key = key, light = light.getValue(key), dark = dark[key])
+            val lightValue = light[key]
+            val darkValue = dark[key]
+            if (lightValue == null) {
+                // Android resource merging would leave light mode without this color;
+                // fall back to the dark value and surface a clear diagnostic.
+                diagnostics += "Color '$key' is defined only in values-night; add a base value in values/colors.xml"
+            }
+            ColorAsset(key = key, light = lightValue ?: darkValue.orEmpty(), dark = darkValue)
         }
     }
 

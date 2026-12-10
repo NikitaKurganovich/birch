@@ -119,6 +119,98 @@ class BirchResourcesFunctionalTest {
         )
     }
 
+    @Test fun appleStage2EmitterProducesLprojXcassetsSwiftAndKotlinHandles() {
+        val projectDir = temp.newFolder("kmp-apple").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"apple-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                // Apple targets exercise the appleMain/iosMain wiring on macOS CI;
+                // the emitter itself is host-independent (pure JVM).
+                iosArm64()
+            }
+            birchResources {
+                packageName.set("com.example.apple.res")
+                apple {
+                    bundleName.set("SharedRes")
+                }
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources")
+        resources.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Birch</string>" +
+                "<string name=\"welcome_message\">Hello, %1\$s! (%2\$d pts)</string></resources>",
+        )
+        resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Bouleau</string></resources>",
+        )
+        resources.resolve("values/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"surface\">#FFFFFF</color></resources>",
+        )
+        resources.resolve("values-night/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"surface\">#121212</color></resources>",
+        )
+        resources.resolve("drawable/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+
+        fun run(vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(*arguments, "--configuration-cache", "--stacktrace")
+            .build()
+
+        run(":generateBirchResourcesApple")
+
+        val bundle = projectDir.resolve("build/generated/birchResources/commonMain/appleBundle/SharedRes.bundle")
+        assertTrue(Files.isDirectory(bundle), bundle.toString())
+
+        val strings = bundle.resolve("en.lproj/Localizable.strings")
+        assertTrue(Files.isRegularFile(strings), strings.toString())
+        val stringsText = strings.toFile().readText()
+        assertContains(stringsText, "\"app_name\" = \"Birch\";")
+        assertContains(stringsText, "\"welcome_message\" = \"Hello, %1\$@! (%2\$lld pts)\";")
+        assertContains(bundle.resolve("fr.lproj/Localizable.strings").toFile().readText(), "\"app_name\" = \"Bouleau\";")
+
+        val manifest = bundle.resolve("birch-resources.json")
+        assertContains(manifest.toFile().readText(), "\"bundleName\":\"SharedRes\"")
+
+        val colorset = bundle.resolve("Assets.xcassets/Colors/surface.colorset/Contents.json")
+        assertTrue(Files.isRegularFile(colorset), colorset.toString())
+        val colorsetText = colorset.toFile().readText()
+        assertContains(colorsetText, "\"value\" : \"dark\"")
+        assertContains(colorsetText, "\"red\" : \"0.071\"") // #121212 → 0x12/255
+        val imageset = bundle.resolve("Assets.xcassets/Images/app_logo.imageset")
+        assertContains(imageset.resolve("Contents.json").toFile().readText(), "\"preserves-vector-representation\" : true")
+        assertTrue(Files.isRegularFile(imageset.resolve("app_logo.svg")), "imageset ships the vector file")
+
+        val swift = bundle.resolve("BirchRes.swift")
+        assertTrue(Files.isRegularFile(swift), swift.toString())
+        val swiftText = swift.toFile().readText()
+        assertContains(swiftText, "public enum SharedResRes {")
+        assertContains(swiftText, "String(format: template, arguments: [arg1, arg2] as [CVarArg])")
+
+        val appleKotlin = projectDir.resolve("build/generated/birchResources/commonMain/appleKotlin/ResApple.kt")
+        assertTrue(Files.isRegularFile(appleKotlin), appleKotlin.toString())
+        val appleKotlinText = appleKotlin.toFile().readText()
+        assertContains(appleKotlinText, "package com.example.apple.res")
+        assertContains(appleKotlinText, "public object ResApple {")
+        assertContains(appleKotlinText, "BirchAppleBundleLocator.locate(bundleName)")
+        assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinIos/ResAppleIos.kt")))
+        assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinMacos/ResAppleMacos.kt")))
+
+        val repeated = run(":generateBirchResourcesApple")
+        assertTrue(
+            repeated.output.contains("UP-TO-DATE") || repeated.output.contains("FROM-CACHE"),
+            repeated.output,
+        )
+    }
+
     @Test fun jvmClasspathPackagingIncrementalAndConfigurationCache() {
         val projectDir = temp.newFolder("kmp-jvm").toPath()
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"resources-demo\"")

@@ -26,6 +26,9 @@ class BirchResourcesPlugin : Plugin<Project> {
         extension.web.inlineLocales.convention(emptyList())
         extension.web.inlineThresholdKb.convention(24)
         extension.web.emitTypeScriptFacade.convention(true)
+        extension.apple.emitSwiftFacade.convention(true)
+        extension.apple.bundleName.convention(defaultAppleBundleName(project))
+        extension.apple.minDeploymentTarget.convention("15.0")
 
         val inputDir: Provider<Directory> = extension.sourceSet.map { sourceSet ->
             project.layout.projectDirectory.dir("src/$sourceSet/birchResources")
@@ -44,6 +47,7 @@ class BirchResourcesPlugin : Plugin<Project> {
         }
 
         registerWebEmitter(project, extension, inputDir)
+        registerAppleEmitter(project, extension, inputDir)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
             val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
@@ -152,6 +156,93 @@ class BirchResourcesPlugin : Plugin<Project> {
     }
 
     /**
+     * Registers the Stage 2 Apple bundler (R5) and wires its outputs into the
+     * Apple source sets: `<Res>Apple.kt` + `<BundleName>.bundle` resources
+     * into `appleMain` (falling back to `iosMain`/`macosMain` when a custom
+     * hierarchy template has no `appleMain`), and the platform conversion
+     * files into `iosMain` / `macosMain` when those exist. On macOS hosts the
+     * generator is finalized by `compileBirchResourcesAppleAssets`
+     * (`xcrun actool` → `Assets.car`); on Linux/Windows the raw
+     * `Assets.xcassets` ships untouched so klib builds need no Xcode.
+     */
+    private fun registerAppleEmitter(
+        project: Project,
+        extension: BirchResourcesExtension,
+        inputDir: Provider<Directory>,
+    ) {
+        val appleGenerate = project.tasks.register("generateBirchResourcesApple", GenerateBirchResourcesAppleTask::class.java) { task ->
+            task.group = "birch resources"
+            task.description = "Emit the Apple resource bundle (.lproj strings/stringsdict, Assets.xcassets, fonts, files, BirchRes.swift)."
+            task.inputDir.set(inputDir)
+            task.bundleOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundle")
+            })
+            task.appleKotlinOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleKotlin")
+            })
+            task.iosKotlinOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleKotlinIos")
+            })
+            task.macosKotlinOutputDir.set(extension.sourceSet.flatMap { sourceSet ->
+                project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleKotlinMacos")
+            })
+            task.swiftOutputDir.set(extension.apple.swiftOutputDir)
+            task.packageName.set(extension.packageName)
+            task.objectName.set(extension.objectName)
+            task.fallbackLocale.set(extension.fallbackLocale)
+            task.bundleName.set(extension.apple.bundleName)
+            task.emitSwiftFacade.set(extension.apple.emitSwiftFacade)
+            task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
+        }
+
+        var actoolTask: org.gradle.api.tasks.TaskProvider<CompileBirchResourcesAppleAssetsTask>? = null
+        if (isMacOsHost()) {
+            actoolTask = project.tasks.register("compileBirchResourcesAppleAssets", CompileBirchResourcesAppleAssetsTask::class.java) { task ->
+                task.group = "birch resources"
+                task.description = "Compile the staged Assets.xcassets into Assets.car via xcrun actool (macOS hosts only)."
+                task.bundleDir.set(appleGenerate.flatMap { it.bundleOutputDir })
+                task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
+                task.scratchDir.set(project.layout.buildDirectory.dir("generated/birchResources/apple-actool-scratch"))
+            }
+            appleGenerate.configure { it.finalizedBy(actoolTask) }
+        }
+
+        project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
+            project.afterEvaluate {
+                // actool compiles once per host build; prefer the iOS platform when any
+                // iOS target exists (universal assets in the car work for both device
+                // and simulator), otherwise the macOS platform.
+                if (actoolTask != null) {
+                    val hasIos = kotlin.targets.names.any { it.startsWith("ios", ignoreCase = true) }
+                    actoolTask.get().platform.set(if (hasIos) "iphoneos" else "macosx")
+                }
+                val sourceSetNames = kotlin.sourceSets.names
+                val appleMainPresent = "appleMain" in sourceSetNames
+                for (name in sourceSetNames) {
+                    val sourceSet = kotlin.sourceSets.getByName(name)
+                    when (name) {
+                        "appleMain" -> {
+                            sourceSet.kotlin.srcDir(appleGenerate.map { it.appleKotlinOutputDir })
+                            sourceSet.resources.srcDir(appleGenerate.map { it.bundleOutputDir })
+                        }
+                        // Custom hierarchy templates may lack appleMain; then the bundle
+                        // rides per-platform source sets instead (no duplication).
+                        "iosMain" -> {
+                            sourceSet.kotlin.srcDir(appleGenerate.map { it.iosKotlinOutputDir })
+                            if (!appleMainPresent) sourceSet.resources.srcDir(appleGenerate.map { it.bundleOutputDir })
+                        }
+                        "macosMain" -> {
+                            sourceSet.kotlin.srcDir(appleGenerate.map { it.macosKotlinOutputDir })
+                            if (!appleMainPresent) sourceSet.resources.srcDir(appleGenerate.map { it.bundleOutputDir })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Web target main source sets to wire. Prefers an existing shared
      * `webMain` (custom hierarchy templates); otherwise registers into
      * `jsMain` and `wasmJsMain` directly (each compilation sees one copy).
@@ -176,6 +267,24 @@ class BirchResourcesPlugin : Plugin<Project> {
         val module = project.name.replace('-', '.')
         val prefix = if (group.isEmpty()) module else "$group.$module"
         return "$prefix.resources"
+    }
+
+    private fun defaultAppleBundleName(project: Project): String =
+        BirchResourcesPlugin.defaultAppleBundleName(project.name)
+
+    /** `actool` exists only on macOS; guarded here so the task never registers elsewhere. */
+    private fun isMacOsHost(): Boolean =
+        System.getProperty("os.name")?.lowercase()?.contains("mac") == true
+
+    internal companion object {
+        /** `shared-ui` → `SharedUiResources` (bundle file: `SharedUiResources.bundle`). */
+        @JvmStatic fun defaultAppleBundleName(moduleName: String): String {
+            val parts = moduleName.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
+            val pascal = parts.joinToString("") { part ->
+                part.first().uppercaseChar() + part.drop(1)
+            }.ifEmpty { "Birch" }
+            return (if (pascal.first().isDigit()) "_$pascal" else pascal) + "Resources"
+        }
     }
 }
 
