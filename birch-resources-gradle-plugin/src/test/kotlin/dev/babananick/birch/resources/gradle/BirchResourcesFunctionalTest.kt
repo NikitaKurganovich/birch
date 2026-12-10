@@ -53,7 +53,7 @@ class BirchResourcesFunctionalTest {
             include(":app")
             """.trimIndent(),
         )
-        projectDir.resolve("build.gradle.kts").toFile().writeText("")
+        projectDir.resolve("build.gradle.kts").toFile().writeText("allprojects { repositories { mavenCentral() } }")
 
         val featureDir = projectDir.resolve("feature")
         featureDir.toFile().mkdirs()
