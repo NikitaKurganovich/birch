@@ -3,7 +3,6 @@ package dev.babananick.birch.resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.staticCompositionLocalOf
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
@@ -27,7 +26,7 @@ public val LocalResourceDensityScale: ProvidableCompositionLocal<Float> =
 
 /** In-memory localized resources consumed by [stringResource], [pluralStringResource], [stringArrayResource]. */
 public val LocalResourceCatalog: ProvidableCompositionLocal<ResourceCatalog> =
-    staticCompositionLocalOf { ResourceCatalog.Empty }
+    compositionLocalOf { ResourceCatalog.Empty }
 
 /** Effective [ResourceEnvironment]: explicit override or Birch device locals. */
 @Composable
