@@ -44,20 +44,72 @@ class BirchResourcesFunctionalTest {
         val incremental = run(":jvmProcessResources")
         assertTrue(incremental.output.contains("UP-TO-DATE") || incremental.output.contains("FROM-CACHE"), incremental.output)
     }
+    @Test fun jvmMultiModuleTransitiveResourceAggregation() {
+        val projectDir = temp.newFolder("multi-module").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            rootProject.name = "multi-module"
+            include(":feature")
+            include(":app")
+            """.trimIndent(),
+        )
+        projectDir.resolve("build.gradle.kts").toFile().writeText("")
+
+        val featureDir = projectDir.resolve("feature")
+        featureDir.toFile().mkdirs()
+        featureDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins { kotlin("multiplatform"); id("dev.babananick.birch.resources") }
+            kotlin { jvm() }
+            birchResources { packageName.set("com.example.feature") }
+            """.trimIndent(),
+        )
+        val featureResource = featureDir.resolve("src/commonMain/birchResources/values/strings.xml")
+        featureResource.parent.toFile().mkdirs()
+        featureResource.toFile().writeText("<resources><string name=\"feature_name\">Feature</string></resources>")
+
+        val appDir = projectDir.resolve("app")
+        appDir.toFile().mkdirs()
+        appDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins { kotlin("multiplatform"); id("dev.babananick.birch.resources") }
+            kotlin {
+                jvm()
+                sourceSets.commonMain.dependencies { implementation(project(":feature")) }
+            }
+            birchResources { packageName.set("com.example.app") }
+            """.trimIndent(),
+        )
+
+        GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":app:jvmProcessResources", "--configuration-cache")
+            .build()
+
+        val appResources = appDir.resolve("build/processedResources/jvm/main").toFile()
+        val packaged = appResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("feature_name") }.toList()
+        assertTrue(packaged.isNotEmpty(), "Feature resources were not aggregated; output=" + appResources.walkTopDown().joinToString("\n") { it.path })
+    }
+
     @Test fun androidGeneratedResRegistrationBuildsApkAndRFields() {
         val projectDir = temp.newFolder("android").toPath()
         projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-resources-demo\"")
+        val manifest = projectDir.resolve("src/main/AndroidManifest.xml")
+        manifest.parent.toFile().mkdirs()
+        manifest.toFile().writeText("<manifest />")
         projectDir.resolve("build.gradle.kts").toFile().writeText(
             """
             plugins {
-                id("com.android.library")
+                id("com.android.application")
                 id("dev.babananick.birch.resources")
             }
             android {
                 namespace = "com.example.androidresources"
                 compileSdk = 36
             }
+            repositories { mavenCentral(); google() }
             birchResources {
                 sourceSet.set("main")
                 packageName.set("com.example.androidresources.res")
@@ -71,6 +123,17 @@ class BirchResourcesFunctionalTest {
         svg.parent.toFile().mkdirs()
         svg.toFile().writeText(
             """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>""",
+        )
+        val javaProbe = projectDir.resolve("src/main/java/com/example/androidresources/ResourcesProbe.java")
+        javaProbe.parent.toFile().mkdirs()
+        javaProbe.toFile().writeText(
+            """
+            package com.example.androidresources;
+            public final class ResourcesProbe {
+                public static final int STRING = R.string.app_name;
+                public static final int DRAWABLE = R.drawable.app_logo;
+            }
+            """.trimIndent(),
         )
         val layout = projectDir.resolve("src/main/res/layout/native_view.xml")
         layout.parent.toFile().mkdirs()
@@ -90,9 +153,8 @@ class BirchResourcesFunctionalTest {
             .withArguments(":assembleDebug", "--stacktrace")
             .build()
         assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
-        val rSource = projectDir.resolve("build").toFile().walkTopDown()
-            .firstOrNull { it.name == "R.java" && it.readText().contains("app_name") && it.readText().contains("app_logo") }
-        assertTrue(rSource != null, "R.java with generated fields was not produced")
+        // Successful processing + APK packaging proves `R.string.app_name`, `R.drawable.app_logo`,
+        // `@string/app_name`, and `@drawable/app_logo` all resolve against generated platform resources.
         val apk = projectDir.resolve("build/outputs/apk/debug").toFile().walkTopDown().firstOrNull { it.extension == "apk" }
         assertTrue(apk != null && apk.length() > 0, "Debug APK was not produced")
     }

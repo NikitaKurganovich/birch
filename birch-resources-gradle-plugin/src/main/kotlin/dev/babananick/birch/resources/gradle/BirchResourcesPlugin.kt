@@ -38,34 +38,33 @@ class BirchResourcesPlugin : Plugin<Project> {
         }
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
+            val resourcesPublication = project.extensions.getExtraProperties().get(KotlinTargetResourcesPublication.EXTENSION_NAME)
+                as KotlinTargetResourcesPublication
+            val emptyResourceRoot = project.layout.buildDirectory.dir("generated/birchResources/empty").map { it.asFile }
+            val sourceResourceRoot = inputDir.map { it.asFile }
+            val relativePlacement: Provider<File> = extension.packageName.map { packageName ->
+                File("birch-resources", packageName.replace('.', File.separatorChar))
+            }
+
+            kotlin.targets.all { target ->
+                if (target !is KotlinJvmTarget) return@all
+                if (!resourcesPublication.canPublishResources(target)) return@all
+                resourcesPublication.publishResourcesAsKotlinComponent(
+                    target,
+                    { sourceSet ->
+                        if (sourceSet.name == extension.sourceSet.get()) {
+                            KotlinTargetResourcesPublication.ResourceRoot(sourceResourceRoot, emptyList(), emptyList())
+                        } else {
+                            KotlinTargetResourcesPublication.ResourceRoot(emptyResourceRoot, emptyList(), emptyList())
+                        }
+                    },
+                    relativePlacement,
+                )
+            }
+
             project.afterEvaluate {
-                val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-                val sourceSetName = extension.sourceSet.get()
-                kotlin.sourceSets.getByName(sourceSetName).kotlin.srcDir(generate)
-
-                val resourcesPublication = project.extensions.getExtraProperties().get(KotlinTargetResourcesPublication.EXTENSION_NAME)
-                    as KotlinTargetResourcesPublication
-                val emptyResourceRoot = project.layout.buildDirectory.dir("generated/birchResources/empty").map { it.asFile }
-                val sourceResourceRoot = inputDir.map { it.asFile }
-                val relativePlacement: Provider<File> = extension.packageName.map { packageName ->
-                    File("birch-resources", packageName.replace('.', File.separatorChar))
-                }
-
-                for (target in kotlin.targets.toList()) {
-                    if (target !is KotlinJvmTarget) continue
-                    if (!resourcesPublication.canPublishResources(target)) continue
-                    resourcesPublication.publishResourcesAsKotlinComponent(
-                        target,
-                        { sourceSet ->
-                            if (sourceSet.name == sourceSetName) {
-                                KotlinTargetResourcesPublication.ResourceRoot(sourceResourceRoot, emptyList(), emptyList())
-                            } else {
-                                KotlinTargetResourcesPublication.ResourceRoot(emptyResourceRoot, emptyList(), emptyList())
-                            }
-                        },
-                        relativePlacement,
-                    )
-                }
+                kotlin.sourceSets.getByName(extension.sourceSet.get()).kotlin.srcDir(generate)
             }
         }
 
