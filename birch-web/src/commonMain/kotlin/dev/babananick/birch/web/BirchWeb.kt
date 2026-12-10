@@ -24,6 +24,7 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.Dispatchers
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLLinkElement
 import org.w3c.dom.MediaQueryList
 import org.w3c.dom.events.Event
 
@@ -122,6 +123,30 @@ internal fun readBrowserDeviceLocale(): DeviceLocale = currentBrowserDeviceLocal
 
 private const val BASE_STYLE_ID = "birch-base-styles"
 private const val BODY_STYLE_ID = "birch-body-styles"
+private const val RESOURCE_STYLESHEET_ID = "birch-resources-styles"
+
+/**
+ * Links the `birch-resources` distribution stylesheet (`birch-resources.css`,
+ * emitted by the Web resource exporter) into the document `<head>` —
+ * **document-level, never inside a Shadow DOM root**, because browsers ignore
+ * `@font-face` inside shadow roots. Linking it in `<head>` makes the emitted
+ * `@font-face` declarations apply document-wide, so resource fonts render
+ * correctly inside Birch shadow hosts, and the `--res-color-*` custom
+ * properties resolve for native CSS consumers.
+ *
+ * Idempotent: an existing `#birch-resources-styles` link is reused. Call once
+ * during web bootstrap (before or with `startBirchWebIn`).
+ */
+public fun ensureBirchResourceStyles(stylesheetUrl: String = "birch-resources/birch-resources.css") {
+    if (document.getElementById(RESOURCE_STYLESHEET_ID) != null) return
+    val head = document.head ?: return
+    val link = document.createElement("link") as HTMLLinkElement
+    link.id = RESOURCE_STYLESHEET_ID
+    link.rel = "stylesheet"
+    // The DOM resolves relative hrefs against the document base automatically.
+    link.href = stylesheetUrl
+    head.appendChild(link)
+}
 
 internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
     val hostRule = if (forShadowDom) {

@@ -11,9 +11,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.EnumMap
 import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 
 /** Pure JVM Stage 1 scanner + Kotlin emitter; Gradle wiring lives in [BirchResourcesPlugin]. */
 object BirchResourcesGenerator {
@@ -21,13 +19,19 @@ object BirchResourcesGenerator {
         val strings: MutableMap<String, MutableMap<String, String>> = linkedMapOf(),
         val plurals: MutableMap<String, MutableMap<String, MutableMap<PluralCategory, String>>> = linkedMapOf(),
         val stringArrays: MutableMap<String, MutableMap<String, List<String>>> = linkedMapOf(),
+        val colors: MutableMap<String, ColorAsset> = linkedMapOf(),
+        val images: MutableMap<String, ImageAsset> = linkedMapOf(),
+        val fonts: MutableMap<String, FontAsset> = linkedMapOf(),
+        val files: MutableMap<String, FileAsset> = linkedMapOf(),
     ) {
         companion object { fun empty(): ScanResult = ScanResult() }
     }
 
     @JvmStatic fun scan(resourceRoot: Path?): ScanResult = scan(resourceRoot, "en")
 
-    @JvmStatic fun scan(resourceRoot: Path?, fallbackLocale: String): ScanResult {
+    @JvmStatic fun scan(resourceRoot: Path?, fallbackLocale: String): ScanResult = scan(resourceRoot, fallbackLocale, mutableListOf())
+
+    @JvmStatic fun scan(resourceRoot: Path?, fallbackLocale: String, diagnostics: MutableList<String>): ScanResult {
         val result = ScanResult.empty()
         if (resourceRoot == null || !Files.isDirectory(resourceRoot)) return result
 
@@ -45,20 +49,35 @@ object BirchResourcesGenerator {
 
         for (valueDir in valueDirs) {
             val directoryName = valueDir.fileName.toString()
-            val locale = if (directoryName == "values") fallbackLocale else localeFromValuesDirectory(directoryName)
             val stringsXml = valueDir.resolve("strings.xml")
             if (!Files.isRegularFile(stringsXml)) continue
-            val resources = readResourcesRoot(stringsXml)
+            val locale = if (directoryName == "values") {
+                fallbackLocale
+            } else {
+                try {
+                    localeFromValuesDirectory(directoryName)
+                } catch (e: IllegalArgumentException) {
+                    // `values-night` and friends carry colors/assets, not locale strings.
+                    diagnostics += "Skipping $directoryName/strings.xml: ${e.message}"
+                    continue
+                }
+            }
+            val resources = XmlResources.readResourcesRoot(stringsXml)
             readStrings(resources, locale, result)
             readPlurals(resources, locale, result)
             readStringArrays(resources, locale, result)
         }
+
+        result.colors.putAll(BirchResourceAssetScan.scanColors(resourceRoot, diagnostics))
+        result.images.putAll(BirchResourceAssetScan.scanImages(resourceRoot, diagnostics))
+        result.fonts.putAll(BirchResourceAssetScan.scanFonts(resourceRoot, diagnostics))
+        result.files.putAll(BirchResourceAssetScan.scanFiles(resourceRoot, diagnostics))
         return result
     }
 
-    @JvmStatic fun validate(scanResult: ScanResult, fallbackLocale: String): List<String> {
-        val diagnostics = mutableListOf<String>()
+    @JvmStatic fun validate(scanResult: ScanResult, fallbackLocale: String): List<String> = validate(scanResult, fallbackLocale, mutableListOf())
 
+    @JvmStatic fun validate(scanResult: ScanResult, fallbackLocale: String, diagnostics: MutableList<String>): List<String> {
         for ((key, translations) in scanResult.strings) {
             val base = translations[fallbackLocale] ?: continue
             for ((localizedLocale, localizedTemplate) in translations) {
@@ -120,6 +139,10 @@ object BirchResourcesGenerator {
     ): String = buildString {
         append("package ").append(packageName).append("\n\n")
         append("import androidx.compose.runtime.Composable\n")
+        if (scanResult.colors.isNotEmpty()) append("import dev.babananick.birch.resources.ColorResource\n")
+        if (scanResult.images.isNotEmpty()) append("import dev.babananick.birch.resources.DrawableResource\n")
+        if (scanResult.files.isNotEmpty()) append("import dev.babananick.birch.resources.FileResource\n")
+        if (scanResult.fonts.isNotEmpty()) append("import dev.babananick.birch.resources.FontResource\n")
         append("import dev.babananick.birch.resources.PluralCategory\n")
         append("import dev.babananick.birch.resources.PluralResource\n")
         append("import dev.babananick.birch.resources.ResourceCatalog\n")
@@ -137,6 +160,10 @@ object BirchResourcesGenerator {
         appendDescriptors("string", "StringResource", scanResult.strings.keys, visibility)
         appendDescriptors("plural", "PluralResource", scanResult.plurals.keys, visibility)
         appendDescriptors("stringArray", "StringArrayResource", scanResult.stringArrays.keys, visibility)
+        if (scanResult.colors.isNotEmpty()) appendDescriptors("color", "ColorResource", scanResult.colors.keys, visibility)
+        if (scanResult.images.isNotEmpty()) appendDescriptors("image", "DrawableResource", scanResult.images.keys, visibility)
+        if (scanResult.fonts.isNotEmpty()) appendDescriptors("font", "FontResource", scanResult.fonts.keys, visibility)
+        if (scanResult.files.isNotEmpty()) appendDescriptors("file", "FileResource", scanResult.files.keys, visibility)
         appendTypedStringFormatters(scanResult.strings, objectName, visibility, fallbackLocale)
         append("}\n")
     }
@@ -151,53 +178,36 @@ object BirchResourcesGenerator {
 
     // ---------- XML ----------
 
-    private fun readResourcesRoot(path: Path): Element {
-        try {
-            val factory = DocumentBuilderFactory.newInstance()
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            factory.isXIncludeAware = false
-            factory.isExpandEntityReferences = false
-            val document = factory.newDocumentBuilder().parse(path.toFile())
-            val root = document.documentElement ?: throw IllegalArgumentException("Missing root")
-            require(root.tagName == "resources") { "Expected <resources> root in $path" }
-            return root
-        } catch (e: Exception) {
-            throw IllegalArgumentException("Could not parse $path: ${e.message}", e)
-        }
-    }
-
     private fun readStrings(resources: Element, locale: String, result: ScanResult) {
-        for (element in directChildren(resources, "string")) {
-            val key = requiredName(element)
-            val value = unescapeAndroid(extractText(element)).trim()
+        for (element in resources.directChildren("string")) {
+            val key = element.requiredName()
+            val value = unescapeAndroid(element.textContentOrNull()).trim()
             putString(result.strings.getOrPut(key) { linkedMapOf() }, key, locale, value)
         }
     }
 
     private fun readPlurals(resources: Element, locale: String, result: ScanResult) {
-        for (element in directChildren(resources, "plurals")) {
-            val key = requiredName(element)
+        for (element in resources.directChildren("plurals")) {
+            val key = element.requiredName()
             val categories = result.plurals
                 .getOrPut(key) { linkedMapOf() }
                 .getOrPut(locale) { EnumMap(PluralCategory::class.java) }
-            for (item in directChildren(element, "item")) {
+            for (item in element.directChildren("item")) {
                 val quantity = item.getAttribute("quantity")
                 val category = pluralCategory(quantity, key)
                 require(category !in categories) { "Duplicate plural category $quantity for $key in $locale" }
-                categories[category] = unescapeAndroid(extractText(item)).trim()
+                categories[category] = unescapeAndroid(item.textContentOrNull()).trim()
             }
         }
     }
 
     private fun readStringArrays(resources: Element, locale: String, result: ScanResult) {
-        for (element in directChildren(resources, "string-array")) {
-            val key = requiredName(element)
+        for (element in resources.directChildren("string-array")) {
+            val key = element.requiredName()
             val byLocale = result.stringArrays.getOrPut(key) { linkedMapOf() }
             require(locale !in byLocale) { "Duplicate string-array $key for locale $locale" }
             val values = mutableListOf<String>()
-            for (item in directChildren(element, "item")) values += unescapeAndroid(extractText(item)).trim()
+            for (item in element.directChildren("item")) values += unescapeAndroid(item.textContentOrNull()).trim()
             byLocale[locale] = values.toList()
         }
     }
@@ -210,38 +220,6 @@ object BirchResourcesGenerator {
         "many" -> PluralCategory.Many
         "other" -> PluralCategory.Other
         else -> throw IllegalArgumentException("Unknown plural quantity '$quantity' for $key")
-    }
-
-    private fun directChildren(parent: Element, tagName: String): List<Element> {
-        val children = mutableListOf<Element>()
-        var node = parent.firstChild
-        while (node != null) {
-            if (node is Element && node.tagName == tagName) children += node
-            node = node.nextSibling
-        }
-        return children
-    }
-
-    private fun requiredName(element: Element): String {
-        val name = element.getAttribute("name").trim()
-        require(name.isNotEmpty()) { "Missing name attribute on <${element.tagName}>" }
-        return name
-    }
-
-    private fun extractText(element: Element): String {
-        val text = StringBuilder()
-        var node = element.firstChild
-        while (node != null) {
-            text.append(textForNode(node))
-            node = node.nextSibling
-        }
-        return text.toString()
-    }
-
-    private fun textForNode(node: Node): String = when (node.nodeType) {
-        Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> node.nodeValue
-        Node.ELEMENT_NODE -> extractText(node as Element) // nested inline markup contributes text
-        else -> ""
     }
 
     private fun unescapeAndroid(value: String): String {

@@ -1,0 +1,80 @@
+package dev.babananick.birch.resources.gradle
+
+import java.nio.file.Files
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
+/**
+ * Stage 2 Web emitter: produces the `birch-resources/` distribution (CSS
+ * contract, static assets, hybrid locale chunks, ESM/TS facade) plus the
+ * web-source-set Kotlin twin, from `src/<sourceSet>/birchResources/`.
+ */
+@CacheableTask
+abstract class GenerateBirchResourcesWebTask : DefaultTask() {
+    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inputDir: DirectoryProperty
+
+    /** Distribution output: `birch-resources/...` consumable by JS/Wasm and native hosts. */
+    @get:OutputDirectory abstract val webOutputDir: DirectoryProperty
+
+    /** Kotlin output: `<Res>Web.kt` registered into the js/wasmJs source sets. */
+    @get:OutputDirectory abstract val webKotlinOutputDir: DirectoryProperty
+
+    @get:Input abstract val packageName: Property<String>
+    @get:Input abstract val objectName: Property<String>
+    @get:Input abstract val fallbackLocale: Property<String>
+    @get:Input abstract val localizationMode: Property<String>
+    @get:Input abstract val inlineLocales: ListProperty<String>
+    @get:Input abstract val inlineThresholdKb: Property<Int>
+    @get:Input abstract val emitTypeScriptFacade: Property<Boolean>
+
+    @TaskAction fun generate() {
+        val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
+        val diagnostics = mutableListOf<String>()
+        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
+        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
+        if (diagnostics.isNotEmpty()) {
+            throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+        }
+
+        val options = BirchWebResourcesEmitter.WebOptions(
+            localizationMode = localizationMode.get(),
+            inlineLocales = inlineLocales.get().toSet(),
+            inlineThresholdKb = inlineThresholdKb.get(),
+            emitTypeScriptFacade = emitTypeScriptFacade.get(),
+        )
+        val outputRoot = webOutputDir.asFile.get().toPath()
+        if (Files.isDirectory(outputRoot)) {
+            Files.walk(outputRoot).use { stream ->
+                for (stale in stream.sorted(Comparator.reverseOrder()).filter { Files.isRegularFile(it) }.toList()) {
+                    Files.deleteIfExists(stale)
+                }
+            }
+        }
+        val split = BirchWebResourcesEmitter.writeDistribution(
+            scan = scan,
+            options = options,
+            fallbackLocale = fallbackLocale.get(),
+            resourceRoot = input ?: outputRoot, // absent input: empty scan, nothing to copy
+            outputRoot = outputRoot,
+        )
+        BirchWebResourcesEmitter.writeWebKotlin(
+            scan = scan,
+            split = split,
+            packageName = packageName.get(),
+            objectName = objectName.get(),
+            outputDirectory = webKotlinOutputDir.asFile.get().toPath(),
+        )
+    }
+}

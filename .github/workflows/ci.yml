@@ -106,7 +106,13 @@ jobs:
           echo "XDG_RUNTIME_DIR=/tmp" >> "$GITHUB_ENV"
 
       - name: Run Kotlin/JS and Kotlin/WasmJs browser tests
-        run: ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-interop:jsBrowserTest :birch-interop:wasmJsBrowserTest :birch-animation:jsBrowserTest :birch-animation:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest --console=plain
+        run: ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-interop:jsBrowserTest :birch-interop:wasmJsBrowserTest :birch-animation:jsBrowserTest :birch-animation:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest :birch-resources-core:jsBrowserTest :birch-resources-core:wasmJsBrowserTest :birch-resources:jsBrowserTest :birch-resources:wasmJsBrowserTest --console=plain
+
+      - name: Verify generated Web resource facade (tsc --noEmit + Node runtime check)
+        run: |
+          npm install --global typescript@5.5.4
+          TSC_JS="$(npm root --global)/typescript/lib/tsc.js"
+          BIRCH_TSC="$TSC_JS" ./gradlew :birch-resources-gradle-plugin:test --tests "dev.babananick.birch.resources.gradle.WebFacadeTypeScriptTest" --console=plain
 
       - name: Upload Web test results
         if: always()

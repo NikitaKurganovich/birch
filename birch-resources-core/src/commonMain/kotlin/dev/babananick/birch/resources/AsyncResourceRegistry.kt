@@ -1,0 +1,296 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
+package dev.babananick.birch.resources
+
+import kotlin.concurrent.atomics.AtomicLong
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CompletableDeferred
+
+/**
+ * Process-wide registry backing the Web hybrid localization runtime (R4).
+ *
+ * Generated Web resource packs register two kinds of entries here:
+ * - **Locale chunks**: `locales/<bcp47>.json` payloads for locales that were
+ *   too large to inline into the compiled Kotlin/JS/Wasm lookup tables and the
+ *   generated ESM facade. [preloadLocale] fetches and installs a chunk; the
+ *   Compose helpers in `:birch-resources` observe [revision] and re-resolve
+ *   strings once a chunk lands.
+ * - **File payloads**: static asset URLs backing `FileResource.readBytes()`.
+ *
+ * The registry is dependency-light (stdlib + `kotlinx-coroutines-core` for the
+ * shared-load gate): network access goes through the per-target
+ * [fetchResourceBytes] backend and URL resolution through [resolveResourceUrl].
+ * Non-Web targets compile this class fine but have no fetch backend, so
+ * [preloadLocale] fails with a clear error there.
+ *
+ * All state lives in lock-free atomics (copy-on-write maps; installs are rare
+ * and small), so synchronous readers — including Compose composition — never
+ * suspend and never block.
+ */
+public object BirchAsyncResources {
+    private val revisionCounter = AtomicLong(0L)
+    private val listeners = AtomicReference<List<() -> Unit>>(emptyList())
+    private val localeChunkUrls = AtomicReference<Map<String, String>>(emptyMap())
+    private val fileUrls = AtomicReference<Map<String, String>>(emptyMap())
+    private val inlinedLocaleTags = AtomicReference<Set<String>>(emptySet())
+    private val loadedCatalogs = AtomicReference<Map<String, ResourceCatalog>>(emptyMap())
+    private val inFlight = AtomicReference<Map<String, CompletableDeferred<Unit>>>(emptyMap())
+    private val assetBaseUrl = AtomicReference<String?>(null)
+
+    /** Monotonic counter bumped every time a locale chunk is installed. */
+    public val revision: Long
+        get() = revisionCounter.load()
+
+    /**
+     * Registers relative asset URLs for async locale chunks (`tag → url`).
+     * Called by generated Web packs; safe to call repeatedly and to merge
+     * across modules. A URL already registered for a tag is not overwritten
+     * (first registration wins, mirroring locale-pack priority).
+     */
+    public fun registerLocaleChunkUrls(urls: Map<String, String>) {
+        localeChunkUrls.update { current ->
+            val merged = LinkedHashMap(current)
+            for ((tag, url) in urls) {
+                if (tag.isNotBlank() && url.isNotBlank() && tag !in merged) merged[tag] = url
+            }
+            merged
+        }
+    }
+
+    /**
+     * Registers static asset URLs backing `FileResource.readBytes()`
+     * (`resource key → url`). First registration wins per key.
+     */
+    public fun registerFileUrls(urls: Map<String, String>) {
+        fileUrls.update { current ->
+            val merged = LinkedHashMap(current)
+            for ((key, url) in urls) {
+                if (key.isNotBlank() && url.isNotBlank() && key !in merged) merged[key] = url
+            }
+            merged
+        }
+    }
+
+    /** Marks locales whose payloads are compiled into the Kotlin/JS tables. */
+    public fun markInlinedLocales(tags: Collection<String>) {
+        inlinedLocaleTags.update { current -> current + tags.filter { it.isNotBlank() } }
+    }
+
+    /**
+     * Overrides the base URL relative asset URLs resolve against. Defaults to
+     * the platform default (`document.baseURI` on Web, `null` elsewhere).
+     */
+    public fun setAssetBaseUrl(base: String?) {
+        assetBaseUrl.store(base)
+    }
+
+    /** Registered chunk URL for [tag], or `null` when the locale is inlined/unknown. */
+    public fun localeChunkUrl(tag: String): String? = localeChunkUrls.load()[tag]
+
+    /** Registered asset URL for a `FileResource` [key], or `null`. */
+    public fun fileUrl(key: String): String? = fileUrls.load()[key]
+
+    /** Locales with registered async chunks (may or may not be loaded yet). */
+    public fun registeredLocaleTags(): Set<String> = localeChunkUrls.load().keys.toSet()
+
+    /** Locales whose payloads are compiled into the binary (no chunk needed). */
+    public fun inlinedLocales(): Set<String> = inlinedLocaleTags.load()
+
+    /** Locales whose chunks have been fetched and installed. */
+    public fun loadedLocaleTags(): Set<String> = loadedCatalogs.load().keys.toSet()
+
+    public fun isLoaded(tag: String): Boolean = tag in loadedCatalogs.load()
+
+    /** The installed catalog for [tag], or `null` when not loaded. */
+    public fun loadedCatalog(tag: String): ResourceCatalog? = loadedCatalogs.load()[tag]
+
+    /** Snapshot of every installed chunk catalog (keyed by locale tag). */
+    public fun loadedCatalogs(): Map<String, ResourceCatalog> = loadedCatalogs.load()
+
+    /**
+     * Fetches and installs the locale chunk for [tag]. Idempotent: inlined and
+     * already-loaded locales return immediately, and concurrent callers share
+     * one in-flight fetch (joiners observe the same success or failure).
+     * Throws [IllegalArgumentException] when no chunk is registered for [tag];
+     * fetch and parse errors propagate as-is.
+     */
+    public suspend fun preloadLocale(tag: String) {
+        require(tag.isNotBlank()) { "Locale tag must not be blank" }
+        when (val claim = claimLocaleLoad(tag)) {
+            LocaleLoad.NothingToDo -> return
+            is LocaleLoad.JoinExisting -> claim.deferred.await()
+            is LocaleLoad.Claimed -> {
+                try {
+                    val resolvedUrl = resolveResourceUrl(claim.url)
+                    val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
+                    val catalog = parseLocaleChunk(tag, bytes.decodeToString())
+                    installLoadedCatalog(tag, catalog)
+                    claim.deferred.complete(Unit)
+                } catch (cause: Throwable) {
+                    claim.deferred.completeExceptionally(cause)
+                    throw cause
+                } finally {
+                    inFlight.update { current -> current - tag }
+                }
+            }
+        }
+    }
+
+    private sealed interface LocaleLoad {
+        data object NothingToDo : LocaleLoad
+        data class JoinExisting(val deferred: CompletableDeferred<Unit>) : LocaleLoad
+        data class Claimed(val deferred: CompletableDeferred<Unit>, val url: String) : LocaleLoad
+    }
+
+    private fun claimLocaleLoad(tag: String): LocaleLoad {
+        if (tag in inlinedLocaleTags.load() || tag in loadedCatalogs.load()) return LocaleLoad.NothingToDo
+        val url = localeChunkUrls.load()[tag] ?: throw IllegalArgumentException(
+            "No async locale chunk is registered for '$tag'. Registered: ${localeChunkUrls.load().keys}; " +
+                "inlined: ${inlinedLocaleTags.load()}. Locale chunks are emitted by the Web resource exporter.",
+        )
+        var claimed: LocaleLoad? = null
+        inFlight.update { current ->
+            current[tag]?.let { shared ->
+                claimed = LocaleLoad.JoinExisting(shared)
+                return@update current
+            }
+            val deferred = CompletableDeferred<Unit>()
+            claimed = LocaleLoad.Claimed(deferred, url)
+            return@update current + (tag to deferred)
+        }
+        return claimed ?: LocaleLoad.NothingToDo
+    }
+
+    /**
+     * Installs [catalog] for [tag] without network access. Generated packs and
+     * tests use this to seed preloaded data; bumps [revision] and notifies
+     * listeners so Compose readers re-resolve.
+     */
+    public fun installLoadedCatalog(tag: String, catalog: ResourceCatalog) {
+        val firstInstall = isTagNewlyInstalled(tag, catalog)
+        if (firstInstall) notifyRevisionChanged()
+    }
+
+    private fun isTagNewlyInstalled(tag: String, catalog: ResourceCatalog): Boolean {
+        var firstInstall = false
+        loadedCatalogs.update { current ->
+            if (tag in current) {
+                current
+            } else {
+                firstInstall = true
+                current + (tag to catalog)
+            }
+        }
+        return firstInstall
+    }
+
+    /**
+     * Registers [listener] invoked after every revision change. Returns a
+     * removal handle; call it to unsubscribe (Compose readers do this on
+     * disposal).
+     */
+    public fun addListener(listener: () -> Unit): () -> Unit {
+        listeners.update { current -> current + listener }
+        return { listeners.update { current -> current - listener } }
+    }
+
+    /** Test hook: clears every registration and listener; resets [revision]. */
+    public fun reset() {
+        localeChunkUrls.store(emptyMap())
+        fileUrls.store(emptyMap())
+        inlinedLocaleTags.store(emptySet())
+        loadedCatalogs.store(emptyMap())
+        inFlight.store(emptyMap())
+        assetBaseUrl.store(null)
+        revisionCounter.store(0L)
+        listeners.store(emptyList())
+    }
+
+    /** Internal accessor for the per-target URL resolver (see [resolveResourceUrl]). */
+    internal fun currentAssetBaseUrl(): String? = assetBaseUrl.load()
+
+    /** Test hook: overrides the fetch backend (URL → bytes) for deterministic tests. */
+    internal var fetchOverride: (suspend (String) -> ByteArray)? = null
+
+    private fun notifyRevisionChanged() {
+        revisionCounter.store(revisionCounter.load() + 1L)
+        // Notify outside any lock so listeners may call back into the registry.
+        for (listener in listeners.load()) {
+            try {
+                listener()
+            } catch (_: Exception) {
+                // A broken listener must not break resource loading.
+            }
+        }
+    }
+
+    /**
+     * Parses one emitted locale chunk into a [ResourceCatalog] fragment for
+     * [tag]. Chunk shape mirrors the emitter:
+     * `{"strings":{key:template},"plurals":{key:{category:template}},"stringArrays":{key:[items]}}`.
+     */
+    private fun parseLocaleChunk(tag: String, json: String): ResourceCatalog {
+        val root = try {
+            parseJson(json)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("Locale chunk for '$tag' is not valid JSON: ${e.message}", e)
+        }
+        val members = root.asObjectOrNull()
+            ?: throw IllegalArgumentException("Locale chunk for '$tag' must be a JSON object")
+
+        val strings = LinkedHashMap<String, Map<String, String>>()
+        for ((key, value) in members["strings"].asObjectOrNull().orEmpty()) {
+            val template = value.asStringOrNull()
+                ?: throw IllegalArgumentException("Locale chunk '$tag' strings.$key must be a string")
+            strings[key] = mapOf(tag to template)
+        }
+
+        val plurals = LinkedHashMap<String, Map<String, Map<PluralCategory, String>>>()
+        for ((key, value) in members["plurals"].asObjectOrNull().orEmpty()) {
+            val categories = LinkedHashMap<PluralCategory, String>()
+            for ((categoryName, templateValue) in value.asObjectOrNull().orEmpty()) {
+                val category = pluralCategoryFromName(categoryName)
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key has unknown category '$categoryName'")
+                val template = templateValue.asStringOrNull()
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key.$categoryName must be a string")
+                categories[category] = template
+            }
+            plurals[key] = mapOf(tag to categories)
+        }
+
+        val stringArrays = LinkedHashMap<String, Map<String, List<String>>>()
+        for ((key, value) in members["stringArrays"].asObjectOrNull().orEmpty()) {
+            val items = value.asArrayOrNull().orEmpty().map { item ->
+                item.asStringOrNull()
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' stringArrays.$key must contain only strings")
+            }
+            stringArrays[key] = mapOf(tag to items)
+        }
+
+        return ResourceCatalog(strings = strings, plurals = plurals, stringArrays = stringArrays)
+    }
+
+    private fun pluralCategoryFromName(name: String): PluralCategory? = when (name.lowercase()) {
+        "zero" -> PluralCategory.Zero
+        "one" -> PluralCategory.One
+        "two" -> PluralCategory.Two
+        "few" -> PluralCategory.Few
+        "many" -> PluralCategory.Many
+        "other" -> PluralCategory.Other
+        else -> null
+    }
+}
+
+/**
+ * Fetch backend for the async runtime. Web targets use `fetch`; other targets
+ * have no Web origin to fetch from and throw [UnsupportedOperationException].
+ */
+internal expect suspend fun fetchResourceBytes(url: String): ByteArray
+
+/**
+ * Resolves a registered (possibly relative) asset URL against the platform
+ * asset base — `document.baseURI` on Web unless [BirchAsyncResources.setAssetBaseUrl]
+ * overrode it; unchanged on other targets.
+ */
+internal expect fun resolveResourceUrl(url: String): String

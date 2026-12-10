@@ -3,6 +3,7 @@ package dev.babananick.birch.resources.gradle
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.Rule
@@ -10,6 +11,113 @@ import org.junit.rules.TemporaryFolder
 
 class BirchResourcesFunctionalTest {
     @get:Rule val temp = TemporaryFolder()
+
+    @Test fun webStage2EmitterProducesCssAssetsChunksAndTypedFacade() {
+        val projectDir = temp.newFolder("kmp-web").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"web-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                jvm()
+                js(IR) { browser() }
+            }
+            birchResources {
+                packageName.set("com.example.web.res")
+                web {
+                    inlineThresholdKb.set(0)
+                    inlineLocales.set(listOf("en"))
+                }
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources")
+        resources.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Birch</string></resources>",
+        )
+        resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Bouleau</string></resources>",
+        )
+        resources.resolve("values/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"brand_accent\">#3D5AFE</color></resources>",
+        )
+        resources.resolve("values-night/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"brand_accent\">#7C93FF</color></resources>",
+        )
+        resources.resolve("drawable/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+        resources.resolve("drawable-night/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+        resources.resolve("font/inter_semibold.ttf").apply { parent.toFile().mkdirs() }.toFile().writeBytes(
+            byteArrayOf(0, 1, 0, 0, 4),
+        )
+        resources.resolve("files/onboarding.json").apply { parent.toFile().mkdirs() }.toFile().writeText("{}")
+
+        fun run(vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(*arguments, "--configuration-cache", "--stacktrace")
+            .build()
+
+        run(":generateBirchResourcesWeb")
+
+        val distribution = projectDir.resolve("build/generated/birchResources/commonMain/web/birch-resources")
+        val css = distribution.resolve("birch-resources.css")
+        assertTrue(Files.isRegularFile(css), css.toString())
+        val cssText = css.toFile().readText()
+        assertContains(cssText, "--res-color-brand-accent: #3D5AFE;")
+        assertContains(cssText, "@media (prefers-color-scheme: dark) {")
+        assertContains(cssText, "--res-color-brand-accent: #7C93FF;")
+        assertContains(cssText, "@font-face {")
+        assertContains(cssText, "font-family: \"inter_semibold\";")
+
+        assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo.svg")), "light image asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo-dark.svg")), "dark image asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("fonts/inter_semibold.ttf")), "font asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("files/onboarding.json")), "file asset")
+
+        // inlineThresholdKb=0 + inlineLocales=[en]: base inlined, fr shipped as a chunk.
+        val chunk = distribution.resolve("locales/fr.json")
+        assertTrue(Files.isRegularFile(chunk), chunk.toString())
+        assertContains(chunk.toFile().readText(), "\"strings\":{\"app_name\":\"Bouleau\"}")
+        assertTrue(
+            !Files.exists(distribution.resolve("locales/en.json")),
+            "inlined base locale must not ship as a chunk",
+        )
+
+        val mjs = distribution.resolve("birch-resources.mjs")
+        assertTrue(Files.isRegularFile(mjs), mjs.toString())
+        val mjsText = mjs.toFile().readText()
+        assertContains(mjsText, "\"en\":{\"strings\":{\"app_name\":\"Birch\"}}")
+        assertContains(mjsText, "\"fr\":\"locales/fr.json\"")
+        assertContains(mjsText, "async function preloadLocale(tag)")
+        assertContains(mjsText, "appName() {")
+        assertContains(mjsText, "export { BirchRes };")
+
+        val dts = distribution.resolve("birch-resources.d.ts")
+        assertTrue(Files.isRegularFile(dts), dts.toString())
+        assertContains(dts.toFile().readText(), "export declare const BirchRes: BirchRes;")
+
+        val webKotlin = projectDir.resolve("build/generated/birchResources/commonMain/webKotlin/ResWeb.kt")
+        assertTrue(Files.isRegularFile(webKotlin), webKotlin.toString())
+        val webKotlinText = webKotlin.toFile().readText()
+        assertContains(webKotlinText, "package com.example.web.res")
+        assertContains(webKotlinText, "public object ResWeb {")
+        assertContains(webKotlinText, "\"fr\" to \"birch-resources/locales/fr.json\"")
+        assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/files/onboarding.json\"")
+        assertContains(webKotlinText, "public fun registerRuntimeResources()")
+
+        val repeated = run(":generateBirchResourcesWeb")
+        assertTrue(
+            repeated.output.contains("UP-TO-DATE") || repeated.output.contains("FROM-CACHE"),
+            repeated.output,
+        )
+    }
 
     @Test fun jvmClasspathPackagingIncrementalAndConfigurationCache() {
         val projectDir = temp.newFolder("kmp-jvm").toPath()
