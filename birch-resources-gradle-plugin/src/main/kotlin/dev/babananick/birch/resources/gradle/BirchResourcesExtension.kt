@@ -34,6 +34,23 @@ abstract class BirchResourcesExtension @Inject constructor(objectFactory: Object
 
     /** Nested `birchResources { apple { ... } }` block for the Apple native export (R5). */
     fun apple(configure: Action<BirchAppleExtension>) = configure.execute(apple)
+
+    /** Stage 2 desktop-native options (GTK4 and mingwX64); see [BirchDesktopExtension]. */
+    val desktop: BirchDesktopExtension = objectFactory.newInstance(BirchDesktopExtension::class.java)
+
+    /** Nested `birchResources { desktop { ... } }` block for the desktop native export (R6). */
+    fun desktop(configure: Action<BirchDesktopExtension>) = configure.execute(desktop)
+}
+
+abstract class BirchDesktopExtension {
+    /** `auto`, `embedded`, or `external`; auto selects external for debug and embedded for release. */
+    abstract val packagingMode: Property<String>
+
+    /** Emits a GResource manifest/binary and GTK CSS; default `true`. */
+    abstract val emitGResource: Property<Boolean>
+
+    /** Emits the C/C++/Rust facade header; default `true`. */
+    abstract val emitCHeader: Property<Boolean>
 }
 
 /**

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "birch_interop_gtk.h"
+#include "gtk_res.h"
 
 typedef struct {
     void *birch_handle;
@@ -125,7 +126,9 @@ static void on_activate(GtkApplication *app, gpointer ud) {
     gtk_widget_set_size_request(sidebar, 260, -1);
 
     GtkWidget *heading = gtk_label_new("Native C GTK4 Host");
-    st->status_label = gtk_label_new("Host status: Ready");
+    char *resource_status = birch_res_string_native_resource_status("en", "C host");
+    st->status_label = gtk_label_new(resource_status ? resource_status : "Host status: Ready");
+    birch_gtk_free_string(resource_status);
     gtk_label_set_wrap(GTK_LABEL(st->status_label), TRUE);
 
     st->name_entry = gtk_entry_new();

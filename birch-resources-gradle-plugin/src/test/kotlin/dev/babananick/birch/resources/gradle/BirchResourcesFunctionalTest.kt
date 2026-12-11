@@ -469,7 +469,7 @@ class BirchResourcesFunctionalTest {
     }
 }
 
-private fun testKitClasspath(): List<File> {
+internal fun testKitClasspath(): List<File> {
     val metadata = File(System.getProperty("user.dir"), "build/pluginUnderTestMetadata/plugin-under-test-metadata.properties")
     val properties = java.util.Properties().apply { metadata.inputStream().use { load(it) } }
     val injected = properties.getProperty("implementation-classpath").orEmpty().split(File.pathSeparator).map(::File)
