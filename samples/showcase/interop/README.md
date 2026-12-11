@@ -39,6 +39,7 @@ export ANDROID_HOME="$HOME/Android/Sdk"
   ```bash
   ./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64
   make -C samples/showcase/interop/gtk/c_host run
+  # The C host includes gtk_res.h and resolves a shared string through the R6 C facade.
   ```
 - **iOS (macOS + Xcode)**:
   ```bash

@@ -73,6 +73,8 @@ public data class TextStyle(
     public val color: Color? = null,
     public val textAlign: TextAlign? = null,
     public val lineHeight: Dp = Dp.Unspecified,
+    /** Optional richer typeface source; when set it wins over [fontFamily]. */
+    public val fontSource: FontSource? = null,
 ) {
     /** Merges [over] onto this style; set fields win and unspecified fields inherit. */
     public fun merge(over: TextStyle): TextStyle = copy(
@@ -82,6 +84,7 @@ public data class TextStyle(
         color = over.color ?: color,
         textAlign = over.textAlign ?: textAlign,
         lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
+        fontSource = over.fontSource ?: fontSource,
     )
 }
 

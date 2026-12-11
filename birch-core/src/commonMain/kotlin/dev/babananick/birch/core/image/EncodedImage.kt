@@ -27,4 +27,8 @@ public suspend fun ImageSource.resolveEncoded(engine: ImageNetworkEngine?): Enco
     is ImageSource.LocalFile -> EncodedImage.File(path)
     is ImageSource.Bytes -> EncodedImage.Bytes(bytes)
     is ImageSource.Remote -> EncodedImage.Bytes(fetchRemoteImageBytes(this, engine))
+    is ImageSource.PlatformHandle ->
+        throw UnsupportedOperationException(
+            "ImageSource.PlatformHandle carries a native handle and cannot be resolved to encoded bytes",
+        )
 }

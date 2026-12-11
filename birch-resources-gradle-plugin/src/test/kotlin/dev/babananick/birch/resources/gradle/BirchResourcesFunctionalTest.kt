@@ -1,0 +1,478 @@
+package dev.babananick.birch.resources.gradle
+
+import java.io.File
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertTrue
+import org.gradle.testkit.runner.GradleRunner
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class BirchResourcesFunctionalTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun webStage2EmitterProducesCssAssetsChunksAndTypedFacade() {
+        val projectDir = temp.newFolder("kmp-web").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"web-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                jvm()
+                js(IR) { browser() }
+            }
+            birchResources {
+                packageName.set("com.example.web.res")
+                web {
+                    inlineThresholdKb.set(0)
+                    inlineLocales.set(listOf("en"))
+                }
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources")
+        resources.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Birch</string></resources>",
+        )
+        resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Bouleau</string></resources>",
+        )
+        resources.resolve("values/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"brand_accent\">#3D5AFE</color></resources>",
+        )
+        resources.resolve("values-night/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"brand_accent\">#7C93FF</color></resources>",
+        )
+        resources.resolve("drawable/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+        resources.resolve("drawable-night/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+        resources.resolve("font/inter_semibold.ttf").apply { parent.toFile().mkdirs() }.toFile().writeBytes(
+            byteArrayOf(0, 1, 0, 0, 4),
+        )
+        resources.resolve("files/onboarding.json").apply { parent.toFile().mkdirs() }.toFile().writeText("{}")
+
+        fun run(vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(*arguments, "--configuration-cache", "--stacktrace")
+            .build()
+
+        run(":generateBirchResourcesWeb")
+
+        val distribution = projectDir.resolve("build/generated/birchResources/commonMain/web/birch-resources")
+        val css = distribution.resolve("birch-resources.css")
+        assertTrue(Files.isRegularFile(css), css.toString())
+        val cssText = css.toFile().readText()
+        assertContains(cssText, "--res-color-brand-accent: #3D5AFE;")
+        assertContains(cssText, "@media (prefers-color-scheme: dark) {")
+        assertContains(cssText, "--res-color-brand-accent: #7C93FF;")
+        assertContains(cssText, "@font-face {")
+        assertContains(cssText, "font-family: \"inter_semibold\";")
+
+        assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo.svg")), "light image asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo-dark.svg")), "dark image asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("fonts/inter_semibold.ttf")), "font asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("files/onboarding.json")), "file asset")
+
+        // inlineThresholdKb=0 + inlineLocales=[en]: base inlined, fr shipped as a chunk.
+        val chunk = distribution.resolve("locales/fr.json")
+        assertTrue(Files.isRegularFile(chunk), chunk.toString())
+        assertContains(chunk.toFile().readText(), "\"strings\":{\"app_name\":\"Bouleau\"}")
+        assertTrue(
+            !Files.exists(distribution.resolve("locales/en.json")),
+            "inlined base locale must not ship as a chunk",
+        )
+
+        val mjs = distribution.resolve("birch-resources.mjs")
+        assertTrue(Files.isRegularFile(mjs), mjs.toString())
+        val mjsText = mjs.toFile().readText()
+        assertContains(mjsText, "\"en\":{\"strings\":{\"app_name\":\"Birch\"}}")
+        assertContains(mjsText, "\"fr\":\"locales/fr.json\"")
+        assertContains(mjsText, "async function preloadLocale(tag)")
+        assertContains(mjsText, "appName() {")
+        assertContains(mjsText, "export { BirchRes };")
+
+        val dts = distribution.resolve("birch-resources.d.ts")
+        assertTrue(Files.isRegularFile(dts), dts.toString())
+        assertContains(dts.toFile().readText(), "export declare const BirchRes: BirchRes;")
+
+        val webKotlin = projectDir.resolve("build/generated/birchResources/commonMain/webKotlin/ResWeb.kt")
+        assertTrue(Files.isRegularFile(webKotlin), webKotlin.toString())
+        val webKotlinText = webKotlin.toFile().readText()
+        assertContains(webKotlinText, "package com.example.web.res")
+        assertContains(webKotlinText, "public object ResWeb {")
+        assertContains(webKotlinText, "\"fr\" to \"birch-resources/locales/fr.json\"")
+        assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/files/onboarding.json\"")
+        assertContains(webKotlinText, "public fun registerRuntimeResources()")
+
+        val repeated = run(":generateBirchResourcesWeb")
+        assertTrue(
+            repeated.output.contains("UP-TO-DATE") || repeated.output.contains("FROM-CACHE"),
+            repeated.output,
+        )
+    }
+
+    @Test fun appleStage2EmitterProducesLprojXcassetsSwiftAndKotlinHandles() {
+        val projectDir = temp.newFolder("kmp-apple").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"apple-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                // Apple targets exercise the appleMain/iosMain wiring on macOS CI;
+                // the emitter itself is host-independent (pure JVM).
+                iosArm64()
+            }
+            birchResources {
+                packageName.set("com.example.apple.res")
+                apple {
+                    bundleName.set("SharedRes")
+                }
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources")
+        resources.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Birch</string>" +
+                "<string name=\"welcome_message\">Hello, %1\$s! (%2\$d pts)</string></resources>",
+        )
+        resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><string name=\"app_name\">Bouleau</string></resources>",
+        )
+        resources.resolve("values/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"surface\">#FFFFFF</color></resources>",
+        )
+        resources.resolve("values-night/colors.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<resources><color name=\"surface\">#121212</color></resources>",
+        )
+        resources.resolve("drawable/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+
+        fun run(vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(*arguments, "--configuration-cache", "--stacktrace")
+            .build()
+
+        run(":generateBirchResourcesApple")
+
+        val bundle = projectDir.resolve("build/generated/birchResources/commonMain/appleBundle/SharedRes.bundle")
+        assertTrue(Files.isDirectory(bundle), bundle.toString())
+
+        val strings = bundle.resolve("en.lproj/Localizable.strings")
+        assertTrue(Files.isRegularFile(strings), strings.toString())
+        val stringsText = strings.toFile().readText()
+        assertContains(stringsText, "\"app_name\" = \"Birch\";")
+        assertContains(stringsText, "\"welcome_message\" = \"Hello, %1\$@! (%2\$lld pts)\";")
+        assertContains(bundle.resolve("fr.lproj/Localizable.strings").toFile().readText(), "\"app_name\" = \"Bouleau\";")
+
+        val manifest = bundle.resolve("birch-resources.json")
+        assertContains(manifest.toFile().readText(), "\"bundleName\":\"SharedRes\"")
+
+        val colorset = bundle.resolve("Assets.xcassets/Colors/surface.colorset/Contents.json")
+        assertTrue(Files.isRegularFile(colorset), colorset.toString())
+        val colorsetText = colorset.toFile().readText()
+        assertContains(colorsetText, "\"value\" : \"dark\"")
+        assertContains(colorsetText, "\"red\" : \"0.071\"") // #121212 → 0x12/255
+        val imageset = bundle.resolve("Assets.xcassets/Images/app_logo.imageset")
+        assertContains(imageset.resolve("Contents.json").toFile().readText(), "\"preserves-vector-representation\" : true")
+        assertTrue(Files.isRegularFile(imageset.resolve("app_logo.svg")), "imageset ships the vector file")
+
+        val swift = bundle.resolve("BirchRes.swift")
+        assertTrue(Files.isRegularFile(swift), swift.toString())
+        val swiftText = swift.toFile().readText()
+        assertContains(swiftText, "public enum SharedResRes {")
+        assertContains(swiftText, "String(format: template, arguments: [arg1, arg2] as [CVarArg])")
+
+        val appleKotlin = projectDir.resolve("build/generated/birchResources/commonMain/appleKotlin/ResApple.kt")
+        assertTrue(Files.isRegularFile(appleKotlin), appleKotlin.toString())
+        val appleKotlinText = appleKotlin.toFile().readText()
+        assertContains(appleKotlinText, "package com.example.apple.res")
+        assertContains(appleKotlinText, "public object ResApple {")
+        assertContains(appleKotlinText, "BirchAppleBundleLocator.locate(bundleName)")
+        assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinIos/ResAppleIos.kt")))
+        assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinMacos/ResAppleMacos.kt")))
+
+        val repeated = run(":generateBirchResourcesApple")
+        assertTrue(
+            repeated.output.contains("UP-TO-DATE") || repeated.output.contains("FROM-CACHE"),
+            repeated.output,
+        )
+    }
+
+    @Test fun jvmClasspathPackagingIncrementalAndConfigurationCache() {
+        val projectDir = temp.newFolder("kmp-jvm").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"resources-demo\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { jvm() }
+            birchResources { packageName.set("com.example.res") }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources/values/strings.xml")
+        resources.parent.toFile().mkdirs()
+        resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+
+        fun run(vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(*arguments, "--configuration-cache", "--stacktrace")
+            .build()
+
+        run(":jvmProcessResources")
+        val packaged = projectDir.resolve("build/processedResources/jvm/main/birch-resources/com/example/res/values/strings.xml")
+        assertTrue(Files.isRegularFile(packaged), packaged.toString())
+        assertTrue(packaged.toFile().readText().contains("app_name"))
+
+        val repeated = run(":jvmProcessResources")
+        assertTrue(repeated.output.contains("Reusing configuration cache") || repeated.output.contains("Configuration cache entry reused"))
+        val incremental = run(":jvmProcessResources")
+        assertTrue(incremental.output.contains("UP-TO-DATE") || incremental.output.contains("FROM-CACHE"), incremental.output)
+    }
+    @Test fun projectWithoutResourcesDirectoryStillGeneratesEmptyCatalog() {
+        val projectDir = temp.newFolder("empty").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"empty\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText("plugins { id(\"dev.babananick.birch.resources\") }")
+        GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":generateBirchResources")
+            .build()
+        assertTrue(projectDir.resolve("build/generated/birchResources/commonMain/kotlin/Res.kt").toFile().isFile)
+    }
+
+    @Test fun cacheableStage1OutputsAreRelocatableAcrossCheckouts() {
+        val cacheDir = temp.newFolder("shared-build-cache").toPath()
+        fun checkout(name: String): java.nio.file.Path {
+            val projectDir = temp.newFolder(name).toPath()
+            val cacheLocation = cacheDir.toAbsolutePath().toString().replace("\\", "/")
+            projectDir.resolve("settings.gradle.kts").toFile().writeText(
+                """
+                rootProject.name = "cache-relocation"
+                buildCache { local { directory = File("$cacheLocation") } }
+                """.trimIndent(),
+            )
+            projectDir.resolve("build.gradle.kts").toFile().writeText(
+                """
+                plugins { id("dev.babananick.birch.resources") }
+                birchResources { packageName.set("com.example.cache") }
+                """.trimIndent(),
+            )
+            val resources = projectDir.resolve("src/commonMain/birchResources/values/strings.xml")
+            resources.parent.toFile().mkdirs()
+            resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+            return projectDir
+        }
+
+        fun generate(projectDir: java.nio.file.Path, vararg arguments: String) = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":generateBirchResources", "--build-cache", *arguments)
+            .build()
+
+        val first = checkout("checkout-a")
+        generate(first)
+        val second = checkout("checkout-b")
+        val result = generate(second)
+        assertTrue(result.output.contains(":generateBirchResources FROM-CACHE"), result.output)
+        assertTrue(second.resolve("build/generated/birchResources/commonMain/kotlin/Res.kt").toFile().readText().contains("app_name"))
+    }
+
+    @Test fun jvmMultiModuleTransitiveResourceAggregation() {
+        val projectDir = temp.newFolder("multi-module").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            rootProject.name = "multi-module"
+            include(":feature")
+            include(":app")
+            """.trimIndent(),
+        )
+        projectDir.resolve("build.gradle.kts").toFile().writeText("allprojects { repositories { mavenCentral() } }")
+
+        val featureDir = projectDir.resolve("feature")
+        featureDir.toFile().mkdirs()
+        featureDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins { kotlin("multiplatform"); id("dev.babananick.birch.resources") }
+            kotlin { jvm() }
+            birchResources { packageName.set("com.example.feature") }
+            """.trimIndent(),
+        )
+        val featureResource = featureDir.resolve("src/commonMain/birchResources/values/strings.xml")
+        featureResource.parent.toFile().mkdirs()
+        featureResource.toFile().writeText("<resources><string name=\"feature_name\">Feature</string></resources>")
+
+        val appDir = projectDir.resolve("app")
+        appDir.toFile().mkdirs()
+        appDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins { kotlin("multiplatform"); id("dev.babananick.birch.resources") }
+            kotlin {
+                jvm()
+                sourceSets.commonMain.dependencies { implementation(project(":feature")) }
+            }
+            birchResources { packageName.set("com.example.app") }
+            """.trimIndent(),
+        )
+        val appResource = appDir.resolve("src/commonMain/birchResources/values/strings.xml")
+        appResource.parent.toFile().mkdirs()
+        appResource.toFile().writeText("<resources><string name=\"app_name\">App</string></resources>")
+
+        GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":app:jvmProcessResources", "--configuration-cache")
+            .build()
+        val appResources = appDir.resolve("build/processedResources/jvm/main").toFile()
+        val packaged = appResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("feature_name") }.toList()
+        assertTrue(packaged.isNotEmpty(), "Feature resources were not aggregated; output=" + appResources.walkTopDown().joinToString("\n") { it.path })
+    }
+
+    @Test fun androidClassicLibraryRegistration() {
+        val projectDir = temp.newFolder("android-library").toPath()
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-library-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins { id("com.android.library"); id("dev.babananick.birch.resources") }
+            android { namespace = "com.example.androidlibrary"; compileSdk = 36 }
+            repositories { mavenCentral(); google() }
+            birchResources { sourceSet.set("main") }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/main/birchResources/values/strings.xml")
+        resources.parent.toFile().mkdirs()
+        resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+
+        GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":assembleDebug")
+            .build()
+        val aar = projectDir.resolve("build/outputs/aar").toFile().walkTopDown().firstOrNull { it.extension == "aar" }
+        assertTrue(aar != null && aar.length() > 0, "Library AAR was not produced")
+    }
+
+    @Test fun androidKotlinMultiplatformLibraryRegistration() {
+        val projectDir = temp.newFolder("android-kmp").toPath()
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-kmp-resources\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform")
+                id("com.android.kotlin.multiplatform.library")
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                android {
+                    namespace = "com.example.androidkmp"
+                    compileSdk = 36
+                    androidResources { enable = true }
+                }
+            }
+            birchResources { sourceSet.set("commonMain") }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources/values/strings.xml")
+        resources.parent.toFile().mkdirs()
+        resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":generateBirchResourcesAndroidRes", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+    }
+
+    @Test fun androidGeneratedResRegistrationBuildsApkAndRFields() {
+        val projectDir = temp.newFolder("android").toPath()
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-resources-demo\"")
+        val manifest = projectDir.resolve("src/main/AndroidManifest.xml")
+        manifest.parent.toFile().mkdirs()
+        manifest.toFile().writeText("<manifest />")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                id("com.android.application")
+                id("dev.babananick.birch.resources")
+            }
+            android {
+                namespace = "com.example.androidresources"
+                compileSdk = 36
+            }
+            repositories { mavenCentral(); google() }
+            birchResources {
+                sourceSet.set("main")
+                packageName.set("com.example.androidresources.res")
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/main/birchResources/values/strings.xml")
+        resources.parent.toFile().mkdirs()
+        resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+        val svg = projectDir.resolve("src/main/birchResources/drawable/app_logo.svg")
+        svg.parent.toFile().mkdirs()
+        svg.toFile().writeText(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>""",
+        )
+        val javaProbe = projectDir.resolve("src/main/java/com/example/androidresources/ResourcesProbe.java")
+        javaProbe.parent.toFile().mkdirs()
+        javaProbe.toFile().writeText(
+            """
+            package com.example.androidresources;
+            public final class ResourcesProbe {
+                public static final int STRING = R.string.app_name;
+                public static final int DRAWABLE = R.drawable.app_logo;
+            }
+            """.trimIndent(),
+        )
+        val layout = projectDir.resolve("src/main/res/layout/native_view.xml")
+        layout.parent.toFile().mkdirs()
+        layout.toFile().writeText(
+            """
+            <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                android:layout_width="match_parent" android:layout_height="match_parent">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/app_name" android:contentDescription="@drawable/app_logo" />
+            </LinearLayout>
+            """.trimIndent(),
+        )
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":assembleDebug", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+        // Successful processing + APK packaging proves `R.string.app_name`, `R.drawable.app_logo`,
+        // `@string/app_name`, and `@drawable/app_logo` all resolve against generated platform resources.
+        val apk = projectDir.resolve("build/outputs/apk/debug").toFile().walkTopDown().firstOrNull { it.extension == "apk" }
+        assertTrue(apk != null && apk.length() > 0, "Debug APK was not produced")
+    }
+}
+
+internal fun testKitClasspath(): List<File> {
+    val metadata = File(System.getProperty("user.dir"), "build/pluginUnderTestMetadata/plugin-under-test-metadata.properties")
+    val properties = java.util.Properties().apply { metadata.inputStream().use { load(it) } }
+    val injected = properties.getProperty("implementation-classpath").orEmpty().split(File.pathSeparator).map(::File)
+    val runtime = System.getProperty("java.class.path").orEmpty().split(File.pathSeparator).map(::File)
+    return (injected + runtime).filter { it.exists() }.distinct()
+}

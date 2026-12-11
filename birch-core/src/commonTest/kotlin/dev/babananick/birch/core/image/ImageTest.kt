@@ -28,6 +28,15 @@ class ImageSourceTest {
     fun remoteDefaultsNoHeaders() {
         assertEquals(ImageSource.Remote("https://x/y.png"), ImageSource.Remote("https://x/y.png", emptyMap()))
     }
+
+    @Test
+    fun platformHandleWrapsNativeReference() {
+        val native = Any()
+        val source = ImageSource.PlatformHandle(native)
+        assertEquals(native, source.handle)
+        assertEquals(ImageSource.PlatformHandle(native), ImageSource.PlatformHandle(native))
+        assertNotEquals(ImageSource.PlatformHandle(Any()), source)
+    }
 }
 
 class ImageResolutionTest {

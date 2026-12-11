@@ -1,0 +1,169 @@
+package dev.babananick.birch.resources.gradle
+
+import dev.babananick.birch.resources.PluralCategory
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.createDirectories
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class BirchResourcesGeneratorTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun scansBaseAndLocalizedStringsPluralsArraysWithPlaceholderValidation() {
+        val root = temp.newFolder("birchResources").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources>
+                <string name="welcome">Hello, %1${'$'}s! (%2${'$'}d pts)</string>
+                <plurals name="apples">
+                    <item quantity="one">%1${'$'}d apple</item>
+                    <item quantity="other">%1${'$'}d apples</item>
+                </plurals>
+                <string-array name="colors"><item>Red</item><item>Blue</item></string-array>
+            </resources>
+        """.trimIndent())
+        write(root.resolve("values-fr/strings.xml"), """
+            <resources>
+                <string name="welcome">%2${'$'}d pts pour %1${'$'}s</string>
+                <plurals name="apples">
+                    <item quantity="one">%1${'$'}d pomme</item>
+                    <item quantity="other">%1${'$'}d pommes</item>
+                </plurals>
+                <string-array name="colors"><item>Rouge</item><item>Bleu</item></string-array>
+            </resources>
+        """.trimIndent())
+        write(root.resolve("values-fr-rCA/strings.xml"), """
+            <resources><string name="welcome">%2${'$'}d pts pour %1${'$'}s, eh</string></resources>
+        """.trimIndent())
+
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        assertEquals("Hello, %1\$s! (%2\$d pts)", scan.strings["welcome"]?.get("en"))
+        assertEquals("%2\$d pts pour %1\$s", scan.strings["welcome"]?.get("fr"))
+        assertEquals("%2\$d pts pour %1\$s, eh", scan.strings["welcome"]?.get("fr-CA"))
+        assertEquals(listOf("Rouge", "Bleu"), scan.stringArrays["colors"]?.get("fr"))
+        assertEquals(mapOf(PluralCategory.One to "%1\$d apple", PluralCategory.Other to "%1\$d apples"), scan.plurals["apples"]?.get("en").orEmpty())
+        assertEquals(emptyList<String>(), BirchResourcesGenerator.validate(scan, "en"))
+    }
+
+    @Test fun generatedKotlinContainsCatalogAndTypedDescriptorNamespaces() {
+        val root = temp.newFolder("resources").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources>
+                <string name="app_name">Birch</string>
+                <string name="welcome.user">Hello %1${'$'}s</string>
+                <plurals name="apples"><item quantity="other">%1${'$'}d apples</item></plurals>
+                <string-array name="colors"><item>Red</item></string-array>
+            </resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val kotlin = BirchResourcesGenerator.generateKotlin(scan, "com.example.shared.res", "Res")
+        assertTrue(kotlin.contains("package com.example.shared.res"), kotlin)
+        assertTrue(kotlin.contains("public object Res"), kotlin)
+        assertTrue(kotlin.contains("public val catalog: ResourceCatalog = ResourceCatalog("), kotlin)
+        assertTrue(kotlin.contains("public object string"), kotlin)
+        assertTrue(kotlin.contains("public val `app_name`: StringResource = StringResource(\"app_name\")"), kotlin)
+        assertTrue(kotlin.contains("public val `welcome_user`: StringResource = StringResource(\"welcome.user\")"), kotlin)
+        assertTrue(kotlin.contains("public object plural"), kotlin)
+        assertTrue(kotlin.contains("public val `apples`: PluralResource = PluralResource(\"apples\")"), kotlin)
+        assertTrue(kotlin.contains("public object stringArray"), kotlin)
+        assertTrue(kotlin.contains("public val `colors`: StringArrayResource = StringArrayResource(\"colors\")"), kotlin)
+        assertTrue(kotlin.contains("""PluralCategory.Other to "%1\${'$'}d apples""""), kotlin)
+    }
+
+    @Test fun generatedStringFormattersCarryTypedPlaceholderSignatures() {
+        val root = temp.newFolder("typed-formatters").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources>
+                <string name="welcome_message">Hello, %1${'$'}s! (%2${'$'}d pts)</string>
+                <string name="score">%1${'$'}s scored %2${'$'}.2f points (%3${'$'}d%%)</string>
+            </resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val kotlin = BirchResourcesGenerator.generateKotlin(scan, "com.example.shared.res", "Res")
+        assertTrue(kotlin.contains("public object strings"), kotlin)
+        assertTrue(kotlin.contains("@Composable"), kotlin)
+        assertTrue(kotlin.contains("public fun welcomeMessage(arg1: String, arg2: Long): String"), kotlin)
+        assertTrue(kotlin.contains("stringResource(Res.string.`welcome_message`, arg1, arg2)"), kotlin)
+        assertTrue(kotlin.contains("public fun score(arg1: String, arg2: Double, arg3: Long): String"), kotlin)
+        assertTrue(kotlin.contains("stringResource(Res.string.`score`, arg1, arg2, arg3)"), kotlin)
+    }
+
+    @Test fun kotlinEscapingAndAndroidEscaping() {
+        val root = temp.newFolder("escape").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources><string name="x">  Hello\nWorld \'x\' &amp; "q" ${'$'}safe </string></resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val value = scan.strings["x"]?.get("en").orEmpty()
+        assertTrue(value.contains("Hello\nWorld"), value)
+        assertTrue(value.contains("'x'"), value)
+        assertTrue(value.contains("&"), value)
+        val kotlin = BirchResourcesGenerator.generateKotlin(scan, "x", "Res")
+        assertTrue(kotlin.contains("\\n"), kotlin)
+        assertTrue(kotlin.contains("\\${'$'}safe"), kotlin)
+        assertTrue(kotlin.contains("\\\""), kotlin)
+    }
+
+    @Test fun invalidLocalizedPlaceholderSignaturesFailWithDiagnostics() {
+        val root = temp.newFolder("invalid").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources><string name="welcome">Hello %1${'$'}s %2${'$'}d</string></resources>
+        """.trimIndent())
+        write(root.resolve("values-fr/strings.xml"), """
+            <resources><string name="welcome">Bonjour %1${'$'}s %2${'$'}s %3${'$'}d</string></resources>
+        """.trimIndent())
+        write(root.resolve("values-de/strings.xml"), """
+            <resources><string name="welcome">Hallo %1${'$'}s</string></resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val diagnostics = BirchResourcesGenerator.validate(scan, "en")
+        assertTrue(diagnostics.any { it.contains("argument 2 type mismatch") }, diagnostics.toString())
+        assertTrue(diagnostics.any { it.contains("extra argument 3") }, diagnostics.toString())
+        assertTrue(diagnostics.any { it.contains("missing argument 2") }, diagnostics.toString())
+    }
+
+    @Test fun invalidBasePluralSignaturesFail() {
+        val root = temp.newFolder("invalid-base-plural").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources><plurals name="apples"><item quantity="one">%1${'$'}s apple</item><item quantity="other">%1${'$'}d apples</item></plurals></resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val diagnostics = BirchResourcesGenerator.validate(scan, "en")
+        assertTrue(diagnostics.any { it.contains("plural one") && it.contains("mismatch") }, diagnostics.toString())
+    }
+
+    @Test fun invalidPluralSignaturesAndConflictsFail() {
+        val root = temp.newFolder("invalid-plural").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources><plurals name="apples"><item quantity="one">%1${'$'}d apple</item><item quantity="other">%1${'$'}d apples</item></plurals></resources>
+        """.trimIndent())
+        write(root.resolve("values-fr/strings.xml"), """
+            <resources><plurals name="apples"><item quantity="one">%1${'$'}s pomme</item><item quantity="other">%1${'$'}d pommes</item></plurals></resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val diagnostics = BirchResourcesGenerator.validate(scan, "en")
+        assertTrue(diagnostics.any { it.contains("plural one") && it.contains("mismatch") }, diagnostics.toString())
+    }
+
+    @Test fun localeQualifierNormalizationAndUnsupportedQualifiers() {
+        assertEquals("fr-CA", BirchResourcesGenerator.localeFromValuesDirectory("values-fr-rCA"))
+        assertEquals("zh-TW", BirchResourcesGenerator.localeFromValuesDirectory("values-zh-rTW"))
+        assertEquals("zh-Hans", BirchResourcesGenerator.localeFromValuesDirectory("values-zh-Hans"))
+        assertEquals("sr-Latn", BirchResourcesGenerator.localeFromValuesDirectory("values-b+sr+Latn"))
+        assertEquals("sr-Latn-RS", BirchResourcesGenerator.localeFromValuesDirectory("values-b+sr+Latn+RS"))
+        assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-night") }
+        assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-xhdpi") }
+        assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-sw600dp") }
+        assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-land") }
+    }
+
+    private fun write(path: Path, contents: String) {
+        path.parent.createDirectories()
+        Files.writeString(path, contents, StandardCharsets.UTF_8)
+    }
+}

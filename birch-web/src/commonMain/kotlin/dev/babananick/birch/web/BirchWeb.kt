@@ -13,6 +13,7 @@ import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.asBirchRoot
 import dev.babananick.birch.core.devtools.FrameMonitor
 import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalBirchThemeSync
@@ -23,6 +24,7 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.Dispatchers
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLLinkElement
 import org.w3c.dom.MediaQueryList
 import org.w3c.dom.events.Event
 
@@ -56,8 +58,10 @@ internal object RafFrameClock : FramePulseClock() {
  */
 internal object BirchWebRuntime {
     private val mutableDeviceTheme = mutableStateOf(DeviceTheme.Light)
+    private val mutableDeviceLocale = mutableStateOf(readBrowserDeviceLocale())
     private var mediaQuery: MediaQueryList? = null
     private var listener: ((Event) -> Unit)? = null
+    private var localeListener: ((Event) -> Unit)? = null
 
     val deviceTheme: State<DeviceTheme>
         get() = mutableDeviceTheme
@@ -66,11 +70,12 @@ internal object BirchWebRuntime {
         mainDispatcher = Dispatchers.Default,
         frameClock = RafFrameClock,
         deviceTheme = mutableDeviceTheme,
-        onStart = { startThemeObserver() },
-        onStop = { stopThemeObserver() },
+        deviceLocale = mutableDeviceLocale,
+        onStart = { startObservers() },
+        onStop = { stopObservers() },
     )
 
-    private fun startThemeObserver() {
+    private fun startObservers() {
         val mq = window.matchMedia("(prefers-color-scheme: dark)")
         mutableDeviceTheme.value = if (mq.matches) DeviceTheme.Dark else DeviceTheme.Light
         val cb: (Event) -> Unit = {
@@ -79,21 +84,69 @@ internal object BirchWebRuntime {
         mq.addEventListener("change", cb)
         mediaQuery = mq
         listener = cb
+
+        mutableDeviceLocale.value = readBrowserDeviceLocale()
+        val localeCb: (Event) -> Unit = { mutableDeviceLocale.value = readBrowserDeviceLocale() }
+        window.addEventListener("languagechange", localeCb)
+        localeListener = localeCb
     }
 
-    private fun stopThemeObserver() {
+    private fun stopObservers() {
         val mq = mediaQuery
         val cb = listener
         if (mq != null && cb != null) {
             mq.removeEventListener("change", cb)
         }
+        localeListener?.let { window.removeEventListener("languagechange", it) }
         mediaQuery = null
         listener = null
+        localeListener = null
     }
 }
 
+internal expect fun readNavigatorLanguages(): List<String>
+
+internal expect fun readNavigatorLanguage(): String?
+
+/** Current browser locale preference (`navigator.languages` + `navigator.language`). */
+public fun currentBrowserDeviceLocale(): DeviceLocale {
+    val preferred = readNavigatorLanguages().filter { it.isNotBlank() }
+    val language = readNavigatorLanguage()?.takeIf { it.isNotBlank() }
+    val tags = buildList {
+        addAll(preferred)
+        if (language != null && language !in this) add(language)
+    }
+    return if (tags.isEmpty()) DeviceLocale.Default else DeviceLocale(tags)
+}
+
+internal fun readBrowserDeviceLocale(): DeviceLocale = currentBrowserDeviceLocale()
+
 private const val BASE_STYLE_ID = "birch-base-styles"
 private const val BODY_STYLE_ID = "birch-body-styles"
+private const val RESOURCE_STYLESHEET_ID = "birch-resources-styles"
+
+/**
+ * Links the `birch-resources` distribution stylesheet (`birch-resources.css`,
+ * emitted by the Web resource exporter) into the document `<head>` —
+ * **document-level, never inside a Shadow DOM root**, because browsers ignore
+ * `@font-face` inside shadow roots. Linking it in `<head>` makes the emitted
+ * `@font-face` declarations apply document-wide, so resource fonts render
+ * correctly inside Birch shadow hosts, and the `--res-color-*` custom
+ * properties resolve for native CSS consumers.
+ *
+ * Idempotent: an existing `#birch-resources-styles` link is reused. Call once
+ * during web bootstrap (before or with `startBirchWebIn`).
+ */
+public fun ensureBirchResourceStyles(stylesheetUrl: String = "birch-resources/birch-resources.css") {
+    if (document.getElementById(RESOURCE_STYLESHEET_ID) != null) return
+    val head = document.head ?: return
+    val link = document.createElement("link") as HTMLLinkElement
+    link.id = RESOURCE_STYLESHEET_ID
+    link.rel = "stylesheet"
+    // The DOM resolves relative hrefs against the document base automatically.
+    link.href = stylesheetUrl
+    head.appendChild(link)
+}
 
 internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
     val hostRule = if (forShadowDom) {

@@ -12,6 +12,7 @@ import dev.babananick.birch.core.BirchRoot
 import dev.babananick.birch.core.BirchRuntime
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.gtk.cinterop.GdkDisplay
 import dev.babananick.birch.gtk.cinterop.GtkApplication
@@ -64,13 +65,16 @@ internal object BirchGtkRuntime {
     private val dispatcher = GlibMainDispatcher()
     val clock = SharedGtkFrameClock()
     private val deviceThemeState = mutableStateOf(DeviceTheme.Light)
+    private val deviceLocaleState = mutableStateOf(readDesktopDeviceLocale())
     private var themeObserver: GtkDeviceThemeObserver? = null
+    private var localeObserver: GtkDeviceLocaleObserver? = null
     private val autoThemeMounts = mutableListOf<Pair<GtkStyleSheetManager, () -> Boolean>>()
 
     val runtime: BirchRuntime = BirchRuntime(
         mainDispatcher = dispatcher,
         frameClock = clock,
         deviceTheme = deviceThemeState,
+        deviceLocale = deviceLocaleState,
         onStart = { start() },
         onStop = { stop() },
     )
@@ -96,12 +100,16 @@ internal object BirchGtkRuntime {
         }
         themeObserver = observer
         deviceThemeState.value = observer.state.value
+        localeObserver = GtkDeviceLocaleObserver { next -> deviceLocaleState.value = next }
+        deviceLocaleState.value = localeObserver!!.state.value
     }
 
     private fun stop() {
         autoThemeMounts.clear()
         themeObserver?.dispose()
         themeObserver = null
+        localeObserver?.dispose()
+        localeObserver = null
         clock.stop()
     }
 }
@@ -385,6 +393,7 @@ internal fun startWindowSession(
         null
     }
     val initialDeviceTheme = fixedDeviceTheme ?: themeObserver!!.state.value
+    val localeObserver = GtkDeviceLocaleObserver()
     styleSheets = GtkStyleSheetManager(
         display = display,
         defaultStyles = defaultStyles,
@@ -416,12 +425,16 @@ internal fun startWindowSession(
         onDispose = {
             frameClock?.stop()
             themeObserver?.dispose()
+            localeObserver.dispose()
             onAfterDispose?.invoke()
             factory.rootNode.disposePeer()
             styleSheets.dispose()
         },
     ) {
-        CompositionLocalProvider(LocalDeviceTheme provides themeState.value) {
+        CompositionLocalProvider(
+            LocalDeviceTheme provides themeState.value,
+            LocalDeviceLocale provides localeObserver.state.value,
+        ) {
             if (defaultStyles) {
                 ThemeGtkCssSync(styleSheets, content)
             } else {
