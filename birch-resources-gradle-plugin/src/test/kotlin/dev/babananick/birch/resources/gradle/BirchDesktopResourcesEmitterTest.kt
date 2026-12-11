@@ -1,0 +1,58 @@
+package dev.babananick.birch.resources.gradle
+
+import dev.babananick.birch.resources.PluralCategory
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+
+class BirchDesktopResourcesEmitterTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun emitsGtkGresourceHeaderAndEmbeddedBytes() {
+        val input = temporary.newFolder("input").toPath()
+        Files.createDirectories(input.resolve("values"))
+        Files.createDirectories(input.resolve("values-night"))
+        Files.createDirectories(input.resolve("values-fr"))
+        Files.createDirectories(input.resolve("drawable"))
+        Files.createDirectories(input.resolve("files/nested"))
+        Files.writeString(input.resolve("values/strings.xml"), "<resources><string name='welcome'>Hello, %1${'$'}s! (%2${'$'}d)</string></resources>")
+        Files.writeString(input.resolve("values-fr/strings.xml"), "<resources><string name='welcome'>Bonjour, %1${'$'}s ! (%2${'$'}d)</string></resources>")
+        Files.writeString(input.resolve("values/colors.xml"), "<resources><color name='brand'>#3D5AFE</color></resources>")
+        Files.writeString(input.resolve("values-night/colors.xml"), "<resources><color name='brand'>#7C93FF</color></resources>")
+        Files.write(input.resolve("drawable/logo.png"), byteArrayOf(1, 2, 3, 4))
+        Files.writeString(input.resolve("files/nested/data.json"), "{\"ok\":true}")
+        val scan = BirchResourcesGenerator.scan(input, "en")
+        val options = BirchDesktopResourcesEmitter.DesktopOptions("shared-ui", "com.example.resources", "embedded", true, true)
+        val output = temporary.newFolder("output").toPath()
+        BirchDesktopResourcesEmitter.writeDistribution(scan, options, input, output, "en") { _, _, _ -> error("No SVG expected") }
+        BirchDesktopResourcesEmitter.embedAssetBytes(output.resolve("shared_ui_res.c"), output, scan)
+
+        assertTrue(Files.readString(output.resolve("birch-resources-gtk.css")).contains("@define-color res_brand #3D5AFE;"))
+        assertTrue(Files.readString(output.resolve("birch-resources-gtk-dark.css")).contains("#7C93FF"))
+        assertTrue(Files.readString(output.resolve("birch-resources.gresource.xml")).contains("prefix=\"/com/example/resources\""))
+        val header = Files.readString(output.resolve("shared_ui_res.h"))
+        assertTrue(header.contains("char *birch_res_string_welcome(const char *locale, const char *arg1, int64_t arg2);"))
+        assertTrue(header.contains("const uint8_t *birch_res_bytes_nested_data(size_t *out_len);"))
+        val source = Files.readString(output.resolve("shared_ui_res.c"))
+        assertTrue(source.contains("1,2,3,4"))
+        assertTrue(source.contains("Bonjour"))
+        assertFalse(source.contains("__BIRCH_ASSET_"))
+    }
+
+    @Test fun externalModeDoesNotEmbedPayloads() {
+        val scan = BirchResourcesGenerator.ScanResult(
+            colors = linkedMapOf("brand" to ColorAsset("brand", "#FFFFFF")),
+            images = linkedMapOf("logo" to ImageAsset("logo", listOf(ImageVariant("drawable/logo.png", null, false, "png")))),
+            plurals = linkedMapOf("items" to linkedMapOf("en" to linkedMapOf(PluralCategory.Other to "%1${'$'}d items"))),
+        )
+        val output = temporary.newFolder("external").toPath()
+        val options = BirchDesktopResourcesEmitter.DesktopOptions("app", "example.app", "external", true, true)
+        BirchDesktopResourcesEmitter.writeDistribution(scan, options, null, output, "en") { _, _, _ -> }
+        assertTrue(Files.readString(output.resolve("app_res.c")).contains("external directory mode"))
+        assertTrue(Files.readString(output.resolve("app_res.h")).contains("birch_res_uri_logo"))
+    }
+}

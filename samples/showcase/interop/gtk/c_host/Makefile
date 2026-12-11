@@ -64,14 +64,16 @@ endif
 
 CFLAGS := -std=c11 -Wall -Wextra -Wpedantic $(shell "$(PKG_CONFIG)" --cflags gtk4)
 GTK_LIBS := $(shell "$(PKG_CONFIG)" --libs gtk4)
+RESOURCE_DIR := $(abspath .)
+RESOURCE_SOURCE := $(RESOURCE_DIR)/gtk_res.c
 
 .PHONY: all clean run
 
 all: $(TARGET)
 
-$(TARGET): main.c birch_interop_gtk.h $(LINK_DEP)
+$(TARGET): main.c birch_interop_gtk.h $(LINK_DEP) $(RESOURCE_SOURCE)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) main.c -o $@ $(LINK_BIRCH) $(GTK_LIBS) $(LINK_EXTRA)
+	$(CC) $(CFLAGS) -I$(RESOURCE_DIR) main.c $(RESOURCE_SOURCE) -o $@ $(LINK_BIRCH) $(GTK_LIBS) $(LINK_EXTRA)
 
 run: $(TARGET)
 	./$(TARGET)

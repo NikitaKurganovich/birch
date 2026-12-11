@@ -29,6 +29,9 @@ class BirchResourcesPlugin : Plugin<Project> {
         extension.apple.emitSwiftFacade.convention(true)
         extension.apple.bundleName.convention(defaultAppleBundleName(project))
         extension.apple.minDeploymentTarget.convention("15.0")
+        extension.desktop.packagingMode.convention("auto")
+        extension.desktop.emitGResource.convention(true)
+        extension.desktop.emitCHeader.convention(true)
 
         val inputDir: Provider<Directory> = extension.sourceSet.map { sourceSet ->
             project.layout.projectDirectory.dir("src/$sourceSet/birchResources")
@@ -48,6 +51,7 @@ class BirchResourcesPlugin : Plugin<Project> {
 
         registerWebEmitter(project, extension, inputDir)
         registerAppleEmitter(project, extension, inputDir)
+        registerDesktopEmitter(project, extension, inputDir)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
             val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
@@ -240,6 +244,85 @@ class BirchResourcesPlugin : Plugin<Project> {
                 }
             }
         }
+    }
+
+    /** Registers debug/external and release/embedded native desktop distributions and link-time C/GResource compilation. */
+    private fun registerDesktopEmitter(
+        project: Project,
+        extension: BirchResourcesExtension,
+        inputDir: Provider<Directory>,
+    ) {
+        val moduleName = project.name
+        val gresourceEnabled = extension.desktop.emitGResource.map { it && findExecutable("glib-compile-resources") != null && findExecutable("pkg-config") != null }
+        fun librarySearchPath(packageName: String): String? = try {
+            project.providers.exec { it.commandLine("pkg-config", "--variable=libdir", packageName) }
+                .standardOutput.asText.get().trim().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) { null }
+        fun registerVariant(suffix: String, mode: String, release: Boolean) {
+            val output = project.layout.buildDirectory.dir("generated/birchResources/desktop/$suffix")
+            val generate = project.tasks.register("generateBirchResourcesDesktop${suffix.replaceFirstChar { it.uppercase() }}", GenerateBirchResourcesDesktopTask::class.java) { task ->
+                task.group = "birch resources"
+                task.description = "Emit $mode native desktop resources, GTK CSS/GResource inputs, and the C facade."
+                task.inputDir.set(inputDir)
+                task.outputDir.set(output)
+                task.packageName.set(extension.packageName)
+                task.moduleName.set(moduleName)
+                task.fallbackLocale.set(extension.fallbackLocale)
+                task.packagingMode.set(extension.desktop.packagingMode.map { if (it == "auto") mode else it })
+                task.emitGResource.set(gresourceEnabled)
+                task.emitCHeader.set(extension.desktop.emitCHeader)
+            }
+            val compiled = project.layout.buildDirectory.dir("generated/birchResources/desktopCompiled/$suffix")
+            val compile = project.tasks.register("compileBirchResourcesDesktop${suffix.replaceFirstChar { it.uppercase() }}", CompileBirchResourcesDesktopTask::class.java) { task ->
+                task.group = "birch resources"
+                task.inputDir.set(output)
+                task.sourceResourceDir.set(inputDir)
+                task.outputDir.set(compiled)
+                task.workDir.set(project.layout.buildDirectory.dir("tmp/birchResourcesDesktop/$suffix"))
+                task.packageName.set(extension.packageName)
+                task.packagingMode.set(extension.desktop.packagingMode.map { if (it == "auto") mode else it })
+                task.emitGResource.set(gresourceEnabled)
+                task.compileObject.set(extension.desktop.packagingMode.map { (if (it == "auto") mode else it) == "embedded" })
+                task.dependsOn(generate)
+            }
+            project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
+                val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
+                project.afterEvaluate {
+                    for (target in kotlin.targets) {
+                        if (target.platformType.name != "native" || (!target.name.startsWith("linux") && !target.name.startsWith("mingw"))) continue
+                        val nativeTarget = target as org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+                        for (binary in nativeTarget.binaries) {
+                            if ((binary.buildType == org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE) == release) {
+                                binary.linkTaskProvider.configure { it.dependsOn(compile) }
+                                val cName = BirchDesktopResourcesEmitter.sanitize(moduleName) + "_res.o"
+                                binary.linkerOpts(compiled.map { it.file(cName).asFile.absolutePath }.get())
+                                if (release && gresourceEnabled.get()) {
+                                    binary.linkerOpts(compiled.map { it.file("birch-resources-gresource.o").asFile.absolutePath }.get())
+                                }
+                                if (target.name.startsWith("linux") && gresourceEnabled.get()) {
+                                    listOf("fontconfig", "gio-2.0").mapNotNull(::librarySearchPath).distinct().forEach { binary.linkerOpts("-L$it") }
+                                    binary.linkerOpts("-lfontconfig", "-lgio-2.0", "-lgobject-2.0", "-lglib-2.0")
+                                }
+                                if (!release) {
+                                    val stage = project.tasks.register(
+                                        "stageBirchResources${target.name.replaceFirstChar { it.uppercase() }}${binary.name.replaceFirstChar { it.uppercase() }}",
+                                        org.gradle.api.tasks.Sync::class.java,
+                                    ) { task ->
+                                        task.from(output) { it.exclude("*.c", "*.h", "*.gresource.xml") }
+                                        task.from(compiled) { it.include("*.gresource") }
+                                        task.into(binary.outputDirectoryProperty.dir("birch-resources"))
+                                        task.dependsOn(compile)
+                                    }
+                                    binary.linkTaskProvider.configure { it.finalizedBy(stage) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        registerVariant("external", "external", release = false)
+        registerVariant("embedded", "embedded", release = true)
     }
 
     /**
