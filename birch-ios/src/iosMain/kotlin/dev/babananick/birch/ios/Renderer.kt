@@ -72,6 +72,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.CFURLRef
 import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGAffineTransformMakeTranslation
@@ -81,11 +83,13 @@ import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.CoreText.CTFontManagerRegisterFontsForURL
-import platform.CoreText.CTFontManagerScopeProcess
+import platform.CoreText.kCTFontManagerScopeProcess
+import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithBytes
+import platform.Foundation.writeToFile
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
@@ -254,13 +258,22 @@ private object UiFontRegistry {
 
     private fun registerFontFile(path: String?): String? {
         if (path.isNullOrEmpty()) return null
-        val before = UIFont.familyNames.toSet()
+        val before = UIFont.familyNames.filterIsInstance<String>().toSet()
         val url = NSURL.fileURLWithPath(path)
-        CTFontManagerRegisterFontsForURL(url, CTFontManagerScopeProcess, null)
+        // NSURL is toll-free bridged to CFURLRef, but Kotlin treats them as
+        // unrelated types; retain to get the CF reference and release it after
+        // registration.
+        val bridgedUrl = CFBridgingRetain(url) ?: return null
+        try {
+            CTFontManagerRegisterFontsForURL(bridgedUrl as CFURLRef, kCTFontManagerScopeProcess, null)
+        } finally {
+            CFRelease(bridgedUrl)
+        }
         for (family in UIFont.familyNames) {
-            if (family in before) continue
-            val fontNames = UIFont.fontNamesForFamilyName(family)
-            if (fontNames.isNotEmpty()) return fontNames.first()
+            val familyName = family as? String ?: continue
+            if (familyName in before) continue
+            val fontNames = UIFont.fontNamesForFamilyName(familyName)
+            (fontNames.firstOrNull() as? String)?.let { return it }
         }
         return null
     }

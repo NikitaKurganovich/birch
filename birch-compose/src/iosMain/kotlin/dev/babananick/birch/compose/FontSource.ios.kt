@@ -25,7 +25,8 @@ internal actual fun FontSource.toComposeFontFamily(): FontFamily = when (val sou
 @Composable
 private fun FontSource.asyncFileFontFamily(source: FontSource.FilePath): FontFamily {
     val family = produceState<FontFamily>(FontFamily.Default, source.path) {
-        value = withContext(Dispatchers.IO) {
+        // Kotlin/Native has no Dispatchers.IO; Default is the off-main pool.
+        value = withContext(Dispatchers.Default) {
             readLocalImageFile(source.path)
                 ?.let { FontFamily(Font(source.fontIdentity(), it)) }
                 ?: FontFamily.Default

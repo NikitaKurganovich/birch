@@ -23,9 +23,9 @@ internal actual fun rememberHostDeviceLocale(): DeviceLocale {
     DisposableEffect(Unit) {
         val center = NSNotificationCenter.defaultCenter
         val token = center.addObserverForName(
-            name = NSCurrentLocaleDidChangeNotification,
-            obj = null,
-            queue = NSOperationQueue.mainQueue,
+            NSCurrentLocaleDidChangeNotification,
+            null,
+            NSOperationQueue.mainQueue,
         ) { locale = readAppleDeviceLocale() }
         onDispose { center.removeObserver(token) }
     }

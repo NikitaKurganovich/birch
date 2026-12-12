@@ -8,9 +8,9 @@ import dev.babananick.birch.core.style.DeviceLocale
 import platform.Foundation.NSCurrentLocaleDidChangeNotification
 import platform.Foundation.NSLocale
 import platform.Foundation.NSNotificationCenter
-import platform.Foundation.NSObjectProtocol
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.preferredLanguages
+import platform.darwin.NSObjectProtocol
 
 internal fun readAppleDeviceLocale(): DeviceLocale {
     val tags = NSLocale.preferredLanguages.mapNotNull { (it as? String)?.takeIf(String::isNotBlank) }
@@ -28,9 +28,9 @@ internal class AppleDeviceLocaleObserver {
         if (token != null) return
         mutableState.value = readAppleDeviceLocale()
         token = center.addObserverForName(
-            name = NSCurrentLocaleDidChangeNotification,
-            obj = null,
-            queue = NSOperationQueue.mainQueue,
+            NSCurrentLocaleDidChangeNotification,
+            null,
+            NSOperationQueue.mainQueue,
         ) { mutableState.value = readAppleDeviceLocale() }
     }
 
