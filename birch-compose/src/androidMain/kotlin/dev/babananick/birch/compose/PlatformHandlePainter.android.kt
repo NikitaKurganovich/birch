@@ -11,25 +11,48 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+
+/** Resource type names a `@DrawableRes`-style Int can actually render. */
+private val DRAWABLE_RESOURCE_TYPES = setOf("drawable", "mipmap")
 
 @Composable
 internal actual fun platformHandlePainter(handle: Any): Painter? = when (handle) {
-    is Int -> {
-        val resources = LocalContext.current.resources
-        val valid = try {
-            resources.getResourceTypeName(handle) != null
-        } catch (_: Resources.NotFoundException) {
-            false
-        }
-        if (valid) painterResource(handle) else null
-    }
+    is Int -> resourcePainter(handle)
     // Rasterizing a Drawable allocates a bitmap and draws — remember the
     // painter per handle so recompositions don't re-allocate every frame.
     is Bitmap -> remember(handle) { BitmapPainter(handle.asImageBitmap()) }
     is ImageBitmap -> remember(handle) { BitmapPainter(handle) }
     is Drawable -> remember(handle) { handle.rasterizedPainter() }
     else -> null
+}
+
+/**
+ * Resolves a resource id to a painter, degrading to `null` for anything that
+ * cannot render. A bare `Int` is not self-describing: `R.string`, `R.layout`,
+ * `R.raw`, `R.color`, ... all pass an existence check, and `painterResource`
+ * (or drawable inflation) would throw *from composition* — taking down the
+ * whole tree — so the type is checked first and every lookup failure renders
+ * the renderer's "unsupported handle" empty state instead.
+ */
+@Composable
+private fun resourcePainter(id: Int): Painter? {
+    val context = LocalContext.current
+    val resources = context.resources
+    val typeName = try {
+        resources.getResourceTypeName(id)
+    } catch (_: Resources.NotFoundException) {
+        null
+    }
+    if (typeName !in DRAWABLE_RESOURCE_TYPES) return null
+    val drawable = remember(id, typeName) {
+        try {
+            resources.getDrawable(id, context.theme)
+        } catch (_: Exception) {
+            // NotFoundException (stale/foreign id) or a malformed drawable XML.
+            null
+        }
+    }
+    return drawable?.let { nonNullDrawable -> remember(nonNullDrawable) { nonNullDrawable.rasterizedPainter() } }
 }
 
 private fun Drawable.rasterizedPainter(): BitmapPainter {

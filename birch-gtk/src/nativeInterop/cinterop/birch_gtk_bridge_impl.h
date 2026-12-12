@@ -827,22 +827,43 @@ void birch_gtk_image_set_from_texture(GtkWidget *image, void *texture) {
 
 /* Fontconfig is weak-linked: GTK4 bundles on some platforms ship without it,
  * and a missing symbol must degrade to "use the family hint" rather than
- * failing to link the whole binary. */
+ * failing to link the whole binary.
+ *
+ * The declarations must match <fontconfig/fontconfig.h> exactly — they are
+ * hand-written because the cinterop include paths carry GTK4/Pango headers but
+ * not fontconfig's. Verified against fontconfig 2.x:
+ *   FcBool FcConfigAppFontAddFile (FcConfig *config, const FcChar8 *file);
+ *   FcBool FcConfigBuildFonts    (FcConfig *config);
+ *   FcFontSet *FcConfigGetFonts  (FcConfig *config, FcSetName set);
+ *   FcResult FcPatternGetString  (const FcPattern *p, const char *object, int n, FcChar8 **s);
+ * `FcBool` is `int`, `FcChar8` is `unsigned char`, `FcResultMatch` is 0, and
+ * `FcSetName` is an enum (`FcSetApplication == 1`). `FcFontSet` is a public,
+ * stable struct: { int nfont; int sfont; FcPattern **fonts; } — there are no
+ * exported `FcSetSize`/`FcSetEltGetPattern` symbols, so iteration goes through
+ * the struct members.
+ *
+ * Skipped entirely when the real <fontconfig/fontconfig.h> is already in scope
+ * (its include guard is `_FONTCONFIG_H_`), which would otherwise redeclare
+ * `FcFontSet` with a colliding definition. */
+#ifndef _FONTCONFIG_H_
 typedef struct FcConfig FcConfig;
 typedef struct FcPattern FcPattern;
-typedef struct FcSet FcSet;
+typedef struct {
+    int nfont;
+    int sfont;
+    FcPattern **fonts;
+} FcFontSet;
 #if defined(__GNUC__) || defined(__clang__)
 #define BIRCH_FC_WEAK __attribute__((weak))
 #else
 #define BIRCH_FC_WEAK
 #endif
 BIRCH_FC_WEAK FcConfig *FcConfigGetCurrent(void);
-BIRCH_FC_WEAK int FcConfigAppFontAddFile(FcConfig *config, const unsigned char *file, int force);
-BIRCH_FC_WEAK void FcConfigBuildFonts(FcConfig *config);
-BIRCH_FC_WEAK FcSet *FcConfigGetFonts(FcConfig *config, int set_name);
-BIRCH_FC_WEAK int FcSetSize(const FcSet *s);
-BIRCH_FC_WEAK FcPattern *FcSetEltGetPattern(const FcSet *s, int i);
+BIRCH_FC_WEAK int FcConfigAppFontAddFile(FcConfig *config, const unsigned char *file);
+BIRCH_FC_WEAK int FcConfigBuildFonts(FcConfig *config);
+BIRCH_FC_WEAK FcFontSet *FcConfigGetFonts(FcConfig *config, int set_name);
 BIRCH_FC_WEAK int FcPatternGetString(const FcPattern *p, const char *object, int n, unsigned char **s);
+#endif /* !_FONTCONFIG_H_ */
 
 /* Pango font map refresh (weak-linked for older Pango versions). FreeType
  * opens font files lazily, and Pango caches its font map: without a
@@ -859,19 +880,19 @@ static void birch_gtk_notify_pango_fontconfig_changed(void) {
 }
 
 static char *birch_gtk_font_discover_family(const char *path) {
-    if (!FcConfigGetCurrent || !FcConfigGetFonts || !FcSetSize || !FcSetEltGetPattern || !FcPatternGetString) {
+    if (!FcConfigGetCurrent || !FcConfigGetFonts || !FcPatternGetString) {
         return NULL;
     }
     FcConfig *config = FcConfigGetCurrent();
     if (!config) return NULL;
     /* FcSetApplication == 1 */
-    FcSet *set = FcConfigGetFonts(config, 1);
-    if (!set) return NULL;
-    int count = FcSetSize(set);
-    for (int i = 0; i < count; i++) {
-        FcPattern *pattern = FcSetEltGetPattern(set, i);
+    FcFontSet *set = FcConfigGetFonts(config, 1);
+    if (!set || !set->fonts) return NULL;
+    for (int i = 0; i < set->nfont; i++) {
+        FcPattern *pattern = set->fonts[i];
         if (!pattern) continue;
         unsigned char *file = NULL;
+        /* FcResultMatch == 0 */
         if (FcPatternGetString(pattern, "file", 0, &file) != 0 || !file) continue;
         if (strcmp((const char *)file, path) != 0) continue;
         unsigned char *family = NULL;
@@ -889,7 +910,7 @@ char *birch_gtk_font_register_file(const char *path, const char *family_hint) {
     if (FcConfigGetCurrent && FcConfigAppFontAddFile) {
         FcConfig *config = FcConfigGetCurrent();
         if (config) {
-            FcConfigAppFontAddFile(config, (const unsigned char *)path, 0);
+            FcConfigAppFontAddFile(config, (const unsigned char *)path);
             if (FcConfigBuildFonts) FcConfigBuildFonts(config);
             registered = 1;
             char *family = birch_gtk_font_discover_family(path);

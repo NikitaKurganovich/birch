@@ -21,7 +21,8 @@ public actual suspend fun FileResource.readBytes(): ByteArray = withContext(Disp
         ?: throw IllegalStateException(
             "No native file backend is registered for file resource '$key'. " +
                 "Platform file payloads are emitted by the native resource exporters " +
-                "(Apple: <Res>Apple file handles; desktop: R6 emitters).",
+                "(Apple: call <Res>Apple.registerFileBackend() at startup, or access any " +
+                "<Res>Apple member first; desktop: enableBirchDesktopFileResources()).",
         )
 }
 

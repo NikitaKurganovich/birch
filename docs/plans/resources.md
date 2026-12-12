@@ -29,7 +29,7 @@ Keeping `:birch-core` minimal and resource-library-agnostic ensures that apps re
 
 ```mermaid
 flowchart TD
-    Gradle["birch-resources-gradle (JVM plugin artifact)<br/>Build-time plugin (dev.babananick.birch.resources)<br/>• Parses src/&lt;ss&gt;/birchResources/<br/>• Emits Kotlin Res + native bundles + Swift/TS/C facades"]
+    Gradle["birch-resources-gradle-plugin (JVM plugin artifact)<br/>Build-time plugin (dev.babananick.birch.resources)<br/>• Parses src/&lt;ss&gt;/birchResources/<br/>• Emits Kotlin Res + native bundles + Swift/TS/C facades"]
     Core[":birch-core (Compose Runtime only)<br/>• ImageSource / FontSource<br/>• DeviceLocale / LocalDeviceLocale<br/>• No dependency on resources"]
     ResCore[":birch-resources-core (Pure KMP — ZERO Compose!)<br/>• Resource descriptors<br/>• Pure-Kotlin CLDR & BCP-47<br/>• Native platform handles"]
     Res[":birch-resources (Birch Compose integration)<br/>Open-target @Composable bindings (ZERO Compose UI / Skiko)<br/>• stringResource(), colorResource(), imageResource(), fontResource()<br/>• LocalResourceEnvironment (locale + dark mode + density)"]

@@ -126,18 +126,17 @@ class BirchResourcesPlugin : Plugin<Project> {
             // with the dependency (`publishResourcesAsKotlinComponent` above).
         }
 
-        fun registerAndroid(registerIdeSourceDirs: Boolean) {
+        fun registerAndroid() {
             BirchResourcesAndroid.register(
                 project,
                 inputDir,
                 extension.sourceSet,
                 extension.fallbackLocale,
-                registerIdeSourceDirs,
             )
         }
-        project.plugins.withId("com.android.library") { registerAndroid(true) }
-        project.plugins.withId("com.android.application") { registerAndroid(true) }
-        project.plugins.withId("com.android.kotlin.multiplatform.library") { registerAndroid(false) }
+        project.plugins.withId("com.android.library") { registerAndroid() }
+        project.plugins.withId("com.android.application") { registerAndroid() }
+        project.plugins.withId("com.android.kotlin.multiplatform.library") { registerAndroid() }
     }
 
     /**

@@ -35,8 +35,12 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get())
-        val diagnostics = BirchResourcesGenerator.validate(scan, fallbackLocale.get())
+        // Asset-scan diagnostics (unsupported drawable extension, duplicate font,
+        // unresolved @color/, night-only color, ...) must fail the build exactly
+        // like the Web/Apple/Desktop generators instead of being dropped.
+        val diagnostics = mutableListOf<String>()
+        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
+        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
         if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
 
         val output = outputDir.asFile.get().toPath()

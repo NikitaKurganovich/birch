@@ -239,7 +239,10 @@ private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOper
     val intRaw = if (dot >= 0) unsignedRaw.substring(0, dot) else unsignedRaw
     val fracRaw = if (dot >= 0) unsignedRaw.substring(dot + 1) else ""
     val intPart = intRaw.ifEmpty { "0" }
-    val integerValue = intPart.toLongOrNull() ?: Long.MAX_VALUE
+    // Digits beyond Long range must fail loudly: substituting a sentinel would
+    // silently evaluate CLDR rules (`i % 10`, ...) against a meaningless value.
+    val integerValue = intPart.toLongOrNull()
+        ?: throw IllegalArgumentException("CLDR plural quantity integer digits exceed the supported range: '$rawQuantity'")
     val scale = pow10Double(compactExponent)
     val numericValue = (intPart + "." + fracRaw.ifEmpty { "0" }).toDoubleOrNull()
     require(numericValue != null && numericValue.isFinite()) { "quantity is out of range: '$rawQuantity'" }
@@ -249,8 +252,10 @@ private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOper
     val n = numericValue * scale
     val v = fracRaw.length
     val w = fracRaw.trimEnd('0').length
-    val f = fracRaw.ifEmpty { "0" }.toLongOrNull() ?: Long.MAX_VALUE
-    val t = fracRaw.trimEnd('0').ifEmpty { "0" }.toLongOrNull() ?: Long.MAX_VALUE
+    val f = fracRaw.ifEmpty { "0" }.toLongOrNull()
+        ?: throw IllegalArgumentException("CLDR plural quantity fraction digits exceed the supported range: '$rawQuantity'")
+    val t = fracRaw.trimEnd('0').ifEmpty { "0" }.toLongOrNull()
+        ?: throw IllegalArgumentException("CLDR plural quantity fraction digits exceed the supported range: '$rawQuantity'")
     return PluralOperands(
         n = kotlin.math.abs(n),
         i = kotlin.math.abs(i),
@@ -274,7 +279,8 @@ private fun integerValueSafe(rawQuantity: String, compactExponent: Int): Long {
     } else {
         intRaw + fracRaw.take(compactExponent)
     }
-    return shifted.trimStart('0').ifEmpty { "0" }.toLongOrNull() ?: Long.MAX_VALUE
+    return shifted.trimStart('0').ifEmpty { "0" }.toLongOrNull()
+        ?: throw IllegalArgumentException("CLDR plural quantity integer digits exceed the supported range: '$rawQuantity'")
 }
 
 private fun pow10Double(p: Int): Double {

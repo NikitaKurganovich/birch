@@ -101,7 +101,8 @@ class GenerateBirchResourcesAndroidResTaskTest {
         val root = temp.newFolder("birchResources-badname").toPath()
         val output = temp.newFolder("android-res-badname").toPath()
         Files.createDirectories(root.resolve("drawable"))
-        root.resolve("drawable/Inter-Bold.ttf").toFile().writeBytes(byteArrayOf(1))
+        // Valid image extension (passes the asset scan), invalid aapt2 file name.
+        root.resolve("drawable/My-Logo.png").toFile().writeBytes(byteArrayOf(1))
 
         val project = ProjectBuilder.builder().build()
         val task = project.tasks.register("generateAndroidRes", GenerateBirchResourcesAndroidResTask::class.java).get()
@@ -111,6 +112,23 @@ class GenerateBirchResourcesAndroidResTaskTest {
 
         val error = assertFailsWith<java.io.IOException> { task.generate() }
         assertContains(error.message ?: "", "aapt2 requires")
+    }
+
+    @Test fun rejectsUnsupportedDrawableFilesWithAScanDiagnostic() {
+        val root = temp.newFolder("birchResources-badtype").toPath()
+        val output = temp.newFolder("android-res-badtype").toPath()
+        Files.createDirectories(root.resolve("drawable"))
+        // A font file under drawable/ fails the asset scan before the copy step.
+        root.resolve("drawable/Inter-Bold.ttf").toFile().writeBytes(byteArrayOf(1))
+
+        val project = ProjectBuilder.builder().build()
+        val task = project.tasks.register("generateAndroidRes", GenerateBirchResourcesAndroidResTask::class.java).get()
+        task.inputDir.set(root.toFile())
+        task.outputDir.set(output.toFile())
+        task.fallbackLocale.set("en")
+
+        val error = assertFailsWith<org.gradle.api.GradleException> { task.generate() }
+        assertContains(error.message ?: "", "Unsupported image extension 'Inter-Bold.ttf'")
     }
 
     @Test fun assetsTaskStagesRawFiles() {

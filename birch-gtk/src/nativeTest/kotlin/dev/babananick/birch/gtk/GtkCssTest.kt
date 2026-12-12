@@ -171,7 +171,9 @@ class GtkCssTest {
             emitModifierPadding = false,
         )
         requireNotNull(systemRule)
-        assertContains(systemRule, "font-family: 'serif';")
+        // Generic keywords are emitted unquoted: 'serif' would be a named family.
+        assertContains(systemRule, "font-family: serif;")
+        assertFalse(systemRule.contains("'serif'"))
 
         val handleRule = buildNodeRuleCss(
             nodeId = 13L,
@@ -184,5 +186,40 @@ class GtkCssTest {
         )
         requireNotNull(handleRule)
         assertContains(handleRule, "font-family: 'Fira Code';")
+
+        // System(Default) wins over a conflicting fontFamily: platform default.
+        val systemDefaultRule = buildNodeRuleCss(
+            nodeId = 14L,
+            style = style {
+                textStyle = TextStyle(
+                    fontSize = 16.dp,
+                    fontFamily = FontFamily.Monospace,
+                    fontSource = FontSource.System(FontFamily.Default),
+                )
+            },
+            nodeTextStyle = null,
+            modifier = Modifier,
+            emitModifierPadding = false,
+        )
+        requireNotNull(systemDefaultRule)
+        assertFalse(systemDefaultRule.contains("monospace"))
+        assertFalse(systemDefaultRule.contains("font-family"))
+
+        // An unresolved handle must not silently fall back to fontFamily.
+        val unresolvedRule = buildNodeRuleCss(
+            nodeId = 15L,
+            style = style {
+                textStyle = TextStyle(
+                    fontSize = 16.dp,
+                    fontFamily = FontFamily.Serif,
+                    fontSource = FontSource.PlatformHandle(""),
+                )
+            },
+            nodeTextStyle = null,
+            modifier = Modifier,
+            emitModifierPadding = false,
+        )
+        requireNotNull(unresolvedRule)
+        assertFalse(unresolvedRule.contains("font-family"))
     }
 }

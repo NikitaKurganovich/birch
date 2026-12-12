@@ -135,8 +135,9 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
 
 /**
  * Registers custom fonts (bytes/files) with Fontconfig once per distinct source and
- * resolves the CSS `font-family` name for a [FontSource]. System families return null
- * here so the generic serif/monospace mapping in [buildNodeRuleCss] applies.
+ * resolves the CSS `font-family` name for a [FontSource]. [FontSource.System] is
+ * handled by the generic serif/monospace mapping in [buildNodeRuleCss] (unquoted
+ * CSS generics), so it resolves to null here.
  */
 internal object GtkFontRegistry {
     // ByteArray equality/hashCode are reference-based in Kotlin, so this map
@@ -146,11 +147,9 @@ internal object GtkFontRegistry {
     private val fileFamilies = mutableMapOf<String, String?>()
 
     fun cssFamily(source: FontSource): String? = when (source) {
-        is FontSource.System -> when (source.family) {
-            FontFamily.Serif -> "serif"
-            FontFamily.Monospace -> "monospace"
-            FontFamily.Default -> null
-        }
+        // Generic keywords are emitted unquoted by [buildNodeRuleCss]; quoting
+        // them here would request a family literally named "serif".
+        is FontSource.System -> null
         is FontSource.Named -> source.familyName.takeIf { it.isNotBlank() }
         is FontSource.Bytes -> bytesFamilies.getOrPut(source.data) {
             val registered = if (source.data.isEmpty()) {
@@ -463,16 +462,25 @@ internal fun buildNodeRuleCss(
         effectiveText.fontWeight?.let {
             decls.add("font-weight: ${gtkFontWeight(it)};")
         }
-        val fontSourceFamily = effectiveText.fontSource?.let { GtkFontRegistry.cssFamily(it) }
-        if (fontSourceFamily != null) {
-            decls.add("font-family: ${cssQuotedString(fontSourceFamily)};")
-        } else {
-            effectiveText.fontFamily?.let { family ->
+        // `FontSource` wins over `fontFamily` whenever it is set; a source that
+        // cannot resolve renders the platform default instead of the overridden
+        // `fontFamily`. Generic system families stay unquoted — `'serif'` is a
+        // *named family* request in CSS, not the generic keyword.
+        when (val fontSource = effectiveText.fontSource) {
+            is FontSource.System -> when (fontSource.family) {
+                FontFamily.Serif -> decls.add("font-family: serif;")
+                FontFamily.Monospace -> decls.add("font-family: monospace;")
+                FontFamily.Default -> Unit
+            }
+            null -> effectiveText.fontFamily?.let { family ->
                 when (family) {
                     FontFamily.Serif -> decls.add("font-family: serif;")
                     FontFamily.Monospace -> decls.add("font-family: monospace;")
                     FontFamily.Default -> Unit
                 }
+            }
+            else -> GtkFontRegistry.cssFamily(fontSource)?.let {
+                decls.add("font-family: ${cssQuotedString(it)};")
             }
         }
         if (style.foreground == null && effectiveText.color != null) {

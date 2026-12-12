@@ -299,18 +299,21 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
     private var customFontCache: Font?
     private var customFontCacheKey = ""
-    private var fontDigestSource: String?
+    private var fontDigestMemo: String?
 
     /// Content digest of the current byte/file font input, recomputed only when
-    /// the source string changes (the old `.count`-only key collided between
-    /// different fonts of the same length).
+    /// the memo key changes. The memo must cover *every* input of the digest —
+    /// kind, size and source string — otherwise a bare size change keeps
+    /// rendering the previously cached font at its old size (and the old
+    /// `.count`-only key collided between different fonts of the same length).
     private var customFontDigest: String {
         let source = fontKind == 4 ? fontDataBase64 : fontFilePath
-        if let cachedSource = fontDigestSource, cachedSource == source, !customFontCacheKey.isEmpty {
+        let memoKey = "kind\(fontKind)|\(fontSize)|\(source)"
+        if fontDigestMemo == memoKey, !customFontCacheKey.isEmpty {
             return customFontCacheKey
         }
         let digest = "kind\(fontKind)|\(fontSize)|\(source.count)|\(Self.fnv1a(source.utf8))"
-        fontDigestSource = source
+        fontDigestMemo = memoKey
         return digest
     }
 

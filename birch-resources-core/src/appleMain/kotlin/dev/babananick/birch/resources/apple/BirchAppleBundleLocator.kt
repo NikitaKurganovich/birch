@@ -7,6 +7,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSLog
 import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSURL
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
@@ -96,15 +97,17 @@ public object BirchAppleBundleLocator {
     }
 
     /**
-     * Xcode Previews embeds resources into the host app's
-     * `Contents/Resources/` directory (macOS previews layout).
+     * Xcode Previews stages resource bundles next to the preview runner app
+     * (its `Contents/Resources/` copy is already covered by the main-bundle
+     * child search). Note `URLForResource(subdirectory:)` resolves relative to
+     * the bundle's own resources directory, so passing `Contents/Resources`
+     * there would look in `Contents/Resources/Contents/Resources` — instead
+     * the app bundle's *parent* directory is searched.
      */
     private fun previewsResourceBundle(name: String): NSBundle? {
-        val url = NSBundle.mainBundle.URLForResource(
-            name,
-            withExtension = "bundle",
-            subdirectory = "Contents/Resources",
-        ) ?: return null
+        val container = NSBundle.mainBundle.bundlePath.substringBeforeLast('/')
+        if (container.isEmpty() || container == "/") return null
+        val url = NSURL.fileURLWithPath("$container/$name.bundle")
         return NSBundle.bundleWithURL(url)
     }
 }

@@ -12,10 +12,13 @@ object BirchResourcesAndroid {
         inputDir: Provider<Directory>,
         sourceSet: Provider<String>,
         fallbackLocale: Provider<String>,
-        registerIdeSourceDirs: Boolean,
     ) {
-        val outputPath = "generated/birchResources/" + sourceSet.get() + "/android-res"
-        val outputDir: Provider<Directory> = project.layout.buildDirectory.dir(outputPath)
+        // Output paths must stay lazy (`sourceSet.map`, never `sourceSet.get()`):
+        // this wiring runs while the plugins block is evaluated, before the build
+        // script's `birchResources { sourceSet = ... }` body, so an eager read
+        // would silently pin the convention default.
+        val outputDir: Provider<Directory> =
+            project.layout.buildDirectory.dir(sourceSet.map { "generated/birchResources/$it/android-res" })
         val generate = project.tasks.register("generateBirchResourcesAndroidRes", GenerateBirchResourcesAndroidResTask::class.java) { task ->
             task.group = "birch resources"
             task.description = "Generate Android res/ output (localized values, colors, Svg2Vector drawables, fonts) from birchResources."
@@ -24,8 +27,8 @@ object BirchResourcesAndroid {
             task.fallbackLocale.set(fallbackLocale)
         }
 
-        val assetsOutputPath = "generated/birchResources/" + sourceSet.get() + "/android-assets"
-        val assetsOutputDir: Provider<Directory> = project.layout.buildDirectory.dir(assetsOutputPath)
+        val assetsOutputDir: Provider<Directory> =
+            project.layout.buildDirectory.dir(sourceSet.map { "generated/birchResources/$it/android-assets" })
         val generateAssets = project.tasks.register("generateBirchResourcesAndroidAssets", GenerateBirchResourcesAndroidAssetsTask::class.java) { task ->
             task.group = "birch resources"
             task.description = "Generate Android assets output (birchResources/files raw payloads) from birchResources."
@@ -43,6 +46,5 @@ object BirchResourcesAndroid {
 
         // `addGeneratedSourceDirectory` wires both Gradle execution and Android Studio IDE source discovery.
         // Separately adding the same generated dir to `srcDir` would double-register it without task ordering.
-        // [registerIdeSourceDirs] selects consumers that require generated `R.*` discovery for classic Android projects.
     }
 }
