@@ -139,7 +139,11 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
  * here so the generic serif/monospace mapping in [buildNodeRuleCss] applies.
  */
 internal object GtkFontRegistry {
-    private val families = mutableMapOf<String, String?>()
+    // ByteArray equality/hashCode are reference-based in Kotlin, so this map
+    // keys on payload identity — O(1) per node style application with no
+    // content hashing. Registration is idempotent per payload in the bridge.
+    private val bytesFamilies = mutableMapOf<ByteArray, String?>()
+    private val fileFamilies = mutableMapOf<String, String?>()
 
     fun cssFamily(source: FontSource): String? = when (source) {
         is FontSource.System -> when (source.family) {
@@ -148,25 +152,22 @@ internal object GtkFontRegistry {
             FontFamily.Default -> null
         }
         is FontSource.Named -> source.familyName.takeIf { it.isNotBlank() }
-        is FontSource.Bytes -> {
-            val key = "bytes:${source.data.contentHashCode()}:${source.data.size}:${source.familyHint}"
-            families.getOrPut(key) {
-                val registered = if (source.data.isEmpty()) {
-                    null
-                } else {
-                    source.data.usePinned { pinned ->
-                        birch_gtk_font_register_bytes(
-                            pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
-                            source.data.size.toULong(),
-                            source.familyHint,
-                        )
-                    }
+        is FontSource.Bytes -> bytesFamilies.getOrPut(source.data) {
+            val registered = if (source.data.isEmpty()) {
+                null
+            } else {
+                source.data.usePinned { pinned ->
+                    birch_gtk_font_register_bytes(
+                        pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
+                        source.data.size.toULong(),
+                        source.familyHint,
+                    )
                 }
-                registered?.toKString()?.also { birch_gtk_free_string(registered) }
-                    ?: source.familyHint
             }
+            registered?.toKString()?.also { birch_gtk_free_string(registered) }
+                ?: source.familyHint
         }
-        is FontSource.FilePath -> families.getOrPut("file:${source.path}") {
+        is FontSource.FilePath -> fileFamilies.getOrPut(source.path) {
             val registered = birch_gtk_font_register_file(source.path, null)
             registered?.toKString()?.also { birch_gtk_free_string(registered) }
         }
@@ -179,6 +180,19 @@ internal object GtkFontRegistry {
             else -> null
         }
     }
+}
+
+/** Escapes a value for a single-quoted CSS string (backslashes first). */
+internal fun cssQuotedString(value: String): String = buildString(value.length + 2) {
+    append('\'')
+    for (c in value) when (c) {
+        '\\' -> append("\\\\")
+        '\'' -> append("\\'")
+        '\n' -> append("\\A ")
+        '\r' -> {}
+        else -> append(c)
+    }
+    append('\'')
 }
 
 internal fun gtkFontWeight(weight: FontWeight): Int = when (weight) {
@@ -451,7 +465,7 @@ internal fun buildNodeRuleCss(
         }
         val fontSourceFamily = effectiveText.fontSource?.let { GtkFontRegistry.cssFamily(it) }
         if (fontSourceFamily != null) {
-            decls.add("font-family: '${fontSourceFamily.replace("'", "\\'")}';")
+            decls.add("font-family: ${cssQuotedString(fontSourceFamily)};")
         } else {
             effectiveText.fontFamily?.let { family ->
                 when (family) {

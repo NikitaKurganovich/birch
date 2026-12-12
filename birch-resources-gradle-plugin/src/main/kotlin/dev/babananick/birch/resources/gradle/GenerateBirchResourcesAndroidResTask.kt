@@ -44,8 +44,46 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
 
         val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get())
         writeValues(scan, output, fallbackLocale.get())
+        writeColors(scan, output)
         copyDrawables(input, output)
         copyFonts(input, output)
+    }
+
+    /**
+     * `values/colors.xml` / `values-night/colors.xml` from the scan — aapt2
+     * consumes these like any other value resource; without them scanned
+     * colors never reach Android consumers.
+     */
+    private fun writeColors(scan: BirchResourcesGenerator.ScanResult, outputRoot: Path) {
+        if (scan.colors.isEmpty()) return
+        val light = scan.colors.values.filter { it.light.isNotEmpty() }
+        if (light.isNotEmpty()) {
+            val valuesDir = outputRoot.resolve("values")
+            Files.createDirectories(valuesDir)
+            Files.writeString(
+                valuesDir.resolve("colors.xml"),
+                colorsXml(light.associate { it.key to it.light }),
+                StandardCharsets.UTF_8,
+            )
+        }
+        val dark = scan.colors.values.mapNotNull { color -> color.dark?.let { color.key to it } }.toMap()
+        if (dark.isNotEmpty()) {
+            val nightDir = outputRoot.resolve("values-night")
+            Files.createDirectories(nightDir)
+            Files.writeString(
+                nightDir.resolve("colors.xml"),
+                colorsXml(dark),
+                StandardCharsets.UTF_8,
+            )
+        }
+    }
+
+    private fun colorsXml(colors: Map<String, String>): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
+        for ((key, value) in colors) {
+            append("    <color name=\"").append(key).append("\">").append(value).append("</color>\n")
+        }
+        append("</resources>\n")
     }
 
     private fun writeValues(scan: BirchResourcesGenerator.ScanResult, outputRoot: Path, fallbackLocale: String) {
@@ -97,16 +135,40 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         xml.append("    <string name=\"").append(key).append("\">").append(androidXmlEscape(value)).append("</string>\n")
     }
 
-    private fun androidXmlEscape(value: String): String = value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("'", "&apos;")
-        .replace("\"", "&quot;")
-        .replace("\n", "\\n")
-        .replace("\t", "\\t")
+    /**
+     * Escapes for aapt's resource-string syntax *and* XML. Entities alone are
+     * not enough: aapt decodes `&quot;`/`&apos;` to bare quotes and then drops
+     * unescaped `"` (stripping whitespace semantics), so quotes, apostrophes,
+     * backslashes, and a leading `@`/`?` need backslash escapes. Backslash
+     * escaping runs first so the `\n`/`\t` escapes introduced afterwards are
+     * not double-escaped.
+     */
+    private fun androidXmlEscape(value: String): String {
+        val backslashEscaped = buildString(value.length) {
+            var index = 0
+            if (value.startsWith("@") || value.startsWith("?")) {
+                append('\\')
+                append(value[0])
+                index = 1
+            }
+            for (c in value.substring(index)) when (c) {
+                '\\' -> append("\\\\")
+                '\'' -> append("\\'")
+                '"' -> append("\\\"")
+                else -> append(c)
+            }
+        }
+        return backslashEscaped
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+    }
 
     companion object {
+        private val ANDROID_RESOURCE_FILE_NAME: Regex = Regex("^[a-z0-9_.]+$")
+
         @JvmStatic fun valuesDirectoryName(locale: String): String {
             val parts = locale.split("-")
             if (parts.size == 1) return "values-" + parts[0].lowercase(Locale.ROOT)
@@ -138,6 +200,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
             val files = Files.list(drawableDir).use { stream -> stream.filter { it.isRegularFile() }.sorted(Comparator.comparing { it.name }).toList() }
             for (source in files) {
                 val fileName = source.name
+                validateAndroidResourceFileName(fileName, source)
                 val lowerName = fileName.lowercase(Locale.ROOT)
                 if (lowerName.endsWith(".svg")) {
                     val target = outputDir.resolve(fileName.dropLast(4) + ".xml")
@@ -150,6 +213,20 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
                     Files.copy(source, target)
                 }
             }
+        }
+    }
+
+    /**
+     * aapt2 rejects resource file names outside `[a-z0-9_.]` (e.g.
+     * `Inter-Bold.ttf`); fail at generation time with an actionable message
+     * instead of a cryptic aapt error later.
+     */
+    private fun validateAndroidResourceFileName(fileName: String, source: Path) {
+        if (!ANDROID_RESOURCE_FILE_NAME.matches(fileName)) {
+            throw IOException(
+                "Android resource file name '$fileName' ($source) is invalid: aapt2 requires [a-z0-9_.] " +
+                    "(lowercase letters, digits, underscore, dot). Rename the file in birchResources.",
+            )
         }
     }
 
@@ -173,8 +250,44 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         for (source in files) {
             val lower = source.name.lowercase(Locale.ROOT)
             if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
+            validateAndroidResourceFileName(source.name, source)
             Files.createDirectories(outputDir)
             Files.copy(source, outputDir.resolve(source.name), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
+/**
+ * Android `assets/` output for raw file resources: stages every
+ * `birchResources/files/<subpath>` into `assets/birchResources/files/<subpath>`
+ * — the layout `FileResource.readBytes()` resolves on Android. `res/` cannot
+ * carry raw files, so without this task every file resource read throws.
+ */
+@CacheableTask
+abstract class GenerateBirchResourcesAndroidAssetsTask : DefaultTask() {
+    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val inputDir: DirectoryProperty
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction @Throws(IOException::class)
+    fun generate() {
+        val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
+        val output = outputDir.asFile.get().toPath()
+        if (output.isDirectory()) {
+            val stale = Files.walk(output).use { stream -> stream.sorted(Comparator.reverseOrder()).toList() }
+            for (path in stale) if (path != output) Files.deleteIfExists(path)
+        }
+        val filesRoot = input?.resolve("files") ?: return
+        if (!Files.isDirectory(filesRoot)) return
+        val targetRoot = output.resolve("birchResources").resolve("files")
+        Files.walk(filesRoot).use { stream ->
+            for (source in stream.filter { Files.isRegularFile(it) }.sorted().toList()) {
+                val relative = filesRoot.relativize(source)
+                val target = targetRoot.resolve(relative.toString())
+                Files.createDirectories(target.parent)
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+            }
         }
     }
 }

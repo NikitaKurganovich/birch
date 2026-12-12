@@ -5,12 +5,12 @@ package dev.babananick.birch.resources.apple
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.toKString
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.update
 import platform.CoreFoundation.CFArrayGetCount
 import platform.CoreFoundation.CFArrayGetValueAtIndex
+import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFStringGetCString
 import platform.CoreFoundation.CFStringGetLength
 import platform.CoreFoundation.CFStringRef
@@ -21,7 +21,8 @@ import platform.CoreText.CTFontDescriptorCopyAttribute
 import platform.CoreText.CTFontManagerCreateFontDescriptorsFromURL
 import platform.CoreText.CTFontManagerRegisterFontsForURL
 import platform.CoreText.kCTFontManagerScopeProcess
-import platform.CoreText.kCTFontFamilyNameAttribute
+import platform.CoreText.kCTFontNameAttribute
+import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSBundle
 import platform.Foundation.NSURL
 
@@ -32,15 +33,17 @@ import platform.Foundation.NSURL
  *
  * Generated Apple packs register every font file staged under `fonts/`
  * inside `<bundleName>.bundle` via `CTFontManagerRegisterFontsForURL`
- * (`.process` scope), then discover the real family name from the font
- * descriptor (`kCTFontFamilyNameAttribute`) so `UIFont`/`NSFont` and Swift's
- * `Font.custom(...)` resolve custom fonts natively.
+ * (`.process` scope), then discover the real font name from the font
+ * descriptor (`kCTFontNameAttribute`, the full/PostScript font name) so
+ * `UIFont(name:)`/`NSFont(fontName:)` and Swift's `Font.custom(...)`
+ * resolve custom fonts natively — family names alone fail for multi-face
+ * families.
  */
 public object BirchAppleFontRegistry {
 
     /**
      * Registers [fontFiles] (`resource key → file name` staged under
-     * [subdirectory] in [bundle]) and returns `key → discovered family name`.
+     * [subdirectory] in [bundle]) and returns `key → discovered font name`.
      * Safe to call repeatedly; discovered entries are cached, and CoreText
      * registration itself is idempotent per URL.
      */
@@ -58,7 +61,7 @@ public object BirchAppleFontRegistry {
         return families.load() // snapshot; callers must not observe later mutation
     }
 
-    /** Already-discovered families; first registration wins per key. */
+    /** Already-discovered names; first registration wins per key. */
     private val families = AtomicReference<Map<String, String>>(emptyMap())
 
     private fun discoverFamily(bundle: NSBundle, subdirectory: String, fileName: String): String? {
@@ -69,18 +72,35 @@ public object BirchAppleFontRegistry {
         return registerFontAndDiscoverFamily(url)
     }
 
-    /** Registers one font file URL into the process and reads its family name. */
+    /** Registers one font file URL into the process and reads its font name. */
     public fun registerFontAndDiscoverFamily(url: NSURL): String? {
-        val fontUrl: CFURLRef? = url as? CFURLRef
-        CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, null)
-        val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
-        if (CFArrayGetCount(descriptors) <= 0L) return null
-        val descriptor = CFArrayGetValueAtIndex(descriptors, 0) ?: return null
-        val family = CTFontDescriptorCopyAttribute(
-            descriptor as platform.CoreText.CTFontDescriptorRef?,
-            kCTFontFamilyNameAttribute,
-        ) ?: return null
-        return cfStringToKString(family)
+        // Toll-free bridging is not a Kotlin cast: `url as? CFURLRef` is always
+        // null. Bridge explicitly; CFBridgingRetain hands us a +1 CF reference
+        // we own and must release.
+        val bridgedUrl = CFBridgingRetain(url) ?: return null
+        val fontUrl = bridgedUrl as CFURLRef
+        try {
+            CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, null)
+            val descriptors: CFTypeRef? = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) as CFTypeRef?
+                ?: return null
+            try {
+                if (CFArrayGetCount(descriptors) <= 0L) return null
+                val descriptor = CFArrayGetValueAtIndex(descriptors, 0) ?: return null
+                val fontName = CTFontDescriptorCopyAttribute(
+                    descriptor as platform.CoreText.CTFontDescriptorRef?,
+                    kCTFontNameAttribute,
+                ) ?: return null
+                try {
+                    return cfStringToKString(fontName)
+                } finally {
+                    CFRelease(fontName)
+                }
+            } finally {
+                CFRelease(descriptors)
+            }
+        } finally {
+            CFRelease(bridgedUrl)
+        }
     }
 
     private fun cfStringToKString(reference: CFTypeRef): String? {

@@ -36,7 +36,9 @@ class BirchDesktopResourcesEmitterTest {
         assertTrue(Files.readString(output.resolve("birch-resources.gresource.xml")).contains("prefix=\"/com/example/resources\""))
         val header = Files.readString(output.resolve("shared_ui_res.h"))
         assertTrue(header.contains("char *birch_res_string_welcome(const char *locale, const char *arg1, int64_t arg2);"))
-        assertTrue(header.contains("const uint8_t *birch_res_bytes_nested_data(size_t *out_len);"))
+        // File-asset symbols include kind + extension: `files/nested/data.json`
+        // must not collide with, say, `files/nested/data.xml`.
+        assertTrue(header.contains("const uint8_t *birch_res_bytes_file_nested_data_json(size_t *out_len);"))
         val source = Files.readString(output.resolve("shared_ui_res.c"))
         assertTrue(source.contains("1,2,3,4"))
         assertTrue(source.contains("Bonjour"))

@@ -64,7 +64,7 @@ class BirchResourcesFunctionalTest {
             .withArguments(*arguments, "--configuration-cache", "--stacktrace")
             .build()
 
-        run(":generateBirchResourcesWeb")
+        run(":generateBirchResources", ":generateBirchResourcesWeb")
 
         val distribution = projectDir.resolve("build/generated/birchResources/commonMain/web/birch-resources")
         val css = distribution.resolve("birch-resources.css")
@@ -111,6 +111,24 @@ class BirchResourcesFunctionalTest {
         assertContains(webKotlinText, "\"fr\" to \"birch-resources/locales/fr.json\"")
         assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/files/onboarding.json\"")
         assertContains(webKotlinText, "public fun registerRuntimeResources()")
+
+        // Web targets exist: commonMain gets the expect-shaped `Res` object and
+        // per-source-set catalog `actual`s, so the JS/Wasm bundle carries only
+        // the inlined locales while JVM keeps everything.
+        val expectKotlin = projectDir.resolve("build/generated/birchResources/commonMain/kotlinCatalogExpect/Res.kt")
+        assertTrue(Files.isRegularFile(expectKotlin), expectKotlin.toString())
+        val expectText = expectKotlin.toFile().readText()
+        assertContains(expectText, "internal expect object ResCatalogData")
+        assertContains(expectText, "val catalog: ResourceCatalog get() = ResCatalogData.catalog")
+        val webData = projectDir.resolve("build/generated/birchResources/commonMain/webCatalogData/ResCatalogData.kt")
+        assertTrue(Files.isRegularFile(webData), webData.toString())
+        val webDataText = webData.toFile().readText()
+        assertContains(webDataText, "internal actual object ResCatalogData")
+        assertContains(webDataText, "\"Birch\"")
+        assertTrue(!webDataText.contains("Bouleau"), "async locales must not inline into the web catalog data")
+        val fullData = projectDir.resolve("build/generated/birchResources/commonMain/kotlinCatalogData/ResCatalogData.kt")
+        assertTrue(Files.isRegularFile(fullData), fullData.toString())
+        assertContains(fullData.toFile().readText(), "\"Bouleau\"")
 
         val repeated = run(":generateBirchResourcesWeb")
         assertTrue(
@@ -336,11 +354,22 @@ class BirchResourcesFunctionalTest {
         GradleRunner.create()
             .withProjectDir(projectDir.toFile())
             .withPluginClasspath(testKitClasspath())
-            .withArguments(":app:jvmProcessResources", "--configuration-cache")
+            .withArguments(":app:jvmProcessResources", ":feature:jvmProcessResources", "--configuration-cache")
             .build()
+        // Cross-project `processResources.from(dependency)` copying was removed:
+        // it broke the configuration cache and duplicated dependency resources
+        // into every consumer jar. Each module now packages its OWN resources
+        // (feature resources reach consumers through the published Kotlin
+        // component / runtime classpath), and `jvmProcessResources` still runs
+        // cleanly under the configuration cache.
         val appResources = appDir.resolve("build/processedResources/jvm/main").toFile()
-        val packaged = appResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("feature_name") }.toList()
-        assertTrue(packaged.isNotEmpty(), "Feature resources were not aggregated; output=" + appResources.walkTopDown().joinToString("\n") { it.path })
+        val appPackaged = appResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("app_name") }.toList()
+        assertTrue(appPackaged.isNotEmpty(), "App resources were not packaged; output=" + appResources.walkTopDown().joinToString("\n") { it.path })
+        val featurePackaged = appResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("feature_name") }.toList()
+        assertTrue(featurePackaged.isEmpty(), "Dependency resources must not be duplicated into the consumer's processedResources")
+        val featureResources = featureDir.resolve("build/processedResources/jvm/main").toFile()
+        val featureOwn = featureResources.walkTopDown().filter { it.isFile }.filter { it.readText().contains("feature_name") }.toList()
+        assertTrue(featureOwn.isNotEmpty(), "Feature resources were not packaged into the feature module")
     }
 
     @Test fun androidClassicLibraryRegistration() {

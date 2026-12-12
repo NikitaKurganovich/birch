@@ -18,15 +18,27 @@ object BirchResourcesAndroid {
         val outputDir: Provider<Directory> = project.layout.buildDirectory.dir(outputPath)
         val generate = project.tasks.register("generateBirchResourcesAndroidRes", GenerateBirchResourcesAndroidResTask::class.java) { task ->
             task.group = "birch resources"
-            task.description = "Generate Android res/ output (localized values, Svg2Vector drawables, fonts) from birchResources."
+            task.description = "Generate Android res/ output (localized values, colors, Svg2Vector drawables, fonts) from birchResources."
             task.inputDir.set(inputDir)
             task.outputDir.set(outputDir)
             task.fallbackLocale.set(fallbackLocale)
         }
 
+        val assetsOutputPath = "generated/birchResources/" + sourceSet.get() + "/android-assets"
+        val assetsOutputDir: Provider<Directory> = project.layout.buildDirectory.dir(assetsOutputPath)
+        val generateAssets = project.tasks.register("generateBirchResourcesAndroidAssets", GenerateBirchResourcesAndroidAssetsTask::class.java) { task ->
+            task.group = "birch resources"
+            task.description = "Generate Android assets output (birchResources/files raw payloads) from birchResources."
+            task.inputDir.set(inputDir)
+            task.outputDir.set(assetsOutputDir)
+        }
+
         val androidComponents = project.extensions.getByName("androidComponents") as AndroidComponentsExtension<*, *, *>
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             variant.sources.res?.addGeneratedSourceDirectory(generate) { task -> task.outputDir }
+            // Raw file payloads ship as assets (`FileResource.readBytes()` reads
+            // them from `assets/birchResources/files/...`).
+            variant.sources.assets?.addGeneratedSourceDirectory(generateAssets) { task -> task.outputDir }
         }
 
         // `addGeneratedSourceDirectory` wires both Gradle execution and Android Studio IDE source discovery.

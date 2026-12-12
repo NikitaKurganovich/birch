@@ -4,6 +4,8 @@ package dev.babananick.birch.resources
 
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Native file payloads are emitted by the Stage 2 desktop/Apple emitters
@@ -11,13 +13,17 @@ import kotlin.concurrent.atomics.update
  * [BirchNativeFileResources.registerFileReader]; without one, reads fail
  * with a clear error.
  */
-public actual suspend fun FileResource.readBytes(): ByteArray =
-    BirchNativeFileResources.readBytes(this)
+public actual suspend fun FileResource.readBytes(): ByteArray = withContext(Dispatchers.Default) {
+    // Registered native readers do synchronous bundle/file reads; they run off
+    // the caller's (main) dispatcher. Dispatchers.IO is JVM-only in
+    // kotlinx-coroutines, so native uses Default.
+    BirchNativeFileResources.readBytes(this@readBytes)
         ?: throw IllegalStateException(
             "No native file backend is registered for file resource '$key'. " +
                 "Platform file payloads are emitted by the native resource exporters " +
                 "(Apple: <Res>Apple file handles; desktop: R6 emitters).",
         )
+}
 
 /**
  * Process-wide backend registry backing [FileResource.readBytes] on native

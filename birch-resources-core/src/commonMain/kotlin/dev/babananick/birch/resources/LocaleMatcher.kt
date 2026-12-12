@@ -77,8 +77,12 @@ public fun normalizeLocaleTag(rawTag: String): String? = LocaleTag.parse(rawTag)
 /**
  * Ordered fallback chain for [rawTag], most specific first, without duplicates:
  * `zh-Hans-CN` → `zh-Hans-CN`, `zh-Hans`, `zh-CN`, `zh`. `fr-CA` → `fr-CA`, `fr`.
- * Returns an empty list if [rawTag] can't be parsed. No `root`/wildcard entry;
- * callers append their own base-locale fallback.
+ * When the tag carries no script, a small CLDR likely-subtag table adds the
+ * script-implied candidates for multi-script languages, so a `zh-TW` user
+ * matches `zh-Hant` resources instead of falling back to scriptless `zh`
+ * (which typically means Simplified). Returns an empty list if [rawTag] can't
+ * be parsed. No `root`/wildcard entry; callers append their own base-locale
+ * fallback.
  */
 public fun localeFallbackChain(rawTag: String): List<String> {
     val tag = LocaleTag.parse(rawTag) ?: return emptyList()
@@ -88,6 +92,13 @@ public fun localeFallbackChain(rawTag: String): List<String> {
         if (rendered !in chain) chain.add(rendered)
     }
     add(tag)
+    if (tag.script == null) {
+        val likely = likelyScript(tag.language, tag.region)
+        if (likely != null) {
+            if (tag.region != null) add(LocaleTag(tag.language, likely, tag.region))
+            add(LocaleTag(tag.language, likely))
+        }
+    }
     if (tag.script != null && tag.region != null) {
         add(tag.copy(region = null))   // language + script
         add(tag.copy(script = null))   // language + region
@@ -96,6 +107,26 @@ public fun localeFallbackChain(rawTag: String): List<String> {
         add(LocaleTag(tag.language))
     }
     return chain
+}
+
+/**
+ * CLDR likely-script entries for languages whose default script varies by
+ * region or whose common resource tagging uses an explicit script. Languages
+ * with a single script (en, fr, de, ...) are omitted: a scriptless user tag
+ * already matches scriptless catalog entries.
+ */
+private fun likelyScript(language: String, region: String?): String? = when (language) {
+    "zh" -> when (region) {
+        "TW", "HK", "MO" -> "Hant"
+        else -> "Hans"
+    }
+    "yue" -> "Hant"
+    "pa" -> if (region == "PK") "Arab" else "Guru"
+    "sr" -> "Cyrl"
+    "uz" -> if (region == "AF") "Arab" else "Latn"
+    "az", "bs" -> "Latn"
+    "tt", "tg" -> "Cyrl"
+    else -> null
 }
 
 /**

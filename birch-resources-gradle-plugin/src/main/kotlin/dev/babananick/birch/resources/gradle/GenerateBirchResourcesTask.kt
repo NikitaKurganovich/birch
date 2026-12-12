@@ -21,6 +21,13 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
     abstract val inputDir: DirectoryProperty
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    /** Expect-shaped common file + full-data `actual`, used only when web targets exist. */
+    @get:OutputDirectory abstract val catalogExpectOutputDir: DirectoryProperty
+
+    /** Full-data per-source-set `actual` object (all locales). */
+    @get:OutputDirectory abstract val catalogDataOutputDir: DirectoryProperty
+
     @get:Input abstract val packageName: Property<String>
     @get:Input abstract val objectName: Property<String>
     @get:Input abstract val fallbackLocale: Property<String>
@@ -33,12 +40,7 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
         if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
 
         val output = outputDir.asFile.get().toPath()
-        if (Files.isDirectory(output)) {
-            Files.list(output).use { stream ->
-                val staleFiles = stream.filter { it.fileName.toString().endsWith(".kt") }.toList()
-                for (stale in staleFiles) Files.deleteIfExists(stale)
-            }
-        }
+        cleanGeneratedKotlin(output)
         val outputFile = output.resolve(objectName.get() + ".kt")
         Files.createDirectories(output)
         val source = BirchResourcesGenerator.generateKotlin(
@@ -49,5 +51,47 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
             fallbackLocale = fallbackLocale.get(),
         )
         Files.writeString(outputFile, source, StandardCharsets.UTF_8)
+
+        // Web-aware split variants: the common `Res` object references a
+        // per-source-set `actual` data object, so web compilations ship only
+        // the inlined locales while every other target keeps the full catalog.
+        val catalogDataObject = objectName.get() + "CatalogData"
+        val expectOutput = catalogExpectOutputDir.asFile.get().toPath()
+        cleanGeneratedKotlin(expectOutput)
+        Files.createDirectories(expectOutput)
+        Files.writeString(
+            expectOutput.resolve(objectName.get() + ".kt"),
+            BirchResourcesGenerator.generateKotlin(
+                scanResult = scan,
+                packageName = packageName.get(),
+                objectName = objectName.get(),
+                visibility = visibility.get(),
+                fallbackLocale = fallbackLocale.get(),
+                catalogDataObjectName = catalogDataObject,
+            ),
+            StandardCharsets.UTF_8,
+        )
+        val dataOutput = catalogDataOutputDir.asFile.get().toPath()
+        cleanGeneratedKotlin(dataOutput)
+        Files.createDirectories(dataOutput)
+        Files.writeString(
+            dataOutput.resolve(catalogDataObject + ".kt"),
+            BirchResourcesGenerator.generateCatalogData(
+                scanResult = scan,
+                packageName = packageName.get(),
+                objectName = catalogDataObject,
+                fallbackLocale = fallbackLocale.get(),
+                locales = null,
+            ),
+            StandardCharsets.UTF_8,
+        )
+    }
+
+    private fun cleanGeneratedKotlin(directory: java.nio.file.Path) {
+        if (!Files.isDirectory(directory)) return
+        Files.list(directory).use { stream ->
+            val staleFiles = stream.filter { it.fileName.toString().endsWith(".kt") }.toList()
+            for (stale in staleFiles) Files.deleteIfExists(stale)
+        }
     }
 }

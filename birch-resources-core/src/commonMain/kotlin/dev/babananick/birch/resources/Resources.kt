@@ -81,6 +81,13 @@ public data class ResourceCatalog(
     public val plurals: Map<String, Map<String, Map<PluralCategory, String>>> = emptyMap(),
     /** key → locale tag → array items. */
     public val stringArrays: Map<String, Map<String, List<String>>> = emptyMap(),
+    /**
+     * BCP-47 tag of the base (fallback) translations shipped in this catalog,
+     * used as the last-resort locale when no translation matches. Generated
+     * packs emit `birchResources.fallbackLocale` here; hand-built catalogs
+     * default to `"en"`.
+     */
+    public val fallbackLocale: String = "en",
 ) {
     public companion object { public val Empty: ResourceCatalog = ResourceCatalog() }
 }

@@ -91,4 +91,27 @@ class BirchAsyncResourcesTest {
         BirchAsyncResources.fetchOverride = null
         BirchAsyncResources.reset()
     }
+
+    @Test
+    fun joinersRetryWhenTheClaimingCallerIsCancelled() = runTest {
+        BirchAsyncResources.registerLocaleChunkUrls(mapOf("zz" to "birch-resources/locales/zz.json"))
+        val gate = CompletableDeferred<Unit>()
+        BirchAsyncResources.fetchOverride = {
+            gate.await()
+            "{\"strings\":{\"greeting\":\"late\"}}".encodeToByteArray()
+        }
+        val claimer = async { BirchAsyncResources.preloadLocale("zz") }
+        val joiner = async { BirchAsyncResources.preloadLocale("zz") }
+        kotlinx.coroutines.yield()
+        // Cancelling the claiming coroutine must not poison the joiner with an
+        // unrelated CancellationException: the joiner retries the load itself.
+        claimer.cancel()
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        joiner.await()
+        assertTrue(BirchAsyncResources.isLoaded("zz"), "the surviving joiner must complete the load")
+        assertEquals("late", BirchAsyncResources.loadedCatalog("zz")?.strings?.getValue("greeting")?.getValue("zz"))
+        BirchAsyncResources.fetchOverride = null
+        BirchAsyncResources.reset()
+    }
 }

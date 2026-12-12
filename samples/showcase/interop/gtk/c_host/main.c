@@ -128,7 +128,7 @@ static void on_activate(GtkApplication *app, gpointer ud) {
     GtkWidget *heading = gtk_label_new("Native C GTK4 Host");
     char *resource_status = birch_res_string_native_resource_status("en", "C host");
     st->status_label = gtk_label_new(resource_status ? resource_status : "Host status: Ready");
-    birch_gtk_free_string(resource_status);
+    birch_res_sample_free_string(resource_status);
     gtk_label_set_wrap(GTK_LABEL(st->status_label), TRUE);
 
     st->name_entry = gtk_entry_new();

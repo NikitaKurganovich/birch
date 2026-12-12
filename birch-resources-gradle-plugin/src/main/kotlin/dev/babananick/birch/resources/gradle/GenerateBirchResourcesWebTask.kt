@@ -1,5 +1,6 @@
 package dev.babananick.birch.resources.gradle
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -30,6 +31,9 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
 
     /** Kotlin output: `<Res>Web.kt` registered into the js/wasmJs source sets. */
     @get:OutputDirectory abstract val webKotlinOutputDir: DirectoryProperty
+
+    /** Filtered catalog `actual` (inlined locales only) for web source sets. */
+    @get:OutputDirectory abstract val webCatalogDataOutputDir: DirectoryProperty
 
     @get:Input abstract val packageName: Property<String>
     @get:Input abstract val objectName: Property<String>
@@ -75,6 +79,27 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
             packageName = packageName.get(),
             objectName = objectName.get(),
             outputDirectory = webKotlinOutputDir.asFile.get().toPath(),
+        )
+        // Web compilations get a catalog `actual` holding only the inlined
+        // locales; async locales load through `preloadLocale` chunks instead of
+        // inflating the Kotlin/JS bundle.
+        val dataOutput = webCatalogDataOutputDir.asFile.get().toPath()
+        Files.createDirectories(dataOutput)
+        Files.walk(dataOutput).use { stream ->
+            for (stale in stream.sorted(Comparator.reverseOrder()).filter { Files.isRegularFile(it) }.toList()) {
+                Files.deleteIfExists(stale)
+            }
+        }
+        Files.writeString(
+            dataOutput.resolve(objectName.get() + "CatalogData.kt"),
+            BirchResourcesGenerator.generateCatalogData(
+                scanResult = scan,
+                packageName = packageName.get(),
+                objectName = objectName.get() + "CatalogData",
+                fallbackLocale = fallbackLocale.get(),
+                locales = split.inlinedLocales,
+            ),
+            StandardCharsets.UTF_8,
         )
     }
 }

@@ -23,7 +23,7 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
     is FontSource.Bytes -> {
         val familyName = source.familyHint?.takeIf { it.isNotBlank() }
             ?: "BirchFont-${kotlin.math.abs(source.hashCode())}"
-        registerCssFontFace(familyName, fontDataUrl(source.data))
+        registerCssFontFace(familyName, fontDataUrlFor(source))
         cssQuotedFontFamily(familyName)
     }
     is FontSource.FilePath -> {
@@ -38,6 +38,23 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
         is String -> cssQuotedFontFamily(handle)
         else -> platformFontFamilyCss(handle) ?: cssFontFamily(FontFamily.Default)
     }
+}
+
+/**
+ * Base64 data URLs are computed once per distinct [FontSource.Bytes] payload,
+ * not once per text-node style application. Kotlin array equality/hashCode are
+ * reference-based, so the cache keys on the payload array itself (stable while
+ * the same style source is alive) and is bounded against churn.
+ */
+private val fontDataUrlCache = HashMap<ByteArray, String>()
+private const val FONT_DATA_URL_CACHE_LIMIT = 32
+
+private fun fontDataUrlFor(source: FontSource.Bytes): String {
+    fontDataUrlCache[source.data]?.let { return it }
+    val encoded = fontDataUrl(source.data)
+    if (fontDataUrlCache.size >= FONT_DATA_URL_CACHE_LIMIT) fontDataUrlCache.clear()
+    fontDataUrlCache[source.data] = encoded
+    return encoded
 }
 
 /** `font-family` CSS for [source] when set, else for [family], else null. */

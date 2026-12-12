@@ -3,6 +3,7 @@
 
 #define BIRCH_GTK_HAS_REAL_TYPES 1
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
@@ -837,10 +838,25 @@ typedef struct FcSet FcSet;
 #endif
 BIRCH_FC_WEAK FcConfig *FcConfigGetCurrent(void);
 BIRCH_FC_WEAK int FcConfigAppFontAddFile(FcConfig *config, const unsigned char *file, int force);
+BIRCH_FC_WEAK void FcConfigBuildFonts(FcConfig *config);
 BIRCH_FC_WEAK FcSet *FcConfigGetFonts(FcConfig *config, int set_name);
 BIRCH_FC_WEAK int FcSetSize(const FcSet *s);
 BIRCH_FC_WEAK FcPattern *FcSetEltGetPattern(const FcSet *s, int i);
 BIRCH_FC_WEAK int FcPatternGetString(const FcPattern *p, const char *object, int n, unsigned char **s);
+
+/* Pango font map refresh (weak-linked for older Pango versions). FreeType
+ * opens font files lazily, and Pango caches its font map: without a
+ * config-changed notification a freshly registered family may never resolve. */
+typedef struct _PangoFontMap PangoFontMap;
+typedef struct _PangoFcFontMap PangoFcFontMap;
+BIRCH_FC_WEAK PangoFontMap *pango_cairo_font_map_get_default(void);
+BIRCH_FC_WEAK void pango_fc_font_map_config_changed(PangoFcFontMap *fcfontmap);
+
+static void birch_gtk_notify_pango_fontconfig_changed(void) {
+    if (!pango_cairo_font_map_get_default || !pango_fc_font_map_config_changed) return;
+    PangoFontMap *font_map = pango_cairo_font_map_get_default();
+    if (font_map) pango_fc_font_map_config_changed((PangoFcFontMap *)font_map);
+}
 
 static char *birch_gtk_font_discover_family(const char *path) {
     if (!FcConfigGetCurrent || !FcConfigGetFonts || !FcSetSize || !FcSetEltGetPattern || !FcPatternGetString) {
@@ -869,27 +885,46 @@ static char *birch_gtk_font_discover_family(const char *path) {
 
 char *birch_gtk_font_register_file(const char *path, const char *family_hint) {
     if (!path || !*path) return family_hint ? g_strdup(family_hint) : NULL;
+    int registered = 0;
     if (FcConfigGetCurrent && FcConfigAppFontAddFile) {
         FcConfig *config = FcConfigGetCurrent();
         if (config) {
             FcConfigAppFontAddFile(config, (const unsigned char *)path, 0);
+            if (FcConfigBuildFonts) FcConfigBuildFonts(config);
+            registered = 1;
             char *family = birch_gtk_font_discover_family(path);
-            if (family) return family;
+            if (family) {
+                birch_gtk_notify_pango_fontconfig_changed();
+                return family;
+            }
         }
     }
+    if (registered) birch_gtk_notify_pango_fontconfig_changed();
     return family_hint ? g_strdup(family_hint) : NULL;
 }
 
 char *birch_gtk_font_register_bytes(const unsigned char *data, size_t len, const char *family_hint) {
     if (!data || len == 0) return family_hint ? g_strdup(family_hint) : NULL;
-    char *filename = g_strdup_printf("birch-font-%08x.ttf", g_random_int());
+    /* Content-addressed temp file: repeated registrations of the same font
+     * reuse one file instead of leaking a random file per call. The file is
+     * intentionally kept for the process lifetime — FreeType opens font files
+     * lazily when glyphs are first rendered, so unlinking right after
+     * registration breaks the font. */
+    unsigned int hash = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        hash ^= data[i];
+        hash *= 16777619u;
+    }
+    char *filename = g_strdup_printf("birch-font-%08x-%u.ttf", hash, (unsigned int)len);
     char *path = g_build_filename(g_get_tmp_dir(), filename, NULL);
     g_free(filename);
-    GError *err = NULL;
-    if (!g_file_set_contents(path, (const gchar *)data, (gssize)len, &err)) {
-        if (err) g_error_free(err);
-        g_free(path);
-        return family_hint ? g_strdup(family_hint) : NULL;
+    if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+        GError *err = NULL;
+        if (!g_file_set_contents(path, (const gchar *)data, (gssize)len, &err)) {
+            if (err) g_error_free(err);
+            g_free(path);
+            return family_hint ? g_strdup(family_hint) : NULL;
+        }
     }
     char *family = birch_gtk_font_register_file(path, family_hint);
     g_free(path);

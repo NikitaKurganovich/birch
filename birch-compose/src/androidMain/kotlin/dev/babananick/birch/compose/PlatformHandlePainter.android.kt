@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -23,16 +24,20 @@ internal actual fun platformHandlePainter(handle: Any): Painter? = when (handle)
         }
         if (valid) painterResource(handle) else null
     }
-    is Bitmap -> BitmapPainter(handle.asImageBitmap())
-    is ImageBitmap -> BitmapPainter(handle)
-    is Drawable -> {
-        val width = handle.intrinsicWidth.coerceAtLeast(1)
-        val height = handle.intrinsicHeight.coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        handle.setBounds(0, 0, canvas.width, canvas.height)
-        handle.draw(canvas)
-        BitmapPainter(bitmap.asImageBitmap())
-    }
+    // Rasterizing a Drawable allocates a bitmap and draws — remember the
+    // painter per handle so recompositions don't re-allocate every frame.
+    is Bitmap -> remember(handle) { BitmapPainter(handle.asImageBitmap()) }
+    is ImageBitmap -> remember(handle) { BitmapPainter(handle) }
+    is Drawable -> remember(handle) { handle.rasterizedPainter() }
     else -> null
+}
+
+private fun Drawable.rasterizedPainter(): BitmapPainter {
+    val width = intrinsicWidth.coerceAtLeast(1)
+    val height = intrinsicHeight.coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    setBounds(0, 0, canvas.width, canvas.height)
+    draw(canvas)
+    return BitmapPainter(bitmap.asImageBitmap())
 }

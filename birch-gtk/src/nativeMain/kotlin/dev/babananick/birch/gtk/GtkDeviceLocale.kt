@@ -30,12 +30,11 @@ private val localePollCallback = staticCFunction { ptr: COpaquePointer? ->
 }
 
 /** Polls GLib/POSIX locale variables; POSIX does not publish a portable locale-change signal. */
-internal class GtkDeviceLocaleObserver(
-    private val onLocaleChanged: ((DeviceLocale) -> Unit)? = null,
-) {
+internal class GtkDeviceLocaleObserver {
     private val mutableState = mutableStateOf(readDesktopDeviceLocale())
     private var sourceId: UInt = 0u
     private var selfRef: StableRef<GtkDeviceLocaleObserver>? = null
+    private val listeners = mutableListOf<(DeviceLocale) -> Unit>()
 
     val state: State<DeviceLocale> get() = mutableState
     val isDisposed: Boolean get() = sourceId == 0u
@@ -50,11 +49,17 @@ internal class GtkDeviceLocaleObserver(
         }
     }
 
+    /** Subscribes [listener]; returns an unsubscribe handle. */
+    fun addListener(listener: (DeviceLocale) -> Unit): () -> Unit {
+        listeners += listener
+        return { listeners.remove(listener) }
+    }
+
     fun refresh() {
         val next = readDesktopDeviceLocale()
         if (mutableState.value != next) {
             mutableState.value = next
-            onLocaleChanged?.invoke(next)
+            for (listener in listeners.toList()) listener(next)
         }
     }
 
@@ -64,6 +69,40 @@ internal class GtkDeviceLocaleObserver(
         sourceId = 0u
         selfRef = null
         birch_gtk_source_remove(id)
+    }
+}
+
+/**
+ * Process-wide shared locale observer: exactly one GLib poll regardless of how
+ * many windows or embedded mounts are alive (env-var locales cannot change
+ * unless the process itself calls `setlocale`/`setenv`).
+ */
+internal object GtkDeviceLocaleObserverShared {
+    private var observer: GtkDeviceLocaleObserver? = null
+    private var refCount = 0
+
+    fun acquire(): GtkDeviceLocaleObserver {
+        val existing = observer
+        if (existing != null) {
+            refCount++
+            return existing
+        }
+        val created = GtkDeviceLocaleObserver()
+        observer = created
+        refCount = 1
+        return created
+    }
+
+    fun release(observer: GtkDeviceLocaleObserver) {
+        if (observer !== this.observer) {
+            observer.dispose()
+            return
+        }
+        refCount--
+        if (refCount <= 0) {
+            this.observer = null
+            observer.dispose()
+        }
     }
 }
 

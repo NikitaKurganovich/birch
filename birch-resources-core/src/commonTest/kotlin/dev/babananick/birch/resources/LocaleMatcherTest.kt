@@ -37,6 +37,32 @@ class LocaleMatcherTest {
     }
 
     @Test
+    fun fallbackChainAddsLikelyScriptForMultiScriptLanguages() {
+        // Scriptless tags of multi-script languages gain likely-script
+        // candidates: a zh-TW user matches zh-Hant resources, not scriptless zh.
+        assertEquals(
+            listOf("zh-TW", "zh-Hant-TW", "zh-Hant", "zh"),
+            localeFallbackChain("zh-TW"),
+        )
+        assertEquals(
+            listOf("zh-CN", "zh-Hans-CN", "zh-Hans", "zh"),
+            localeFallbackChain("zh-CN"),
+        )
+        assertEquals(listOf("zh", "zh-Hans"), localeFallbackChain("zh"))
+        assertEquals(listOf("yue", "yue-Hant"), localeFallbackChain("yue"))
+        // Single-script languages gain nothing.
+        assertEquals(listOf("fr-CA", "fr"), localeFallbackChain("fr-CA"))
+    }
+
+    @Test
+    fun bestMatchUsesLikelyScriptCandidates() {
+        val available = listOf("en", "zh-Hans", "zh-Hant")
+        assertEquals("zh-Hant", bestLocaleMatch(listOf("zh-TW"), available))
+        assertEquals("zh-Hans", bestLocaleMatch(listOf("zh-CN"), available))
+        assertEquals("zh-Hant", bestLocaleMatch(listOf("zh-HK"), available))
+    }
+
+    @Test
     fun bestMatchRespectsPriorityAndFallback() {
         val available = listOf("en", "fr", "zh-Hans", "zh-Hans-CN", "es-MX")
         assertEquals("fr", bestLocaleMatch(listOf("fr-CA", "en-US"), available))

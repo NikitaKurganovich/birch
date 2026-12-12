@@ -83,4 +83,17 @@ class PlaceholderFormatterTest {
             formatPlaceholders("Total: %1\$.2f", listOf(3.14159)),
         )
     }
+
+    @Test
+    fun formatFixedHandlesOverflowAndSignedZero() {
+        // Rounding to zero drops the sign.
+        assertEquals("0.00", formatFixed(-0.001, 2))
+        assertEquals("-0.50", formatFixed(-0.5, 2))
+        // Values beyond Long range must not saturate into garbage digits.
+        assertEquals("100000000000000000000.00", formatFixed(1e20, 2))
+        assertEquals("12500000000000000000.00", formatFixed(1.25e19, 2))
+        assertEquals("100000000000000000000", formatFixed(1e20, 0))
+        // Carry propagation through the digit string.
+        assertEquals("100000000000000000000.00", formatFixed(99999999999999999999.99, 2))
+    }
 }

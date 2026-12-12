@@ -41,6 +41,9 @@ internal object BirchAppleResourcesEmitter {
     const val SWIFT_FACADE_NAME = "BirchRes.swift"
     const val PLURAL_FORMAT_SPEC_TYPE = "NSStringPluralRuleType"
 
+    /** Bundle-root manifest stem (`birch-resources.json`), mirroring the Kotlin locator. */
+    const val MANIFEST_STEM = "birch-resources"
+
     data class AppleOptions(
         val bundleName: String,
         val emitSwiftFacade: Boolean,
@@ -378,11 +381,23 @@ internal object BirchAppleResourcesEmitter {
         if (scan.fonts.isNotEmpty()) {
             val fonts = bundle.resolve("fonts")
             Files.createDirectories(fonts)
+            val stagedFontNames = mutableMapOf<String, String>()
             for (font in scan.fonts.values) {
                 if (resourceRoot != null) {
+                    val fileName = font.relativePath.substringAfterLast('/')
+                    // Fonts stage into a flat `fonts/` directory: silently
+                    // overwriting same-named files from different subpaths
+                    // shipped the wrong font face.
+                    val previous = stagedFontNames.putIfAbsent(fileName, font.relativePath)
+                    if (previous != null && previous != font.relativePath) {
+                        throw IllegalStateException(
+                            "Apple font bundle collision: '$fileName' is staged from both " +
+                                "'$previous' and '${font.relativePath}'. Rename one of the font files.",
+                        )
+                    }
                     Files.copy(
                         resourceRoot.resolve(font.relativePath),
-                        fonts.resolve(font.relativePath.substringAfterLast('/')),
+                        fonts.resolve(fileName),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                     )
                 }
@@ -471,14 +486,12 @@ internal object BirchAppleResourcesEmitter {
         out.append("    public static let bundleName = \"").append(options.bundleName).append("\"\n\n")
         out.append("    /// App → framework → Xcode Previews bundle resolution (mirrors the Kotlin anchor).\n")
         out.append("    public static let bundle: Bundle = {\n")
-        out.append("        let anchor = BundleBundleAnchor()\n")
-        out.append("        let frameworkBundle = Bundle(for: type(of: anchor))\n")
-        out.append("        let candidates: [Bundle?] = [\n")
-        out.append("            Bundle.main.url(forResource: bundleName, withExtension: \"bundle\").flatMap { Bundle(url: $0) },\n")
-        out.append("            frameworkBundle.url(forResource: bundleName, withExtension: \"bundle\").flatMap { Bundle(url: $0) },\n")
-        out.append("            frameworkBundle, // resources merged at the framework root (static linkage)\n")
-        out.append("        ]\n")
-        out.append("        for candidate in candidates { if let candidate { return candidate } }\n")
+        out.append("        let frameworkBundle = Bundle(for: type(of: BundleBundleAnchor()))\n")
+        // The framework bundle is never nil, so an unconditional framework
+        // candidate made the Xcode Previews branch below unreachable.
+        out.append("        if let url = Bundle.main.url(forResource: bundleName, withExtension: \"bundle\"), let bundle = Bundle(url: url) { return bundle }\n")
+        out.append("        if let url = frameworkBundle.url(forResource: bundleName, withExtension: \"bundle\"), let bundle = Bundle(url: url) { return bundle }\n")
+        out.append("        if frameworkBundle.url(forResource: \"").append(MANIFEST_STEM).append("\", withExtension: \"json\") != nil { return frameworkBundle }\n")
         out.append("        if ProcessInfo.processInfo.environment[\"XCODE_RUNNING_FOR_PREVIEWS\"] == \"1\",\n")
         out.append("           let previewsBundle = Bundle.main.url(forResource: bundleName, withExtension: \"bundle\", subdirectory: \"Contents/Resources\").flatMap({ Bundle(url: $0) }) {\n")
         out.append("            return previewsBundle\n")
@@ -575,7 +588,7 @@ internal object BirchAppleResourcesEmitter {
             out.append("        }\n")
             out.append("        #endif\n")
         }
-        out.append("        /// Registers every bundled font into CoreText once and discovers family names.\n")
+        out.append("        /// Registers every bundled font into CoreText once and discovers font names.\n")
         out.append("        public static func fontFamily(_ key: String) -> String? {\n")
         out.append("            if let cached = registeredFamilies[key] { return cached }\n")
         out.append("            let fileNames: [String] = fontFileNames[key] ?? []\n")
@@ -586,7 +599,9 @@ internal object BirchAppleResourcesEmitter {
         out.append("                _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)\n")
         out.append("                guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],\n")
         out.append("                      let descriptor = descriptors.first,\n")
-        out.append("                      let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontFamilyNameAttribute) as? String else { continue }\n")
+        out.append("                      // Full/PostScript font name: `UIFont(name:)`/`NSFont(name:)` need it;\n")
+        out.append("                      // family names fail for multi-face families.\n")
+        out.append("                      let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else { continue }\n")
         out.append("                registeredFamilies[key] = family\n")
         out.append("                return family\n")
         out.append("            }\n")

@@ -20,7 +20,7 @@ import kotlin.math.floor
  */
 public fun formatPlaceholders(template: String, args: List<Any?>): String {
     val out = StringBuilder(template.length + 16)
-    for (part in parsePlaceholders(template)) {
+    for (part in parsePlaceholdersCached(template)) {
         when (part) {
             is PlaceholderPart.Literal -> out.append(part.text)
             is PlaceholderPart.Percent -> out.append('%')
@@ -72,25 +72,103 @@ private fun renderArgument(
 /**
  * Fixed-precision rendering of [value] with [precision] digits after `.`,
  * rounding half away from zero, no exponent. `formatFixed(1.5, 2) == "1.50"`.
+ * Values whose rounded magnitude overflows `Long` are rendered through a
+ * decimal-digit expansion instead of saturating, and rounding to a zero
+ * result drops the sign (`formatFixed(-0.001, 2) == "0.00"`).
  */
 public fun formatFixed(value: Double, precision: Int): String {
     require(precision in 0..18) { "precision out of range: $precision" }
     if (value.isNaN()) return "NaN"
     if (value.isInfinite()) return if (value > 0) "Infinity" else "-Infinity"
     val negative = value < 0.0
+    val absValue = abs(value)
     val p = precision
     val factor = pow10(p)
-    val scaledTotal = floor(abs(value) * factor + 0.5).toLong()
-    val intPart = scaledTotal / factor.toLong()
-    val fracPart = scaledTotal % factor.toLong()
-    val result = StringBuilder()
+    val scaled = absValue * factor
+    if (scaled <= MAX_SCALED_VALUE) {
+        val scaledTotal = floor(scaled + 0.5).toLong()
+        val intPart = scaledTotal / factor.toLong()
+        val fracPart = scaledTotal % factor.toLong()
+        val result = StringBuilder()
+        if (negative && scaledTotal != 0L) result.append('-')
+        result.append(intPart.toString())
+        if (p > 0) {
+            result.append('.')
+            result.append(fracPart.toString().padStart(p, '0'))
+        }
+        return result.toString()
+    }
+
+    // Overflow path: the scaled value no longer fits a Long. Expand the
+    // double's decimal digits and round the printed decimal at [p].
+    val (rawIntDigits, rawFracDigits) = expandPlainDecimal(absValue)
+    var intDigits = rawIntDigits
+    val fracDigits = StringBuilder()
+    for (index in 0 until p) fracDigits.append(rawFracDigits.getOrNull(index) ?: '0')
+    val roundDigit = if (p == 0) rawFracDigits.firstOrNull() else rawFracDigits.getOrNull(p)
+    if (roundDigit != null && roundDigit >= '5') {
+        var carry = true
+        for (index in fracDigits.length - 1 downTo 0) {
+            val next = fracDigits[index] + 1
+            if (next > '9') {
+                fracDigits[index] = '0'
+            } else {
+                fracDigits[index] = next
+                carry = false
+                break
+            }
+        }
+        if (carry) {
+            val incremented = incrementDecimalDigits(intDigits)
+            intDigits = incremented
+        }
+    }
+    val result = StringBuilder(intDigits.length + p + 2)
     if (negative) result.append('-')
-    result.append(intPart.toString())
+    result.append(intDigits)
     if (p > 0) {
         result.append('.')
-        result.append(fracPart.toString().padStart(p, '0'))
+        result.append(fracDigits)
     }
     return result.toString()
+}
+
+private const val MAX_SCALED_VALUE: Double = 9.2e18
+
+/** Increments a digit string by one (`"999"` → `"1000"`); never empty. */
+private fun incrementDecimalDigits(digits: String): String {
+    val out = StringBuilder(digits)
+    for (index in out.length - 1 downTo 0) {
+        val next = out[index] + 1
+        if (next > '9') {
+            out[index] = '0'
+        } else {
+            out[index] = next
+            return out.toString()
+        }
+    }
+    out.insert(0, '1')
+    return out.toString()
+}
+
+/**
+ * Shortest round-trip decimal expansion of a positive finite [value] into
+ * (integer digits, fraction digits) without an exponent, e.g. `1e21` →
+ * `("1" + 21 zeros, "")`.
+ */
+private fun expandPlainDecimal(value: Double): Pair<String, String> {
+    val rendered = value.toString()
+    val exponentSeparator = rendered.indexOfFirst { it == 'E' || it == 'e' }
+    val mantissa = if (exponentSeparator >= 0) rendered.substring(0, exponentSeparator) else rendered
+    val exponent = if (exponentSeparator >= 0) rendered.substring(exponentSeparator + 1).toInt() else 0
+    val dot = mantissa.indexOf('.')
+    val digits = if (dot >= 0) mantissa.substring(0, dot) + mantissa.substring(dot + 1) else mantissa
+    val pointPosition = (if (dot >= 0) dot else mantissa.length) + exponent
+    return when {
+        pointPosition <= 0 -> "0" to "0".repeat(-pointPosition) + digits
+        pointPosition >= digits.length -> (digits + "0".repeat(pointPosition - digits.length)) to ""
+        else -> digits.substring(0, pointPosition) to digits.substring(pointPosition)
+    }
 }
 
 private fun pow10(p: Int): Double {

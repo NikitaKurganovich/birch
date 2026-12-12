@@ -106,6 +106,7 @@ import platform.UIKit.UIFontWeightRegular
 import platform.UIKit.UIFontWeightSemibold
 import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
+import platform.Foundation.NSBundle
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageSymbolConfiguration
 import platform.UIKit.UIImageView
@@ -190,32 +191,62 @@ private fun uiFontForHandle(handle: Any, size: Double): UIFont? = when (handle) 
     else -> null
 }
 
+/**
+ * `UIImage.imageNamed(name)` only searches the main bundle; resource-bundle
+ * images (generated Apple packs) live in nested/framework bundles.
+ */
+private fun imageNamedInLoadedBundles(name: String): UIImage? {
+    val bundles = (NSBundle.allBundles + NSBundle.allFrameworks).filterIsInstance<NSBundle>()
+    for (bundle in bundles) {
+        UIImage.imageNamed(name, inBundle = bundle, compatibleWithTraitCollection = null)?.let { return it }
+    }
+    return null
+}
+
 /** Registers custom font files/data with CoreText once per distinct source. */
 private object UiFontRegistry {
-    private val registeredKeys = mutableSetOf<String>()
-    private val resolvedNames = mutableMapOf<String, String?>()
+    // ByteArray equals/hashCode are reference-based in Kotlin, so these maps
+    // key on payload identity — O(1) per text-node sync with no content
+    // hashing. Registration itself is idempotent per content-addressed file.
+    private val registeredBytes = mutableSetOf<ByteArray>()
+    private val resolvedBytesNames = mutableMapOf<ByteArray, String?>()
+    private val registeredFilePaths = mutableSetOf<String>()
+    private val resolvedFileNames = mutableMapOf<String, String?>()
 
     fun fontForBytes(data: ByteArray, familyHint: String?, size: Double): UIFont? {
-        val key = "bytes:${data.contentHashCode()}:${data.size}:$familyHint"
-        val name = resolveOnce(key, familyHint) { registerFontFile(writeTempFont(data)) }
+        val name = resolveBytesOnce(data, familyHint) { registerFontFile(writeTempFont(data)) }
         return name?.let { UIFont.fontWithName(it, size) }
     }
 
     fun fontForFile(path: String, size: Double): UIFont? {
-        val name = resolveOnce("file:$path", null) { registerFontFile(path) }
+        val name = resolveFileOnce(path) { registerFontFile(path) }
         return name?.let { UIFont.fontWithName(it, size) }
     }
 
-    private fun resolveOnce(key: String, familyHint: String?, register: () -> String?): String? {
-        resolvedNames[key]?.let { return it }
-        if (!registeredKeys.add(key)) return resolvedNames[key]
-        val discovered = register()
-        val resolved = familyHint?.takeIf { UIFont.fontWithName(it, 17.0) != null } ?: discovered
-        resolvedNames[key] = resolved
-        return resolved
+    private fun resolveBytesOnce(data: ByteArray, familyHint: String?, register: () -> String?): String? {
+        if (data !in resolvedBytesNames) {
+            if (registeredBytes.add(data)) {
+                val discovered = register()
+                val resolved = familyHint?.takeIf { UIFont.fontWithName(it, 17.0) != null } ?: discovered
+                resolvedBytesNames[data] = resolved
+            }
+        }
+        return resolvedBytesNames[data]
+    }
+
+    private fun resolveFileOnce(path: String, register: () -> String?): String? {
+        if (path !in resolvedFileNames) {
+            if (registeredFilePaths.add(path)) {
+                resolvedFileNames[path] = register()
+            }
+        }
+        return resolvedFileNames[path]
     }
 
     private fun writeTempFont(data: ByteArray): String? {
+        // Content-addressed: the file is computed once per distinct payload
+        // identity here (inside the register lambda) and reused across
+        // registrations of equal data.
         val path = NSTemporaryDirectory() + "birch-font-${data.contentHashCode()}.ttf"
         val written = nsDataFromBytes(data)?.writeToFile(path, true) == true
         return if (written) path else null
@@ -1475,7 +1506,9 @@ internal class UIKitImageNode : dev.babananick.birch.core.image.BirchImageNode()
             is ImageSource.PlatformHandle -> {
                 imageView.image = when (val handle = src.handle) {
                     is UIImage -> handle
-                    is String -> UIImage.imageNamed(handle) ?: UIImage.imageWithContentsOfFile(handle)
+                    is String -> UIImage.imageNamed(handle)
+                        ?: imageNamedInLoadedBundles(handle)
+                        ?: UIImage.imageWithContentsOfFile(handle)
                     else -> null
                 }
                 sourceLoaded = imageView.image != null

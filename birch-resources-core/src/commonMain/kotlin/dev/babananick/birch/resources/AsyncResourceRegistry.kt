@@ -4,8 +4,12 @@ package dev.babananick.birch.resources
 
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.incrementAndFetch
 import kotlin.concurrent.atomics.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Process-wide registry backing the Web hybrid localization runtime (R4).
@@ -117,21 +121,41 @@ public object BirchAsyncResources {
      */
     public suspend fun preloadLocale(tag: String) {
         require(tag.isNotBlank()) { "Locale tag must not be blank" }
-        when (val claim = claimLocaleLoad(tag)) {
-            LocaleLoad.NothingToDo -> return
-            is LocaleLoad.JoinExisting -> claim.deferred.await()
-            is LocaleLoad.Claimed -> {
-                try {
-                    val resolvedUrl = resolveResourceUrl(claim.url)
-                    val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
-                    val catalog = parseLocaleChunk(tag, bytes.decodeToString())
-                    installLoadedCatalog(tag, catalog)
-                    claim.deferred.complete(Unit)
-                } catch (cause: Throwable) {
-                    claim.deferred.completeExceptionally(cause)
-                    throw cause
-                } finally {
-                    inFlight.update { current -> current - tag }
+        while (true) {
+            when (val claim = claimLocaleLoad(tag)) {
+                LocaleLoad.NothingToDo -> return
+                is LocaleLoad.JoinExisting -> {
+                    try {
+                        claim.deferred.await()
+                        return
+                    } catch (e: CancellationException) {
+                        // Propagate when *this* caller is cancelled; retry when the
+                        // shared load was abandoned by its claiming coroutine, so
+                        // joiners never inherit an unrelated cancellation.
+                        currentCoroutineContext().ensureActive()
+                    }
+                }
+                is LocaleLoad.Claimed -> {
+                    try {
+                        val resolvedUrl = resolveResourceUrl(claim.url)
+                        val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
+                        val catalog = parseLocaleChunk(tag, bytes.decodeToString())
+                        installLoadedCatalog(tag, catalog)
+                        claim.deferred.complete(Unit)
+                        return
+                    } catch (cause: Throwable) {
+                        if (cause is CancellationException) {
+                            // The claiming coroutine was cancelled: cancel (not
+                            // fail) the shared deferred so joiners retry instead
+                            // of treating the abandonment as a load failure.
+                            claim.deferred.cancel(cause)
+                        } else {
+                            claim.deferred.completeExceptionally(cause)
+                        }
+                        throw cause
+                    } finally {
+                        inFlight.update { current -> current - tag }
+                    }
                 }
             }
         }
@@ -214,7 +238,7 @@ public object BirchAsyncResources {
     internal var fetchOverride: (suspend (String) -> ByteArray)? = null
 
     private fun notifyRevisionChanged() {
-        revisionCounter.store(revisionCounter.load() + 1L)
+        revisionCounter.incrementAndFetch()
         // Notify outside any lock so listeners may call back into the registry.
         for (listener in listeners.load()) {
             try {

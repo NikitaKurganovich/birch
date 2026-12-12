@@ -5,6 +5,7 @@ import dev.babananick.birch.resources.asStringOrNull
 import dev.babananick.birch.resources.parseJson
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
+import platform.Foundation.NSLog
 import platform.Foundation.NSProcessInfo
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
@@ -56,6 +57,11 @@ public object BirchAppleBundleLocator {
         if (NSProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1") {
             previewsResourceBundle(name)?.let { return it }
         }
+        NSLog(
+            "Birch resources: bundle '%@' not found in the app, loaded bundles or frameworks; " +
+                "falling back to NSBundle.mainBundle so lookups fail loudly instead of crashing.",
+            name,
+        )
         return mainBundle
     }
 
@@ -64,9 +70,14 @@ public object BirchAppleBundleLocator {
         return NSBundle.bundleWithURL(url)
     }
 
+    /**
+     * Every loaded bundle *and* framework: `allBundles` excludes frameworks,
+     * so a nested `<Name>.bundle` shipped inside a dynamic framework would
+     * otherwise never be discovered.
+     */
     @Suppress("UNCHECKED_CAST")
     private fun loadedBundles(): List<NSBundle> =
-        NSBundle.allBundles.mapNotNull { it as? NSBundle }
+        (NSBundle.allBundles + NSBundle.allFrameworks).mapNotNull { it as? NSBundle }
 
     private fun hostsManifest(bundle: NSBundle): Boolean =
         bundle.pathForResource(MANIFEST_NAME, ofType = null, inDirectory = null, forLocalization = null) != null

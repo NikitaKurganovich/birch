@@ -218,7 +218,8 @@ internal object BirchResourceAssetScan {
         val hex = value.removePrefix("#")
         val expanded = when (hex.length) {
             3 -> hex.map { "$it$it" }.joinToString("")
-            4 -> hex.take(2) + hex.drop(2).map { "$it$it" }.joinToString("")
+            // `#argb` doubles every digit: `#8f00` → alpha `88`, rgb `ff00`.
+            4 -> hex.map { "$it$it" }.joinToString("")
             6, 8 -> hex
             else -> return null
         }

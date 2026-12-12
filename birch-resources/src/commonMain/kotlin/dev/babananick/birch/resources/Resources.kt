@@ -32,6 +32,50 @@ public val LocalResourceDensityScale: ProvidableCompositionLocal<Float> =
 public val LocalResourceCatalog: ProvidableCompositionLocal<ResourceCatalog> =
     compositionLocalOf { ResourceCatalog.Empty }
 
+/** What [stringResource], [pluralStringResource] and [stringArrayResource] do when nothing matches. */
+public enum class ResourceMissingPolicy {
+    /** Throw during composition (default; surfaces gaps loudly in development and tests). */
+    Strict,
+
+    /**
+     * Render the resource key and log once per missing key. Use in release
+     * builds (via `CompositionLocalProvider`) so a missing translation cannot
+     * take down the whole screen.
+     */
+    Lenient,
+}
+
+/** Overrides the missing-resource behavior for the composition (default [ResourceMissingPolicy.Strict]). */
+public val LocalResourceMissingPolicy: ProvidableCompositionLocal<ResourceMissingPolicy> =
+    compositionLocalOf { ResourceMissingPolicy.Strict }
+
+private val loggedMissingResources = mutableSetOf<String>()
+
+/** Returns the fallback rendering for a missing [resource] under [policy], logging once per key. */
+private fun missingResourceFallback(
+    policy: ResourceMissingPolicy,
+    type: String,
+    resource: BirchResource,
+): String = when (policy) {
+    ResourceMissingPolicy.Strict -> throw missingResourceException(type, resource)
+    ResourceMissingPolicy.Lenient -> {
+        if (resource.key !in loggedMissingResources) {
+            loggedMissingResources += resource.key
+            println(
+                "Birch resources: missing localized $type resource '${resource.key}'" +
+                    resource.moduleAnchor.takeIf { it.isNotEmpty() }?.let { " in module '$it'" }.orEmpty(),
+            )
+        }
+        resource.key
+    }
+}
+
+private fun missingResourceException(type: String, resource: BirchResource): IllegalStateException =
+    IllegalStateException(
+        "Missing localized $type resource '${resource.key}'" +
+            resource.moduleAnchor.takeIf { it.isNotEmpty() }?.let { " in module '$it'" }.orEmpty(),
+    )
+
 /** Effective [ResourceEnvironment]: explicit override or Birch device locals. */
 @Composable
 public fun currentResourceEnvironment(): ResourceEnvironment {
@@ -94,7 +138,14 @@ private fun mergeAsyncCatalogs(provided: ResourceCatalog): ResourceCatalog {
             stringArrays[key] = (stringArrays[key] ?: emptyMap()) + items
         }
     }
-    return ResourceCatalog(strings = strings, plurals = plurals, stringArrays = stringArrays)
+    // The inlined catalog owns the fallback locale: async chunks ship exactly
+    // one locale each and must not redefine the base translations.
+    return ResourceCatalog(
+        strings = strings,
+        plurals = plurals,
+        stringArrays = stringArrays,
+        fallbackLocale = provided.fallbackLocale,
+    )
 }
 
 /**
@@ -111,10 +162,12 @@ private fun mergeAsyncCatalogs(provided: ResourceCatalog): ResourceCatalog {
 @Composable
 public fun stringResource(resource: StringResource, vararg args: Any?): String {
     val environment = currentResourceEnvironment()
-    val translations = rememberMergedResourceCatalog().strings[resource.key]
-        ?: throw missingResource("string", resource)
-    return resolveString(translations, environment, args.toList(), fallbackLocale = DEFAULT_FALLBACK_LOCALE)
-        ?: throw missingResource("string", resource)
+    val catalog = rememberMergedResourceCatalog()
+    val policy = LocalResourceMissingPolicy.current
+    val translations = catalog.strings[resource.key]
+        ?: return missingResourceFallback(policy, "string", resource)
+    return resolveString(translations, environment, args.toList(), fallbackLocale = catalog.fallbackLocale)
+        ?: return missingResourceFallback(policy, "string", resource)
 }
 
 /** Open-target localized plural. [quantity] isn't implicitly added to [args]. */
@@ -125,31 +178,27 @@ public fun pluralStringResource(
     vararg args: Any?,
 ): String {
     val environment = currentResourceEnvironment()
-    val translations = rememberMergedResourceCatalog().plurals[resource.key]
-        ?: throw missingResource("plural", resource)
+    val catalog = rememberMergedResourceCatalog()
+    val policy = LocalResourceMissingPolicy.current
+    val translations = catalog.plurals[resource.key]
+        ?: return missingResourceFallback(policy, "plural", resource)
     return resolvePlural(
         translations = translations,
         quantity = quantity,
         environment = environment,
         args = args.toList(),
-        fallbackLocale = DEFAULT_FALLBACK_LOCALE,
-    ) ?: throw missingResource("plural", resource)
+        fallbackLocale = catalog.fallbackLocale,
+    ) ?: return missingResourceFallback(policy, "plural", resource)
 }
 
 /** Open-target localized string array. */
 @Composable
 public fun stringArrayResource(resource: StringArrayResource): List<String> {
     val environment = currentResourceEnvironment()
-    val translations = rememberMergedResourceCatalog().stringArrays[resource.key]
-        ?: throw missingResource("string-array", resource)
-    return resolveStringArray(translations, environment, fallbackLocale = DEFAULT_FALLBACK_LOCALE)
-        ?: throw missingResource("string-array", resource)
+    val catalog = rememberMergedResourceCatalog()
+    val policy = LocalResourceMissingPolicy.current
+    val translations = catalog.stringArrays[resource.key]
+        ?: return listOf(missingResourceFallback(policy, "string-array", resource))
+    return resolveStringArray(translations, environment, fallbackLocale = catalog.fallbackLocale)
+        ?: listOf(missingResourceFallback(policy, "string-array", resource))
 }
-
-private fun missingResource(type: String, resource: BirchResource): IllegalStateException =
-    IllegalStateException(
-        "Missing localized $type resource '${resource.key}'" +
-            resource.moduleAnchor.takeIf { it.isNotEmpty() }?.let { " in module '$it'" }.orEmpty(),
-    )
-
-private const val DEFAULT_FALLBACK_LOCALE: String = "en"

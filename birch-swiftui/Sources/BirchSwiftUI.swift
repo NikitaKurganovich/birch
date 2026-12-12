@@ -115,6 +115,11 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var contentScaleIndex = 0
     @Published public var imageDescription: String?
     @Published public var decodedImage: UIImage?
+    /// Last-synced platform image handle. `decodedImage` also holds decoded
+    /// base64/path images, so the handle needs its own field: comparing
+    /// `decodedImage` against the node handle re-decoded (and blanked) every
+    /// non-handle image on each sync.
+    var handleImage: UIImage?
     @Published public var overlayPresented = false
     @Published public var overlayProgress: Double = 0
     @Published public var overlayModal = true
@@ -206,10 +211,12 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         let nextScrollVersion = Int(node.scrollToVersion)
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
 
-        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath || decodedImage !== node.imageHandle
+        let handleChanged = handleImage !== node.imageHandle
+        if handleChanged { handleImage = node.imageHandle }
+        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath || handleChanged
         if imageDataBase64 != node.imageDataBase64 { imageDataBase64 = node.imageDataBase64 }
         if imagePath != node.imagePath { imagePath = node.imagePath }
-        if decodedImage !== node.imageHandle { decodedImage = node.imageHandle }
+        if handleChanged { decodedImage = node.imageHandle }
         if imageURL != node.imageURL { imageURL = node.imageURL }
         let nextContentScale = Int(node.contentScaleIndex)
         if contentScaleIndex != nextContentScale { contentScaleIndex = nextContentScale }
@@ -220,7 +227,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
             let nextB64 = node.imageDataBase64
             let nextPath = node.imagePath
             if nextB64.isEmpty && nextPath.isEmpty {
-                if node.imageHandle == nil && decodedImage != nil { decodedImage = nil }
+                if handleImage == nil && decodedImage != nil { decodedImage = nil }
             } else {
                 let workItem = DispatchWorkItem { [weak self] in
                     let decoded: UIImage?
@@ -292,6 +299,44 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
     private var customFontCache: Font?
     private var customFontCacheKey = ""
+    private var fontDigestSource: String?
+
+    /// Content digest of the current byte/file font input, recomputed only when
+    /// the source string changes (the old `.count`-only key collided between
+    /// different fonts of the same length).
+    private var customFontDigest: String {
+        let source = fontKind == 4 ? fontDataBase64 : fontFilePath
+        if let cachedSource = fontDigestSource, cachedSource == source, !customFontCacheKey.isEmpty {
+            return customFontCacheKey
+        }
+        let digest = "kind\(fontKind)|\(fontSize)|\(source.count)|\(Self.fnv1a(source.utf8))"
+        fontDigestSource = source
+        return digest
+    }
+
+    private static func fnv1a(_ bytes: some Sequence<UInt8>) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in bytes {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100_0000_01b3
+        }
+        return hash
+    }
+
+    private static let registeredGraphicsFontLock = NSLock()
+    private static var registeredGraphicsFontKeys: Set<String> = []
+
+    /// Registers a graphics font into CoreText once per digest so
+    /// `Font.custom(name:)` resolves instead of silently falling back to the
+    /// system font (`CTFontCreateWithGraphicsFont` alone never registers).
+    private static func registerGraphicsFont(_ cgFont: CGFont, key: String) {
+        registeredGraphicsFontLock.lock()
+        defer { registeredGraphicsFontLock.unlock() }
+        guard !registeredGraphicsFontKeys.contains(key) else { return }
+        if CTFontManagerRegisterGraphicsFont(cgFont, nil) == noErr {
+            registeredGraphicsFontKeys.insert(key)
+        }
+    }
 
     var font: Font {
         let weights: [Font.Weight] = [.thin, .ultraLight, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
@@ -304,12 +349,12 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         case 3:
             return fontFamilyName.isEmpty ? .system(size: fontSize, weight: w) : .custom(fontFamilyName, size: fontSize)
         case 4, 5:
-            let key = "\(fontKind)|\(fontSize)|\(fontDataBase64.count)|\(fontFilePath)"
-            if customFontCacheKey == key, let cached = customFontCache { return cached }
-            let resolved = customFontFromData() ?? .system(size: fontSize, weight: w)
-            customFontCache = resolved
-            customFontCacheKey = key
-            return resolved
+            let digest = customFontDigest
+            if customFontCacheKey != digest || customFontCache == nil {
+                customFontCacheKey = digest
+                customFontCache = customFontFromData() ?? .system(size: fontSize, weight: w)
+            }
+            return customFontCache ?? .system(size: fontSize, weight: w)
         case 6:
             if let handle = fontHandle {
                 return .custom(handle.fontName, size: fontSize)
@@ -330,6 +375,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         guard let data, !data.isEmpty,
               let provider = CGDataProvider(data: data as CFData),
               let cgFont = CGFont(provider) else { return nil }
+        Self.registerGraphicsFont(cgFont, key: customFontCacheKey)
         let ctFont = CTFontCreateWithGraphicsFont(cgFont, fontSize, nil, nil)
         let uiFont = UIFont.font(withCTFont: ctFont)
         return .custom(uiFont.fontName, size: fontSize)

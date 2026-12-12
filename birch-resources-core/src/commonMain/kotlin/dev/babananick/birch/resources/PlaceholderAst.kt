@@ -1,4 +1,9 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.babananick.birch.resources
+
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.update
 
 /** Runtime type required by one placeholder argument. */
 public enum class PlaceholderType {
@@ -44,7 +49,31 @@ public sealed interface PlaceholderPart {
  * `%n$f`. Throws [IllegalArgumentException] on malformed placeholders or
  * unsupported conversions.
  */
-public fun parsePlaceholders(template: String): List<PlaceholderPart> {
+public fun parsePlaceholders(template: String): List<PlaceholderPart> =
+    parsePlaceholdersCached(template).toList()
+
+// Catalog templates are static strings resolved repeatedly during composition;
+// memoize their parsed parts copy-on-write (bounded). Parse failures are not
+// cached: a broken template keeps throwing on every use.
+private val parsedTemplateCache = AtomicReference<Map<String, List<PlaceholderPart>>>(emptyMap())
+private const val PARSED_TEMPLATE_CACHE_LIMIT = 512
+
+/**
+ * Memoized [parsePlaceholders] returning the cached list directly. Hot internal
+ * callers only iterate, so no defensive copy; the public [parsePlaceholders]
+ * keeps returning a fresh list.
+ */
+internal fun parsePlaceholdersCached(template: String): List<PlaceholderPart> {
+    parsedTemplateCache.load()[template]?.let { return it }
+    val parsed = parsePlaceholdersUncached(template)
+    parsedTemplateCache.update { current ->
+        if (template in current || current.size >= PARSED_TEMPLATE_CACHE_LIMIT) current
+        else current + (template to parsed)
+    }
+    return parsed
+}
+
+private fun parsePlaceholdersUncached(template: String): List<PlaceholderPart> {
     val parts = mutableListOf<PlaceholderPart>()
     val literal = StringBuilder()
     var literalStart = 0
@@ -191,7 +220,7 @@ private data class RequirementScan(
 private fun collectRequirements(template: String, label: String): RequirementScan {
     val requirements = LinkedHashMap<Int, PlaceholderType>()
     val conflicts = mutableListOf<String>()
-    for (part in parsePlaceholders(template)) {
+    for (part in parsePlaceholdersCached(template)) {
         if (part !is PlaceholderPart.Argument) continue
         val previous = requirements[part.argumentIndex]
         if (previous == null) {

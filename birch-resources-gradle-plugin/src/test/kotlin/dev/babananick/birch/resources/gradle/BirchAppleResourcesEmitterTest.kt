@@ -207,7 +207,7 @@ class BirchAppleResourcesEmitterTest {
         val swift = BirchAppleResourcesEmitter.buildSwiftFacade(scan, options, "en")
 
         assertContains(swift, "public enum SharedUiRes {")
-        assertContains(swift, "Bundle(for: type(of: anchor))")
+        assertContains(swift, "Bundle(for: type(of: BundleBundleAnchor()))")
         assertContains(swift, "XCODE_RUNNING_FOR_PREVIEWS")
         assertContains(swift, "public static func welcomeMessage(_ arg1: String, _ arg2: Int64) -> String {")
         assertContains(swift, "NSLocalizedString(\"welcome_message\", tableName: \"Localizable\", bundle: SharedUiRes.bundle")
@@ -217,7 +217,7 @@ class BirchAppleResourcesEmitterTest {
         assertContains(swift, "public static func interSemibold(size: CGFloat) -> SwiftUI.Font {")
         assertContains(swift, "CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)")
         assertContains(swift, "CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor]")
-        assertContains(swift, "kCTFontFamilyNameAttribute")
+        assertContains(swift, "kCTFontNameAttribute")
         assertContains(swift, "#if canImport(UIKit)")
         assertContains(swift, "public var uiColor: UIColor? { UIColor(named: name, in: bundle, compatibleWith: nil) }")
         assertContains(swift, "#elseif canImport(AppKit)")

@@ -57,8 +57,20 @@ internal object BirchDesktopResourcesEmitter {
         append("  </gresource>\n</gresources>\n")
     }
 
-    private data class NativeAsset(val key: String, val kind: String, val source: AssetSource, val targetName: String)
+    private data class NativeAsset(
+        /** C-symbol-safe unique identifier (kind + name + extension). */
+        val key: String,
+        val kind: String,
+        val source: AssetSource,
+        val targetName: String,
+    )
+
     private data class AssetSource(val relativePath: String)
+
+    private fun assetSymbol(kind: String, name: String, extension: String): String {
+        val ext = extension.takeIf { it.isNotEmpty() }?.let { "_" + sanitize(it) }.orEmpty()
+        return "${kind}_${resourceName(name)}$ext"
+    }
 
     private fun allAssets(scan: BirchResourcesGenerator.ScanResult): List<NativeAsset> = buildList {
         for (image in scan.images.values.sortedBy { it.key }) {
@@ -68,14 +80,18 @@ internal object BirchDesktopResourcesEmitter {
                     variant.density?.let { append('_').append(it.toString().replace('.', '_')).append("x") }
                 }
                 val extension = if (variant.extension == "svg") "png" else variant.extension
-                add(NativeAsset(resourceName(image.key + suffix), "images", AssetSource(variant.relativePath), resourceName(image.key + suffix) + ".$extension"))
+                val name = resourceName(image.key + suffix)
+                // Kind + extension keep `files/a.json` vs `files/a.xml` (or
+                // `images/logo` vs `files/logo`) on distinct C symbols.
+                add(NativeAsset(assetSymbol("img", image.key + suffix, extension), "images", AssetSource(variant.relativePath), "$name.$extension"))
             }
         }
         for (font in scan.fonts.values.sortedBy { it.key }) {
-            add(NativeAsset(resourceName(font.key), "fonts", AssetSource(font.relativePath), font.relativePath.substringAfterLast('/')))
+            add(NativeAsset(assetSymbol("font", font.key, font.extension), "fonts", AssetSource(font.relativePath), font.relativePath.substringAfterLast('/')))
         }
         for (file in scan.files.values.sortedBy { it.key }) {
-            add(NativeAsset(resourceName(file.key), "files", AssetSource(file.relativePath), file.key))
+            val extension = file.key.substringAfterLast('.', missingDelimiterValue = "")
+            add(NativeAsset(assetSymbol("file", file.key, extension), "files", AssetSource(file.relativePath), file.key))
         }
     }
 
@@ -110,7 +126,7 @@ internal object BirchDesktopResourcesEmitter {
         }
         Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.c"), cSource(scan, options, fallbackLocale), StandardCharsets.UTF_8)
         if (options.emitCHeader) {
-            Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.h"), cHeader(scan, options), StandardCharsets.UTF_8)
+            Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.h"), cHeader(scan, options, fallbackLocale), StandardCharsets.UTF_8)
         }
     }
 
@@ -131,14 +147,17 @@ internal object BirchDesktopResourcesEmitter {
         }
     }
 
-    fun cHeader(scan: BirchResourcesGenerator.ScanResult, options: DesktopOptions): String {
+    fun cHeader(scan: BirchResourcesGenerator.ScanResult, options: DesktopOptions, fallbackLocale: String): String {
         val p = options.symbolPrefix
         return buildString {
             append("#ifndef ${p.uppercase(Locale.ROOT)}_H\n#define ${p.uppercase(Locale.ROOT)}_H\n\n")
             append("#include <stddef.h>\n#include <stdint.h>\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n")
             append("int ${p}_register(void);\nvoid ${p}_free_string(char *value);\n")
             for ((key, translations) in scan.strings.toSortedMap()) {
-                val parameters = cParameters(translations.values.first())
+                // Same template the source selects — a `values.first()` prototype
+                // can disagree with the fallback-locale implementation.
+                val base = translations[fallbackLocale] ?: translations.values.first()
+                val parameters = cParameters(base)
                 append("char *birch_res_string_").append(sanitize(key)).append("(const char *locale")
                 if (parameters.isNotEmpty()) append(", ").append(parameters)
                 append(");\n")
@@ -174,20 +193,36 @@ internal object BirchDesktopResourcesEmitter {
             append("#include \"").append(sanitize(options.moduleName)).append("_res.h\"\n")
             append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdarg.h>\n")
             if (options.emitGResource) {
-                append("#if defined(__linux__) || defined(__GLIBC__)\n#include <gio/gio.h>\n#include <fontconfig/fontconfig.h>\n#include <unistd.h>\n")
+                append("#if defined(__linux__) || defined(__GLIBC__)\n#include <gio/gio.h>\n#include <fontconfig/fontconfig.h>\n#include <unistd.h>\n#include <glib/gstdio.h>\n#include <limits.h>\n")
                 append("static int registered = 0;\n")
                 if (options.embedded) {
-                    for (font in scan.fonts.values) append("static const uint8_t asset_").append(resourceName(font.key)).append("[];\n")
                     append("static void register_embedded_fonts(FcConfig *config);\n")
                 }
+                append(
+                    "/* Resolves [relative] against the executable directory (/proc/self/exe) so the\n" +
+                        " * external resource pack is found regardless of the process working directory. */\n",
+                )
+                append("static char *exe_relative_path(const char *relative) {\n")
+                append("  char exe[PATH_MAX];\n  ssize_t len = readlink(\"/proc/self/exe\", exe, sizeof(exe) - 1);\n")
+                append("  if (len <= 0) return NULL;\n  exe[len] = '\\0';\n")
+                append("  char *slash = strrchr(exe, '/');\n  if (!slash) return NULL;\n  slash[1] = '\\0';\n")
+                append("  size_t base_len = strlen(exe), rel_len = strlen(relative);\n")
+                append("  char *out = (char *)malloc(base_len + rel_len + 1);\n")
+                append("  if (out) { memcpy(out, exe, base_len); memcpy(out + base_len, relative, rel_len + 1); }\n")
+                append("  return out;\n}\n")
                 append("int ${p}_register(void) {\n  if (registered) return 1;\n")
                 if (!options.embedded) {
                     append("  const char *override_path = getenv(\"BIRCH_GRESOURCE_PATH\");\n")
-                    append("  GResource *resource = g_resource_load(override_path ? override_path : \"birch-resources/birch-resources.gresource\", NULL);\n")
+                    append("  char *resource_path = NULL;\n")
+                    append("  if (!override_path) { resource_path = exe_relative_path(\"birch-resources/birch-resources.gresource\"); override_path = resource_path ? resource_path : \"birch-resources/birch-resources.gresource\"; }\n")
+                    append("  GResource *resource = g_resource_load(override_path, NULL);\n")
+                    append("  free(resource_path);\n")
                     append("  if (!resource) return 0;\n  g_resources_register(resource);\n")
                 }
                 append("  FcConfig *config = FcConfigGetCurrent();\n")
-                append("  FcConfigAppFontAddDir(config, (const FcChar8 *)\"birch-resources/fonts\");\n")
+                append("  { char *fonts_dir = exe_relative_path(\"birch-resources/fonts\");\n")
+                append("    FcConfigAppFontAddDir(config, (const FcChar8 *)(fonts_dir ? fonts_dir : \"birch-resources/fonts\"));\n")
+                append("    free(fonts_dir); }\n")
                 if (options.embedded) append("  register_embedded_fonts(config);\n")
                 append("  FcConfigBuildFonts(config);\n  registered = 1;\n  return 1;\n}\n#else\nint ${p}_register(void) { return 1; }\n#endif\n")
             } else append("int ${p}_register(void) { return 1; }\n")
@@ -199,19 +234,33 @@ internal object BirchDesktopResourcesEmitter {
             for ((key, translations) in scan.strings.toSortedMap()) {
                 val base = translations[fallbackLocale] ?: translations.values.first()
                 val params = cParameters(base)
+                val args = cArguments(base)
                 append("char *birch_res_string_").append(sanitize(key)).append("(const char *locale")
                 if (params.isNotEmpty()) append(", ").append(params)
-                append(") {\n  const char *value = ").append(cQuoted(cFormat(base))).append(";\n")
+                append(") {\n")
+                // Exact-match pass first with early returns, then a
+                // language-level fallback: every translation sharing a language
+                // prefix overwriting one `value` made the last sorted variant
+                // win (`pt-BR` users got `pt-PT`).
                 for ((locale, template) in translations.toSortedMap()) {
-                    val language = locale.substringBefore('-')
-                    append("  if (locale && (strcmp(locale, ").append(cQuoted(locale)).append(") == 0 || (strncmp(locale, ")
-                        .append(cQuoted(language)).append(", ").append(language.length).append(") == 0 && (locale[")
-                        .append(language.length).append("] == '-' || locale[").append(language.length).append("] == '_'))) || (locale && strcmp(locale, ")
-                        .append(cQuoted(language)).append(") == 0)) value = ")
-                        .append(cQuoted(cFormat(template))).append(";\n")
+                    if (locale == fallbackLocale) continue
+                    append("  if (locale && strcmp(locale, ").append(cQuoted(locale)).append(") == 0) return format_alloc(")
+                        .append(cQuoted(cFormat(template))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
                 }
-                val args = cArguments(base)
-                append("  return format_alloc(value").append(if (args.isEmpty()) "" else ", $args").append(");\n}\n")
+                val languageGroups = translations.keys.filter { it != fallbackLocale }
+                    .groupBy { it.substringBefore('-') }
+                for ((language, locales) in languageGroups.toSortedMap()) {
+                    // Bare-language entry if shipped, else the first sorted
+                    // regional variant as the language representative.
+                    val representative = translations[language]
+                        ?: locales.sorted().firstOrNull()?.let { translations[it] }
+                        ?: continue
+                    append("  if (locale && (strncmp(locale, ").append(cQuoted(language)).append(", ").append(language.length)
+                        .append(") == 0) && (locale[").append(language.length).append("] == '\\0' || locale[")
+                        .append(language.length).append("] == '-' || locale[").append(language.length).append("] == '_')) return format_alloc(")
+                        .append(cQuoted(cFormat(representative))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
+                }
+                append("  return format_alloc(").append(cQuoted(cFormat(base))).append(if (args.isEmpty()) "" else ", $args").append(");\n}\n")
             }
             for (color in scan.colors.values.sortedBy { it.key }) {
                 append("uint32_t birch_res_color_").append(sanitize(color.key)).append("(int is_dark) { return is_dark ? ")
@@ -237,12 +286,15 @@ internal object BirchDesktopResourcesEmitter {
             if (options.embedded && options.emitGResource) {
                 append("#if defined(__linux__) || defined(__GLIBC__)\nstatic void register_embedded_fonts(FcConfig *config) {\n")
                 for (font in scan.fonts.values) {
-                    val key = resourceName(font.key)
+                    val symbol = assetSymbol("font", font.key, font.extension)
                     append("  {\n    gchar *path = NULL; gint fd = g_file_open_tmp(\"birch-font-XXXXXX.")
                         .append(font.extension).append("\", &path, NULL);\n")
+                    // The temp file is NOT unlinked: FreeType opens font files
+                    // lazily when glyphs are first rendered, so the file must
+                    // outlive registration.
                     append("    if (fd >= 0) { close(fd); if (g_file_set_contents(path, (const gchar *)asset_")
-                        .append(key).append(", (gssize)sizeof(asset_").append(key)
-                        .append("), NULL)) FcConfigAppFontAddFile(config, (const FcChar8 *)path); g_unlink(path); g_free(path); }\n  }\n")
+                        .append(symbol).append(", (gssize)sizeof(asset_").append(symbol)
+                        .append("), NULL)) FcConfigAppFontAddFile(config, (const FcChar8 *)path); g_free(path); }\n  }\n")
                 }
                 append("}\n#endif\n")
             }

@@ -1,4 +1,9 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.babananick.birch.resources
+
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.update
 
 /** CLDR plural categories (`zero`, `one`, `two`, `few`, `many`, `other`). */
 public enum class PluralCategory { Zero, One, Two, Few, Many, Other }
@@ -127,44 +132,53 @@ private val AND_SPLIT = Regex("""\s+and\s+""")
 private val RELATION = Regex("""^([nivwftce])(?:\s*%\s*(\d+))?\s*(=|!=)\s*(.+)$""")
 private val PLAIN_NUMBER = Regex("""^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$""")
 
-private fun evalOr(condition: String, operands: PluralOperands): Boolean {
-    val trimmed = condition.trim()
-    if (trimmed.isEmpty()) return false
-    return trimmed.split(OR_SPLIT).any { evalAnd(it, operands) }
+/**
+ * One parsed CLDR relation: operand (`n`/`i`/...), optional `%` modulo,
+ * (`=`|`!=`) polarity, and the parsed inclusive value/range list.
+ */
+private data class ParsedRelation(
+    val operand: Char,
+    val modulo: Long?,
+    val negated: Boolean,
+    val ranges: List<ClosedRange<Long>>,
+)
+
+/** One `and`-group of a condition; a condition is a list of `or`-joined groups. */
+private data class ParsedAndGroup(val relations: List<ParsedRelation>)
+
+// CLDR rule strings are static generated data, but [evaluateRules] runs during
+// composition for every plural resolution: parse each distinct condition once
+// and keep the AST in a bounded copy-on-write cache.
+private val parsedConditions = AtomicReference<Map<String, List<ParsedAndGroup>>>(emptyMap())
+private const val PARSED_CONDITION_CACHE_LIMIT = 2048
+
+private fun parsedConditionGroups(condition: String): List<ParsedAndGroup> {
+    parsedConditions.load()[condition]?.let { return it }
+    val parsed = parseCondition(condition)
+    parsedConditions.update { current ->
+        if (condition in current || current.size >= PARSED_CONDITION_CACHE_LIMIT) current
+        else current + (condition to parsed)
+    }
+    return parsed
 }
 
-private fun evalAnd(condition: String, operands: PluralOperands): Boolean =
-    condition.trim().split(AND_SPLIT).all { evalRelation(it.trim(), operands) }
+private fun parseCondition(condition: String): List<ParsedAndGroup> {
+    val trimmed = condition.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return trimmed.split(OR_SPLIT).map { orPart ->
+        ParsedAndGroup(orPart.trim().split(AND_SPLIT).map { parseRelation(it.trim()) })
+    }
+}
 
-private fun evalRelation(relation: String, operands: PluralOperands): Boolean {
-    val match = RELATION.matchEntire(relation.trim())
+private fun parseRelation(relation: String): ParsedRelation {
+    val match = RELATION.matchEntire(relation)
         ?: throw IllegalStateException("Unsupported CLDR plural relation: '$relation'")
     val operandName = match.groupValues[1]
     val modulo = match.groupValues[2].takeIf { it.isNotEmpty() }?.toLongOrNull()
     val negated = match.groupValues[3] == "!="
     val rangeList = match.groupValues[4].trim()
 
-    var actual = when (operandName) {
-        "n" -> operands.n
-        "i" -> operands.i.toDouble()
-        "v" -> operands.v.toDouble()
-        "w" -> operands.w.toDouble()
-        "f" -> operands.f.toDouble()
-        "t" -> operands.t.toDouble()
-        "c" -> operands.c.toDouble()
-        "e" -> operands.e.toDouble()
-        else -> error("unreachable")
-    }
-    if (modulo != null && modulo != 0L) {
-        actual = actual % modulo.toDouble()
-        if (actual < 0.0) actual = -actual // CLDR operands are non-negative; be defensive.
-    }
-    // CLDR n itself is absolute; all generated operands are non-negative.
-    val result = inRangeList(actual, rangeList)
-    return if (negated) !result else result
-}
-
-private fun inRangeList(actual: Double, rangeList: String): Boolean {
+    val ranges = mutableListOf<ClosedRange<Long>>()
     for (rawPart in rangeList.split(',')) {
         val part = rawPart.trim()
         if (part.isEmpty()) continue
@@ -174,16 +188,42 @@ private fun inRangeList(actual: Double, rangeList: String): Boolean {
                 ?: throw IllegalStateException("Bad CLDR range lower bound: '$part'")
             val hi = part.substring(rangeSep + 2).trim().toLongOrNull()
                 ?: throw IllegalStateException("Bad CLDR range upper bound: '$part'")
-            // CLDR `=` + `a..b` range lists match integer values inside inclusive integer bounds;
-            // numeric containment inside a fractional span uses CLDR `within`, which generated cardinal rules don't emit.
-            if (actual % 1.0 == 0.0 && actual >= lo.toDouble() && actual <= hi.toDouble()) return true
+            ranges += lo..hi
         } else {
             val value = part.toLongOrNull()
                 ?: throw IllegalStateException("Bad CLDR value list entry: '$part'")
-            if (actual == value.toDouble()) return true
+            ranges += value..value
         }
     }
-    return false
+    return ParsedRelation(operandName.first(), modulo, negated, ranges)
+}
+
+private fun evalOr(condition: String, operands: PluralOperands): Boolean =
+    parsedConditionGroups(condition).any { group -> group.relations.all { evalRelation(it, operands) } }
+
+private fun evalRelation(relation: ParsedRelation, operands: PluralOperands): Boolean {
+    var actual = when (relation.operand) {
+        'n' -> operands.n
+        'i' -> operands.i.toDouble()
+        'v' -> operands.v.toDouble()
+        'w' -> operands.w.toDouble()
+        'f' -> operands.f.toDouble()
+        't' -> operands.t.toDouble()
+        'c' -> operands.c.toDouble()
+        'e' -> operands.e.toDouble()
+        else -> error("unreachable")
+    }
+    val modulo = relation.modulo
+    if (modulo != null && modulo != 0L) {
+        actual = actual % modulo.toDouble()
+        if (actual < 0.0) actual = -actual // CLDR operands are non-negative; be defensive.
+    }
+    // CLDR n itself is absolute; all generated operands are non-negative. CLDR
+    // `=` + `a..b` range lists match integer values inside inclusive bounds.
+    val result = relation.ranges.any { range ->
+        actual % 1.0 == 0.0 && actual >= range.start.toDouble() && actual <= range.endInclusive.toDouble()
+    }
+    return if (relation.negated) !result else result
 }
 
 private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOperands {

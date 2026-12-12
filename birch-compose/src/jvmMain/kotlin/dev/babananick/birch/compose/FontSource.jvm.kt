@@ -3,17 +3,35 @@
 package dev.babananick.birch.compose
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.platform.SystemFont
 import androidx.compose.ui.text.platform.Typeface
 import dev.babananick.birch.core.ui.FontSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Typeface as SkiaTypeface
 
 @Composable
-internal actual fun FontSource.toComposeFontFamily(): FontFamily = remember(this) {
-    skiaFontFamily(this@toComposeFontFamily)
+internal actual fun FontSource.toComposeFontFamily(): FontFamily = when (val source = this) {
+    // Local files are read off the main thread; the default family renders the
+    // first frame and the loaded font swaps in when it lands.
+    is FontSource.FilePath -> asyncFileFontFamily(source)
+    else -> remember(this) { skiaFontFamily(this) }
+}
+
+@Composable
+private fun FontSource.asyncFileFontFamily(source: FontSource.FilePath): FontFamily {
+    val family = produceState<FontFamily>(FontFamily.Default, source.path) {
+        value = withContext(Dispatchers.IO) {
+            readLocalImageFile(source.path)
+                ?.let { FontFamily(Font(source.fontIdentity(), it)) }
+                ?: FontFamily.Default
+        }
+    }
+    return family.value
 }
 
 private fun skiaFontFamily(source: FontSource): FontFamily = when (source) {

@@ -68,6 +68,7 @@ internal object BirchGtkRuntime {
     private val deviceLocaleState = mutableStateOf(readDesktopDeviceLocale())
     private var themeObserver: GtkDeviceThemeObserver? = null
     private var localeObserver: GtkDeviceLocaleObserver? = null
+    private var localeListener: (() -> Unit)? = null
     private val autoThemeMounts = mutableListOf<Pair<GtkStyleSheetManager, () -> Boolean>>()
 
     val runtime: BirchRuntime = BirchRuntime(
@@ -100,15 +101,19 @@ internal object BirchGtkRuntime {
         }
         themeObserver = observer
         deviceThemeState.value = observer.state.value
-        localeObserver = GtkDeviceLocaleObserver { next -> deviceLocaleState.value = next }
-        deviceLocaleState.value = localeObserver!!.state.value
+        // One process-wide locale poll; forward changes into the runtime state.
+        localeObserver = GtkDeviceLocaleObserverShared.acquire()
+        localeListener = localeObserver?.addListener { next -> deviceLocaleState.value = next }
+        deviceLocaleState.value = localeObserver?.state?.value ?: deviceLocaleState.value
     }
 
     private fun stop() {
         autoThemeMounts.clear()
         themeObserver?.dispose()
         themeObserver = null
-        localeObserver?.dispose()
+        localeListener?.invoke()
+        localeListener = null
+        localeObserver?.let { GtkDeviceLocaleObserverShared.release(it) }
         localeObserver = null
         clock.stop()
     }
@@ -393,7 +398,7 @@ internal fun startWindowSession(
         null
     }
     val initialDeviceTheme = fixedDeviceTheme ?: themeObserver!!.state.value
-    val localeObserver = GtkDeviceLocaleObserver()
+    val localeObserver = GtkDeviceLocaleObserverShared.acquire()
     styleSheets = GtkStyleSheetManager(
         display = display,
         defaultStyles = defaultStyles,
@@ -425,7 +430,7 @@ internal fun startWindowSession(
         onDispose = {
             frameClock?.stop()
             themeObserver?.dispose()
-            localeObserver.dispose()
+            GtkDeviceLocaleObserverShared.release(localeObserver)
             onAfterDispose?.invoke()
             factory.rootNode.disposePeer()
             styleSheets.dispose()

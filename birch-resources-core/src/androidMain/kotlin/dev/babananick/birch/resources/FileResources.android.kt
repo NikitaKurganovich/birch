@@ -1,8 +1,10 @@
 package dev.babananick.birch.resources
 
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-public actual suspend fun FileResource.readBytes(): ByteArray {
+public actual suspend fun FileResource.readBytes(): ByteArray = withContext(Dispatchers.IO) {
     val context = BirchResourceContext.currentOrNull
         ?: throw IllegalStateException(
             "birch-resources Android context is not initialized. " +
@@ -12,7 +14,7 @@ public actual suspend fun FileResource.readBytes(): ByteArray {
     val normalizedKey = key.removePrefix("/")
     for (candidate in androidFileResourceCandidates(normalizedKey)) {
         try {
-            context.assets.open(candidate).use { return it.readBytes() }
+            context.assets.open(candidate).use { return@withContext it.readBytes() }
         } catch (_: IOException) {
             // Try the next generated layout.
         }

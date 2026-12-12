@@ -285,6 +285,19 @@ class ResourcesTest {
         }
     }
 
+    @Test
+    fun lenientPolicyRendersTheKeyInsteadOfThrowing() = runTest {
+        val runtime = testRuntime()
+        val rendered = mutableListOf<String>()
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(LocalResourceMissingPolicy provides ResourceMissingPolicy.Lenient) {
+                rendered += stringResource(StringResource("nope"))
+            }
+        }
+        mount.dispose()
+        assertEquals(listOf("nope"), rendered)
+    }
+
     @Composable
     private fun renderStringMissing() {
         stringResource(StringResource("nope"))

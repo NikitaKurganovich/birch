@@ -105,7 +105,8 @@ class BirchWebResourcesEmitterTest {
         assertEquals("#3D5AFE", BirchResourceAssetScan.normalizeColor("#3d5afe"))
         assertEquals("#803D5AFE", BirchResourceAssetScan.normalizeColor("#803d5afe"))
         assertEquals("#33DDFF", BirchResourceAssetScan.normalizeColor("#3DF"))
-        assertEquals("#8F3355", BirchResourceAssetScan.normalizeColor("#8f35")?.uppercase())
+        // `#argb` doubles every digit: alpha 8, rgb f35 → 88ff3355.
+        assertEquals("#88FF3355", BirchResourceAssetScan.normalizeColor("#8f35")?.uppercase())
         assertEquals(null, BirchResourceAssetScan.normalizeColor("3d5afe"))
         assertEquals(null, BirchResourceAssetScan.normalizeColor("#3d5af"))
         assertEquals("#FF0000", BirchResourceAssetScan.normalizeColor("#f00"))

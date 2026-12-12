@@ -43,7 +43,14 @@ internal actual fun platformImageSourceUrl(handle: Any): String? {
                 if (typeof h === 'string') return h;
                 if (h && typeof h.src === 'string' && h.src) return h.src;
                 if (h && typeof h.toDataURL === 'function') return h.toDataURL();
-                if (h && typeof URL !== 'undefined' && h instanceof Blob) return URL.createObjectURL(h);
+                if (h && typeof URL !== 'undefined' && h instanceof Blob) {
+                    // One object URL per Blob (WeakMap): minting a fresh URL on
+                    // every style application leaks and reassigns `src`.
+                    const registry = (window.__birchBlobUrls = window.__birchBlobUrls || new WeakMap());
+                    let url = registry.get(h);
+                    if (!url) { url = URL.createObjectURL(h); registry.set(h, url); }
+                    return url;
+                }
             } catch (e) {}
             return '';
         })()
