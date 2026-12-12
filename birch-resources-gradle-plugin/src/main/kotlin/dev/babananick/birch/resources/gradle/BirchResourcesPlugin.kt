@@ -296,7 +296,7 @@ class BirchResourcesPlugin : Plugin<Project> {
     /**
      * Kotlin/Native ignores `resources.srcDir` for native source sets when
      * packaging framework binaries, so `<Name>.bundle` would never reach the
-     * built framework. Sync the staged bundle into each framework binary's
+     * built framework. Copy the staged bundle into each framework binary's
      * output directory after its link task (the framework `NSBundle` then
      * resolves through `allFrameworks` in [BirchAppleBundleLocator]).
      */
@@ -312,7 +312,7 @@ class BirchResourcesPlugin : Plugin<Project> {
                 val frameworkDir = binary.outputDirectoryProperty.dir(binary.baseName + ".framework")
                 val copy = project.tasks.register(
                     "packageBirchResourcesApple${target.name.replaceFirstChar { it.uppercase() }}${binary.name.replaceFirstChar { it.uppercase() }}",
-                    org.gradle.api.tasks.Sync::class.java,
+                    org.gradle.api.tasks.Copy::class.java,
                 ) { task ->
                     task.group = "birch resources"
                     task.description = "Package the Birch resource bundle into the ${binary.name} framework output."

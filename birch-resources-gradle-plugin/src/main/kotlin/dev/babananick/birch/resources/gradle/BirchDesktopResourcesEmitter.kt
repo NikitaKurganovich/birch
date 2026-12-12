@@ -243,7 +243,6 @@ internal object BirchDesktopResourcesEmitter {
                 // prefix overwriting one `value` made the last sorted variant
                 // win (`pt-BR` users got `pt-PT`).
                 for ((locale, template) in translations.toSortedMap()) {
-                    if (locale == fallbackLocale) continue
                     append("  if (locale && strcmp(locale, ").append(cQuoted(locale)).append(") == 0) return format_alloc(")
                         .append(cQuoted(cFormat(template))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
                 }

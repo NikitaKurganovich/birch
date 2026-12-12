@@ -144,6 +144,11 @@ public object BirchAsyncResources {
                         claim.deferred.complete(Unit)
                         return
                     } catch (cause: Throwable) {
+                        // Remove our claim before waking joiners so they can
+                        // immediately start a replacement load.
+                        inFlight.update { current ->
+                            if (current[tag] === claim.deferred) current - tag else current
+                        }
                         if (cause is CancellationException) {
                             // The claiming coroutine was cancelled: cancel (not
                             // fail) the shared deferred so joiners retry instead
@@ -154,7 +159,9 @@ public object BirchAsyncResources {
                         }
                         throw cause
                     } finally {
-                        inFlight.update { current -> current - tag }
+                        inFlight.update { current ->
+                            if (current[tag] === claim.deferred) current - tag else current
+                        }
                     }
                 }
             }

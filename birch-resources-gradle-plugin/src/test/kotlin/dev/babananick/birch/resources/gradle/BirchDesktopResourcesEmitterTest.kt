@@ -45,6 +45,18 @@ class BirchDesktopResourcesEmitterTest {
         assertFalse(source.contains("__BIRCH_ASSET_"))
     }
 
+    @Test fun fallbackLocaleParticipatesInExactMatching() {
+        val scan = BirchResourcesGenerator.ScanResult(
+            strings = linkedMapOf("welcome" to linkedMapOf("pt-BR" to "Olá", "pt-PT" to "Olá de Portugal")),
+        )
+        val output = temporary.newFolder("fallback").toPath()
+        val options = BirchDesktopResourcesEmitter.DesktopOptions("app", "example.app", "external", false, false)
+        BirchDesktopResourcesEmitter.writeDistribution(scan, options, null, output, "pt-BR") { _, _, _ -> }
+
+        val source = Files.readString(output.resolve("app_res.c"))
+        assertTrue(source.contains("if (locale && strcmp(locale, \"pt-BR\") == 0) return format_alloc("))
+    }
+
     @Test fun externalModeDoesNotEmbedPayloads() {
         val scan = BirchResourcesGenerator.ScanResult(
             colors = linkedMapOf("brand" to ColorAsset("brand", "#FFFFFF")),
