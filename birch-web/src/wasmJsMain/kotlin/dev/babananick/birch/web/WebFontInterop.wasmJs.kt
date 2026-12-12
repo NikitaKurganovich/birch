@@ -5,14 +5,26 @@ package dev.babananick.birch.web
 private fun registerCssFontFaceJs(familyName: JsString, url: JsString): Unit = js(
     """(() => {
         try {
-            const registry = (globalThis.__birchFontFaces = globalThis.__birchFontFaces || new Set());
+            const registry = (globalThis.__birchFontFaces = globalThis.__birchFontFaces || new Map());
             const name = familyName.toString();
-            if (registry.has(name)) return;
-            registry.add(name);
+            const sourceUrl = url.toString();
+            const previous = registry.get(name);
+            if (previous && previous.url === sourceUrl) return;
+            if (previous) {
+                registry.delete(name);
+                try { if (document.fonts && previous.face) document.fonts.delete(previous.face); } catch (e) {}
+            }
             if (typeof FontFace === 'undefined' || !document.fonts) return;
-            const face = new FontFace(name, 'url(' + JSON.stringify(url.toString()) + ')');
+            const face = new FontFace(name, 'url(' + JSON.stringify(sourceUrl) + ')');
+            registry.set(name, { url: sourceUrl, face: face });
             document.fonts.add(face);
-            face.load();
+            Promise.resolve(face.load()).catch(() => {
+                const current = registry.get(name);
+                if (current && current.face === face) {
+                    registry.delete(name);
+                    try { document.fonts.delete(face); } catch (e) {}
+                }
+            });
         } catch (e) {}
     })()""",
 )

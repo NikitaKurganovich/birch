@@ -5,7 +5,14 @@ import dev.babananick.birch.core.ui.FontSource
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/** Registers a CSS `@font-face` for [familyName] at [url] with the document (idempotent). */
+/**
+ * Registers a CSS `@font-face` for [familyName] at [url] with the document.
+ *
+ * [url] is also the registration identity: byte fonts pass a content-carrying
+ * data URL, so changed payloads under an unchanged [familyName] (for example
+ * the same [FontSource.Bytes.familyHint]) replace the previously registered
+ * face instead of being dropped as a duplicate.
+ */
 internal expect fun registerCssFontFace(familyName: String, url: String)
 
 /** CSS `font-family` value for a non-string platform font handle (e.g. a JS `FontFace.family`), or null. */
@@ -22,7 +29,7 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
     is FontSource.Named -> cssQuotedFontFamily(source.familyName)
     is FontSource.Bytes -> {
         val familyName = source.familyHint?.takeIf { it.isNotBlank() }
-            ?: "BirchFont-${kotlin.math.abs(source.hashCode())}"
+            ?: "BirchFont-${source.hashCode().toUInt().toString(16)}"
         registerCssFontFace(familyName, fontDataUrlFor(source))
         cssQuotedFontFamily(familyName)
     }
@@ -30,7 +37,7 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
         val base = source.path.substringAfterLast('/').substringAfterLast('\\')
             .substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]+"), "-")
         val familyName = (base.takeIf { it.isNotBlank() } ?: "BirchFont") +
-            "-${kotlin.math.abs(source.path.hashCode())}"
+            "-${source.path.hashCode().toUInt().toString(16)}"
         registerCssFontFace(familyName, source.path)
         cssQuotedFontFamily(familyName)
     }

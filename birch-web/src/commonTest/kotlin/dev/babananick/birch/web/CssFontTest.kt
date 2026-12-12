@@ -36,4 +36,15 @@ class CssFontTest {
         val css = cssFontFamilyForStyle(FontSource.Bytes(byteArrayOf(0, 1, 0, 0), familyHint = "Inter"), null)
         assertEquals("\"Inter\"", css)
     }
+
+    @Test
+    fun bytesWithoutHintGetsStableUnsignedFamilyName() {
+        val first = cssFontFamilyForStyle(FontSource.Bytes(byteArrayOf(0, 1, 0, 0)), null)
+        val second = cssFontFamilyForStyle(FontSource.Bytes(byteArrayOf(0, 1, 0, 0)), null)
+        val changed = cssFontFamilyForStyle(FontSource.Bytes(byteArrayOf(0, 2, 0, 0)), null)
+
+        assertEquals(first, second)
+        assertTrue(Regex("\"BirchFont-[0-9a-f]+\"").matches(first.orEmpty()), "unexpected family: $first")
+        assertTrue(first != changed)
+    }
 }

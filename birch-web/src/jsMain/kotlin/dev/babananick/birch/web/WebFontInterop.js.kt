@@ -5,13 +5,24 @@ internal actual fun registerCssFontFace(familyName: String, url: String) {
         """
         (() => {
             try {
-                const registry = (window.__birchFontFaces = window.__birchFontFaces || new Set());
-                if (registry.has(familyName)) return;
-                registry.add(familyName);
+                const registry = (window.__birchFontFaces = window.__birchFontFaces || new Map());
+                const previous = registry.get(familyName);
+                if (previous && previous.url === url) return;
+                if (previous) {
+                    registry.delete(familyName);
+                    try { if (document.fonts && previous.face) document.fonts.delete(previous.face); } catch (e) {}
+                }
                 if (typeof FontFace === 'undefined' || !document.fonts) return;
                 const face = new FontFace(familyName, 'url(' + JSON.stringify(url) + ')');
+                registry.set(familyName, { url: url, face: face });
                 document.fonts.add(face);
-                face.load();
+                Promise.resolve(face.load()).catch(() => {
+                    const current = registry.get(familyName);
+                    if (current && current.face === face) {
+                        registry.delete(familyName);
+                        try { document.fonts.delete(face); } catch (e) {}
+                    }
+                });
             } catch (e) {}
         })()
         """,
