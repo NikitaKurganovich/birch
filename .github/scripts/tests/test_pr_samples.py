@@ -216,9 +216,9 @@ class TestPackageDesktopHelpers(unittest.TestCase):
         self.assertIn('"@BUNDLE_ROOT@/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader_svg.so"', linux_norm)
 
         mac_norm = package_desktop.normalize_loaders_cache(
-            raw_cache, "@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders"
+            raw_cache, "@BUNDLE_ROOT@/Frameworks"
         )
-        self.assertIn('"@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-webp.dylib"', mac_norm)
+        self.assertIn('"@BUNDLE_ROOT@/Frameworks/libpixbufloader-webp.dylib"', mac_norm)
 
     def test_macos_otool_parsers(self) -> None:
         sample_otool_l = """
@@ -284,6 +284,8 @@ class TestPackageDesktopHelpers(unittest.TestCase):
         self.assertIn("_NSGetExecutablePath", src)
         self.assertIn("GDK_PIXBUF_MODULE_FILE", src)
         self.assertIn("BirchCore-bin", src)
+        self.assertIn("%s/loaders.cache.in", src)
+        self.assertNotIn("GTK_PATH", src)
         self.assertIn("birch-samples-birch-core-loaders.cache", src)
         self.assertIn("execv(target_bin, argv);", src)
 

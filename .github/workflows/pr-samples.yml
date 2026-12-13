@@ -156,7 +156,7 @@ jobs:
             esac
           done
           if [ -n "$TASKS" ]; then
-            ./gradlew $TASKS --console=plain
+            ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
           fi
 
       - name: Stage web bundles and result.json
@@ -259,7 +259,7 @@ jobs:
               *)       echo "Unknown android target: $t" >&2; exit 1 ;;
             esac
           done
-          ./gradlew $TASKS --console=plain
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
 
       - name: Stage APKs and result.json
         env:
@@ -363,7 +363,7 @@ jobs:
               *)           echo "Unknown linux target: $t" >&2; exit 1 ;;
             esac
           done
-          ./gradlew $TASKS --console=plain
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
           if [ "$BUILD_C_HOST" = "true" ]; then
             make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
           fi
@@ -461,7 +461,7 @@ jobs:
               *)           echo "Unknown macos target: $t" >&2; exit 1 ;;
             esac
           done
-          ./gradlew $TASKS --console=plain
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
           if [ "$BUILD_C_HOST" = "true" ]; then
             make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
           fi

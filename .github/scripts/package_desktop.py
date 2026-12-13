@@ -787,15 +787,13 @@ int main(int argc, char **argv) {{
     char resources_dir[PATH_MAX + 64];
     char schemas_dir[PATH_MAX + 128];
     char share_dir[PATH_MAX + 96];
-    char gtk_path[PATH_MAX + 96];
     char tmpl_path[PATH_MAX + 128];
     char target_bin[PATH_MAX + 128];
 
     if (snprintf(resources_dir, sizeof(resources_dir), "%s/Resources", contents_dir) >= (int)sizeof(resources_dir) ||
         snprintf(schemas_dir, sizeof(schemas_dir), "%s/share/glib-2.0/schemas", resources_dir) >= (int)sizeof(schemas_dir) ||
         snprintf(share_dir, sizeof(share_dir), "%s/share", resources_dir) >= (int)sizeof(share_dir) ||
-        snprintf(gtk_path, sizeof(gtk_path), "%s/PlugIns/gtk-4.0", contents_dir) >= (int)sizeof(gtk_path) ||
-        snprintf(tmpl_path, sizeof(tmpl_path), "%s/gdk-pixbuf-2.0/loaders.cache.in", resources_dir) >= (int)sizeof(tmpl_path) ||
+        snprintf(tmpl_path, sizeof(tmpl_path), "%s/loaders.cache.in", resources_dir) >= (int)sizeof(tmpl_path) ||
         snprintf(target_bin, sizeof(target_bin), "%s/{app_name}-bin", macos_dir) >= (int)sizeof(target_bin)) {{
         return 1;
     }}
@@ -821,7 +819,6 @@ int main(int argc, char **argv) {{
 
     setenv("GSETTINGS_SCHEMA_DIR", schemas_dir, 1);
     setenv("XDG_DATA_DIRS", share_dir, 1);
-    setenv("GTK_PATH", gtk_path, 1);
 
     argv[0] = target_bin;
     execv(target_bin, argv);
@@ -853,16 +850,11 @@ def package_macos_gtk(
     contents_dir = app_dir / "Contents"
     macos_dir = contents_dir / "MacOS"
     frameworks_dir = contents_dir / "Frameworks"
-    plugins_dir = contents_dir / "PlugIns"
     resources_dir = contents_dir / "Resources"
     share_dir = resources_dir / "share"
-    loaders_dst = plugins_dir / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
-    pixbuf_res_dir = resources_dir / "gdk-pixbuf-2.0"
-    (plugins_dir / "gtk-4.0").mkdir(parents=True, exist_ok=True)
     macos_dir.mkdir(parents=True, exist_ok=True)
     frameworks_dir.mkdir(parents=True, exist_ok=True)
-    loaders_dst.mkdir(parents=True, exist_ok=True)
-    pixbuf_res_dir.mkdir(parents=True, exist_ok=True)
+    resources_dir.mkdir(parents=True, exist_ok=True)
 
     real_bin = macos_dir / f"{app_name}-bin"
     shutil.copy2(src_bin, real_bin)
@@ -916,29 +908,33 @@ def package_macos_gtk(
         dst_shared.chmod(0o755)
         seed_pairs.append((shared_lib, dst_shared, True))
 
+    bundled_dylibs: dict[str, Path] = {}
+    if shared_lib is not None:
+        bundled_dylibs[shared_lib.name] = frameworks_dir / shared_lib.name
+
     loader_bins: list[Path] = []
     if loaders_dir and loaders_dir.is_dir():
         for pat in ("*.so", "*.dylib"):
             for loader in sorted(loaders_dir.glob(pat)):
-                dst_loader = loaders_dst / loader.name
+                if loader.name in bundled_dylibs:
+                    continue
+                dst_loader = frameworks_dir / loader.name
                 shutil.copy2(loader, dst_loader)
                 dst_loader.chmod(0o755)
+                bundled_dylibs[loader.name] = dst_loader
                 seed_pairs.append((loader, dst_loader, True))
                 loader_bins.append(dst_loader)
 
     if loaders_cache and loaders_cache.is_file():
         cache_in_text = normalize_loaders_cache(
             loaders_cache.read_text(encoding="utf-8"),
-            "@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders",
+            "@BUNDLE_ROOT@/Frameworks",
         )
-        (pixbuf_res_dir / "loaders.cache.in").write_text(cache_in_text, encoding="utf-8")
+        (resources_dir / "loaders.cache.in").write_text(cache_in_text, encoding="utf-8")
 
     # BFS copying all non-system dylibs into Contents/Frameworks/ and rewriting load paths.
     queue: collections.deque[tuple[Path, Path, bool]] = collections.deque(seed_pairs)
     processed_targets: set[Path] = set()
-    bundled_dylibs: dict[str, Path] = {}
-    if shared_lib is not None:
-        bundled_dylibs[shared_lib.name] = frameworks_dir / shared_lib.name
 
     while queue:
         orig_src, staged_macho, is_lib = queue.popleft()
@@ -952,7 +948,7 @@ def package_macos_gtk(
         # Ensure target is writable for install_name_tool.
         staged_macho.chmod(staged_macho.stat().st_mode | stat.S_IWUSR)
 
-        if is_lib and staged_macho.parent == frameworks_dir:
+        if is_lib and staged_macho.parent == frameworks_dir and staged_macho.suffix == ".dylib":
             run_cmd(["install_name_tool", "-id", f"@rpath/{staged_macho.name}", str(staged_macho)])
 
         for dep in deps:
@@ -982,8 +978,6 @@ def package_macos_gtk(
         desired_rpaths = ["@executable_path/../Frameworks"]
         if staged_macho.parent == frameworks_dir:
             desired_rpaths.append("@loader_path")
-        elif staged_macho.parent == loaders_dst:
-            desired_rpaths.append("@loader_path/../../../../Frameworks")
 
         staged_info2 = run_cmd(["otool", "-l", str(staged_macho)], check=True)
         _, after_rpaths = parse_otool_load_commands(staged_info2.stdout)
@@ -992,16 +986,14 @@ def package_macos_gtk(
                 run_cmd(["install_name_tool", "-add_rpath", rp, str(staged_macho)], check=False)
 
     # Ad-hoc codesign inside-out.
-    for loader in loader_bins:
-        run_cmd(["codesign", "--force", "--sign", "-", str(loader)])
-    for dylib in sorted(frameworks_dir.glob("*.dylib")):
-        run_cmd(["codesign", "--force", "--sign", "-", str(dylib)])
+    framework_machos = sorted({*frameworks_dir.glob("*.so"), *frameworks_dir.glob("*.dylib")})
+    for fm in framework_machos:
+        run_cmd(["codesign", "--force", "--sign", "-", str(fm)])
     run_cmd(["codesign", "--force", "--sign", "-", str(real_bin)])
-    run_cmd(["codesign", "--force", "--sign", "-", str(wrapper_bin)])
     run_cmd(["codesign", "--force", "--sign", "-", str(app_dir)])
 
     # Strict verification: zero external Homebrew/local paths and valid codesign.
-    macho_files = [wrapper_bin, real_bin, *sorted(frameworks_dir.glob("*.dylib")), *loader_bins]
+    macho_files = [wrapper_bin, real_bin, *framework_machos]
     for mf in macho_files:
         res_l = run_cmd(["otool", "-l", str(mf)], check=True)
         deps, rpaths = parse_otool_load_commands(res_l.stdout)
