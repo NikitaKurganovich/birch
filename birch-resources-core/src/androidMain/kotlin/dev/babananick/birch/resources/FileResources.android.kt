@@ -1,3 +1,5 @@
+@file:JvmName("FileResourcesKt")
+
 package dev.babananick.birch.resources
 
 import java.io.IOException

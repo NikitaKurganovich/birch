@@ -27,6 +27,8 @@ class BirchResourcesPlugin : Plugin<Project> {
         extension.sourceSet.convention("commonMain")
         extension.fallbackLocale.convention("en")
         extension.visibility.convention("public")
+        extension.autoAddDependencies.convention(true)
+        extension.runtimeVersion.convention(BirchResourcesPluginCoordinates.VERSION)
         extension.web.localizationMode.convention("hybrid")
         extension.web.inlineLocales.convention(emptyList())
         extension.web.inlineThresholdKb.convention(24)
@@ -76,6 +78,7 @@ class BirchResourcesPlugin : Plugin<Project> {
         registerWebEmitter(project, extension, inputDir)
         registerAppleEmitter(project, extension, inputDir)
         registerDesktopEmitter(project, extension, inputDir)
+        registerRuntimeDependencies(project, extension)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
             val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
@@ -542,6 +545,47 @@ class BirchResourcesPlugin : Plugin<Project> {
         val hostIsWindows = osName.contains("windows")
         return (targetName.startsWith("linux") && hostIsLinux) ||
             (targetName.startsWith("mingw") && hostIsWindows)
+    }
+
+    private fun registerRuntimeDependencies(
+        project: Project,
+        extension: BirchResourcesExtension,
+    ) {
+        project.afterEvaluate {
+            if (!extension.autoAddDependencies.get()) return@afterEvaluate
+            val version = extension.runtimeVersion.get()
+            val dependenciesToAdd = listOf("birch-resources", "birch-resources-core").mapNotNull { module ->
+                when {
+                    project.path == ":$module" -> null
+                    project.findProject(":$module") != null ->
+                        project.dependencies.project(mapOf("path" to ":$module"))
+                    else -> "${BirchResourcesPluginCoordinates.GROUP}:$module:$version"
+                }
+            }
+            if (dependenciesToAdd.isEmpty()) return@afterEvaluate
+
+            if (project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
+                val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
+                val sourceSet = kotlin.sourceSets.findByName(extension.sourceSet.get())
+                    ?: kotlin.sourceSets.findByName("commonMain")
+                    ?: return@afterEvaluate
+                for (dependency in dependenciesToAdd) {
+                    project.dependencies.add(sourceSet.apiConfigurationName, dependency)
+                }
+            } else {
+                val preferApi = project.plugins.hasPlugin("com.android.library") ||
+                    project.plugins.hasPlugin("java-library")
+                val configName = when {
+                    preferApi && project.configurations.findByName("api") != null -> "api"
+                    project.configurations.findByName("implementation") != null -> "implementation"
+                    project.configurations.findByName("api") != null -> "api"
+                    else -> return@afterEvaluate
+                }
+                for (dependency in dependenciesToAdd) {
+                    project.dependencies.add(configName, dependency)
+                }
+            }
+        }
     }
 
     /**

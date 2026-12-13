@@ -4,7 +4,6 @@ package dev.babananick.birch.resources
 
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,7 +40,7 @@ public object BirchNativeFileResources {
      * bundle lookups; the `suspend` surface is kept cross-target.
      */
     public fun registerFileReader(reader: (FileResource) -> ByteArray?) {
-        readers.update { current -> current + reader }
+        readers.updateCompat { current -> current + reader }
     }
 
     /** Snapshot read through registered readers (first non-null wins). */

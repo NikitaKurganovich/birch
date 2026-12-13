@@ -23,6 +23,12 @@ abstract class BirchResourcesExtension @Inject constructor(objectFactory: Object
     /** Kotlin visibility: `public` or `internal`. */
     abstract val visibility: Property<String>
 
+    /** Automatically adds `birch-resources` and `birch-resources-core` dependencies; default `true`. */
+    abstract val autoAddDependencies: Property<Boolean>
+
+    /** Maven version used for `birch-resources` and `birch-resources-core` outside the Birch repo; defaults to the plugin version. */
+    abstract val runtimeVersion: Property<String>
+
     /** Stage 2 Web emitter options (`js(IR)` / `wasmJs` targets); see [BirchWebExtension]. */
     val web: BirchWebExtension = objectFactory.newInstance(BirchWebExtension::class.java)
 

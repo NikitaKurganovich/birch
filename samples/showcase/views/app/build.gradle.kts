@@ -66,7 +66,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":birch-core"))
             api(project(":birch-animation"))
-            api(project(":birch-resources"))
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

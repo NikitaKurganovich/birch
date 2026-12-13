@@ -1,3 +1,5 @@
+@file:JvmName("WebResourcePlatformKt")
+
 package dev.babananick.birch.resources
 
 internal actual suspend fun fetchResourceBytes(url: String): ByteArray =

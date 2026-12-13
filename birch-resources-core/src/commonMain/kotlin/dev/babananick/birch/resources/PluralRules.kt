@@ -3,7 +3,6 @@
 package dev.babananick.birch.resources
 
 import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.update
 
 /**
  * Pure-Kotlin CLDR **cardinal** plural evaluator, generated rule tables from
@@ -152,7 +151,7 @@ private const val PARSED_CONDITION_CACHE_LIMIT = 2048
 private fun parsedConditionGroups(condition: String): List<ParsedAndGroup> {
     parsedConditions.load()[condition]?.let { return it }
     val parsed = parseCondition(condition)
-    parsedConditions.update { current ->
+    parsedConditions.updateCompat { current ->
         if (condition in current || current.size >= PARSED_CONDITION_CACHE_LIMIT) current
         else current + (condition to parsed)
     }

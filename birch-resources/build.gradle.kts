@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 plugins {
     id("birch.kmp")
     id("birch.compose") // Compose runtime compiler plugin; no Compose UI / Skiko.
+    id("birch.android.library")
     id("birch.publish")
 }
 

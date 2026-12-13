@@ -3,7 +3,6 @@
 package dev.babananick.birch.resources
 
 import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.update
 
 /** Runtime type required by one placeholder argument. */
 public enum class PlaceholderType {
@@ -66,9 +65,10 @@ private const val PARSED_TEMPLATE_CACHE_LIMIT = 512
 internal fun parsePlaceholdersCached(template: String): List<PlaceholderPart> {
     parsedTemplateCache.load()[template]?.let { return it }
     val parsed = parsePlaceholdersUncached(template)
-    parsedTemplateCache.update { current ->
-        if (template in current || current.size >= PARSED_TEMPLATE_CACHE_LIMIT) current
-        else current + (template to parsed)
+    while (true) {
+        val current = parsedTemplateCache.load()
+        if (template in current || current.size >= PARSED_TEMPLATE_CACHE_LIMIT) break
+        if (parsedTemplateCache.compareAndSet(current, current + (template to parsed))) break
     }
     return parsed
 }

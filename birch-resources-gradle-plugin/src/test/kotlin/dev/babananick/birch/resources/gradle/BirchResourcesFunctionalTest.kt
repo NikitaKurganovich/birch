@@ -428,7 +428,10 @@ class BirchResourcesFunctionalTest {
             plugins { id("com.android.library"); id("dev.babananick.birch.resources") }
             android { namespace = "com.example.androidlibrary"; compileSdk = 36 }
             repositories { mavenCentral(); google() }
-            birchResources { sourceSet.set("main") }
+            birchResources {
+                sourceSet.set("main")
+                autoAddDependencies.set(false)
+            }
             """.trimIndent(),
         )
         val resources = projectDir.resolve("src/main/birchResources/values/strings.xml")
@@ -498,6 +501,7 @@ class BirchResourcesFunctionalTest {
             birchResources {
                 sourceSet.set("main")
                 packageName.set("com.example.androidresources.res")
+                autoAddDependencies.set(false)
             }
             """.trimIndent(),
         )
@@ -542,6 +546,134 @@ class BirchResourcesFunctionalTest {
         // `@string/app_name`, and `@drawable/app_logo` all resolve against generated platform resources.
         val apk = projectDir.resolve("build/outputs/apk/debug").toFile().walkTopDown().firstOrNull { it.extension == "apk" }
         assertTrue(apk != null && apk.length() > 0, "Debug APK was not produced")
+    }
+
+    @Test fun autoAddsRuntimeDependenciesForExternalKmpAndOptOutAndOverride() {
+        val projectDir = temp.newFolder("kmp-auto-deps").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            rootProject.name = "kmp-auto-deps"
+            include(":default-app", ":override-app", ":optout-app")
+            """.trimIndent(),
+        )
+        projectDir.resolve("default-app/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { jvm() }
+            tasks.register("verify") {
+                doLast {
+                    val coords = configurations.getByName("commonMainApi").dependencies.map { "${'$'}{it.group}:${'$'}{it.name}:${'$'}{it.version}" }
+                    check("${BirchResourcesPluginCoordinates.GROUP}:birch-resources:${BirchResourcesPluginCoordinates.VERSION}" in coords) { "missing birch-resources: " + coords }
+                    check("${BirchResourcesPluginCoordinates.GROUP}:birch-resources-core:${BirchResourcesPluginCoordinates.VERSION}" in coords) { "missing birch-resources-core: " + coords }
+                }
+            }
+            """.trimIndent(),
+        )
+        projectDir.resolve("override-app/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { jvm() }
+            birchResources { runtimeVersion.set("9.9.9") }
+            tasks.register("verify") {
+                doLast {
+                    val coords = configurations.getByName("commonMainApi").dependencies.map { "${'$'}{it.group}:${'$'}{it.name}:${'$'}{it.version}" }
+                    check("dev.babananick.birch:birch-resources:9.9.9" in coords) { "missing override birch-resources: " + coords }
+                    check("dev.babananick.birch:birch-resources-core:9.9.9" in coords) { "missing override birch-resources-core: " + coords }
+                }
+            }
+            """.trimIndent(),
+        )
+        projectDir.resolve("optout-app/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { jvm() }
+            birchResources { autoAddDependencies.set(false) }
+            tasks.register("verify") {
+                doLast {
+                    val names = configurations.getByName("commonMainApi").dependencies.map { it.name }
+                    check("birch-resources" !in names && "birch-resources-core" !in names) { "unexpected deps when opted out: " + names }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":default-app:verify", ":override-app:verify", ":optout-app:verify", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+    }
+
+    @Test fun autoAddsRuntimeDependenciesForAndroidAppAndInRepoModules() {
+        val androidDir = temp.newFolder("android-auto-deps").toPath()
+        androidDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        androidDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-auto-deps\"")
+        androidDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                id("com.android.application")
+                id("dev.babananick.birch.resources")
+            }
+            android { namespace = "com.example.autodeps"; compileSdk = 36 }
+            tasks.register("verify") {
+                doLast {
+                    val names = configurations.getByName("implementation").dependencies.map { "${'$'}{it.group}:${'$'}{it.name}" }
+                    check("dev.babananick.birch:birch-resources" in names) { "missing birch-resources in android app implementation: " + names }
+                    check("dev.babananick.birch:birch-resources-core" in names) { "missing birch-resources-core in android app implementation: " + names }
+                }
+            }
+            """.trimIndent(),
+        )
+        val androidResult = GradleRunner.create()
+            .withProjectDir(androidDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":verify", "--stacktrace")
+            .build()
+        assertTrue(androidResult.output.contains("BUILD SUCCESSFUL"), androidResult.output)
+
+        val repoDir = temp.newFolder("in-repo-auto-deps").toPath()
+        repoDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            rootProject.name = "birch"
+            include(":birch-resources", ":birch-resources-core", ":consumer")
+            """.trimIndent(),
+        )
+        repoDir.resolve("birch-resources/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText("plugins { kotlin(\"multiplatform\") version \"2.3.20\" }\nkotlin { jvm() }\n")
+        repoDir.resolve("birch-resources-core/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText("plugins { kotlin(\"multiplatform\") version \"2.3.20\" }\nkotlin { jvm() }\n")
+        repoDir.resolve("consumer/build.gradle.kts").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { jvm() }
+            tasks.register("verify") {
+                doLast {
+                    val paths = configurations.getByName("commonMainApi").dependencies
+                        .filterIsInstance<org.gradle.api.artifacts.ProjectDependency>()
+                        .map { it.path }
+                    check(":birch-resources" in paths) { "expected local project(:birch-resources), got " + paths }
+                    check(":birch-resources-core" in paths) { "expected local project(:birch-resources-core), got " + paths }
+                }
+            }
+            """.trimIndent(),
+        )
+        val repoResult = GradleRunner.create()
+            .withProjectDir(repoDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":consumer:verify", "--stacktrace")
+            .build()
+        assertTrue(repoResult.output.contains("BUILD SUCCESSFUL"), repoResult.output)
     }
 }
 

@@ -18,6 +18,8 @@ class BirchResourcesPluginTest {
         assertEquals("commonMain", extension.sourceSet.get())
         assertEquals("en", extension.fallbackLocale.get())
         assertEquals("public", extension.visibility.get())
+        assertEquals(true, extension.autoAddDependencies.get())
+        assertEquals(BirchResourcesPluginCoordinates.VERSION, extension.runtimeVersion.get())
         assertEquals("com.example.shared.ui.resources", extension.packageName.get())
     }
 

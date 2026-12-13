@@ -1,3 +1,5 @@
+@file:JvmName("DefaultImageNetworkEngineKt")
+
 package dev.babananick.birch.core.image
 
 import kotlinx.coroutines.Dispatchers

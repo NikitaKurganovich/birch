@@ -2,12 +2,12 @@
 
 package dev.babananick.birch.resources.apple
 
+import dev.babananick.birch.resources.updateCompat
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toKString
 import kotlin.concurrent.atomics.AtomicReference
-import kotlin.concurrent.atomics.update
 import platform.CoreFoundation.CFArrayGetCount
 import platform.CoreFoundation.CFArrayGetValueAtIndex
 import platform.CoreFoundation.CFRelease
@@ -55,7 +55,7 @@ public object BirchAppleFontRegistry {
         for ((key, fileName) in fontFiles) {
             if (key in families.load()) continue
             discoverFamily(bundle, subdirectory, fileName)?.let { family ->
-                families.update { current -> if (key in current) current else current + (key to family) }
+                families.updateCompat { current -> if (key in current) current else current + (key to family) }
             }
         }
         return families.load() // snapshot; callers must not observe later mutation

@@ -5,7 +5,6 @@ package dev.babananick.birch.resources
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
-import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
@@ -53,7 +52,7 @@ public object BirchAsyncResources {
      * (first registration wins, mirroring locale-pack priority).
      */
     public fun registerLocaleChunkUrls(urls: Map<String, String>) {
-        localeChunkUrls.update { current ->
+        localeChunkUrls.updateCompat { current ->
             val merged = LinkedHashMap(current)
             for ((tag, url) in urls) {
                 if (tag.isNotBlank() && url.isNotBlank() && tag !in merged) merged[tag] = url
@@ -67,7 +66,7 @@ public object BirchAsyncResources {
      * (`resource key → url`). First registration wins per key.
      */
     public fun registerFileUrls(urls: Map<String, String>) {
-        fileUrls.update { current ->
+        fileUrls.updateCompat { current ->
             val merged = LinkedHashMap(current)
             for ((key, url) in urls) {
                 if (key.isNotBlank() && url.isNotBlank() && key !in merged) merged[key] = url
@@ -78,7 +77,7 @@ public object BirchAsyncResources {
 
     /** Marks locales whose payloads are compiled into the Kotlin/JS tables. */
     public fun markInlinedLocales(tags: Collection<String>) {
-        inlinedLocaleTags.update { current -> current + tags.filter { it.isNotBlank() } }
+        inlinedLocaleTags.updateCompat { current -> current + tags.filter { it.isNotBlank() } }
     }
 
     /**
@@ -146,7 +145,7 @@ public object BirchAsyncResources {
                     } catch (cause: Throwable) {
                         // Remove our claim before waking joiners so they can
                         // immediately start a replacement load.
-                        inFlight.update { current ->
+                        inFlight.updateCompat { current ->
                             if (current[tag] === claim.deferred) current - tag else current
                         }
                         if (cause is CancellationException) {
@@ -159,7 +158,7 @@ public object BirchAsyncResources {
                         }
                         throw cause
                     } finally {
-                        inFlight.update { current ->
+                        inFlight.updateCompat { current ->
                             if (current[tag] === claim.deferred) current - tag else current
                         }
                     }
@@ -181,14 +180,14 @@ public object BirchAsyncResources {
                 "inlined: ${inlinedLocaleTags.load()}. Locale chunks are emitted by the Web resource exporter.",
         )
         var claimed: LocaleLoad? = null
-        inFlight.update { current ->
+        inFlight.updateCompat { current ->
             current[tag]?.let { shared ->
                 claimed = LocaleLoad.JoinExisting(shared)
-                return@update current
+                return@updateCompat current
             }
             val deferred = CompletableDeferred<Unit>()
             claimed = LocaleLoad.Claimed(deferred, url)
-            return@update current + (tag to deferred)
+            return@updateCompat current + (tag to deferred)
         }
         return claimed ?: LocaleLoad.NothingToDo
     }
@@ -205,7 +204,7 @@ public object BirchAsyncResources {
 
     private fun isTagNewlyInstalled(tag: String, catalog: ResourceCatalog): Boolean {
         var firstInstall = false
-        loadedCatalogs.update { current ->
+        loadedCatalogs.updateCompat { current ->
             if (tag in current) {
                 current
             } else {
@@ -222,8 +221,8 @@ public object BirchAsyncResources {
      * disposal).
      */
     public fun addListener(listener: () -> Unit): () -> Unit {
-        listeners.update { current -> current + listener }
-        return { listeners.update { current -> current - listener } }
+        listeners.updateCompat { current -> current + listener }
+        return { listeners.updateCompat { current -> current - listener } }
     }
 
     /** Test hook: clears every registration and listener; resets [revision]. */

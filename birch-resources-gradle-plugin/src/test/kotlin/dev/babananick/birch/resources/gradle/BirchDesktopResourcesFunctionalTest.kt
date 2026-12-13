@@ -29,6 +29,7 @@ class BirchDesktopResourcesFunctionalTest {
             afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
             birchResources {
                 packageName.set("com.example.desktop")
+                autoAddDependencies.set(false)
                 desktop { packagingMode.set("embedded") }
             }
         """.trimIndent())
@@ -82,7 +83,10 @@ class BirchDesktopResourcesFunctionalTest {
             }
             kotlin { linuxX64() }
             afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
-            birchResources { packageName.set("com.example.lib.res") }
+            birchResources {
+                packageName.set("com.example.lib.res")
+                autoAddDependencies.set(false)
+            }
             """.trimIndent(),
         )
         libDir.resolve("src/linuxX64Main/kotlin/Lib.kt").apply { parent.toFile().mkdirs() }.toFile().writeText("fun libReady() = true\n")
@@ -103,7 +107,10 @@ class BirchDesktopResourcesFunctionalTest {
                 sourceSets.linuxX64Main.dependencies { implementation(project(":lib")) }
             }
             afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
-            birchResources { packageName.set("com.example.app.res") }
+            birchResources {
+                packageName.set("com.example.app.res")
+                autoAddDependencies.set(false)
+            }
             dependencies { add("birchDesktopResources", project(":lib")) }
             """.trimIndent(),
         )
