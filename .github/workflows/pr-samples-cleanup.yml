@@ -1,0 +1,114 @@
+name: PR Samples Cleanup
+
+on:
+  pull_request_target:
+    branches:
+      - main
+    types:
+      - closed
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Clean Up Closed PR Sample Previews
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout main repository (never PR code)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch existing gh-pages-previews branch
+        run: |
+          mkdir -p _previews_work
+          if git ls-remote --exit-code --heads origin gh-pages-previews >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin gh-pages-previews
+            git archive FETCH_HEAD | tar -x -C _previews_work
+          fi
+
+      - name: Clean up PR release, tag, previews directory, artifacts, and comment
+        id: cleanup
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/pr_samples_publish.py cleanup \
+            --pr-number "$PR_NUMBER" \
+            --previews-dir _previews_work \
+            --repo "$REPO" \
+            --branch "$PR_BRANCH"
+
+      - name: Push pruned gh-pages-previews orphan branch
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          PUSH_STAGE="$(mktemp -d)"
+          cp -a _previews_work/. "$PUSH_STAGE"/
+          rm -rf "$PUSH_STAGE/.git"
+          (
+            cd "$PUSH_STAGE"
+            git init -q
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B gh-pages-previews
+            git add -A
+            git commit -q -m "Remove PR #${PR_NUMBER} sample preview"
+            AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push --force "https://github.com/${REPO}.git" gh-pages-previews:refs/heads/gh-pages-previews
+          )
+          rm -rf "$PUSH_STAGE"
+
+      - name: Set up Python for MkDocs
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install MkDocs Material
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        run: pip install --no-cache-dir "mkdocs-material>=9,<10"
+
+      - name: Rebuild documentation site and merge remaining previews
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: |
+          mkdocs build --strict
+          mkdir -p ./site/previews
+          cp -a _previews_work/. ./site/previews/
+          touch ./site/.nojekyll
+
+      - name: Configure GitHub Pages
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./site
+
+      - name: Deploy to GitHub Pages
+        if: steps.cleanup.outputs.pages_changed == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4

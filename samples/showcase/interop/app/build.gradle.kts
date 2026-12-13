@@ -101,3 +101,12 @@ tasks.register<JavaExec>("runDesktop") {
         configurations.getByName("jvmRuntimeClasspath"),
     )
 }
+
+tasks.register<Sync>("prepareDesktopJpackageInput") {
+    group = "distribution"
+    description = "Stages Desktop JVM JARs for jpackage portable app-image packaging"
+    dependsOn("jvmJar")
+    from(tasks.named("jvmJar"))
+    from(configurations.named("jvmRuntimeClasspath"))
+    into(layout.buildDirectory.dir("jpackage-input"))
+}

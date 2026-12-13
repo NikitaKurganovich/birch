@@ -50,6 +50,16 @@ jobs:
           NO_MKDOCS_2_WARNING: "1"
         run: mkdocs build --strict
 
+      - name: Merge active PR previews into site
+        if: github.event_name != 'pull_request'
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages-previews >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin gh-pages-previews
+            mkdir -p ./site/previews
+            git archive FETCH_HEAD | tar -x -C ./site/previews
+          fi
+          touch ./site/.nojekyll
+
       - name: Configure GitHub Pages
         if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
