@@ -20,6 +20,7 @@ on:
 permissions:
   contents: write
   packages: write
+  pull-requests: write
 
 env:
   BIRCH_GROUP: dev.babananick.birch
@@ -37,6 +38,11 @@ jobs:
 
       - name: Validate LICENSE and release version
         id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VERSION_OVERRIDE: ${{ inputs.version_override }}
         run: |
           if [ ! -f LICENSE ]; then
             echo "ERROR: Root LICENSE file is missing."
@@ -49,7 +55,7 @@ jobs:
             exit 1
           fi
 
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$EVENT_NAME" = "push" ]; then
             TAG_VERSION="${GITHUB_REF_NAME#v}"
             if [ "$TAG_VERSION" != "$PROPS_VERSION" ]; then
               echo "ERROR: Tag '$GITHUB_REF_NAME' ($TAG_VERSION) does not match birch.version='$PROPS_VERSION' in gradle.properties."
@@ -57,13 +63,22 @@ jobs:
             fi
             VERSION="$TAG_VERSION"
           else
-            OVERRIDE="${{ inputs.version_override }}"
-            VERSION="${OVERRIDE:-$PROPS_VERSION}"
+            VERSION="${VERSION_OVERRIDE:-$PROPS_VERSION}"
           fi
 
           if [[ "$VERSION" == *-SNAPSHOT ]]; then
             echo "ERROR: Release version must not end with -SNAPSHOT (got '$VERSION')."
             exit 1
+          fi
+
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRY_RUN" = "true" ]; then
+              echo "WARNING: GitHub Release '$TAG' already exists (continuing because dry_run=true)."
+            else
+              echo "ERROR: GitHub Release '$TAG' already exists. Bump birch.version in gradle.properties and push a new v* tag."
+              exit 1
+            fi
           fi
 
           if [[ "$VERSION" == *-* ]]; then
@@ -730,3 +745,77 @@ jobs:
               --target "${{ github.sha }}" \
               "${PRERELEASE_ARGS[@]}"
           fi
+
+  post-release-snapshot-pr:
+    name: Open Post-Release Snapshot PR
+    needs:
+      - validate
+      - github-release
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Open PR updating birch.version to SNAPSHOT
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          CURRENT_MAIN_VERSION="$(grep -E '^birch\.version=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')"
+          SNAPSHOT_VERSION="${VERSION}-SNAPSHOT"
+
+          if [ "$CURRENT_MAIN_VERSION" != "$VERSION" ]; then
+            echo "main currently has birch.version='${CURRENT_MAIN_VERSION}' (released '${VERSION}'); skipping snapshot revert PR."
+            exit 0
+          fi
+
+          SNAPSHOT_VERSION="$SNAPSHOT_VERSION" python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          props = pathlib.Path("gradle.properties")
+          text = props.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r"^birch\.version=.*$",
+              f"birch.version={os.environ['SNAPSHOT_VERSION']}",
+              text,
+              count=1,
+              flags=re.MULTILINE,
+          )
+          if count != 1:
+              print("ERROR: Failed to update birch.version in gradle.properties.", file=sys.stderr)
+              sys.exit(1)
+          props.write_text(updated, encoding="utf-8")
+          PY
+
+          UPDATED_VERSION="$(grep -E '^birch\.version=' gradle.properties | head -n1 | cut -d= -f2- | tr -d '[:space:]')"
+          if [ "$UPDATED_VERSION" != "$SNAPSHOT_VERSION" ]; then
+            echo "ERROR: Expected gradle.properties birch.version='${SNAPSHOT_VERSION}', got '${UPDATED_VERSION}'."
+            exit 1
+          fi
+
+          BRANCH="chore/post-release-${VERSION}-snapshot"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add gradle.properties
+          git commit -m "chore(release): set birch.version to ${SNAPSHOT_VERSION} after v${VERSION}"
+          git push --force origin "$BRANCH"
+
+          EXISTING_PR="$(gh pr list --base main --head "$BRANCH" --state open --json url --jq '.[0].url // empty')"
+          if [ -n "$EXISTING_PR" ]; then
+            echo "Post-release snapshot PR already open: $EXISTING_PR"
+            exit 0
+          fi
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(release): set birch.version to ${SNAPSHOT_VERSION}" \
+            --body "Automatically opened after publishing release \`v${VERSION}\` to revert \`birch.version\` in \`gradle.properties\` to \`${SNAPSHOT_VERSION}\` so \`main\` returns to snapshot development and cannot accidentally re-release \`${VERSION}\`."
