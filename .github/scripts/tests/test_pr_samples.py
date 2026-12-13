@@ -205,6 +205,7 @@ class TestPackageDesktopHelpers(unittest.TestCase):
             '"C:/msys64/ucrt64/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-png.dll"\n'
             '"png" 5 "gdk-pixbuf" "PNG" "LGPL"\n'
             '"/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader_svg.so"\n'
+            '"/opt/homebrew/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-webp.dylib"\n'
         )
         win_norm = package_desktop.normalize_loaders_cache(raw_cache, "lib/gdk-pixbuf-2.0/2.10.0/loaders")
         self.assertIn('"lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-png.dll"', win_norm)
@@ -213,6 +214,11 @@ class TestPackageDesktopHelpers(unittest.TestCase):
             raw_cache, "@BUNDLE_ROOT@/lib/gdk-pixbuf-2.0/2.10.0/loaders"
         )
         self.assertIn('"@BUNDLE_ROOT@/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader_svg.so"', linux_norm)
+
+        mac_norm = package_desktop.normalize_loaders_cache(
+            raw_cache, "@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders"
+        )
+        self.assertIn('"@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader-webp.dylib"', mac_norm)
 
     def test_macos_otool_parsers(self) -> None:
         sample_otool_l = """
@@ -242,6 +248,76 @@ class TestPackageDesktopHelpers(unittest.TestCase):
             "\t@rpath/libbar.dylib (compatibility version 1.0.0)\n"
         )
         self.assertEqual(package_desktop.parse_otool_l_deps(sample_L, is_dylib=True), ["@rpath/libbar.dylib"])
+
+    def test_resolve_macos_dep_and_launcher_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            owner_dir = root / "owner"
+            extra_dir = root / "extra"
+            rpath_dir = root / "rpath"
+            for d in (owner_dir, extra_dir, rpath_dir):
+                d.mkdir(parents=True)
+
+            bare_lib = extra_dir / "libbirch_interop_gtk.dylib"
+            bare_lib.write_bytes(b"dylib")
+            rpath_lib = rpath_dir / "libgtk-4.1.dylib"
+            rpath_lib.write_bytes(b"dylib")
+            loader_lib = owner_dir / "libpix.dylib"
+            loader_lib.write_bytes(b"dylib")
+
+            self.assertEqual(
+                package_desktop.resolve_macos_dep("libbirch_interop_gtk.dylib", owner_dir, [], [extra_dir]),
+                bare_lib.resolve(),
+            )
+            self.assertEqual(
+                package_desktop.resolve_macos_dep("@rpath/libgtk-4.1.dylib", owner_dir, [str(rpath_dir)], []),
+                rpath_lib.resolve(),
+            )
+            self.assertEqual(
+                package_desktop.resolve_macos_dep("@loader_path/libpix.dylib", owner_dir, [], []),
+                loader_lib.resolve(),
+            )
+            self.assertIsNone(package_desktop.resolve_macos_dep("/usr/lib/libSystem.B.dylib", owner_dir, [], []))
+
+        src = package_desktop.build_macos_launcher_source("BirchCore", "birch-core")
+        self.assertEqual(src.count("{"), src.count("}"))
+        self.assertIn("_NSGetExecutablePath", src)
+        self.assertIn("GDK_PIXBUF_MODULE_FILE", src)
+        self.assertIn("BirchCore-bin", src)
+        self.assertIn("birch-samples-birch-core-loaders.cache", src)
+        self.assertIn("execv(target_bin, argv);", src)
+
+    def test_detect_msys2_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            msys = root / "ucrt64"
+            (msys / "bin").mkdir(parents=True)
+            (msys / "share").mkdir(parents=True)
+            pkg_cfg = msys / "bin" / "pkg-config.exe"
+            pkg_cfg.write_bytes(b"exe")
+
+            orig_env = {k: os.environ.get(k) for k in ("MSYS2_ROOT", "XDG_DATA_DIRS", "BIRCH_GTK_PKG_CONFIG")}
+            try:
+                os.environ["MSYS2_ROOT"] = str(msys)
+                os.environ.pop("XDG_DATA_DIRS", None)
+                os.environ.pop("BIRCH_GTK_PKG_CONFIG", None)
+                self.assertEqual(package_desktop.detect_msys2_root(""), msys)
+
+                os.environ.pop("MSYS2_ROOT", None)
+                os.environ["XDG_DATA_DIRS"] = f"{root / 'missing'};{msys / 'share'}"
+                self.assertEqual(package_desktop.detect_msys2_root(""), msys)
+
+                os.environ.pop("XDG_DATA_DIRS", None)
+                os.environ["BIRCH_GTK_PKG_CONFIG"] = str(pkg_cfg)
+                self.assertEqual(package_desktop.detect_msys2_root(""), msys)
+
+                self.assertEqual(package_desktop.detect_msys2_root(str(msys)), msys)
+            finally:
+                for k, v in orig_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
 
 
 class TestPrSamplesPublishAndCleanup(unittest.TestCase):

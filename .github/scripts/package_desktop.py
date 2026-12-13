@@ -133,7 +133,7 @@ LDD_LINE_RE = re.compile(r"^\s*([^\s=>]+)\s+=>\s+([^\s]+)\s+\(0x[0-9a-fA-F]+\)")
 LDD_MISSING_RE = re.compile(r"^\s*([^\s=>]+)\s+=>\s+not found")
 OBJDUMP_DLL_RE = re.compile(r"^\s*DLL Name:\s*(.+?)\s*$", re.IGNORECASE)
 LOADERS_CACHE_MODULE_RE = re.compile(
-    r'^"(?:[^"]*?[\\/])?([^"\\/]+\.(?:so|dll))"(\s*)$', re.IGNORECASE
+    r'^"(?:[^"]*?[\\/])?([^"\\/]+\.(?:so|dll|dylib))"(\s*)$', re.IGNORECASE
 )
 
 
@@ -147,14 +147,21 @@ def run_cmd(
     merged_env = os.environ.copy()
     if env:
         merged_env.update(env)
-    return subprocess.run(
+    res = subprocess.run(
         args,
         cwd=str(cwd) if cwd else None,
         env=merged_env,
         capture_output=True,
         text=True,
-        check=check,
+        check=False,
     )
+    if check and res.returncode != 0:
+        detail = (res.stderr or res.stdout or "").strip()
+        raise RuntimeError(
+            f"Command {args!r} exited with code {res.returncode}"
+            + (f":\n{detail}" if detail else "")
+        )
+    return res
 
 
 def git_value(workspace: Path, args: list[str]) -> str:
@@ -613,32 +620,215 @@ def resolve_macos_dep(
     cand = Path(dep)
     if cand.exists():
         return cand.resolve()
+    if not os.path.isabs(dep):
+        dep_name = os.path.basename(dep)
+        for base in (owner_dir, *extra_search_dirs):
+            alt = base / dep_name
+            if alt.exists():
+                return alt.resolve()
     return None
 
 
-def find_macos_gtk_runtime() -> tuple[Path, Path | None, Path | None]:
-    brew_prefix = Path(pkg_config_var("glib-2.0", "prefix") or "/opt/homebrew")
-    if not brew_prefix.is_dir():
-        brew_prefix = Path("/opt/homebrew") if Path("/opt/homebrew").is_dir() else Path("/usr/local")
-    share_root = brew_prefix / "share"
+def find_macos_gtk_runtime() -> tuple[Path, Path | None, Path | None, list[Path]]:
+    candidate_prefixes: list[Path] = []
+    seen_prefixes: set[str] = set()
+
+    def add_prefix(raw: str | Path | None) -> None:
+        if not raw:
+            return
+        p = Path(raw)
+        key = str(p)
+        if key not in seen_prefixes:
+            seen_prefixes.add(key)
+            candidate_prefixes.append(p)
+
+    try:
+        brew_res = run_cmd(["brew", "--prefix"], check=False)
+        if brew_res.returncode == 0 and brew_res.stdout.strip():
+            add_prefix(brew_res.stdout.strip())
+    except OSError:
+        pass
+
+    for entry in os.environ.get("XDG_DATA_DIRS", "").split(":"):
+        entry = entry.strip()
+        if entry:
+            p = Path(entry)
+            add_prefix(p.parent if p.name == "share" else p)
+
+    add_prefix("/opt/homebrew")
+    add_prefix("/usr/local")
+    add_prefix(pkg_config_var("glib-2.0", "prefix"))
+
+    share_root: Path | None = None
+    chosen_prefix: Path | None = None
+    for prefix in candidate_prefixes:
+        cand_share = prefix / "share"
+        if (cand_share / "glib-2.0" / "schemas" / "gschemas.compiled").is_file():
+            share_root = cand_share
+            chosen_prefix = prefix
+            break
+    if share_root is None:
+        fallback_prefix = next((p for p in candidate_prefixes if (p / "share").is_dir()), Path("/opt/homebrew"))
+        share_root = fallback_prefix / "share"
+        chosen_prefix = fallback_prefix
 
     loaders_dir: Path | None = None
     loaders_cache: Path | None = None
-    mod_var = pkg_config_var("gdk-pixbuf-2.0", "gdk_pixbuf_moduledir")
-    cache_var = pkg_config_var("gdk-pixbuf-2.0", "gdk_pixbuf_cache_file")
-    if mod_var and Path(mod_var).is_dir():
-        loaders_dir = Path(mod_var)
-    if cache_var and Path(cache_var).is_file():
-        loaders_cache = Path(cache_var)
+    for prefix in candidate_prefixes:
+        cand_loaders = prefix / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
+        if loaders_dir is None and cand_loaders.is_dir():
+            loaders_dir = cand_loaders
+        cand_cache = prefix / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache"
+        if loaders_cache is None and cand_cache.is_file():
+            loaders_cache = cand_cache
+
     if loaders_dir is None:
-        cand = brew_prefix / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
-        if cand.is_dir():
-            loaders_dir = cand
+        mod_var = pkg_config_var("gdk-pixbuf-2.0", "gdk_pixbuf_moduledir")
+        if mod_var and Path(mod_var).is_dir():
+            loaders_dir = Path(mod_var)
     if loaders_cache is None:
-        cand = brew_prefix / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache"
-        if cand.is_file():
-            loaders_cache = cand
-    return share_root, loaders_dir, loaders_cache
+        cache_var = pkg_config_var("gdk-pixbuf-2.0", "gdk_pixbuf_cache_file")
+        if cache_var and Path(cache_var).is_file():
+            loaders_cache = Path(cache_var)
+
+    lib_search_dirs = [
+        p / "lib"
+        for p in ([chosen_prefix, *candidate_prefixes] if chosen_prefix else candidate_prefixes)
+        if (p / "lib").is_dir()
+    ]
+    return share_root, loaders_dir, loaders_cache, lib_search_dirs
+
+
+def build_macos_launcher_source(app_name: str, app_slug: str) -> str:
+    return f"""#define _DARWIN_C_SOURCE
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+static void write_loaders_cache(const char *tmpl_path, const char *out_path, const char *bundle_root) {{
+    FILE *in = fopen(tmpl_path, "rb");
+    if (!in) return;
+    FILE *out = fopen(out_path, "wb");
+    if (!out) {{
+        fclose(in);
+        return;
+    }}
+    const char *marker = "@BUNDLE_ROOT@";
+    const size_t marker_len = strlen(marker);
+    char buf[8192];
+    while (fgets(buf, sizeof(buf), in)) {{
+        const char *cur = buf;
+        const char *hit;
+        while ((hit = strstr(cur, marker)) != NULL) {{
+            fwrite(cur, 1, (size_t)(hit - cur), out);
+            fputs(bundle_root, out);
+            cur = hit + marker_len;
+        }}
+        fputs(cur, out);
+    }}
+    fclose(in);
+    fclose(out);
+}}
+
+static int dirname_copy(const char *path, char *out, size_t out_size) {{
+    const char *slash = strrchr(path, '/');
+    if (!slash) return -1;
+    size_t len = (size_t)(slash - path);
+    if (len == 0) len = 1;
+    if (len >= out_size) return -1;
+    memcpy(out, path, len);
+    out[len] = '\\0';
+    return 0;
+}}
+
+int main(int argc, char **argv) {{
+    (void)argc;
+    uint32_t cap = PATH_MAX;
+    char *raw_exe = malloc(cap);
+    if (!raw_exe) return 1;
+    if (_NSGetExecutablePath(raw_exe, &cap) != 0) {{
+        char *bigger = realloc(raw_exe, cap);
+        if (!bigger) {{
+            free(raw_exe);
+            return 1;
+        }}
+        raw_exe = bigger;
+        if (_NSGetExecutablePath(raw_exe, &cap) != 0) {{
+            free(raw_exe);
+            return 1;
+        }}
+    }}
+
+    char resolved_exe[PATH_MAX];
+    if (!realpath(raw_exe, resolved_exe)) {{
+        free(raw_exe);
+        return 1;
+    }}
+    free(raw_exe);
+
+    char macos_dir[PATH_MAX];
+    char contents_dir[PATH_MAX];
+    if (dirname_copy(resolved_exe, macos_dir, sizeof(macos_dir)) != 0 ||
+        dirname_copy(macos_dir, contents_dir, sizeof(contents_dir)) != 0) {{
+        return 1;
+    }}
+
+    char resources_dir[PATH_MAX + 64];
+    char schemas_dir[PATH_MAX + 128];
+    char share_dir[PATH_MAX + 96];
+    char gtk_path[PATH_MAX + 96];
+    char tmpl_path[PATH_MAX + 128];
+    char target_bin[PATH_MAX + 128];
+
+    if (snprintf(resources_dir, sizeof(resources_dir), "%s/Resources", contents_dir) >= (int)sizeof(resources_dir) ||
+        snprintf(schemas_dir, sizeof(schemas_dir), "%s/share/glib-2.0/schemas", resources_dir) >= (int)sizeof(schemas_dir) ||
+        snprintf(share_dir, sizeof(share_dir), "%s/share", resources_dir) >= (int)sizeof(share_dir) ||
+        snprintf(gtk_path, sizeof(gtk_path), "%s/PlugIns/gtk-4.0", contents_dir) >= (int)sizeof(gtk_path) ||
+        snprintf(tmpl_path, sizeof(tmpl_path), "%s/gdk-pixbuf-2.0/loaders.cache.in", resources_dir) >= (int)sizeof(tmpl_path) ||
+        snprintf(target_bin, sizeof(target_bin), "%s/{app_name}-bin", macos_dir) >= (int)sizeof(target_bin)) {{
+        return 1;
+    }}
+
+    const char *tmpdir_env = getenv("TMPDIR");
+    char tmpdir[PATH_MAX];
+    if (tmpdir_env && tmpdir_env[0]) {{
+        snprintf(tmpdir, sizeof(tmpdir), "%s", tmpdir_env);
+        size_t tlen = strlen(tmpdir);
+        while (tlen > 1 && tmpdir[tlen - 1] == '/') {{
+            tmpdir[--tlen] = '\\0';
+        }}
+    }} else {{
+        snprintf(tmpdir, sizeof(tmpdir), "/tmp");
+    }}
+
+    char cache_file[PATH_MAX + 128];
+    if (snprintf(cache_file, sizeof(cache_file), "%s/birch-samples-{app_slug}-loaders.cache", tmpdir) < (int)sizeof(cache_file) &&
+        access(tmpl_path, R_OK) == 0) {{
+        write_loaders_cache(tmpl_path, cache_file, contents_dir);
+        setenv("GDK_PIXBUF_MODULE_FILE", cache_file, 1);
+    }}
+
+    setenv("GSETTINGS_SCHEMA_DIR", schemas_dir, 1);
+    setenv("XDG_DATA_DIRS", share_dir, 1);
+    setenv("GTK_PATH", gtk_path, 1);
+
+    argv[0] = target_bin;
+    execv(target_bin, argv);
+    perror("execv");
+    return 127;
+}}
+"""
 
 
 def package_macos_gtk(
@@ -651,6 +841,7 @@ def package_macos_gtk(
     meta = TARGET_METADATA[target_id]
     stem = meta["archiveStem"]["macos"]
     app_name = meta["macAppName"]
+    app_slug = meta["appSlug"]
     bundle_id = meta["bundleId"]
     paths = source_binary_paths(workspace, "macos", target_id, build_type)
 
@@ -662,13 +853,16 @@ def package_macos_gtk(
     contents_dir = app_dir / "Contents"
     macos_dir = contents_dir / "MacOS"
     frameworks_dir = contents_dir / "Frameworks"
+    plugins_dir = contents_dir / "PlugIns"
     resources_dir = contents_dir / "Resources"
     share_dir = resources_dir / "share"
-    loaders_dst = resources_dir / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
-    (resources_dir / "lib" / "gtk-4.0").mkdir(parents=True, exist_ok=True)
+    loaders_dst = plugins_dir / "gdk-pixbuf-2.0" / "2.10.0" / "loaders"
+    pixbuf_res_dir = resources_dir / "gdk-pixbuf-2.0"
+    (plugins_dir / "gtk-4.0").mkdir(parents=True, exist_ok=True)
     macos_dir.mkdir(parents=True, exist_ok=True)
     frameworks_dir.mkdir(parents=True, exist_ok=True)
     loaders_dst.mkdir(parents=True, exist_ok=True)
+    pixbuf_res_dir.mkdir(parents=True, exist_ok=True)
 
     real_bin = macos_dir / f"{app_name}-bin"
     shutil.copy2(src_bin, real_bin)
@@ -699,31 +893,17 @@ def package_macos_gtk(
 """
     (contents_dir / "Info.plist").write_text(info_plist, encoding="utf-8")
 
-    launcher_script = f"""#!/bin/sh
-set -eu
-MACOS_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-RES_DIR="$(CDPATH= cd -- "$MACOS_DIR/../Resources" && pwd)"
-ESC_RES=$(printf '%s' "$RES_DIR" | sed 's/[&|\\\\]/\\\\&/g')
-CACHE_DIR="${{TMPDIR:-/tmp}}"
-CACHE_FILE="$CACHE_DIR/birch-samples-{meta['appSlug']}-loaders.cache"
-if [ -f "$RES_DIR/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache.in" ]; then
-  sed "s|@BUNDLE_ROOT@|$ESC_RES|g" "$RES_DIR/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache.in" > "$CACHE_FILE"
-  export GDK_PIXBUF_MODULE_FILE="$CACHE_FILE"
-fi
-export GSETTINGS_SCHEMA_DIR="$RES_DIR/share/glib-2.0/schemas"
-export XDG_DATA_DIRS="$RES_DIR/share"
-export GTK_PATH="$RES_DIR/lib/gtk-4.0"
-exec "$MACOS_DIR/{app_name}-bin" "$@"
-"""
+    launcher_src = stage_root / f"{app_name}_launcher.c"
+    launcher_src.write_text(build_macos_launcher_source(app_name, app_slug), encoding="utf-8")
     wrapper_bin = macos_dir / app_name
-    wrapper_bin.write_text(launcher_script, encoding="utf-8")
+    cc_bin = shutil.which("cc") or shutil.which("clang") or "cc"
+    run_cmd([cc_bin, "-std=c11", "-O2", "-Wall", "-Wextra", str(launcher_src), "-o", str(wrapper_bin)], check=True)
     wrapper_bin.chmod(0o755)
 
-    mac_share_root, loaders_dir, loaders_cache = find_macos_gtk_runtime()
+    mac_share_root, loaders_dir, loaders_cache, extra_search_dirs = find_macos_gtk_runtime()
     copy_gschemas(mac_share_root, share_dir)
     copy_icon_themes(mac_share_root, share_dir)
 
-    extra_search_dirs = [Path("/opt/homebrew/lib"), Path("/usr/local/lib")]
     shared_lib = paths.get("sharedLib")
     seed_pairs: list[tuple[Path, Path, bool]] = [(src_bin, real_bin, False)]
 
@@ -736,21 +916,22 @@ exec "$MACOS_DIR/{app_name}-bin" "$@"
         dst_shared.chmod(0o755)
         seed_pairs.append((shared_lib, dst_shared, True))
 
+    loader_bins: list[Path] = []
     if loaders_dir and loaders_dir.is_dir():
-        for loader in sorted(loaders_dir.glob("*.so")):
-            dst_loader = loaders_dst / loader.name
-            shutil.copy2(loader, dst_loader)
-            dst_loader.chmod(0o755)
-            seed_pairs.append((loader, dst_loader, True))
+        for pat in ("*.so", "*.dylib"):
+            for loader in sorted(loaders_dir.glob(pat)):
+                dst_loader = loaders_dst / loader.name
+                shutil.copy2(loader, dst_loader)
+                dst_loader.chmod(0o755)
+                seed_pairs.append((loader, dst_loader, True))
+                loader_bins.append(dst_loader)
 
     if loaders_cache and loaders_cache.is_file():
         cache_in_text = normalize_loaders_cache(
             loaders_cache.read_text(encoding="utf-8"),
-            "@BUNDLE_ROOT@/lib/gdk-pixbuf-2.0/2.10.0/loaders",
+            "@BUNDLE_ROOT@/PlugIns/gdk-pixbuf-2.0/2.10.0/loaders",
         )
-        (resources_dir / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache.in").write_text(
-            cache_in_text, encoding="utf-8"
-        )
+        (pixbuf_res_dir / "loaders.cache.in").write_text(cache_in_text, encoding="utf-8")
 
     # BFS copying all non-system dylibs into Contents/Frameworks/ and rewriting load paths.
     queue: collections.deque[tuple[Path, Path, bool]] = collections.deque(seed_pairs)
@@ -802,7 +983,7 @@ exec "$MACOS_DIR/{app_name}-bin" "$@"
         if staged_macho.parent == frameworks_dir:
             desired_rpaths.append("@loader_path")
         elif staged_macho.parent == loaders_dst:
-            desired_rpaths.append("@loader_path/../../../../../Frameworks")
+            desired_rpaths.append("@loader_path/../../../../Frameworks")
 
         staged_info2 = run_cmd(["otool", "-l", str(staged_macho)], check=True)
         _, after_rpaths = parse_otool_load_commands(staged_info2.stdout)
@@ -811,20 +992,21 @@ exec "$MACOS_DIR/{app_name}-bin" "$@"
                 run_cmd(["install_name_tool", "-add_rpath", rp, str(staged_macho)], check=False)
 
     # Ad-hoc codesign inside-out.
-    for loader in sorted(loaders_dst.glob("*.so")):
+    for loader in loader_bins:
         run_cmd(["codesign", "--force", "--sign", "-", str(loader)])
     for dylib in sorted(frameworks_dir.glob("*.dylib")):
         run_cmd(["codesign", "--force", "--sign", "-", str(dylib)])
     run_cmd(["codesign", "--force", "--sign", "-", str(real_bin)])
+    run_cmd(["codesign", "--force", "--sign", "-", str(wrapper_bin)])
     run_cmd(["codesign", "--force", "--sign", "-", str(app_dir)])
 
     # Strict verification: zero external Homebrew/local paths and valid codesign.
-    macho_files = [real_bin, *sorted(frameworks_dir.glob("*.dylib")), *sorted(loaders_dst.glob("*.so"))]
+    macho_files = [wrapper_bin, real_bin, *sorted(frameworks_dir.glob("*.dylib")), *loader_bins]
     for mf in macho_files:
         res_l = run_cmd(["otool", "-l", str(mf)], check=True)
         deps, rpaths = parse_otool_load_commands(res_l.stdout)
         for entry in deps + rpaths:
-            if entry.startswith(("/opt/homebrew/", "/usr/local/")):
+            if entry.startswith(("/opt/homebrew/", "/usr/local/", str(workspace))):
                 raise RuntimeError(f"Unrelocated external path {entry!r} remains in {mf}")
     run_cmd(["codesign", "--verify", "--deep", "--strict", str(app_dir)], check=True)
 
@@ -832,6 +1014,42 @@ exec "$MACOS_DIR/{app_name}-bin" "$@"
     out_archive.parent.mkdir(parents=True, exist_ok=True)
     run_cmd(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app_dir), str(out_archive)])
     return out_archive
+
+
+def detect_msys2_root(explicit: str = "") -> Path:
+    """Resolve the MSYS2 UCRT64 prefix from CLI flag, environment, or default path."""
+    candidates: list[str] = []
+    if explicit.strip():
+        candidates.append(explicit.strip())
+    env_root = os.environ.get("MSYS2_ROOT", "").strip()
+    if env_root:
+        candidates.append(env_root)
+
+    xdg_raw = os.environ.get("XDG_DATA_DIRS", "").strip()
+    if xdg_raw:
+        # Windows paths contain drive colons (e.g. D:\...); split on ';' first, or ':' only for POSIX paths.
+        parts = xdg_raw.split(";") if ";" in xdg_raw or re.match(r"^[A-Za-z]:[\\/]", xdg_raw) else xdg_raw.split(":")
+        for entry in parts:
+            entry = entry.strip()
+            if not entry:
+                continue
+            p = Path(entry)
+            candidates.append(str(p.parent if p.name.lower() == "share" else p))
+
+    pkg_cfg = os.environ.get("BIRCH_GTK_PKG_CONFIG", "").strip()
+    if pkg_cfg:
+        candidates.append(str(Path(pkg_cfg).parent.parent))
+
+    candidates.append("C:/msys64/ucrt64")
+
+    checked: list[str] = []
+    for raw in candidates:
+        cand = Path(raw)
+        checked.append(str(cand))
+        if (cand / "bin").is_dir():
+            return cand
+
+    raise FileNotFoundError(f"Could not locate MSYS2 UCRT64 root (checked: {checked})")
 
 
 def build_msys2_bin_index(msys2_bin: Path) -> dict[str, Path]:
@@ -914,8 +1132,9 @@ def package_windows_gtk(
             norm_cache, encoding="utf-8"
         )
 
-    objdump_bin = shutil.which("objdump") or str(msys2_bin / "objdump.exe")
-    if not Path(objdump_bin).is_file() and not shutil.which(objdump_bin):
+    preferred_objdump = msys2_bin / "objdump.exe"
+    objdump_bin = str(preferred_objdump) if preferred_objdump.is_file() else (shutil.which("objdump") or "")
+    if not objdump_bin:
         raise FileNotFoundError("Could not locate `objdump` for Windows PE dependency scanning")
 
     queue: collections.deque[Path] = collections.deque(seed_files)
@@ -1045,8 +1264,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--msys2-root",
-        default=os.environ.get("MSYS2_ROOT", "C:/msys64/ucrt64"),
-        help="MSYS2 UCRT64 prefix on Windows (default: C:/msys64/ucrt64)",
+        default="",
+        help="MSYS2 UCRT64 prefix on Windows (auto-detected from MSYS2_ROOT, XDG_DATA_DIRS, BIRCH_GTK_PKG_CONFIG, or C:/msys64/ucrt64)",
     )
     parser.add_argument(
         "--java-home",
@@ -1097,7 +1316,7 @@ def main(argv: list[str] | None = None) -> int:
                     out_dir,
                     args.build_type,
                     target_stage,
-                    Path(args.msys2_root),
+                    detect_msys2_root(args.msys2_root),
                 )
 
             now = datetime.datetime.now(datetime.timezone.utc)
