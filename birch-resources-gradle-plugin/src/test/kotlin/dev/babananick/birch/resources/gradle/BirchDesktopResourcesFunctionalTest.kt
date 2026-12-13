@@ -62,4 +62,63 @@ class BirchDesktopResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(staged.resolve("files/data.json")))
         assertTrue(Files.isRegularFile(staged.resolve("birch-resources.gresource")))
     }
+
+    @Test fun crossModuleDesktopResourcesStageIntoConsumerExecutable() {
+        assumeTrue(findExecutable("glib-compile-resources") != null)
+        val projectDir = temp.newFolder("desktop-cross-module").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            rootProject.name = "desktop-cross-module"
+            dependencyResolutionManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+            include(":lib", ":app")
+            """.trimIndent(),
+        )
+        val libDir = projectDir.resolve("lib").also { Files.createDirectories(it) }
+        libDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin { linuxX64() }
+            afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
+            birchResources { packageName.set("com.example.lib.res") }
+            """.trimIndent(),
+        )
+        libDir.resolve("src/linuxX64Main/kotlin/Lib.kt").apply { parent.toFile().mkdirs() }.toFile().writeText("fun libReady() = true\n")
+        val libRes = libDir.resolve("src/commonMain/birchResources")
+        libRes.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText("<resources><string name=\"hello\">Hi</string></resources>")
+        libRes.resolve("drawable/hero.png").apply { parent.toFile().mkdirs() }.toFile().writeBytes(byteArrayOf(1, 2, 3, 4))
+        libRes.resolve("files/info.txt").apply { parent.toFile().mkdirs() }.toFile().writeText("from-lib")
+
+        val appDir = projectDir.resolve("app").also { Files.createDirectories(it) }
+        appDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                linuxX64 { binaries { executable() } }
+                sourceSets.linuxX64Main.dependencies { implementation(project(":lib")) }
+            }
+            afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
+            birchResources { packageName.set("com.example.app.res") }
+            dependencies { add("birchDesktopResources", project(":lib")) }
+            """.trimIndent(),
+        )
+        appDir.resolve("src/linuxX64Main/kotlin/Main.kt").apply { parent.toFile().mkdirs() }.toFile().writeText("fun main() { libReady() }\n")
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":app:linkDebugExecutableLinuxX64", "--configuration-cache", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+
+        val staged = appDir.resolve("build/bin/linuxX64/debugExecutable/birch-resources")
+        assertTrue(Files.isRegularFile(staged.resolve("images/hero.png")), "library image must stage next to consumer exe")
+        assertTrue(Files.isRegularFile(staged.resolve("files/info.txt")), "library file must stage next to consumer exe")
+        assertTrue(Files.isRegularFile(staged.resolve("birch-resources.gresource")), "library gresource must not be clobbered by empty host")
+    }
 }

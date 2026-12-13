@@ -2,6 +2,7 @@
 
 package dev.babananick.birch.resources
 
+import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.update
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +60,17 @@ public object BirchNativeFileResources {
     /** Test hook: clears every registered reader. */
     public fun reset() {
         readers.store(emptyList())
+        desktopRegistered.store(false)
+    }
+
+    internal fun registerDesktopFileReaderOnce(reader: (FileResource) -> ByteArray?) {
+        if (desktopRegistered.compareAndSet(expectedValue = false, newValue = true)) {
+            registerFileReader(reader)
+        }
     }
 
     private val readers = AtomicReference<List<(FileResource) -> ByteArray?>>(emptyList())
+    private val desktopRegistered = AtomicBoolean(false)
 }
 
 /**

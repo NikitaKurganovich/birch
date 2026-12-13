@@ -162,6 +162,91 @@ class BirchResourcesGeneratorTest {
         assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-land") }
     }
 
+    @Test fun generatedCatalogDataWiresNativeMediaCatalogAcrossAllBackends() {
+        val root = temp.newFolder("media-backends").toPath()
+        write(root.resolve("values/strings.xml"), "<resources><string name=\"title\">Demo</string></resources>")
+        write(root.resolve("values/colors.xml"), "<resources><color name=\"accent\">#3D5AFE</color></resources>")
+        write(root.resolve("values-night/colors.xml"), "<resources><color name=\"accent\">#82B1FF</color></resources>")
+        Files.createDirectories(root.resolve("drawable"))
+        Files.createDirectories(root.resolve("drawable-night"))
+        Files.createDirectories(root.resolve("drawable-xhdpi"))
+        Files.createDirectories(root.resolve("drawable-night-xhdpi"))
+        Files.createDirectories(root.resolve("font"))
+        Files.write(root.resolve("drawable/hero.webp"), byteArrayOf(1, 2, 3))
+        Files.write(root.resolve("drawable/badge.png"), byteArrayOf(4, 5))
+        Files.write(root.resolve("drawable-night/badge.png"), byteArrayOf(6, 7))
+        Files.write(root.resolve("drawable/icon.png"), byteArrayOf(8))
+        Files.write(root.resolve("drawable-xhdpi/icon.png"), byteArrayOf(9))
+        Files.write(root.resolve("drawable-night-xhdpi/icon.png"), byteArrayOf(10))
+        Files.write(root.resolve("font/body.ttf"), byteArrayOf(11))
+
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val expectKt = BirchResourcesGenerator.generateKotlin(
+            scan,
+            packageName = "com.example.res",
+            objectName = "DemoRes",
+            visibility = "public",
+            fallbackLocale = "en",
+            catalogDataObjectName = "DemoResCatalogData",
+        )
+        assertTrue(expectKt.contains("public val mediaCatalog: ResourceMediaCatalog"), expectKt)
+        assertTrue(expectKt.contains("DemoResCatalogData.mediaCatalog"), expectKt)
+
+        val webKt = BirchResourcesGenerator.generateCatalogData(
+            scan, "com.example.res", "DemoResCatalogData", "en", null,
+            mediaBackend = BirchResourcesGenerator.MediaBackend.Web,
+            resObjectName = "DemoRes",
+        )
+        assertTrue(webKt.contains("DemoResWeb.registerRuntimeResources()"), webKt)
+        assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/hero.webp\")"), webKt)
+        assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/badge-dark.png\")"), webKt)
+        assertTrue(webKt.contains("densityImages = mapOf("), webKt)
+        assertTrue(webKt.contains("2.0f to ImageSource.PlatformHandle(\"birch-resources/images/icon-xhdpi.png\")"), webKt)
+        assertTrue(webKt.contains("FontSource.Named(\"body\")"), webKt)
+
+        val androidKt = BirchResourcesGenerator.generateCatalogData(
+            scan, "com.example.res", "DemoResCatalogData", "en", null,
+            mediaBackend = BirchResourcesGenerator.MediaBackend.Android,
+            resObjectName = "DemoRes",
+            androidNamespace = "com.example.android",
+            androidResourcesEnabled = true,
+        )
+        assertTrue(androidKt.contains("import com.example.android.R as AndroidR"), androidKt)
+        assertTrue(androidKt.contains("ImageSource.PlatformHandle(AndroidR.drawable.hero)"), androidKt)
+        assertTrue(androidKt.contains("resolveAndroidDrawableHandle(AndroidR.drawable.badge, false)"), androidKt)
+        assertTrue(androidKt.contains("resolveAndroidDrawableHandle(AndroidR.drawable.badge, true)"), androidKt)
+        assertTrue(androidKt.contains("FontSource.PlatformHandle(AndroidR.font.body)"), androidKt)
+
+        val iosKt = BirchResourcesGenerator.generateCatalogData(
+            scan, "com.example.res", "DemoResCatalogData", "en", null,
+            mediaBackend = BirchResourcesGenerator.MediaBackend.Ios,
+            resObjectName = "DemoRes",
+        )
+        assertTrue(iosKt.contains("DemoRes.image.`badge`.toUIImage(darkMode = false)"), iosKt)
+        assertTrue(iosKt.contains("DemoRes.image.`badge`.toUIImage(darkMode = true)"), iosKt)
+        assertTrue(iosKt.contains("DemoResApple.fontFamily(DemoRes.font.`body`)"), iosKt)
+
+        val desktopKt = BirchResourcesGenerator.generateCatalogData(
+            scan, "com.example.res", "DemoResCatalogData", "en", null,
+            mediaBackend = BirchResourcesGenerator.MediaBackend.Desktop,
+            resObjectName = "DemoRes",
+        )
+        assertTrue(desktopKt.contains("BirchDesktopFileResources.ensureFileBackendRegistered()"), desktopKt)
+        assertTrue(desktopKt.contains("resolveAssetPath(\"images/hero.webp\")"), desktopKt)
+        assertTrue(desktopKt.contains("resolveAssetPath(\"images/badge_night.png\")"), desktopKt)
+        assertTrue(desktopKt.contains("resolveAssetPath(\"images/icon_2_0x.png\")"), desktopKt)
+        assertTrue(desktopKt.contains("FontSource.FilePath("), desktopKt)
+
+        val jvmKt = BirchResourcesGenerator.generateCatalogData(
+            scan, "com.example.res", "DemoResCatalogData", "en", null,
+            mediaBackend = BirchResourcesGenerator.MediaBackend.Jvm,
+            resObjectName = "DemoRes",
+        )
+        assertTrue(jvmKt.contains("birch-resources/com/example/res/drawable/hero.webp"), jvmKt)
+        assertTrue(jvmKt.contains("birch-resources/com/example/res/drawable-night/badge.png"), jvmKt)
+        assertTrue(jvmKt.contains("FontSource.Bytes("), jvmKt)
+    }
+
     private fun write(path: Path, contents: String) {
         path.parent.createDirectories()
         Files.writeString(path, contents, StandardCharsets.UTF_8)

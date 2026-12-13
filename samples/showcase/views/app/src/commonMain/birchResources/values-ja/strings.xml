@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_resources">リソース</string>
+    <string name="tab_images">画像</string>
+    <string name="tab_lazy">リスト</string>
+    <string name="tab_grids">グリッド</string>
+    <string name="tab_birch_views">Birchビュー</string>
+    <string name="tab_overlays">オーバーレイ</string>
+    <string name="tab_flow">フロー</string>
+    <string name="tab_custom_layout">カスタム</string>
+
+    <string name="locale_bar_label">言語:</string>
+    <string name="locale_auto">自動</string>
+    <string name="theme_label">テーマ:</string>
+    <string name="theme_system">システム</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
+
+    <string name="resources_title">Birch リソース &amp; ローカライズ</string>
+    <string name="resources_subtitle">ネイティブプラットフォームリソース、BCP-47 フォールバック、CLDR 複数形、ライト/ダーク対応</string>
+    <string name="resources_env_status">有効: %1$s | 端末: %2$s | モード: %3$s</string>
+    <string name="resources_region_note">フォールバック順: 完全タグ -&gt; 言語 -&gt; ベース</string>
+    <string name="resources_section_formatted">型付きフォーマット文字列</string>
+    <string name="resources_welcome_formatted">#%2$d ビルド (%3$.1f ms) へようこそ、%1$s さん！</string>
+    <string name="resources_next_sample_btn">次のサンプル</string>
+    <string name="resources_section_plurals">CLDR 49 複数形ルール</string>
+    <string name="resources_plural_category_fmt">カテゴリ: %1$s (n = %2$d)</string>
+    <string name="resources_section_array">ローカライズ済み文字列配列</string>
+    <string name="resources_section_colors">ライト / ダーク カラートークン</string>
+    <string name="resources_color_accent">アクセント</string>
+    <string name="resources_color_surface">サーフェス</string>
+    <string name="resources_color_chip">チップ</string>
+    <string name="resources_section_media">プラグイン画像 &amp; プレビュー</string>
+    <string name="resources_open_images_btn">画像デモを開く</string>
+    <string name="resources_section_file">同梱ファイルリソース</string>
+    <string name="resources_file_loading">同梱ファイルを読み込み中...</string>
+
+    <plurals name="downloaded_files">
+        <item quantity="other">%1$d 件のファイルを同梱</item>
+    </plurals>
+
+    <string-array name="supported_platforms">
+        <item>Android</item>
+        <item>iOS</item>
+        <item>Web (JS/Wasm)</item>
+        <item>デスクトップ (GTK4)</item>
+    </string-array>
+
+    <string name="image_demo_title">画像 — Birch Resources プラグイン・バイト列・リモート</string>
+    <string name="image_section_plugin">Birch Resources プラグイン (imageResource)</string>
+    <string name="image_section_theme_drawable">ライト / ダーク適応画像</string>
+    <string name="image_theme_badge_caption_light">ライト版 (drawable/theme_badge.png)</string>
+    <string name="image_theme_badge_caption_dark">ダーク版 (drawable-night/theme_badge.png)</string>
+    <string name="image_section_bytes">埋め込みバイト配列 (ImageSource.Bytes)</string>
+    <string name="image_section_remote">リモートリンク (ImageSource.Remote)</string>
+    <string name="image_scale_fit">Fit</string>
+    <string name="image_scale_crop">Crop</string>
+    <string name="image_scale_fill">FillBounds</string>
+    <string name="image_desc_hero">Birch リソースプラグインのアートワークバナー</string>
+    <string name="image_desc_fit">Fit で表示されたアートワーク</string>
+    <string name="image_desc_crop">Crop で切り抜かれたアートワーク</string>
+    <string name="image_desc_fill">FillBounds で引き伸ばされたアートワーク</string>
+    <string name="image_desc_theme_badge">ライト/ダーク切替対応バッジ画像</string>
+    <string name="image_desc_bytes">埋め込み PNG チェッカーバイト配列</string>
+    <string name="image_desc_remote">リモート WebP 画像</string>
+</resources>

@@ -11,6 +11,7 @@ pluginManagement {
         gradlePluginPortal()
     }
     includeBuild("build-logic")
+    includeBuild("birch-resources-gradle-plugin")
 }
 
 dependencyResolutionManagement {
@@ -35,7 +36,6 @@ rootProject.name = "birch"
 include(":birch-core")
 include(":birch-resources-core")
 include(":birch-resources")
-include(":birch-resources-gradle-plugin")
 include(":birch-test")
 include(":birch-interop")
 include(":birch-animation")

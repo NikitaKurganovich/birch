@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_resources">Ресурсы</string>
+    <string name="tab_images">Картинки</string>
+    <string name="tab_lazy">Списки</string>
+    <string name="tab_grids">Сетки</string>
+    <string name="tab_birch_views">Виджеты Birch</string>
+    <string name="tab_overlays">Оверлеи</string>
+    <string name="tab_flow">Поток</string>
+    <string name="tab_custom_layout">Макет</string>
+
+    <string name="locale_bar_label">Язык:</string>
+    <string name="locale_auto">Авто</string>
+    <string name="theme_label">Тема:</string>
+    <string name="theme_system">Система</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+
+    <string name="resources_title">Ресурсы и Локализация Birch</string>
+    <string name="resources_subtitle">Нативные ресурсы платформ, откат BCP-47, плюрализация CLDR и светлая/тёмная тема</string>
+    <string name="resources_env_status">Локаль: %1$s | Система: %2$s | Тема: %3$s</string>
+    <string name="resources_region_note">Цепочка отката: точный тег -&gt; язык -&gt; база</string>
+    <string name="resources_section_formatted">Типизированная Строка с Аргументами</string>
+    <string name="resources_welcome_formatted">Привет, %1$s! Сборка #%2$d (кадр %3$.1f мс)</string>
+    <string name="resources_next_sample_btn">Другой Пример</string>
+    <string name="resources_section_plurals">Плюрализация CLDR 49</string>
+    <string name="resources_plural_category_fmt">Категория: %1$s (n = %2$d)</string>
+    <string name="resources_section_array">Локализованный Массив Строк</string>
+    <string name="resources_section_colors">Токены Цветов Светлая / Тёмная</string>
+    <string name="resources_color_accent">Акцент</string>
+    <string name="resources_color_surface">Фон</string>
+    <string name="resources_color_chip">Чип</string>
+    <string name="resources_section_media">Изображения Плагина и Демо</string>
+    <string name="resources_open_images_btn">Открыть Демо Картинок</string>
+    <string name="resources_section_file">Упакованный Файл</string>
+    <string name="resources_file_loading">Загрузка упакованного файла...</string>
+
+    <plurals name="downloaded_files">
+        <item quantity="one">%1$d файл упакован</item>
+        <item quantity="few">%1$d файла упакованы</item>
+        <item quantity="many">%1$d файлов упаковано</item>
+        <item quantity="other">%1$d файлов упаковано</item>
+    </plurals>
+
+    <string-array name="supported_platforms">
+        <item>Android</item>
+        <item>iOS</item>
+        <item>Веб (JS/Wasm)</item>
+        <item>Десктоп (GTK4)</item>
+    </string-array>
+
+    <string name="image_demo_title">Картинки — Плагин Birch Resources, Байты и Сеть</string>
+    <string name="image_section_plugin">Плагин Birch Resources (imageResource)</string>
+    <string name="image_section_theme_drawable">Адаптивное Изображение Светлая / Тёмная</string>
+    <string name="image_theme_badge_caption_light">Светлый вариант (drawable/theme_badge.png)</string>
+    <string name="image_theme_badge_caption_dark">Тёмный вариант (drawable-night/theme_badge.png)</string>
+    <string name="image_section_bytes">Встроенный массив байтов (ImageSource.Bytes)</string>
+    <string name="image_section_remote">Удалённая ссылка (ImageSource.Remote)</string>
+    <string name="image_scale_fit">Fit</string>
+    <string name="image_scale_crop">Crop</string>
+    <string name="image_scale_fill">FillBounds</string>
+    <string name="image_desc_hero">Баннер из плагина ресурсов Birch</string>
+    <string name="image_desc_fit">Изображение с масштабом Fit</string>
+    <string name="image_desc_crop">Изображение с обрезкой Crop</string>
+    <string name="image_desc_fill">Растянутое изображение FillBounds</string>
+    <string name="image_desc_theme_badge">Значок светлой и тёмной темы</string>
+    <string name="image_desc_bytes">Встроенная PNG-шахматка из байтов</string>
+    <string name="image_desc_remote">Удалённое WebP-изображение</string>
+</resources>

@@ -3,15 +3,20 @@
 package dev.babananick.birch.resources
 
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import platform.posix.SEEK_END
+import platform.posix.SEEK_SET
 import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fseek
 import platform.posix.ftell
-import platform.posix.SEEK_END
-import platform.posix.SEEK_SET
+import platform.posix.getenv
 import kotlin.concurrent.atomics.AtomicReference
+
+/** Returns the directory containing the running executable, or `null` if unavailable. */
+internal expect fun currentExecutableDirectory(): String?
 
 /** Native external-directory backend shared by GTK/Linux and Windows desktop packs. */
 public object BirchDesktopFileResources {
@@ -22,10 +27,47 @@ public object BirchDesktopFileResources {
         root.store(path.trimEnd('/', '\\'))
     }
 
+    /** Registers the desktop file reader into [BirchNativeFileResources] once (idempotent). */
+    public fun ensureFileBackendRegistered() {
+        BirchNativeFileResources.registerDesktopFileReaderOnce(BirchDesktopFileResources::read)
+    }
+
+    /**
+     * Resolves a distribution-relative asset path (e.g. `"images/logo.png"`,
+     * `"fonts/inter.ttf"`, `"files/data.json"`) across the explicit root,
+     * `BIRCH_RESOURCES_DIR`, `<exeDir>/birch-resources`, and `"birch-resources"`.
+     */
+    public fun resolveAssetPath(relativePath: String): String? {
+        val normalized = relativePath.replace('\\', '/')
+        if (normalized.isEmpty() || normalized.startsWith('/') || normalized.split('/').any { it == ".." }) {
+            return null
+        }
+        val candidates = buildList {
+            root.load()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            getenv("BIRCH_RESOURCES_DIR")?.toKString()?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            currentExecutableDirectory()?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }?.let { add("$it/birch-resources") }
+            add("birch-resources")
+        }
+        for (dir in candidates) {
+            val candidate = "${dir.trimEnd('/', '\\')}/$normalized"
+            val handle = fopen(candidate, "rb")
+            if (handle != null) {
+                fclose(handle)
+                return candidate
+            }
+        }
+        return null
+    }
+
     public fun read(resource: FileResource): ByteArray? {
-        val directory = root.load() ?: return null
         if (resource.key.startsWith('/') || resource.key.split('/', '\\').any { it == ".." }) return null
-        val file = fopen("$directory/files/${resource.key}", "rb") ?: return null
+        val explicitRoot = root.load()
+        val path = if (explicitRoot != null) {
+            "$explicitRoot/files/${resource.key}"
+        } else {
+            resolveAssetPath("files/${resource.key}") ?: return null
+        }
+        val file = fopen(path, "rb") ?: return null
         try {
             if (fseek(file, 0, SEEK_END) != 0) return null
             val length = ftell(file)
@@ -45,5 +87,5 @@ public object BirchDesktopFileResources {
 /** Installs the external-directory backend once for every native file descriptor. */
 public fun enableBirchDesktopFileResources(path: String) {
     BirchDesktopFileResources.useDirectory(path)
-    BirchNativeFileResources.registerFileReader(BirchDesktopFileResources::read)
+    BirchDesktopFileResources.ensureFileBackendRegistered()
 }

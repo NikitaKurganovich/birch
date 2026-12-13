@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_accent">#3D5AFE</color>
+    <color name="card_surface">#F5F7FC</color>
+    <color name="card_border">#CBD5E1</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#475569</color>
+    <color name="chip_surface">#E0E7FF</color>
+    <color name="chip_text">#1E3A8A</color>
+</resources>

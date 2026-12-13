@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_resources">Ressources (CA)</string>
+    <string name="resources_region_note">Variante canadienne-française (les autres clés héritent du français)</string>
+    <string name="resources_welcome_formatted">Allô, %1$s ! Version #%2$d (%3$.1f ms)</string>
+</resources>

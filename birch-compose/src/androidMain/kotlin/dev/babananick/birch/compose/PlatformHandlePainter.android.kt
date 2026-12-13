@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 
 /** Resource type names a `@DrawableRes`-style Int can actually render. */
@@ -37,6 +38,7 @@ internal actual fun platformHandlePainter(handle: Any): Painter? = when (handle)
 @Composable
 private fun resourcePainter(id: Int): Painter? {
     val context = LocalContext.current
+    val config = LocalConfiguration.current
     val resources = context.resources
     val typeName = try {
         resources.getResourceTypeName(id)
@@ -44,7 +46,7 @@ private fun resourcePainter(id: Int): Painter? {
         null
     }
     if (typeName !in DRAWABLE_RESOURCE_TYPES) return null
-    val drawable = remember(id, typeName) {
+    val drawable = remember(id, typeName, config.uiMode, config.densityDpi) {
         try {
             resources.getDrawable(id, context.theme)
         } catch (_: Exception) {

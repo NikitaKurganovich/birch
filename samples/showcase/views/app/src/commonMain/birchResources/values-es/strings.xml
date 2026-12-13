@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_resources">Recursos</string>
+    <string name="tab_images">Imágenes</string>
+    <string name="tab_lazy">Listas</string>
+    <string name="tab_grids">Grillas</string>
+    <string name="tab_birch_views">Vistas Birch</string>
+    <string name="tab_overlays">Capas</string>
+    <string name="tab_flow">Flujo</string>
+    <string name="tab_custom_layout">Diseño</string>
+
+    <string name="locale_bar_label">Idioma:</string>
+    <string name="locale_auto">Auto</string>
+    <string name="theme_label">Tema:</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+
+    <string name="resources_title">Recursos y Localización Birch</string>
+    <string name="resources_subtitle">Recursos nativos de plataforma, respaldo BCP-47, plurales CLDR y tokens claro/oscuro</string>
+    <string name="resources_env_status">Activo: %1$s | Dispositivo: %2$s | Modo: %3$s</string>
+    <string name="resources_region_note">Cadena de respaldo: etiqueta exacta -&gt; idioma -&gt; base</string>
+    <string name="resources_section_formatted">Cadena Formateada Tipada</string>
+    <string name="resources_welcome_formatted">¡Bienvenido, %1$s! Compilación #%2$d (%3$.1f ms)</string>
+    <string name="resources_next_sample_btn">Siguiente Ejemplo</string>
+    <string name="resources_section_plurals">Reglas Plurales CLDR 49</string>
+    <string name="resources_plural_category_fmt">Categoría: %1$s (n = %2$d)</string>
+    <string name="resources_section_array">Lista de Cadenas Localizada</string>
+    <string name="resources_section_colors">Tokens de Color Claro / Oscuro</string>
+    <string name="resources_color_accent">Acento</string>
+    <string name="resources_color_surface">Superficie</string>
+    <string name="resources_color_chip">Etiqueta</string>
+    <string name="resources_section_media">Imágenes del Plugin y Acceso Directo</string>
+    <string name="resources_open_images_btn">Abrir Demo de Imágenes</string>
+    <string name="resources_section_file">Archivo Empaquetado</string>
+    <string name="resources_file_loading">Cargando archivo empaquetado...</string>
+
+    <plurals name="downloaded_files">
+        <item quantity="one">%1$d archivo empaquetado</item>
+        <item quantity="other">%1$d archivos empaquetados</item>
+    </plurals>
+
+    <string-array name="supported_platforms">
+        <item>Android</item>
+        <item>iOS</item>
+        <item>Web (JS/Wasm)</item>
+        <item>Escritorio (GTK4)</item>
+    </string-array>
+
+    <string name="image_demo_title">Imágenes — Plugin Birch Resources, Bytes y Remoto</string>
+    <string name="image_section_plugin">Plugin Birch Resources (imageResource)</string>
+    <string name="image_section_theme_drawable">Imagen Adaptativa Claro / Oscuro</string>
+    <string name="image_theme_badge_caption_light">Variante clara (drawable/theme_badge.png)</string>
+    <string name="image_theme_badge_caption_dark">Variante oscura (drawable-night/theme_badge.png)</string>
+    <string name="image_section_bytes">Arreglo de bytes integrado (ImageSource.Bytes)</string>
+    <string name="image_section_remote">Enlace remoto (ImageSource.Remote)</string>
+    <string name="image_scale_fit">Ajustar</string>
+    <string name="image_scale_crop">Recortar</string>
+    <string name="image_scale_fill">Rellenar</string>
+    <string name="image_desc_hero">Ilustración principal del plugin Birch Resources</string>
+    <string name="image_desc_fit">Ilustración escalada con Fit</string>
+    <string name="image_desc_crop">Ilustración escalada con Crop</string>
+    <string name="image_desc_fill">Ilustración estirada con FillBounds</string>
+    <string name="image_desc_theme_badge">Insignia adaptativa claro y oscuro</string>
+    <string name="image_desc_bytes">Cuadrícula PNG integrada en bytes</string>
+    <string name="image_desc_remote">Imagen WebP remota</string>
+</resources>

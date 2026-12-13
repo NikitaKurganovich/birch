@@ -81,8 +81,7 @@ public object BirchAppleFontRegistry {
         val fontUrl = bridgedUrl as CFURLRef
         try {
             CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, null)
-            val descriptors: CFTypeRef? = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) as CFTypeRef?
-                ?: return null
+            val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
             try {
                 if (CFArrayGetCount(descriptors) <= 0L) return null
                 val descriptor = CFArrayGetValueAtIndex(descriptors, 0) ?: return null

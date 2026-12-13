@@ -98,6 +98,8 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
                 objectName = objectName.get() + "CatalogData",
                 fallbackLocale = fallbackLocale.get(),
                 locales = split.inlinedLocales,
+                mediaBackend = BirchResourcesGenerator.MediaBackend.Web,
+                resObjectName = objectName.get(),
             ),
             StandardCharsets.UTF_8,
         )

@@ -1,6 +1,7 @@
 package dev.babananick.birch.resources
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.startup.Initializer
 
 /**
@@ -46,6 +47,25 @@ public object BirchResourceContext {
     /** Test hook: clears the stored context between isolated test cases. */
     internal fun reset() {
         applicationContext = null
+    }
+}
+
+/**
+ * Resolves [resId] into a configuration-specific `Drawable` when [darkMode]
+ * is explicitly requested, falling back to the raw [resId] when unavailable.
+ */
+public fun resolveAndroidDrawableHandle(resId: Int, darkMode: Boolean? = null): Any {
+    if (darkMode == null) return resId
+    val ctx = BirchResourceContext.currentOrNull ?: return resId
+    return try {
+        val baseConfig = ctx.resources.configuration
+        val overrideConfig = Configuration(baseConfig).apply {
+            val nightBits = if (darkMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBits
+        }
+        ctx.createConfigurationContext(overrideConfig).resources.getDrawable(resId, null) ?: resId
+    } catch (_: Exception) {
+        resId
     }
 }
 

@@ -1,6 +1,7 @@
 package dev.babananick.birch.resources.gradle
 
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.io.path.deleteRecursively
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -138,6 +139,59 @@ abstract class CompileBirchResourcesDesktopTask : DefaultTask() {
         val text = process.inputStream.bufferedReader().readText()
         if (process.waitFor() != 0) throw GradleException("Native resource command failed: $text")
         return text
+    }
+}
+
+/**
+ * Stages this module's external desktop resources (`images/`, `fonts/`, `files/`,
+ * GTK CSS, and compiled `*.gresource`) for cross-module publication. Modules
+ * without a `birchResources` directory emit an empty directory so they never
+ * clobber dependency resources when combined on an executable binary.
+ */
+@CacheableTask
+@OptIn(kotlin.io.path.ExperimentalPathApi::class)
+abstract class StageOwnBirchDesktopResourcesTask : DefaultTask() {
+    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceInputDir: DirectoryProperty
+
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generatedDir: DirectoryProperty
+
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val compiledDir: DirectoryProperty
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun stage() {
+        val output = outputDir.asFile.get().toPath()
+        output.deleteRecursively()
+        Files.createDirectories(output)
+        val sourceDir = sourceInputDir.orNull?.asFile?.toPath()
+        if (sourceDir == null || !Files.isDirectory(sourceDir)) return
+
+        val generated = generatedDir.asFile.get().toPath()
+        if (Files.isDirectory(generated)) {
+            Files.walk(generated).use { stream ->
+                for (path in stream) {
+                    if (!Files.isRegularFile(path)) continue
+                    val name = path.fileName.toString()
+                    if (name.endsWith(".c") || name.endsWith(".h") || name.endsWith(".gresource.xml")) continue
+                    val target = output.resolve(generated.relativize(path).toString())
+                    Files.createDirectories(target.parent)
+                    Files.copy(path, target, StandardCopyOption.REPLACE_EXISTING)
+                }
+            }
+        }
+        val compiled = compiledDir.asFile.get().toPath()
+        if (Files.isDirectory(compiled)) {
+            Files.list(compiled).use { stream ->
+                for (path in stream) {
+                    if (Files.isRegularFile(path) && path.fileName.toString().endsWith(".gresource")) {
+                        Files.copy(path, output.resolve(path.fileName), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+            }
+        }
     }
 }
 

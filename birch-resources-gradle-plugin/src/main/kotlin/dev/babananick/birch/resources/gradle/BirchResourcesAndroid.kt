@@ -4,6 +4,7 @@ import com.android.build.api.variant.AndroidComponentsExtension
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
 
 /** Optional AGP wiring; loaded only when an Android plugin is applied. */
 object BirchResourcesAndroid {
@@ -12,6 +13,7 @@ object BirchResourcesAndroid {
         inputDir: Provider<Directory>,
         sourceSet: Provider<String>,
         fallbackLocale: Provider<String>,
+        generateCatalogTask: TaskProvider<GenerateBirchResourcesTask>? = null,
     ) {
         // Output paths must stay lazy (`sourceSet.map`, never `sourceSet.get()`):
         // this wiring runs while the plugins block is evaluated, before the build
@@ -37,11 +39,20 @@ object BirchResourcesAndroid {
         }
 
         val androidComponents = project.extensions.getByName("androidComponents") as AndroidComponentsExtension<*, *, *>
+        var catalogConfigured = false
         androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             variant.sources.res?.addGeneratedSourceDirectory(generate) { task -> task.outputDir }
             // Raw file payloads ship as assets (`FileResource.readBytes()` reads
             // them from `assets/birchResources/files/...`).
             variant.sources.assets?.addGeneratedSourceDirectory(generateAssets) { task -> task.outputDir }
+            if (!catalogConfigured && generateCatalogTask != null) {
+                catalogConfigured = true
+                val resEnabled = variant.sources.res != null
+                generateCatalogTask.configure { task ->
+                    task.androidNamespace.set(variant.namespace)
+                    task.androidResourcesEnabled.set(resEnabled)
+                }
+            }
         }
 
         // `addGeneratedSourceDirectory` wires both Gradle execution and Android Studio IDE source discovery.

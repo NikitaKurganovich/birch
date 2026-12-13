@@ -22,16 +22,31 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
-    /** Expect-shaped common file + full-data `actual`, used only when web targets exist. */
+    /** Expect-shaped common file + full-data `actual`, used when multiple targets or web targets exist. */
     @get:OutputDirectory abstract val catalogExpectOutputDir: DirectoryProperty
 
-    /** Full-data per-source-set `actual` object (all locales). */
+    /** Full-data per-source-set `actual` object (all locales, common media fallback). */
     @get:OutputDirectory abstract val catalogDataOutputDir: DirectoryProperty
+
+    /** Android target `actual` catalog data (`R.drawable` / `R.font` handles). */
+    @get:OutputDirectory abstract val androidCatalogDataOutputDir: DirectoryProperty
+
+    /** iOS target `actual` catalog data (`UIImage` / CoreText handles). */
+    @get:OutputDirectory abstract val iosCatalogDataOutputDir: DirectoryProperty
+
+    /** Desktop native target `actual` catalog data (`BirchDesktopFileResources` handles). */
+    @get:OutputDirectory abstract val desktopCatalogDataOutputDir: DirectoryProperty
+
+    /** JVM target `actual` catalog data (classpath `ImageSource.Bytes` / `FontSource.Bytes`). */
+    @get:OutputDirectory abstract val jvmCatalogDataOutputDir: DirectoryProperty
 
     @get:Input abstract val packageName: Property<String>
     @get:Input abstract val objectName: Property<String>
     @get:Input abstract val fallbackLocale: Property<String>
     @get:Input abstract val visibility: Property<String>
+
+    @get:Input @get:Optional abstract val androidNamespace: Property<String>
+    @get:Input abstract val androidResourcesEnabled: Property<Boolean>
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
@@ -56,9 +71,9 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
         )
         Files.writeString(outputFile, source, StandardCharsets.UTF_8)
 
-        // Web-aware split variants: the common `Res` object references a
-        // per-source-set `actual` data object, so web compilations ship only
-        // the inlined locales while every other target keeps the full catalog.
+        // Split variants: the common `Res` object references a per-source-set
+        // `actual` data object so web targets inline only selected locales and
+        // every platform wires its native `ResourceMediaCatalog` handles.
         val catalogDataObject = objectName.get() + "CatalogData"
         val expectOutput = catalogExpectOutputDir.asFile.get().toPath()
         cleanGeneratedKotlin(expectOutput)
@@ -75,17 +90,35 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
             ),
             StandardCharsets.UTF_8,
         )
-        val dataOutput = catalogDataOutputDir.asFile.get().toPath()
-        cleanGeneratedKotlin(dataOutput)
-        Files.createDirectories(dataOutput)
+
+        writeCatalogActual(scan, catalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Common)
+        writeCatalogActual(scan, androidCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Android)
+        writeCatalogActual(scan, iosCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Ios)
+        writeCatalogActual(scan, desktopCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Desktop)
+        writeCatalogActual(scan, jvmCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Jvm)
+    }
+
+    private fun writeCatalogActual(
+        scan: BirchResourcesGenerator.ScanResult,
+        targetDir: DirectoryProperty,
+        catalogDataObject: String,
+        mediaBackend: BirchResourcesGenerator.MediaBackend,
+    ) {
+        val dir = targetDir.asFile.get().toPath()
+        cleanGeneratedKotlin(dir)
+        Files.createDirectories(dir)
         Files.writeString(
-            dataOutput.resolve(catalogDataObject + ".kt"),
+            dir.resolve("$catalogDataObject.kt"),
             BirchResourcesGenerator.generateCatalogData(
                 scanResult = scan,
                 packageName = packageName.get(),
                 objectName = catalogDataObject,
                 fallbackLocale = fallbackLocale.get(),
                 locales = null,
+                mediaBackend = mediaBackend,
+                resObjectName = objectName.get(),
+                androidNamespace = androidNamespace.orNull,
+                androidResourcesEnabled = androidResourcesEnabled.getOrElse(false),
             ),
             StandardCharsets.UTF_8,
         )

@@ -5,9 +5,6 @@ package dev.babananick.birch.resources
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.update
 
-/** CLDR plural categories (`zero`, `one`, `two`, `few`, `many`, `other`). */
-public enum class PluralCategory { Zero, One, Two, Few, Many, Other }
-
 /**
  * Pure-Kotlin CLDR **cardinal** plural evaluator, generated rule tables from
  * Unicode CLDR (CLDR 49 / Unicode 16), no `icu4j`, no platform formatter.

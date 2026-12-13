@@ -229,6 +229,53 @@ class BirchResourcesFunctionalTest {
         )
     }
 
+    @Test fun appleCustomHierarchyWithoutAppleMainWiresIosMain() {
+        val projectDir = temp.newFolder("kmp-apple-custom-hierarchy").toPath()
+        projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"apple-custom-hierarchy\"")
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources")
+            }
+            kotlin {
+                @OptIn(ExperimentalKotlinGradlePluginApi::class)
+                applyHierarchyTemplate {
+                    common {
+                        withCompilations { true }
+                        group("ios") { withIos() }
+                    }
+                }
+                iosArm64()
+                iosSimulatorArm64()
+            }
+            birchResources {
+                packageName.set("com.example.custom.apple")
+                apple { bundleName.set("CustomRes") }
+            }
+            tasks.register("verifyWiring") {
+                doLast {
+                    val iosMain = kotlin.sourceSets.getByName("iosMain")
+                    val kotlinPaths = iosMain.kotlin.srcDirs.map { it.path }
+                    val resPaths = iosMain.resources.srcDirs.map { it.path }
+                    check(kotlinPaths.any { it.endsWith("appleKotlin") }) { "missing appleKotlin: " + kotlinPaths }
+                    check(kotlinPaths.any { it.endsWith("appleKotlinIos") }) { "missing appleKotlinIos: " + kotlinPaths }
+                    check(resPaths.any { it.endsWith("appleBundleFinal") }) { "missing appleBundleFinal: " + resPaths }
+                }
+            }
+            """.trimIndent(),
+        )
+        val resources = projectDir.resolve("src/commonMain/birchResources")
+        resources.resolve("values/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withPluginClasspath(testKitClasspath())
+            .withArguments(":verifyWiring", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+    }
+
     @Test fun jvmClasspathPackagingIncrementalAndConfigurationCache() {
         val projectDir = temp.newFolder("kmp-jvm").toPath()
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"resources-demo\"")

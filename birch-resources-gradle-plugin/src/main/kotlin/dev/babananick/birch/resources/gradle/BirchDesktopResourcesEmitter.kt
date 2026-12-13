@@ -72,18 +72,29 @@ internal object BirchDesktopResourcesEmitter {
         return "${kind}_${resourceName(name)}$ext"
     }
 
+    /** Distribution-relative path (`images/<name>.<ext>`) for a desktop image variant. */
+    fun imageRelativePath(imageKey: String, variant: ImageVariant): String {
+        val suffix = variantSuffix(variant)
+        val extension = if (variant.extension == "svg") "png" else variant.extension
+        val name = resourceName(imageKey + suffix)
+        return "images/$name.$extension"
+    }
+
+    private fun variantSuffix(variant: ImageVariant): String = buildString {
+        if (variant.dark) append("_night")
+        variant.density?.let { append('_').append(it.toString().replace('.', '_')).append("x") }
+    }
+
     private fun allAssets(scan: BirchResourcesGenerator.ScanResult): List<NativeAsset> = buildList {
         for (image in scan.images.values.sortedBy { it.key }) {
             for (variant in image.variants) {
-                val suffix = buildString {
-                    if (variant.dark) append("_night")
-                    variant.density?.let { append('_').append(it.toString().replace('.', '_')).append("x") }
-                }
-                val extension = if (variant.extension == "svg") "png" else variant.extension
-                val name = resourceName(image.key + suffix)
+                val suffix = variantSuffix(variant)
+                val relativePath = imageRelativePath(image.key, variant)
+                val extension = relativePath.substringAfterLast('.')
+                val targetName = relativePath.removePrefix("images/")
                 // Kind + extension keep `files/a.json` vs `files/a.xml` (or
                 // `images/logo` vs `files/logo`) on distinct C symbols.
-                add(NativeAsset(assetSymbol("img", image.key + suffix, extension), "images", AssetSource(variant.relativePath), "$name.$extension"))
+                add(NativeAsset(assetSymbol("img", image.key + suffix, extension), "images", AssetSource(variant.relativePath), targetName))
             }
         }
         for (font in scan.fonts.values.sortedBy { it.key }) {
