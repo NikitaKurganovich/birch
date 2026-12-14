@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Package built Birch desktop sample apps into self-contained portable archives
-for Linux x64 (.tar.gz), macOS arm64 (.zip), and Windows x64 (.zip).
+"""Package built Birch desktop sample apps into single-file self-contained binaries
+for Linux x64 (ELF executable), macOS arm64 (.dmg), and Windows x64 (.exe).
 """
 
 from __future__ import annotations
@@ -14,11 +14,14 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +38,7 @@ TARGET_METADATA: dict[str, dict[str, Any]] = {
             "macos": "birch-core-macos-arm64",
             "windows": "birch-core-windows-x64",
         },
-        "ext": {"linux": ".tar.gz", "macos": ".zip", "windows": ".zip"},
+        "ext": {"linux": "", "macos": ".dmg", "windows": ".exe"},
     },
     "views-gtk": {
         "title": "Views Showcase (GTK4)",
@@ -47,7 +50,7 @@ TARGET_METADATA: dict[str, dict[str, Any]] = {
             "macos": "birch-views-macos-arm64",
             "windows": "birch-views-windows-x64",
         },
-        "ext": {"linux": ".tar.gz", "macos": ".zip", "windows": ".zip"},
+        "ext": {"linux": "", "macos": ".dmg", "windows": ".exe"},
     },
     "interop-gtk": {
         "title": "Interop Showcase C Host (GTK4)",
@@ -59,7 +62,7 @@ TARGET_METADATA: dict[str, dict[str, Any]] = {
             "macos": "birch-interop-gtk-macos-arm64",
             "windows": "birch-interop-gtk-windows-x64",
         },
-        "ext": {"linux": ".tar.gz", "macos": ".zip", "windows": ".zip"},
+        "ext": {"linux": "", "macos": ".dmg", "windows": ".exe"},
     },
     "interop-jvm": {
         "title": "Interop Showcase (Desktop JVM)",
@@ -71,7 +74,7 @@ TARGET_METADATA: dict[str, dict[str, Any]] = {
             "macos": "birch-interop-jvm-macos-arm64",
             "windows": "birch-interop-jvm-windows-x64",
         },
-        "ext": {"linux": ".tar.gz", "macos": ".zip", "windows": ".zip"},
+        "ext": {"linux": "", "macos": ".dmg", "windows": ".exe"},
     },
 }
 
@@ -386,6 +389,1185 @@ def find_jpackage_bin(java_home: str | None) -> str:
     raise FileNotFoundError("Could not locate `jpackage` in JAVA_HOME or PATH")
 
 
+SFX_MAGIC = b"BIRCHSFX"
+SFX_TRAILER_FMT = "<8sQQ"
+
+
+def _c_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def pack_sfx_payload(source_dir: Path, payload_path: Path) -> tuple[int, str]:
+    """Serialize `source_dir` into a zlib-compressed SFX payload stream.
+
+    Returns (payload_size_bytes, cache_key_16_hex).
+    """
+    payload_path.parent.mkdir(parents=True, exist_ok=True)
+    comp = zlib.compressobj(level=6, method=zlib.DEFLATED, wbits=zlib.MAX_WBITS)
+    hasher = hashlib.sha256()
+    total_written = 0
+
+    with payload_path.open("wb") as out_fh:
+        def write_compressed(raw: bytes) -> None:
+            nonlocal total_written
+            if not raw:
+                return
+            chunk = comp.compress(raw)
+            if chunk:
+                out_fh.write(chunk)
+                hasher.update(chunk)
+                total_written += len(chunk)
+
+        for root_str, dirnames, filenames in os.walk(source_dir, followlinks=False):
+            root_path = Path(root_str)
+            real_dirs: list[str] = []
+            symlinks: list[str] = []
+            for dname in sorted(dirnames):
+                if (root_path / dname).is_symlink():
+                    symlinks.append(dname)
+                else:
+                    real_dirs.append(dname)
+            dirnames[:] = real_dirs
+
+            rel_root = root_path.relative_to(source_dir)
+            if rel_root != Path("."):
+                rel_bytes = rel_root.as_posix().encode("utf-8")
+                mode = stat.S_IMODE(root_path.lstat().st_mode) or 0o755
+                write_compressed(struct.pack("<BII", ord("D"), mode, len(rel_bytes)))
+                write_compressed(rel_bytes)
+
+            entries: list[str] = sorted({*symlinks, *filenames})
+            for name in entries:
+                entry = root_path / name
+                rel_bytes = entry.relative_to(source_dir).as_posix().encode("utf-8")
+                if entry.is_symlink():
+                    target_bytes = os.readlink(entry).encode("utf-8")
+                    write_compressed(
+                        struct.pack("<BII", ord("L"), len(rel_bytes), len(target_bytes))
+                    )
+                    write_compressed(rel_bytes)
+                    write_compressed(target_bytes)
+                elif entry.is_file():
+                    st = entry.lstat()
+                    mode = stat.S_IMODE(st.st_mode) or 0o644
+                    write_compressed(
+                        struct.pack("<BIIQ", ord("F"), mode, len(rel_bytes), st.st_size)
+                    )
+                    write_compressed(rel_bytes)
+                    remaining = st.st_size
+                    with entry.open("rb") as in_fh:
+                        while True:
+                            buf = in_fh.read(65536)
+                            if not buf:
+                                break
+                            remaining -= len(buf)
+                            write_compressed(buf)
+                    if remaining != 0:
+                        raise RuntimeError(f"Size changed while packing {entry}: delta={remaining}")
+
+        write_compressed(b"E")
+        tail = comp.flush(zlib.Z_FINISH)
+        if tail:
+            out_fh.write(tail)
+            hasher.update(tail)
+            total_written += len(tail)
+
+    return total_written, hasher.hexdigest()[:16]
+
+
+def assemble_sfx_binary(stub_exe: Path, payload_path: Path, out_exe: Path) -> None:
+    """Append `payload_path` and 24-byte BIRCHSFX trailer to `stub_exe`."""
+    out_exe.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = out_exe.parent / f".tmp-{out_exe.name}-{os.getpid()}"
+    payload_offset = stub_exe.stat().st_size
+    payload_size = payload_path.stat().st_size
+    trailer = struct.pack(SFX_TRAILER_FMT, SFX_MAGIC, payload_offset, payload_size)
+
+    try:
+        with tmp_out.open("wb") as out_fh:
+            with stub_exe.open("rb") as stub_fh:
+                shutil.copyfileobj(stub_fh, out_fh, length=1024 * 1024)
+            with payload_path.open("rb") as pay_fh:
+                shutil.copyfileobj(pay_fh, out_fh, length=1024 * 1024)
+            out_fh.write(trailer)
+        os.replace(tmp_out, out_exe)
+    except Exception:
+        tmp_out.unlink(missing_ok=True)
+        raise
+
+
+def find_linux_static_zlib(cc_bin: str) -> str:
+    """Return path to `libz.a` when installed (Ubuntu zlib1g-dev), else `-lz`."""
+    candidates: list[Path] = []
+    res = run_cmd([cc_bin, "-print-file-name=libz.a"], check=False)
+    printed = res.stdout.strip()
+    if printed and printed != "libz.a":
+        candidates.append(Path(printed))
+    candidates.extend(
+        [
+            Path("/usr/lib/x86_64-linux-gnu/libz.a"),
+            Path("/usr/lib64/libz.a"),
+            Path("/usr/lib/libz.a"),
+            Path("/usr/local/lib/libz.a"),
+        ]
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand.resolve())
+    return "-lz"
+
+
+def build_linux_sfx_source(cache_subdir: str, entry_rel: str) -> str:
+    esc_subdir = _c_escape(cache_subdir)
+    esc_entry = _c_escape(entry_rel)
+    return f"""#define _FILE_OFFSET_BITS 64
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+#include <dirent.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <zlib.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+#define BIRCH_CACHE_SUBDIR "{esc_subdir}"
+#define BIRCH_ENTRY_REL "{esc_entry}"
+
+typedef struct {{
+    FILE *fp;
+    uint64_t remaining;
+    z_stream zs;
+    uint8_t in_buf[65536];
+    uint8_t out_buf[65536];
+    size_t out_pos;
+    size_t out_len;
+    int stream_ended;
+}} ZReader;
+
+static uint32_t read_le32(const uint8_t *b) {{
+    return ((uint32_t)b[0]) |
+           ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) |
+           ((uint32_t)b[3] << 24);
+}}
+
+static uint64_t read_le64(const uint8_t *b) {{
+    return ((uint64_t)read_le32(b)) | ((uint64_t)read_le32(b + 4) << 32);
+}}
+
+static int valid_rel_path(const char *rel) {{
+    if (!rel || !rel[0] || rel[0] == '/') return 0;
+    const char *p = rel;
+    while (*p) {{
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '\\0' || p[2] == '/')) return 0;
+        const char *slash = strchr(p, '/');
+        if (!slash) break;
+        p = slash + 1;
+    }}
+    return 1;
+}}
+
+static int mkdir_p(const char *path, mode_t mode) {{
+    char buf[PATH_MAX * 2];
+    size_t len = strlen(path);
+    if (len == 0 || len >= sizeof(buf)) return -1;
+    memcpy(buf, path, len + 1);
+    for (size_t i = 1; i < len; ++i) {{
+        if (buf[i] == '/') {{
+            buf[i] = '\\0';
+            if (mkdir(buf, 0755) != 0 && errno != EEXIST) return -1;
+            buf[i] = '/';
+        }}
+    }}
+    if (mkdir(buf, mode) != 0 && errno != EEXIST) return -1;
+    return 0;
+}}
+
+static int mkdir_parent(const char *file_path) {{
+    char buf[PATH_MAX * 2];
+    size_t len = strlen(file_path);
+    if (len >= sizeof(buf)) return -1;
+    memcpy(buf, file_path, len + 1);
+    char *slash = strrchr(buf, '/');
+    if (!slash || slash == buf) return 0;
+    *slash = '\\0';
+    return mkdir_p(buf, 0755);
+}}
+
+static void rm_rf(const char *path) {{
+    struct stat st;
+    if (lstat(path, &st) != 0) return;
+    if (S_ISDIR(st.st_mode)) {{
+        DIR *dir = opendir(path);
+        if (dir) {{
+            struct dirent *ent;
+            while ((ent = readdir(dir)) != NULL) {{
+                if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+                char child[PATH_MAX * 2];
+                if (snprintf(child, sizeof(child), "%s/%s", path, ent->d_name) < (int)sizeof(child)) {{
+                    rm_rf(child);
+                }}
+            }}
+            closedir(dir);
+        }}
+        rmdir(path);
+    }} else {{
+        unlink(path);
+    }}
+}}
+
+static int zreader_init(ZReader *zr, FILE *fp, uint64_t payload_size) {{
+    memset(zr, 0, sizeof(*zr));
+    zr->fp = fp;
+    zr->remaining = payload_size;
+    return inflateInit(&zr->zs) == Z_OK ? 0 : -1;
+}}
+
+static int zreader_read(ZReader *zr, void *dst, size_t n) {{
+    uint8_t *out = (uint8_t *)dst;
+    size_t left = n;
+    while (left > 0) {{
+        while (zr->out_pos == zr->out_len) {{
+            if (zr->stream_ended) return -1;
+            if (zr->zs.avail_in == 0 && zr->remaining > 0) {{
+                size_t want = zr->remaining < sizeof(zr->in_buf)
+                    ? (size_t)zr->remaining
+                    : sizeof(zr->in_buf);
+                size_t got = fread(zr->in_buf, 1, want, zr->fp);
+                if (got == 0) return -1;
+                zr->remaining -= got;
+                zr->zs.next_in = zr->in_buf;
+                zr->zs.avail_in = (uInt)got;
+            }}
+            zr->zs.next_out = zr->out_buf;
+            zr->zs.avail_out = sizeof(zr->out_buf);
+            int ret = inflate(&zr->zs, Z_NO_FLUSH);
+            zr->out_pos = 0;
+            zr->out_len = sizeof(zr->out_buf) - zr->zs.avail_out;
+            if (ret == Z_STREAM_END) {{
+                zr->stream_ended = 1;
+                if (zr->out_len == 0) return -1;
+            }} else if (ret != Z_OK) {{
+                return -1;
+            }} else if (zr->out_len == 0 && zr->zs.avail_in == 0 && zr->remaining == 0) {{
+                return -1;
+            }}
+        }}
+        size_t avail = zr->out_len - zr->out_pos;
+        size_t take = left < avail ? left : avail;
+        memcpy(out, zr->out_buf + zr->out_pos, take);
+        zr->out_pos += take;
+        out += take;
+        left -= take;
+    }}
+    return 0;
+}}
+
+static int extract_payload(const char *self_exe, const char *dest_dir) {{
+    FILE *fp = fopen(self_exe, "rb");
+    if (!fp) {{
+        perror("fopen(self)");
+        return -1;
+    }}
+    if (fseeko(fp, 0, SEEK_END) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    off_t end_off = ftello(fp);
+    if (end_off < 24) {{
+        fprintf(stderr, "Birch SFX: invalid binary size\\n");
+        fclose(fp);
+        return -1;
+    }}
+    uint64_t total_size = (uint64_t)end_off;
+    if (fseeko(fp, (off_t)(total_size - 24), SEEK_SET) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    uint8_t trailer[24];
+    if (fread(trailer, 1, sizeof(trailer), fp) != sizeof(trailer) ||
+        memcmp(trailer, "BIRCHSFX", 8) != 0) {{
+        fprintf(stderr, "Birch SFX: missing payload trailer\\n");
+        fclose(fp);
+        return -1;
+    }}
+    uint64_t payload_offset = read_le64(trailer + 8);
+    uint64_t payload_size = read_le64(trailer + 16);
+    if (payload_offset > total_size || payload_size > total_size - payload_offset ||
+        payload_offset + payload_size + 24 != total_size) {{
+        fprintf(stderr, "Birch SFX: corrupt payload bounds\\n");
+        fclose(fp);
+        return -1;
+    }}
+    if (fseeko(fp, (off_t)payload_offset, SEEK_SET) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+
+    ZReader zr;
+    if (zreader_init(&zr, fp, payload_size) != 0) {{
+        fprintf(stderr, "Birch SFX: inflateInit failed\\n");
+        fclose(fp);
+        return -1;
+    }}
+
+    if (mkdir_p(dest_dir, 0755) != 0) {{
+        perror("mkdir(dest)");
+        inflateEnd(&zr.zs);
+        fclose(fp);
+        return -1;
+    }}
+
+    int ok = 0;
+    for (;;) {{
+        uint8_t kind = 0;
+        if (zreader_read(&zr, &kind, 1) != 0) goto cleanup;
+        if (kind == 'E') {{
+            ok = 1;
+            break;
+        }}
+        if (kind == 'D') {{
+            uint8_t hdr[8];
+            char rel[4096];
+            char full[PATH_MAX * 2];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t mode = read_le32(hdr);
+            uint32_t path_len = read_le32(hdr + 4);
+            if (path_len == 0 || path_len >= sizeof(rel)) goto cleanup;
+            if (zreader_read(&zr, rel, path_len) != 0) goto cleanup;
+            rel[path_len] = '\\0';
+            if (!valid_rel_path(rel)) goto cleanup;
+            if (snprintf(full, sizeof(full), "%s/%s", dest_dir, rel) >= (int)sizeof(full)) goto cleanup;
+            if (mkdir_p(full, (mode_t)(mode ? mode : 0755)) != 0) goto cleanup;
+        }} else if (kind == 'L') {{
+            uint8_t hdr[8];
+            char rel[4096];
+            char target[4096];
+            char full[PATH_MAX * 2];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t path_len = read_le32(hdr);
+            uint32_t target_len = read_le32(hdr + 4);
+            if (path_len == 0 || path_len >= sizeof(rel) || target_len == 0 || target_len >= sizeof(target)) goto cleanup;
+            if (zreader_read(&zr, rel, path_len) != 0) goto cleanup;
+            rel[path_len] = '\\0';
+            if (zreader_read(&zr, target, target_len) != 0) goto cleanup;
+            target[target_len] = '\\0';
+            if (!valid_rel_path(rel)) goto cleanup;
+            if (snprintf(full, sizeof(full), "%s/%s", dest_dir, rel) >= (int)sizeof(full)) goto cleanup;
+            if (mkdir_parent(full) != 0) goto cleanup;
+            unlink(full);
+            if (symlink(target, full) != 0) goto cleanup;
+        }} else if (kind == 'F') {{
+            uint8_t hdr[16];
+            char rel[4096];
+            char full[PATH_MAX * 2];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t mode = read_le32(hdr);
+            uint32_t path_len = read_le32(hdr + 4);
+            uint64_t fsize = read_le64(hdr + 8);
+            if (path_len == 0 || path_len >= sizeof(rel)) goto cleanup;
+            if (zreader_read(&zr, rel, path_len) != 0) goto cleanup;
+            rel[path_len] = '\\0';
+            if (!valid_rel_path(rel)) goto cleanup;
+            if (snprintf(full, sizeof(full), "%s/%s", dest_dir, rel) >= (int)sizeof(full)) goto cleanup;
+            if (mkdir_parent(full) != 0) goto cleanup;
+            FILE *out = fopen(full, "wb");
+            if (!out) goto cleanup;
+            uint8_t chunk[65536];
+            uint64_t rem = fsize;
+            while (rem > 0) {{
+                size_t want = rem < sizeof(chunk) ? (size_t)rem : sizeof(chunk);
+                if (zreader_read(&zr, chunk, want) != 0) {{
+                    fclose(out);
+                    goto cleanup;
+                }}
+                if (fwrite(chunk, 1, want, out) != want) {{
+                    fclose(out);
+                    goto cleanup;
+                }}
+                rem -= want;
+            }}
+            fclose(out);
+            chmod(full, (mode_t)(mode ? mode : 0644));
+        }} else {{
+            goto cleanup;
+        }}
+    }}
+
+cleanup:
+    inflateEnd(&zr.zs);
+    fclose(fp);
+    return ok ? 0 : -1;
+}}
+
+int main(int argc, char **argv) {{
+    (void)argc;
+    char self_exe[PATH_MAX];
+    ssize_t slen = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
+    if (slen <= 0) {{
+        perror("readlink(/proc/self/exe)");
+        return 1;
+    }}
+    self_exe[slen] = '\\0';
+
+    char cache_base[PATH_MAX];
+    const char *xdg_cache = getenv("XDG_CACHE_HOME");
+    if (xdg_cache && xdg_cache[0]) {{
+        if (snprintf(cache_base, sizeof(cache_base), "%s/birch-samples", xdg_cache) >= (int)sizeof(cache_base)) return 1;
+    }} else {{
+        const char *home = getenv("HOME");
+        const char *base_home = (home && home[0]) ? home : "/tmp";
+        if (snprintf(cache_base, sizeof(cache_base), "%s/.cache/birch-samples", base_home) >= (int)sizeof(cache_base)) return 1;
+    }}
+
+    char cache_dir[PATH_MAX + 128];
+    char ready_file[PATH_MAX + 192];
+    if (snprintf(cache_dir, sizeof(cache_dir), "%s/%s", cache_base, BIRCH_CACHE_SUBDIR) >= (int)sizeof(cache_dir) ||
+        snprintf(ready_file, sizeof(ready_file), "%s/.ready", cache_dir) >= (int)sizeof(ready_file)) {{
+        return 1;
+    }}
+
+    if (access(ready_file, F_OK) != 0) {{
+        if (mkdir_p(cache_base, 0755) != 0) {{
+            perror("mkdir(cache_base)");
+            return 1;
+        }}
+        char tmp_dir[PATH_MAX + 192];
+        char tmp_ready[PATH_MAX + 256];
+        if (snprintf(tmp_dir, sizeof(tmp_dir), "%s.tmp-%ld", cache_dir, (long)getpid()) >= (int)sizeof(tmp_dir) ||
+            snprintf(tmp_ready, sizeof(tmp_ready), "%s/.ready", tmp_dir) >= (int)sizeof(tmp_ready)) {{
+            return 1;
+        }}
+        rm_rf(tmp_dir);
+        if (extract_payload(self_exe, tmp_dir) != 0) {{
+            rm_rf(tmp_dir);
+            fprintf(stderr, "Birch SFX: failed to extract bundle\\n");
+            return 1;
+        }}
+        FILE *rf = fopen(tmp_ready, "wb");
+        if (!rf) {{
+            rm_rf(tmp_dir);
+            return 1;
+        }}
+        fputs("ok\\n", rf);
+        fclose(rf);
+
+        if (rename(tmp_dir, cache_dir) != 0) {{
+            if (access(ready_file, F_OK) == 0) {{
+                rm_rf(tmp_dir);
+            }} else {{
+                rm_rf(cache_dir);
+                if (rename(tmp_dir, cache_dir) != 0) {{
+                    if (access(ready_file, F_OK) != 0) {{
+                        rm_rf(tmp_dir);
+                        perror("rename(cache_dir)");
+                        return 1;
+                    }}
+                    rm_rf(tmp_dir);
+                }}
+            }}
+        }}
+    }}
+
+    char target_exec[PATH_MAX + 256];
+    if (snprintf(target_exec, sizeof(target_exec), "%s/%s", cache_dir, BIRCH_ENTRY_REL) >= (int)sizeof(target_exec)) {{
+        return 1;
+    }}
+    argv[0] = target_exec;
+    execv(target_exec, argv);
+    perror("execv");
+    return 127;
+}}
+"""
+
+
+def build_windows_sfx_source(cache_subdir: str, entry_rel: str, *, is_gtk_bundle: bool) -> str:
+    esc_subdir = _c_escape(cache_subdir)
+    esc_entry = _c_escape(entry_rel.replace("/", "\\"))
+    gtk_flag = 1 if is_gtk_bundle else 0
+    return f"""#define WIN32_LEAN_AND_MEAN
+#define UNICODE
+#define _UNICODE
+#include <windows.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include <zlib.h>
+
+#define BIRCH_CACHE_SUBDIR "{esc_subdir}"
+#define BIRCH_ENTRY_REL "{esc_entry}"
+#define BIRCH_GTK_BUNDLE {gtk_flag}
+#define WBUF_CAP 4096
+
+typedef struct {{
+    FILE *fp;
+    uint64_t remaining;
+    z_stream zs;
+    uint8_t in_buf[65536];
+    uint8_t out_buf[65536];
+    size_t out_pos;
+    size_t out_len;
+    int stream_ended;
+}} ZReader;
+
+static uint32_t read_le32(const uint8_t *b) {{
+    return ((uint32_t)b[0]) |
+           ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) |
+           ((uint32_t)b[3] << 24);
+}}
+
+static uint64_t read_le64(const uint8_t *b) {{
+    return ((uint64_t)read_le32(b)) | ((uint64_t)read_le32(b + 4) << 32);
+}}
+
+static void show_error(const wchar_t *msg) {{
+    MessageBoxW(NULL, msg, L"Birch Sample Launcher", MB_OK | MB_ICONERROR);
+}}
+
+static int utf8_to_wide_rel(const char *rel, wchar_t *out, int cap) {{
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, rel, -1, out, cap);
+    if (n <= 0) return -1;
+    for (int i = 0; i < n && out[i] != L'\\0'; ++i) {{
+        if (out[i] == L'/') out[i] = L'\\\\';
+    }}
+    return 0;
+}}
+
+static int valid_rel_path(const char *rel) {{
+    if (!rel || !rel[0] || rel[0] == '/' || rel[0] == '\\\\') return 0;
+    const char *p = rel;
+    while (*p) {{
+        if (p[0] == '.' && p[1] == '.' && (p[2] == '\\0' || p[2] == '/' || p[2] == '\\\\')) return 0;
+        const char *slash = strchr(p, '/');
+        if (!slash) break;
+        p = slash + 1;
+    }}
+    return 1;
+}}
+
+static int mkdir_p_win(const wchar_t *path) {{
+    wchar_t buf[WBUF_CAP];
+    size_t len = wcslen(path);
+    if (len == 0 || len >= WBUF_CAP) return -1;
+    wmemcpy(buf, path, len + 1);
+    for (size_t i = 0; i < len; ++i) {{
+        if (buf[i] == L'\\\\') {{
+            if (i == 0 || (i == 2 && buf[1] == L':') || (i == 1 && buf[0] == L'\\\\')) {{
+                continue;
+            }}
+            buf[i] = L'\\0';
+            CreateDirectoryW(buf, NULL);
+            buf[i] = L'\\\\';
+        }}
+    }}
+    if (!CreateDirectoryW(buf, NULL)) {{
+        DWORD err = GetLastError();
+        if (err != ERROR_ALREADY_EXISTS) return -1;
+    }}
+    return 0;
+}}
+
+static int mkdir_parent_win(const wchar_t *file_path) {{
+    wchar_t buf[WBUF_CAP];
+    size_t len = wcslen(file_path);
+    if (len >= WBUF_CAP) return -1;
+    wmemcpy(buf, file_path, len + 1);
+    wchar_t *slash = wcsrchr(buf, L'\\\\');
+    if (!slash) return 0;
+    *slash = L'\\0';
+    return mkdir_p_win(buf);
+}}
+
+static int join_wpath(wchar_t *out, size_t cap, const wchar_t *a, const wchar_t *b) {{
+    size_t alen = wcslen(a);
+    size_t blen = wcslen(b);
+    int need_sep = (alen > 0 && a[alen - 1] != L'\\\\' && blen > 0 && b[0] != L'\\\\') ? 1 : 0;
+    if (alen + (size_t)need_sep + blen + 1 > cap) return -1;
+    wmemcpy(out, a, alen);
+    size_t pos = alen;
+    if (need_sep) out[pos++] = L'\\\\';
+    wmemcpy(out + pos, b, blen);
+    out[pos + blen] = L'\\0';
+    return 0;
+}}
+
+static int append_wstr(wchar_t *out, size_t cap, const wchar_t *a, const wchar_t *b) {{
+    size_t alen = wcslen(a);
+    size_t blen = wcslen(b);
+    if (alen + blen + 1 > cap) return -1;
+    wmemcpy(out, a, alen);
+    wmemcpy(out + alen, b, blen);
+    out[alen + blen] = L'\\0';
+    return 0;
+}}
+
+static void rm_rf_win(const wchar_t *path) {{
+    wchar_t pattern[WBUF_CAP];
+    if (join_wpath(pattern, WBUF_CAP, path, L"*") != 0) return;
+    WIN32_FIND_DATAW ffd;
+    HANDLE hFind = FindFirstFileW(pattern, &ffd);
+    if (hFind != INVALID_HANDLE_VALUE) {{
+        do {{
+            if (wcscmp(ffd.cFileName, L".") == 0 || wcscmp(ffd.cFileName, L"..") == 0) continue;
+            wchar_t child[WBUF_CAP];
+            if (join_wpath(child, WBUF_CAP, path, ffd.cFileName) != 0) continue;
+            if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {{
+                rm_rf_win(child);
+            }} else {{
+                SetFileAttributesW(child, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(child);
+            }}
+        }} while (FindNextFileW(hFind, &ffd));
+        FindClose(hFind);
+    }}
+    RemoveDirectoryW(path);
+}}
+
+static int zreader_init(ZReader *zr, FILE *fp, uint64_t payload_size) {{
+    memset(zr, 0, sizeof(*zr));
+    zr->fp = fp;
+    zr->remaining = payload_size;
+    return inflateInit(&zr->zs) == Z_OK ? 0 : -1;
+}}
+
+static int zreader_read(ZReader *zr, void *dst, size_t n) {{
+    uint8_t *out = (uint8_t *)dst;
+    size_t left = n;
+    while (left > 0) {{
+        while (zr->out_pos == zr->out_len) {{
+            if (zr->stream_ended) return -1;
+            if (zr->zs.avail_in == 0 && zr->remaining > 0) {{
+                size_t want = zr->remaining < sizeof(zr->in_buf)
+                    ? (size_t)zr->remaining
+                    : sizeof(zr->in_buf);
+                size_t got = fread(zr->in_buf, 1, want, zr->fp);
+                if (got == 0) return -1;
+                zr->remaining -= got;
+                zr->zs.next_in = zr->in_buf;
+                zr->zs.avail_in = (uInt)got;
+            }}
+            zr->zs.next_out = zr->out_buf;
+            zr->zs.avail_out = sizeof(zr->out_buf);
+            int ret = inflate(&zr->zs, Z_NO_FLUSH);
+            zr->out_pos = 0;
+            zr->out_len = sizeof(zr->out_buf) - zr->zs.avail_out;
+            if (ret == Z_STREAM_END) {{
+                zr->stream_ended = 1;
+                if (zr->out_len == 0) return -1;
+            }} else if (ret != Z_OK) {{
+                return -1;
+            }} else if (zr->out_len == 0 && zr->zs.avail_in == 0 && zr->remaining == 0) {{
+                return -1;
+            }}
+        }}
+        size_t avail = zr->out_len - zr->out_pos;
+        size_t take = left < avail ? left : avail;
+        memcpy(out, zr->out_buf + zr->out_pos, take);
+        zr->out_pos += take;
+        out += take;
+        left -= take;
+    }}
+    return 0;
+}}
+
+static int extract_payload(const wchar_t *self_exe, const wchar_t *dest_dir) {{
+    FILE *fp = _wfopen(self_exe, L"rb");
+    if (!fp) return -1;
+    if (_fseeki64(fp, 0, SEEK_END) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    int64_t end_off = _ftelli64(fp);
+    if (end_off < 24) {{
+        fclose(fp);
+        return -1;
+    }}
+    uint64_t total_size = (uint64_t)end_off;
+    if (_fseeki64(fp, (int64_t)(total_size - 24), SEEK_SET) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    uint8_t trailer[24];
+    if (fread(trailer, 1, sizeof(trailer), fp) != sizeof(trailer) ||
+        memcmp(trailer, "BIRCHSFX", 8) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    uint64_t payload_offset = read_le64(trailer + 8);
+    uint64_t payload_size = read_le64(trailer + 16);
+    if (payload_offset > total_size || payload_size > total_size - payload_offset ||
+        payload_offset + payload_size + 24 != total_size) {{
+        fclose(fp);
+        return -1;
+    }}
+    if (_fseeki64(fp, (int64_t)payload_offset, SEEK_SET) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+
+    ZReader zr;
+    if (zreader_init(&zr, fp, payload_size) != 0) {{
+        fclose(fp);
+        return -1;
+    }}
+    if (mkdir_p_win(dest_dir) != 0) {{
+        inflateEnd(&zr.zs);
+        fclose(fp);
+        return -1;
+    }}
+
+    int ok = 0;
+    for (;;) {{
+        uint8_t kind = 0;
+        if (zreader_read(&zr, &kind, 1) != 0) goto cleanup;
+        if (kind == 'E') {{
+            ok = 1;
+            break;
+        }}
+        if (kind == 'D') {{
+            uint8_t hdr[8];
+            char rel[4096];
+            wchar_t wrel[WBUF_CAP];
+            wchar_t full[WBUF_CAP];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t path_len = read_le32(hdr + 4);
+            if (path_len == 0 || path_len >= sizeof(rel)) goto cleanup;
+            if (zreader_read(&zr, rel, path_len) != 0) goto cleanup;
+            rel[path_len] = '\\0';
+            if (!valid_rel_path(rel)) goto cleanup;
+            if (utf8_to_wide_rel(rel, wrel, WBUF_CAP) != 0) goto cleanup;
+            if (join_wpath(full, WBUF_CAP, dest_dir, wrel) != 0) goto cleanup;
+            if (mkdir_p_win(full) != 0) goto cleanup;
+        }} else if (kind == 'L') {{
+            uint8_t hdr[8];
+            char discard[4096];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t path_len = read_le32(hdr);
+            uint32_t target_len = read_le32(hdr + 4);
+            if (path_len == 0 || path_len >= sizeof(discard) || target_len == 0 || target_len >= sizeof(discard)) goto cleanup;
+            if (zreader_read(&zr, discard, path_len) != 0) goto cleanup;
+            if (zreader_read(&zr, discard, target_len) != 0) goto cleanup;
+        }} else if (kind == 'F') {{
+            uint8_t hdr[16];
+            char rel[4096];
+            wchar_t wrel[WBUF_CAP];
+            wchar_t full[WBUF_CAP];
+            if (zreader_read(&zr, hdr, sizeof(hdr)) != 0) goto cleanup;
+            uint32_t path_len = read_le32(hdr + 4);
+            uint64_t fsize = read_le64(hdr + 8);
+            if (path_len == 0 || path_len >= sizeof(rel)) goto cleanup;
+            if (zreader_read(&zr, rel, path_len) != 0) goto cleanup;
+            rel[path_len] = '\\0';
+            if (!valid_rel_path(rel)) goto cleanup;
+            if (utf8_to_wide_rel(rel, wrel, WBUF_CAP) != 0) goto cleanup;
+            if (join_wpath(full, WBUF_CAP, dest_dir, wrel) != 0) goto cleanup;
+            if (mkdir_parent_win(full) != 0) goto cleanup;
+            FILE *out = _wfopen(full, L"wb");
+            if (!out) goto cleanup;
+            uint8_t chunk[65536];
+            uint64_t rem = fsize;
+            while (rem > 0) {{
+                size_t want = rem < sizeof(chunk) ? (size_t)rem : sizeof(chunk);
+                if (zreader_read(&zr, chunk, want) != 0) {{
+                    fclose(out);
+                    goto cleanup;
+                }}
+                if (fwrite(chunk, 1, want, out) != want) {{
+                    fclose(out);
+                    goto cleanup;
+                }}
+                rem -= want;
+            }}
+            fclose(out);
+        }} else {{
+            goto cleanup;
+        }}
+    }}
+
+cleanup:
+    inflateEnd(&zr.zs);
+    fclose(fp);
+    return ok ? 0 : -1;
+}}
+
+static const wchar_t *skip_exe_token(const wchar_t *cmd) {{
+    const wchar_t *p = cmd;
+    while (*p == L' ' || *p == L'\\t') ++p;
+    if (*p == L'"') {{
+        ++p;
+        while (*p && *p != L'"') ++p;
+        if (*p == L'"') ++p;
+    }} else {{
+        while (*p && *p != L' ' && *p != L'\\t') ++p;
+    }}
+    while (*p == L' ' || *p == L'\\t') ++p;
+    return p;
+}}
+
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {{
+    (void)hInstance;
+    (void)hPrevInstance;
+    (void)lpCmdLine;
+    (void)nCmdShow;
+
+    wchar_t self_exe[WBUF_CAP];
+    DWORD slen = GetModuleFileNameW(NULL, self_exe, WBUF_CAP);
+    if (slen == 0 || slen >= WBUF_CAP) {{
+        show_error(L"Failed to resolve launcher path.");
+        return 1;
+    }}
+
+    wchar_t local_app[WBUF_CAP];
+    DWORD glen = GetEnvironmentVariableW(L"LOCALAPPDATA", local_app, WBUF_CAP);
+    if (glen == 0 || glen >= WBUF_CAP) {{
+        glen = GetEnvironmentVariableW(L"TEMP", local_app, WBUF_CAP);
+    }}
+    if (glen == 0 || glen >= WBUF_CAP) {{
+        wcscpy(local_app, L".");
+    }}
+
+    wchar_t wsubdir[512];
+    wchar_t wentry[512];
+    if (utf8_to_wide_rel(BIRCH_CACHE_SUBDIR, wsubdir, 512) != 0 ||
+        utf8_to_wide_rel(BIRCH_ENTRY_REL, wentry, 512) != 0) {{
+        show_error(L"Invalid bundle configuration.");
+        return 1;
+    }}
+
+    wchar_t cache_base[WBUF_CAP];
+    wchar_t cache_dir[WBUF_CAP];
+    wchar_t ready_file[WBUF_CAP];
+    if (join_wpath(cache_base, WBUF_CAP, local_app, L"BirchSamples") != 0 ||
+        join_wpath(cache_dir, WBUF_CAP, cache_base, wsubdir) != 0 ||
+        join_wpath(ready_file, WBUF_CAP, cache_dir, L".ready") != 0) {{
+        show_error(L"Cache path exceeds buffer limit.");
+        return 1;
+    }}
+
+    if (GetFileAttributesW(ready_file) == INVALID_FILE_ATTRIBUTES) {{
+        if (mkdir_p_win(cache_base) != 0) {{
+            show_error(L"Failed to create BirchSamples cache directory.");
+            return 1;
+        }}
+        wchar_t pid_suffix[48];
+        wchar_t tmp_dir[WBUF_CAP];
+        wchar_t tmp_ready[WBUF_CAP];
+        DWORD pid = GetCurrentProcessId();
+        swprintf(pid_suffix, sizeof(pid_suffix) / sizeof(pid_suffix[0]), L".tmp-%lu", (unsigned long)pid);
+        if (append_wstr(tmp_dir, WBUF_CAP, cache_dir, pid_suffix) != 0 ||
+            join_wpath(tmp_ready, WBUF_CAP, tmp_dir, L".ready") != 0) {{
+            show_error(L"Staging path exceeds buffer limit.");
+            return 1;
+        }}
+        rm_rf_win(tmp_dir);
+        if (extract_payload(self_exe, tmp_dir) != 0) {{
+            rm_rf_win(tmp_dir);
+            show_error(L"Failed to extract embedded Birch sample payload.");
+            return 1;
+        }}
+        FILE *rf = _wfopen(tmp_ready, L"wb");
+        if (!rf) {{
+            rm_rf_win(tmp_dir);
+            show_error(L"Failed to finalize extracted Birch cache.");
+            return 1;
+        }}
+        fputs("ok\\n", rf);
+        fclose(rf);
+
+        if (!MoveFileW(tmp_dir, cache_dir)) {{
+            if (GetFileAttributesW(ready_file) != INVALID_FILE_ATTRIBUTES) {{
+                rm_rf_win(tmp_dir);
+            }} else {{
+                rm_rf_win(cache_dir);
+                if (!MoveFileW(tmp_dir, cache_dir)) {{
+                    if (GetFileAttributesW(ready_file) == INVALID_FILE_ATTRIBUTES) {{
+                        rm_rf_win(tmp_dir);
+                        show_error(L"Failed to activate extracted Birch sample cache.");
+                        return 1;
+                    }}
+                    rm_rf_win(tmp_dir);
+                }}
+            }}
+        }}
+    }}
+
+#if BIRCH_GTK_BUNDLE
+    wchar_t bin_dir[WBUF_CAP];
+    wchar_t schema_dir[WBUF_CAP];
+    wchar_t loaders_file[WBUF_CAP];
+    wchar_t xdg_dir[WBUF_CAP];
+    if (join_wpath(bin_dir, WBUF_CAP, cache_dir, L"bin") != 0 ||
+        join_wpath(schema_dir, WBUF_CAP, cache_dir, L"share\\\\glib-2.0\\\\schemas") != 0 ||
+        join_wpath(loaders_file, WBUF_CAP, cache_dir, L"lib\\\\gdk-pixbuf-2.0\\\\2.10.0\\\\loaders.cache") != 0 ||
+        join_wpath(xdg_dir, WBUF_CAP, cache_dir, L"share") != 0) {{
+        return 1;
+    }}
+    SetEnvironmentVariableW(L"GSETTINGS_SCHEMA_DIR", schema_dir);
+    SetEnvironmentVariableW(L"GDK_PIXBUF_MODULE_FILE", loaders_file);
+    SetEnvironmentVariableW(L"XDG_DATA_DIRS", xdg_dir);
+
+    DWORD old_plen = GetEnvironmentVariableW(L"PATH", NULL, 0);
+    size_t bin_len = wcslen(bin_dir);
+    wchar_t *new_path = (wchar_t *)malloc((bin_len + old_plen + 4) * sizeof(wchar_t));
+    if (new_path) {{
+        wmemcpy(new_path, bin_dir, bin_len);
+        if (old_plen > 1) {{
+            new_path[bin_len] = L';';
+            GetEnvironmentVariableW(L"PATH", new_path + bin_len + 1, old_plen);
+        }} else {{
+            new_path[bin_len] = L'\\0';
+        }}
+        SetEnvironmentVariableW(L"PATH", new_path);
+        free(new_path);
+    }}
+#endif
+
+    wchar_t target_exe[WBUF_CAP];
+    if (join_wpath(target_exe, WBUF_CAP, cache_dir, wentry) != 0) {{
+        return 1;
+    }}
+
+    const wchar_t *args = skip_exe_token(GetCommandLineW());
+    size_t tlen = wcslen(target_exe);
+    size_t alen = wcslen(args);
+    wchar_t *cmd_buf = (wchar_t *)malloc((tlen + alen + 8) * sizeof(wchar_t));
+    if (!cmd_buf) return 1;
+    size_t pos = 0;
+    cmd_buf[pos++] = L'"';
+    wmemcpy(cmd_buf + pos, target_exe, tlen);
+    pos += tlen;
+    cmd_buf[pos++] = L'"';
+    if (alen > 0) {{
+        cmd_buf[pos++] = L' ';
+        wmemcpy(cmd_buf + pos, args, alen);
+        pos += alen;
+    }}
+    cmd_buf[pos] = L'\\0';
+
+    /* CREATE_NO_WINDOW suppresses a blank console window for console-subsystem children
+       without setting STARTF_USESHOWWINDOW, leaving GUI windows unaffected. */
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+    BOOL created = CreateProcessW(
+        target_exe,
+        cmd_buf,
+        NULL,
+        NULL,
+        FALSE,
+        CREATE_NO_WINDOW,
+        NULL,
+        cache_dir,
+        &si,
+        &pi
+    );
+    free(cmd_buf);
+    if (!created) {{
+        show_error(L"Failed to launch extracted Birch executable.");
+        return 1;
+    }}
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return (int)exit_code;
+}}
+"""
+
+
+def compile_and_assemble_linux_sfx(
+    source_dir: Path,
+    out_exe: Path,
+    *,
+    app_slug: str,
+    entry_rel: str,
+    stage_root: Path,
+) -> Path:
+    payload_path = stage_root / f"{app_slug}.sfx.zlib"
+    _, cache_key = pack_sfx_payload(source_dir, payload_path)
+
+    stub_src = stage_root / f"{app_slug}_sfx.c"
+    stub_src.write_text(
+        build_linux_sfx_source(f"{app_slug}-{cache_key}", entry_rel),
+        encoding="utf-8",
+    )
+    stub_bin = stage_root / f"{app_slug}_sfx_stub"
+    cc_bin = shutil.which("cc") or shutil.which("gcc") or "cc"
+    zlib_arg = find_linux_static_zlib(cc_bin)
+    run_cmd(
+        [cc_bin, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", str(stub_src), zlib_arg, "-o", str(stub_bin)],
+        check=True,
+    )
+
+    assemble_sfx_binary(stub_bin, payload_path, out_exe)
+    out_exe.chmod(0o755)
+
+    ldd_res = run_cmd(["ldd", str(out_exe)], check=True)
+    _, missing_stub = parse_ldd_output(ldd_res.stdout)
+    if missing_stub:
+        raise RuntimeError(f"Linux SFX wrapper has missing libs: {missing_stub}")
+    for forbidden in ("libgtk-4", "libbirch_interop_gtk"):
+        if forbidden in ldd_res.stdout:
+            raise RuntimeError(f"Linux SFX wrapper unexpectedly links {forbidden}: {out_exe}")
+    return out_exe
+
+
+def compile_and_assemble_windows_sfx(
+    source_dir: Path,
+    out_exe: Path,
+    *,
+    app_slug: str,
+    entry_rel: str,
+    is_gtk_bundle: bool,
+    msys2_root: Path,
+    stage_root: Path,
+    objdump_bin: str,
+) -> Path:
+    msys2_bin = msys2_root / "bin"
+    preferred_gcc = msys2_bin / "gcc.exe"
+    gcc_bin = str(preferred_gcc) if preferred_gcc.is_file() else (shutil.which("gcc") or "")
+    if not gcc_bin:
+        raise FileNotFoundError("Could not locate `gcc` for Windows SFX wrapper compilation")
+
+    libz_a = msys2_root / "lib" / "libz.a"
+    if not libz_a.is_file():
+        raise FileNotFoundError(
+            f"Missing static zlib archive {libz_a} (install mingw-w64-ucrt-x86_64-zlib)"
+        )
+    msys2_include = msys2_root / "include"
+
+    payload_path = stage_root / f"{app_slug}.sfx.zlib"
+    _, cache_key = pack_sfx_payload(source_dir, payload_path)
+
+    stub_src = stage_root / f"{app_slug}_sfx.c"
+    stub_src.write_text(
+        build_windows_sfx_source(f"{app_slug}-{cache_key}", entry_rel, is_gtk_bundle=is_gtk_bundle),
+        encoding="utf-8",
+    )
+    stub_exe = stage_root / f"{app_slug}_sfx_stub.exe"
+    run_cmd(
+        [
+            gcc_bin,
+            "-std=gnu11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-mwindows",
+            f"-I{msys2_include}",
+            str(stub_src),
+            str(libz_a),
+            "-static-libgcc",
+            "-luser32",
+            "-o",
+            str(stub_exe),
+        ],
+        check=True,
+    )
+
+    dll_res = run_cmd([objdump_bin, "-p", str(stub_exe)], check=True)
+    stub_dlls = [d.lower() for d in parse_objdump_dlls(dll_res.stdout)]
+    forbidden_prefixes = ("libgcc", "libwinpthread", "libstdc++", "zlib1", "libgtk-4", "birch_interop_gtk")
+    bad_imports = [d for d in stub_dlls if d.startswith(forbidden_prefixes)]
+    if bad_imports:
+        raise RuntimeError(f"Windows SFX stub has non-system DLL imports {bad_imports}: {stub_exe}")
+
+    assemble_sfx_binary(stub_exe, payload_path, out_exe)
+    return out_exe
+
+
+def detect_optional_shared_lib(
+    os_name: str,
+    src_bin: Path,
+    shared_lib: Path | None,
+    *,
+    objdump_bin: str | None = None,
+) -> Path | None:
+    """Return `shared_lib` only if `src_bin` actually dynamically imports it."""
+    if shared_lib is None:
+        return None
+    if os_name == "linux":
+        res = run_cmd(["ldd", str(src_bin)], check=False)
+        needed = shared_lib.name in (res.stdout + "\n" + res.stderr)
+    elif os_name == "macos":
+        res = run_cmd(["otool", "-l", str(src_bin)], check=True)
+        deps, _ = parse_otool_load_commands(res.stdout)
+        needed = any(shared_lib.name in d for d in deps)
+    elif os_name == "windows":
+        if not objdump_bin:
+            raise FileNotFoundError("objdump_bin is required for Windows sharedLib detection")
+        res = run_cmd([objdump_bin, "-p", str(src_bin)], check=True)
+        needed = shared_lib.name.lower() in {d.lower() for d in parse_objdump_dlls(res.stdout)}
+    else:
+        needed = False
+
+    if not needed:
+        return None
+    if not shared_lib.is_file():
+        raise FileNotFoundError(f"Missing {os_name} shared library imported by {src_bin}: {shared_lib}")
+    return shared_lib
+
+
+def create_macos_dmg(
+    app_bundle: Path,
+    dest_dmg: Path,
+    volume_name: str,
+    stage_root: Path,
+) -> Path:
+    dmg_src = stage_root / "dmg-staging"
+    if dmg_src.exists():
+        shutil.rmtree(dmg_src)
+    dmg_src.mkdir(parents=True, exist_ok=True)
+    run_cmd(["ditto", str(app_bundle), str(dmg_src / app_bundle.name)], check=True)
+    apps_link = dmg_src / "Applications"
+    apps_link.symlink_to("/Applications")
+
+    dest_dmg.parent.mkdir(parents=True, exist_ok=True)
+    if dest_dmg.exists():
+        dest_dmg.unlink()
+
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            run_cmd(
+                [
+                    "hdiutil",
+                    "create",
+                    "-volname",
+                    volume_name,
+                    "-srcfolder",
+                    str(dmg_src),
+                    "-ov",
+                    "-format",
+                    "UDZO",
+                    str(dest_dmg),
+                ],
+                check=True,
+            )
+            return dest_dmg
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(2.0)
+    raise RuntimeError(f"hdiutil failed after 3 attempts: {last_exc}")
+
+
 def make_tar_gz(source_dir: Path, dest_archive: Path) -> None:
     dest_archive.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(dest_archive, "w:gz") as tf:
@@ -472,10 +1654,8 @@ def package_linux_gtk(
     dst_bin.chmod(0o755)
 
     seed_files: list[Path] = [src_bin]
-    shared_lib = paths.get("sharedLib")
+    shared_lib = detect_optional_shared_lib("linux", src_bin, paths.get("sharedLib"))
     if shared_lib is not None:
-        if not shared_lib.is_file():
-            raise FileNotFoundError(f"Missing Linux shared library for {target_id}: {shared_lib}")
         dst_shared = lib_dir / shared_lib.name
         shutil.copy2(shared_lib, dst_shared)
         dst_shared.chmod(0o755)
@@ -576,15 +1756,22 @@ exec "$DIR/bin/{app_slug}" "$@"
     resolved_after, missing_after = parse_ldd_output(verify.stdout)
     if missing_after:
         raise RuntimeError(f"Missing Linux shared libs after bundling {target_id}: {missing_after}")
+    if shared_lib is None and "libbirch_interop_gtk.so" in verify.stdout:
+        raise RuntimeError(f"Expected static linkage for {target_id}, but {dst_bin} still references libbirch_interop_gtk.so")
     gtk_path = resolved_after.get("libgtk-4.so.1", "")
     if not gtk_path.startswith(str(lib_dir)):
         raise RuntimeError(
             f"Expected libgtk-4.so.1 to resolve inside {lib_dir}, got {gtk_path!r}"
         )
 
-    out_archive = out_dir / f"{stem}.tar.gz"
-    make_tar_gz(bundle_dir, out_archive)
-    return out_archive
+    out_exe = out_dir / f"{stem}{meta['ext']['linux']}"
+    return compile_and_assemble_linux_sfx(
+        bundle_dir,
+        out_exe,
+        app_slug=app_slug,
+        entry_rel="run.sh",
+        stage_root=stage_root,
+    )
 
 
 def resolve_macos_dep(
@@ -896,12 +2083,10 @@ def package_macos_gtk(
     copy_gschemas(mac_share_root, share_dir)
     copy_icon_themes(mac_share_root, share_dir)
 
-    shared_lib = paths.get("sharedLib")
+    shared_lib = detect_optional_shared_lib("macos", src_bin, paths.get("sharedLib"))
     seed_pairs: list[tuple[Path, Path, bool]] = [(src_bin, real_bin, False)]
 
     if shared_lib is not None:
-        if not shared_lib.is_file():
-            raise FileNotFoundError(f"Missing macOS shared library for {target_id}: {shared_lib}")
         extra_search_dirs.insert(0, shared_lib.parent)
         dst_shared = frameworks_dir / shared_lib.name
         shutil.copy2(shared_lib, dst_shared)
@@ -997,15 +2182,15 @@ def package_macos_gtk(
     for mf in macho_files:
         res_l = run_cmd(["otool", "-l", str(mf)], check=True)
         deps, rpaths = parse_otool_load_commands(res_l.stdout)
+        if shared_lib is None and any("libbirch_interop_gtk.dylib" in d for d in deps):
+            raise RuntimeError(f"Expected static linkage for {target_id}, but {mf} still imports libbirch_interop_gtk.dylib")
         for entry in deps + rpaths:
             if entry.startswith(("/opt/homebrew/", "/usr/local/", str(workspace))):
                 raise RuntimeError(f"Unrelocated external path {entry!r} remains in {mf}")
     run_cmd(["codesign", "--verify", "--deep", "--strict", str(app_dir)], check=True)
 
-    out_archive = out_dir / f"{stem}.zip"
-    out_archive.parent.mkdir(parents=True, exist_ok=True)
-    run_cmd(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app_dir), str(out_archive)])
-    return out_archive
+    out_dmg = out_dir / f"{stem}{meta['ext']['macos']}"
+    return create_macos_dmg(app_dir, out_dmg, app_name, stage_root)
 
 
 def detect_msys2_root(explicit: str = "") -> Path:
@@ -1080,6 +2265,11 @@ def package_windows_gtk(
     if not dll_index:
         raise FileNotFoundError(f"No MSYS2 DLLs found under {msys2_bin}")
 
+    preferred_objdump = msys2_bin / "objdump.exe"
+    objdump_bin = str(preferred_objdump) if preferred_objdump.is_file() else (shutil.which("objdump") or "")
+    if not objdump_bin:
+        raise FileNotFoundError("Could not locate `objdump` for Windows PE dependency scanning")
+
     bundle_dir = stage_root / stem
     bin_dir = bundle_dir / "bin"
     share_dir = bundle_dir / "share"
@@ -1091,10 +2281,13 @@ def package_windows_gtk(
     shutil.copy2(src_bin, dst_exe)
 
     seed_files: list[Path] = [dst_exe]
-    shared_lib = paths.get("sharedLib")
+    shared_lib = detect_optional_shared_lib(
+        "windows",
+        src_bin,
+        paths.get("sharedLib"),
+        objdump_bin=objdump_bin,
+    )
     if shared_lib is not None:
-        if not shared_lib.is_file():
-            raise FileNotFoundError(f"Missing Windows shared library for {target_id}: {shared_lib}")
         dst_shared = bin_dir / shared_lib.name
         shutil.copy2(shared_lib, dst_shared)
         seed_files.append(dst_shared)
@@ -1124,11 +2317,6 @@ def package_windows_gtk(
             norm_cache, encoding="utf-8"
         )
 
-    preferred_objdump = msys2_bin / "objdump.exe"
-    objdump_bin = str(preferred_objdump) if preferred_objdump.is_file() else (shutil.which("objdump") or "")
-    if not objdump_bin:
-        raise FileNotFoundError("Could not locate `objdump` for Windows PE dependency scanning")
-
     queue: collections.deque[Path] = collections.deque(seed_files)
     visited: set[Path] = set()
     copied_dlls: set[str] = {shared_lib.name.lower()} if shared_lib else set()
@@ -1151,18 +2339,6 @@ def package_windows_gtk(
             copied_dlls.add(key)
             queue.append(dst_dll)
 
-    cmd_launcher = (
-        "@echo off\r\n"
-        "setlocal\r\n"
-        'set "ROOT=%~dp0"\r\n'
-        'set "PATH=%ROOT%bin;%PATH%"\r\n'
-        'set "GSETTINGS_SCHEMA_DIR=%ROOT%share\\glib-2.0\\schemas"\r\n'
-        'set "GDK_PIXBUF_MODULE_FILE=%ROOT%lib\\gdk-pixbuf-2.0\\2.10.0\\loaders.cache"\r\n'
-        'set "XDG_DATA_DIRS=%ROOT%share"\r\n'
-        f'start "" /D "%ROOT%" "%ROOT%bin\\{app_slug}.exe" %*\r\n'
-    )
-    (bundle_dir / f"{app_slug}.cmd").write_bytes(cmd_launcher.encode("utf-8"))
-
     # Strict validation of bundled runtime files.
     required_checks = [
         dst_exe,
@@ -1174,9 +2350,22 @@ def package_windows_gtk(
     if missing:
         raise RuntimeError(f"Incomplete Windows GTK4 bundle for {target_id}, missing: {missing}")
 
-    out_archive = out_dir / f"{stem}.zip"
-    make_zip_dir(bundle_dir, out_archive)
-    return out_archive
+    if shared_lib is None:
+        exe_imports = {d.lower() for d in parse_objdump_dlls(run_cmd([objdump_bin, "-p", str(dst_exe)], check=True).stdout)}
+        if "birch_interop_gtk.dll" in exe_imports:
+            raise RuntimeError(f"Expected static linkage for {target_id}, but {dst_exe} still imports birch_interop_gtk.dll")
+
+    out_exe = out_dir / f"{stem}{meta['ext']['windows']}"
+    return compile_and_assemble_windows_sfx(
+        bundle_dir,
+        out_exe,
+        app_slug=app_slug,
+        entry_rel=f"bin/{app_slug}.exe",
+        is_gtk_bundle=True,
+        msys2_root=msys2_root,
+        stage_root=stage_root,
+        objdump_bin=objdump_bin,
+    )
 
 
 def package_interop_jvm(
@@ -1185,6 +2374,7 @@ def package_interop_jvm(
     out_dir: Path,
     stage_root: Path,
     java_home: str | None,
+    msys2_root_arg: str = "",
 ) -> Path:
     meta = TARGET_METADATA["interop-jvm"]
     stem = meta["archiveStem"][os_name]
@@ -1220,22 +2410,50 @@ def package_interop_jvm(
         if not app_bundle.is_dir():
             raise FileNotFoundError(f"jpackage did not produce {app_bundle}")
         run_cmd(["codesign", "--force", "--deep", "--sign", "-", str(app_bundle)], check=True)
-        out_archive = out_dir / f"{stem}.zip"
-        out_archive.parent.mkdir(parents=True, exist_ok=True)
-        run_cmd(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app_bundle), str(out_archive)])
-        return out_archive
+        out_dmg = out_dir / f"{stem}{meta['ext']['macos']}"
+        return create_macos_dmg(app_bundle, out_dmg, "BirchInteropShowcase", stage_root)
 
     app_dir = dest_dir / "BirchInteropShowcase"
     if not app_dir.is_dir():
         raise FileNotFoundError(f"jpackage did not produce {app_dir}")
     if os_name == "linux":
-        out_archive = out_dir / f"{stem}.tar.gz"
-        make_tar_gz(app_dir, out_archive)
-        return out_archive
+        entry_bin = app_dir / "bin" / "BirchInteropShowcase"
+        if not entry_bin.is_file():
+            raise FileNotFoundError(f"Missing Linux jpackage launcher binary: {entry_bin}")
+        out_exe = out_dir / f"{stem}{meta['ext']['linux']}"
+        return compile_and_assemble_linux_sfx(
+            app_dir,
+            out_exe,
+            app_slug=meta["appSlug"],
+            entry_rel="bin/BirchInteropShowcase",
+            stage_root=stage_root,
+        )
 
-    out_archive = out_dir / f"{stem}.zip"
-    make_zip_dir(app_dir, out_archive)
-    return out_archive
+    entry_rel = "BirchInteropShowcase.exe"
+    if not (app_dir / entry_rel).is_file():
+        alt_rel = "bin/BirchInteropShowcase.exe"
+        if not (app_dir / alt_rel).is_file():
+            raise FileNotFoundError(f"Missing Windows jpackage launcher binary under {app_dir}")
+        entry_rel = alt_rel
+
+    msys2_root = detect_msys2_root(msys2_root_arg)
+    msys2_bin = msys2_root / "bin"
+    preferred_objdump = msys2_bin / "objdump.exe"
+    objdump_bin = str(preferred_objdump) if preferred_objdump.is_file() else (shutil.which("objdump") or "")
+    if not objdump_bin:
+        raise FileNotFoundError("Could not locate `objdump` for Windows PE dependency scanning")
+
+    out_exe = out_dir / f"{stem}{meta['ext']['windows']}"
+    return compile_and_assemble_windows_sfx(
+        app_dir,
+        out_exe,
+        app_slug=meta["appSlug"],
+        entry_rel=entry_rel,
+        is_gtk_bundle=False,
+        msys2_root=msys2_root,
+        stage_root=stage_root,
+        objdump_bin=objdump_bin,
+    )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -1296,6 +2514,7 @@ def main(argv: list[str] | None = None) -> int:
                     out_dir,
                     target_stage,
                     args.java_home.strip() or None,
+                    msys2_root_arg=args.msys2_root,
                 )
             elif args.os == "linux":
                 archive_path = package_linux_gtk(target_id, workspace, out_dir, args.build_type, target_stage)

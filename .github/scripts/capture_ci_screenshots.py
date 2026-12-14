@@ -18,7 +18,6 @@ import signal
 import struct
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -30,32 +29,28 @@ SCREENSHOT_TARGETS: dict[str, dict[str, Any]] = {
     "birch-gtk": {
         "filename": "birch-gtk.png",
         "titleRegex": "Birch Demo",
-        "archive": "birch-core-linux-x64.tar.gz",
-        "archiveRoot": "birch-core-linux-x64",
+        "binary": "birch-core-linux-x64",
         "timeout": 15.0,
         "settle": 1.5,
     },
     "views-gtk": {
         "filename": "views-gtk.png",
         "titleRegex": "Birch Views Showcase",
-        "archive": "birch-views-linux-x64.tar.gz",
-        "archiveRoot": "birch-views-linux-x64",
+        "binary": "birch-views-linux-x64",
         "timeout": 15.0,
         "settle": 1.5,
     },
     "interop-gtk": {
         "filename": "interop-gtk.png",
         "titleRegex": "Birch Interop Showcase",
-        "archive": "birch-interop-gtk-linux-x64.tar.gz",
-        "archiveRoot": "birch-interop-gtk-linux-x64",
+        "binary": "birch-interop-gtk-linux-x64",
         "timeout": 15.0,
         "settle": 1.5,
     },
     "interop-jvm": {
         "filename": "interop-jvm.png",
         "titleRegex": "Birch Interop Showcase",
-        "archive": "birch-interop-jvm-linux-x64.tar.gz",
-        "archiveRoot": "BirchInteropShowcase",
+        "binary": "birch-interop-jvm-linux-x64",
         "timeout": 45.0,
         "settle": 3.0,
     },
@@ -196,29 +191,12 @@ def resolve_launch_cmd(
 ) -> tuple[list[str], Path]:
     spec = SCREENSHOT_TARGETS[target_id]
 
+    _ = unpack_root
     if portable_dir:
-        extracted_dir = portable_dir / spec["archiveRoot"]
-        archive_path = portable_dir / spec["archive"]
-        target_dir: Path | None = None
-        if extracted_dir.is_dir():
-            target_dir = extracted_dir
-        elif archive_path.is_file():
-            dest = unpack_root / target_id
-            dest.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(archive_path, "r:gz") as tf:
-                tf.extractall(dest)
-            cand = dest / spec["archiveRoot"]
-            if cand.is_dir():
-                target_dir = cand
-        if target_dir is not None:
-            if target_id == "interop-jvm":
-                bin_path = target_dir / "bin" / "BirchInteropShowcase"
-                if bin_path.is_file():
-                    return [str(bin_path)], target_dir
-            else:
-                run_sh = target_dir / "run.sh"
-                if run_sh.is_file():
-                    return [str(run_sh)], target_dir
+        single_bin = portable_dir / spec["binary"]
+        if single_bin.is_file():
+            single_bin.chmod(single_bin.stat().st_mode | 0o111)
+            return [str(single_bin)], portable_dir
 
     exec_cfg = "releaseExecutable" if build_type == "release" else "debugExecutable"
     alt_cfg = "debugExecutable" if build_type == "release" else "releaseExecutable"
@@ -329,7 +307,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--portable-dir",
         default="",
-        help="Optional directory with packaged Linux .tar.gz archives or extracted bundles",
+        help="Optional directory containing single-file Linux desktop binaries",
     )
     parser.add_argument("--build-type", default="release", choices=["release", "debug"])
     parser.add_argument("--commit", default="")

@@ -64,9 +64,9 @@ DESKTOP_SPECS = [
         "badge_class": "badge-wasm",
         "description": "Core 4-screen Birch sample gallery rendered natively with GTK4 and FlexLiteLayoutEngine.",
         "filenames": {
-            "linux": "birch-core-linux-x64.tar.gz",
-            "macos": "birch-core-macos-arm64.zip",
-            "windows": "birch-core-windows-x64.zip",
+            "linux": "birch-core-linux-x64",
+            "macos": "birch-core-macos-arm64.dmg",
+            "windows": "birch-core-windows-x64.exe",
         },
     },
     {
@@ -76,9 +76,9 @@ DESKTOP_SPECS = [
         "badge_class": "badge-wasm",
         "description": "Pure-Birch LazyColumn, LazyRow, Grid, Custom Paint, and Theme showcase on GTK4.",
         "filenames": {
-            "linux": "birch-views-linux-x64.tar.gz",
-            "macos": "birch-views-macos-arm64.zip",
-            "windows": "birch-views-windows-x64.zip",
+            "linux": "birch-views-linux-x64",
+            "macos": "birch-views-macos-arm64.dmg",
+            "windows": "birch-views-windows-x64.exe",
         },
     },
     {
@@ -86,11 +86,11 @@ DESKTOP_SPECS = [
         "title": "Interop Showcase C Host (GTK4)",
         "badge": "C11 GTK4 -> Birch -> GTK4",
         "badge_class": "badge-interop",
-        "description": "Native C11 GTK4 host embedding Birch UserAreaScreen via shared library with native GTK4 slot widgets.",
+        "description": "Native C11 GTK4 host with statically linked Birch runtime embedding UserAreaScreen and native GTK4 slot widgets.",
         "filenames": {
-            "linux": "birch-interop-gtk-linux-x64.tar.gz",
-            "macos": "birch-interop-gtk-macos-arm64.zip",
-            "windows": "birch-interop-gtk-windows-x64.zip",
+            "linux": "birch-interop-gtk-linux-x64",
+            "macos": "birch-interop-gtk-macos-arm64.dmg",
+            "windows": "birch-interop-gtk-windows-x64.exe",
         },
     },
     {
@@ -98,11 +98,11 @@ DESKTOP_SPECS = [
         "title": "Interop Showcase (Desktop JVM)",
         "badge": "JVM · Native + CMP",
         "badge_class": "badge-interop",
-        "description": "Portable jpackage Compose Multiplatform Desktop app hosting BirchView & bidirectional Birch <-> CMP demos.",
+        "description": "Self-contained jpackage Compose Multiplatform Desktop app hosting BirchView & bidirectional Birch <-> CMP demos.",
         "filenames": {
-            "linux": "birch-interop-jvm-linux-x64.tar.gz",
-            "macos": "birch-interop-jvm-macos-arm64.zip",
-            "windows": "birch-interop-jvm-windows-x64.zip",
+            "linux": "birch-interop-jvm-linux-x64",
+            "macos": "birch-interop-jvm-macos-arm64.dmg",
+            "windows": "birch-interop-jvm-windows-x64.exe",
         },
     },
 ]
@@ -215,14 +215,14 @@ SCREENSHOT_SPECS = [
         "badge": "C11 GTK4 -> Birch -> GTK4",
         "badge_class": "badge-interop",
         "module": "samples/showcase/interop/gtk/c_host",
-        "description": "Native C11 GTK4 host embedding Birch UserAreaScreen via libbirch_interop_gtk.so with a native C GTK4 slot.",
+        "description": "Native C11 GTK4 host with statically linked libbirch_interop_gtk.a and a native C GTK4 slot.",
     },
 ]
 
 OS_LABELS = {
-    "linux": "Linux x64 (.tar.gz)",
-    "macos": "macOS arm64 (.zip)",
-    "windows": "Windows x64 (.zip)",
+    "linux": "Linux x64 (ELF executable)",
+    "macos": "macOS arm64 (.dmg)",
+    "windows": "Windows x64 (.exe)",
 }
 
 PORTAL_CSS = """    :root {
@@ -952,10 +952,11 @@ def render_pr_portal_html(manifest: dict[str, Any]) -> str:
 {chr(10).join(apk_cards)}
   </div>
 
-  <div class="section-title">Portable Desktop Downloads (Linux · macOS · Windows)</div>
+  <div class="section-title">Self-Contained Desktop Downloads (Linux · macOS · Windows)</div>
   <div class="note-box">
-    <strong>macOS note:</strong> Portable <code>.app</code> bundles are ad-hoc signed. If Gatekeeper blocks first launch,
-    Right-click &rarr; <em>Open</em> or run <code>xattr -cr &lt;App&gt;.app</code>.
+    <strong>Desktop notes:</strong> Linux binaries are single self-extracting executables (run <code>chmod +x</code> then execute; cached once under <code>~/.cache/birch-samples/</code>).
+    Windows builds are single self-extracting <code>.exe</code> binaries (cached under <code>%LOCALAPPDATA%\\BirchSamples\\</code>).
+    macOS <code>.dmg</code> images hold ad-hoc signed <code>.app</code> bundles (drag to Applications; if Gatekeeper warns, Right-click &rarr; <em>Open</em> or run <code>xattr -cr /Applications/&lt;App&gt;.app</code>).
   </div>
   <div class="grid">
 {chr(10).join(desktop_cards)}
@@ -1165,7 +1166,7 @@ def render_sticky_comment(manifest: dict[str, Any], pages_base_url: str) -> str:
     lines.extend(
         [
             "",
-            "### Portable Desktop Builds",
+            "### Self-Contained Desktop Builds",
             "",
             "| Sample | Linux x64 | macOS arm64 | Windows x64 |",
             "|---|---|---|---|",
@@ -1177,7 +1178,7 @@ def render_sticky_comment(manifest: dict[str, Any], pages_base_url: str) -> str:
         for os_name in ("linux", "macos", "windows"):
             item = manifest["desktop"][os_name][tid]
             if item.get("exists") and item.get("downloadUrl"):
-                label = "`.tar.gz`" if os_name == "linux" else "`.zip`"
+                label = {"linux": "`ELF`", "macos": "`.dmg`", "windows": "`.exe`"}[os_name]
                 cols.append(f"[{label}]({item['downloadUrl']}) ({format_size(item.get('sizeBytes'))}){item_note(item)}")
             else:
                 cols.append(f"{item['status']}{item_note(item)}")
@@ -1186,9 +1187,11 @@ def render_sticky_comment(manifest: dict[str, Any], pages_base_url: str) -> str:
     lines.extend(
         [
             "",
-            "<details><summary>Portable macOS note</summary>",
+            "<details><summary>Single-file desktop notes</summary>",
             "",
-            "macOS `.app` archives are ad-hoc signed. If Gatekeeper warns on first launch, Right-click &rarr; **Open** or run `xattr -cr <App>.app`.",
+            "- **Linux x64:** Single-file self-extracting ELF executable (`chmod +x birch-*-linux-x64 && ./birch-*-linux-x64`; unpacks once into `~/.cache/birch-samples/`).",
+            "- **macOS arm64:** Compressed `.dmg` containing an ad-hoc signed `.app` bundle. If Gatekeeper warns on first launch, Right-click &rarr; **Open** or run `xattr -cr /Applications/<App>.app`.",
+            "- **Windows x64:** Single-file self-extracting `.exe` (`-mwindows`, unpacks once into `%LOCALAPPDATA%\\BirchSamples\\`).",
             "",
             "</details>",
         ]

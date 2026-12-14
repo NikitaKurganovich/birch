@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -321,6 +323,143 @@ class TestPackageDesktopHelpers(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_desktop_targets_single_file_extensions(self) -> None:
+        self.assertEqual(
+            package_desktop.TARGET_METADATA["birch-gtk"]["ext"],
+            {"linux": "", "macos": ".dmg", "windows": ".exe"},
+        )
+        self.assertEqual(
+            package_desktop.TARGET_METADATA["interop-gtk"]["ext"],
+            {"linux": "", "macos": ".dmg", "windows": ".exe"},
+        )
+        by_id = {spec["id"]: spec["filenames"] for spec in pr_samples_publish.DESKTOP_SPECS}
+        self.assertEqual(
+            by_id["birch-gtk"],
+            {
+                "linux": "birch-core-linux-x64",
+                "macos": "birch-core-macos-arm64.dmg",
+                "windows": "birch-core-windows-x64.exe",
+            },
+        )
+        self.assertEqual(
+            by_id["interop-jvm"],
+            {
+                "linux": "birch-interop-jvm-linux-x64",
+                "macos": "birch-interop-jvm-macos-arm64.dmg",
+                "windows": "birch-interop-jvm-windows-x64.exe",
+            },
+        )
+
+    def test_detect_optional_shared_lib_skips_unneeded_lib(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "tiny.c"
+            exe = root / "tiny"
+            src.write_text("int main(void) { return 0; }\n", encoding="utf-8")
+            subprocess.run(["cc", str(src), "-o", str(exe)], check=True)
+            res = package_desktop.detect_optional_shared_lib(
+                "linux",
+                exe,
+                root / "missing" / "libbirch_interop_gtk.so",
+            )
+            self.assertIsNone(res)
+
+    def test_build_windows_sfx_source_structure(self) -> None:
+        gtk_src = package_desktop.build_windows_sfx_source(
+            "birch-core-0123456789abcdef",
+            "bin/birch-core.exe",
+            is_gtk_bundle=True,
+        )
+        self.assertIn('#define BIRCH_GTK_BUNDLE 1', gtk_src)
+        self.assertIn('#define BIRCH_ENTRY_REL "bin\\\\birch-core.exe"', gtk_src)
+        self.assertIn("GSETTINGS_SCHEMA_DIR", gtk_src)
+        self.assertIn("GDK_PIXBUF_MODULE_FILE", gtk_src)
+        self.assertIn("CreateProcessW", gtk_src)
+        self.assertIn("CREATE_NO_WINDOW", gtk_src)
+        self.assertIn("MoveFileW", gtk_src)
+        self.assertIn("join_wpath", gtk_src)
+        self.assertNotIn("_snwprintf", gtk_src)
+        self.assertIn("BIRCHSFX", gtk_src)
+
+        jvm_src = package_desktop.build_windows_sfx_source(
+            "BirchInteropShowcase-0123456789abcdef",
+            "BirchInteropShowcase.exe",
+            is_gtk_bundle=False,
+        )
+        self.assertIn('#define BIRCH_GTK_BUNDLE 0', jvm_src)
+
+    def test_linux_sfx_pack_extract_roundtrip_and_cache_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "bundle"
+            (bundle / "share").mkdir(parents=True)
+            (bundle / "lib" / "gtk-4.0").mkdir(parents=True)
+
+            (bundle / "share" / "data.txt").write_text("hello-birch-sfx", encoding="utf-8")
+            (bundle / "lib" / "libdemo.so.1").write_text("soname-target", encoding="utf-8")
+            (bundle / "lib" / "libdemo.so").symlink_to("libdemo.so.1")
+
+            run_sh = bundle / "run.sh"
+            run_sh.write_text(
+                "#!/bin/sh\n"
+                'set -eu\n'
+                'DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+                'printf "DIR=%s\\n" "$DIR"\n'
+                'printf "DATA=%s\\n" "$(cat "$DIR/share/data.txt")"\n'
+                'printf "LINK=%s\\n" "$(readlink "$DIR/lib/libdemo.so")"\n'
+                'printf "ARGS=%s\\n" "$*"\n',
+                encoding="utf-8",
+            )
+            run_sh.chmod(0o755)
+
+            out_exe = root / "dist" / "test-app-linux-x64"
+            stage = root / "stage"
+            stage.mkdir()
+            built = package_desktop.compile_and_assemble_linux_sfx(
+                bundle,
+                out_exe,
+                app_slug="test-app",
+                entry_rel="run.sh",
+                stage_root=stage,
+            )
+            self.assertEqual(built, out_exe)
+            self.assertTrue(out_exe.is_file())
+            self.assertTrue(os.access(out_exe, os.X_OK))
+
+            xdg_cache = root / "xdg-cache"
+            env = os.environ.copy()
+            env["XDG_CACHE_HOME"] = str(xdg_cache)
+
+            res1 = subprocess.run(
+                [str(out_exe), "--first", "42"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("DATA=hello-birch-sfx\n", res1.stdout)
+            self.assertIn("LINK=libdemo.so.1\n", res1.stdout)
+            self.assertIn("ARGS=--first 42\n", res1.stdout)
+
+            cached_dirs = list((xdg_cache / "birch-samples").glob("test-app-*"))
+            self.assertEqual(len(cached_dirs), 1)
+            cache_dir = cached_dirs[0]
+            self.assertTrue((cache_dir / ".ready").is_file())
+            self.assertTrue((cache_dir / "lib" / "gtk-4.0").is_dir())
+            self.assertTrue(stat.S_ISDIR((cache_dir / "lib" / "gtk-4.0").stat().st_mode))
+
+            # Modify cached data file to prove second run reuses warm cache rather than re-extracting.
+            (cache_dir / "share" / "data.txt").write_text("warm-cache-hit", encoding="utf-8")
+            res2 = subprocess.run(
+                [str(out_exe), "--second"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("DATA=warm-cache-hit\n", res2.stdout)
+            self.assertIn("ARGS=--second\n", res2.stdout)
+
 
 class TestPrSamplesPublishAndCleanup(unittest.TestCase):
     def _create_fake_artifacts(
@@ -479,6 +618,12 @@ class TestPrSamplesPublishAndCleanup(unittest.TestCase):
             self.assertTrue((previews_dir / "index.html").is_file())
             self.assertIn("PR #77", (previews_dir / "index.html").read_text(encoding="utf-8"))
             self.assertIn("https://nikitakurganovich.github.io/birch/previews/pr-77/", comment1_path.read_text(encoding="utf-8"))
+
+            comment1_md = comment1_path.read_text(encoding="utf-8")
+            self.assertIn("[`ELF`](", comment1_md)
+            self.assertIn("[`.dmg`](", comment1_md)
+            self.assertIn("[`.exe`](", comment1_md)
+            self.assertIn("Single-file desktop notes", comment1_md)
 
             # Second push: --NO-ANDROID (carry forward) and Windows failed (preserve old + failure badge)
             art2 = root / "art2"

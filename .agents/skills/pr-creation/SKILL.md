@@ -32,7 +32,7 @@ Once a non-draft, same-repo PR targeting `main` is opened or updated (`opened`, 
 1. **Build workflow** ([`.github/workflows/pr-samples.yml`](../../.github/workflows/pr-samples.yml)) builds enabled targets in parallel across Ubuntu, macOS, and Windows:
    - **7 Web bundles**: `birch-wasm`, `birch-js`, `native`, `interop-wasm`, `interop-js`, `views-wasm`, `views-js`
    - **4 Android APKs**: `birch-sample-debug.apk`, `native-sample-debug.apk`, `interop-sample-debug.apk`, `views-sample-debug.apk`
-   - **12 Portable Desktop Archives** (Release GTK4 bundles + `jpackage` `interop-jvm` app-images for Linux x64 `.tar.gz`, macOS arm64 `.zip`, Windows x64 `.zip`)
+   - **12 Self-Contained Desktop Binaries** (single-file Linux x64 ELF executables, macOS arm64 `.dmg` disk images, and Windows x64 `.exe` executables — with `libbirch_interop_gtk` statically linked into `c_host` and bundled GTK4/`jpackage` runtimes inside each file)
    - **Offscreen Linux Xvfb screenshots** (best-effort Cairo captures embedded on the PR portal)
 2. **Publish workflow** ([`.github/workflows/pr-samples-publish.yml`](../../.github/workflows/pr-samples-publish.yml)) deploys:
    - **PR Preview Portal**: `https://nikitakurganovich.github.io/birch/previews/pr-<N>/`
@@ -51,8 +51,8 @@ Put whole-token flags (case-insensitive) in the **PR head commit message** (subj
 | `--NO-WEB` | Skips all 7 Web JS/Wasm/Native bundles |
 | `--NO-ANDROID` | Skips all 4 Android APKs |
 | `--NO-LINUX` | Skips Linux x64 desktop packages (and Linux screenshots) |
-| `--NO-MACOS` | Skips macOS arm64 portable `.app` `.zip` packages |
-| `--NO-WINDOWS` | Skips Windows x64 portable `.zip` packages |
+| `--NO-MACOS` | Skips macOS arm64 `.dmg` disk images |
+| `--NO-WINDOWS` | Skips Windows x64 single-file `.exe` binaries |
 | `--NO-DESKTOP` | Skips all 3 desktop OS builds (`--NO-LINUX` + `--NO-MACOS` + `--NO-WINDOWS`) |
 | `--NO-SCREENSHOTS` | Skips Linux offscreen Xvfb screenshot capture while still building Linux binaries |
 | `--NO-CORE` | Skips core parity samples (`birch-wasm`, `birch-js`, `birch` APK, `birch-gtk`) |
@@ -167,9 +167,9 @@ export PATH="$JAVA_HOME/bin:$PATH"
    ./gradlew \
      :samples:birch:gtk:linkReleaseExecutableLinuxX64 \
      :samples:showcase:views:gtk:linkReleaseExecutableLinuxX64 \
-     :samples:showcase:interop:gtk:linkReleaseSharedLinuxX64 \
+     :samples:showcase:interop:gtk:linkReleaseStaticLinuxX64 \
      :samples:showcase:interop:app:prepareDesktopJpackageInput
-   make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
+   make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
    /usr/bin/python3 .github/scripts/package_desktop.py --os linux --workspace "$PWD" --out build/portable/linux
    ```
 

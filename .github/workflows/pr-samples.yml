@@ -339,7 +339,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev pkg-config gcc make patchelf \
+            libgtk-4-dev pkg-config gcc make patchelf zlib1g-dev \
             adwaita-icon-theme hicolor-icon-theme librsvg2-common \
             xvfb xauth openbox xdotool x11-utils imagemagick python3-pil
           sudo apt-get install -y --no-install-recommends webp-pixbuf-loader || true
@@ -358,17 +358,17 @@ jobs:
             case "$t" in
               birch-gtk)   TASKS="$TASKS :samples:birch:gtk:linkReleaseExecutableLinuxX64" ;;
               views-gtk)   TASKS="$TASKS :samples:showcase:views:gtk:linkReleaseExecutableLinuxX64" ;;
-              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseSharedLinuxX64"; BUILD_C_HOST="true" ;;
+              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseStaticLinuxX64"; BUILD_C_HOST="true" ;;
               interop-jvm) TASKS="$TASKS :samples:showcase:interop:app:prepareDesktopJpackageInput" ;;
               *)           echo "Unknown linux target: $t" >&2; exit 1 ;;
             esac
           done
           ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
           if [ "$BUILD_C_HOST" = "true" ]; then
-            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
+            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
           fi
 
-      - name: Package portable Linux x64 archives
+      - name: Package single-file Linux x64 binaries
         env:
           LINUX_TARGETS: ${{ needs.plan.outputs.linux_targets }}
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
@@ -456,17 +456,17 @@ jobs:
             case "$t" in
               birch-gtk)   TASKS="$TASKS :samples:birch:gtk:linkReleaseExecutableMacosArm64" ;;
               views-gtk)   TASKS="$TASKS :samples:showcase:views:gtk:linkReleaseExecutableMacosArm64" ;;
-              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseSharedMacosArm64"; BUILD_C_HOST="true" ;;
+              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseStaticMacosArm64"; BUILD_C_HOST="true" ;;
               interop-jvm) TASKS="$TASKS :samples:showcase:interop:app:prepareDesktopJpackageInput" ;;
               *)           echo "Unknown macos target: $t" >&2; exit 1 ;;
             esac
           done
           ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
           if [ "$BUILD_C_HOST" = "true" ]; then
-            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
+            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
           fi
 
-      - name: Package portable macOS arm64 bundles
+      - name: Package macOS arm64 .dmg disk images
         env:
           MACOS_TARGETS: ${{ needs.plan.outputs.macos_targets }}
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
@@ -517,6 +517,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-make
             mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-zlib
 
       - name: Configure MSYS2 GTK4 environment
         shell: msys2 {0}
@@ -550,7 +551,7 @@ jobs:
             switch ($t.Trim()) {
               'birch-gtk'   { $tasks += ':samples:birch:gtk:linkReleaseExecutableMingwX64' }
               'views-gtk'   { $tasks += ':samples:showcase:views:gtk:linkReleaseExecutableMingwX64' }
-              'interop-gtk' { $tasks += ':samples:showcase:interop:gtk:linkReleaseSharedMingwX64' }
+              'interop-gtk' { $tasks += ':samples:showcase:interop:gtk:linkReleaseStaticMingwX64' }
               'interop-jvm' { $tasks += ':samples:showcase:interop:app:prepareDesktopJpackageInput' }
               ''            { }
               default       { throw "Unknown windows target: $t" }
@@ -562,14 +563,14 @@ jobs:
       - name: Build Interop GTK4 C host on Windows
         if: contains(needs.plan.outputs.windows_targets, 'interop-gtk')
         shell: msys2 {0}
-        run: make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release
+        run: make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Package portable Windows x64 bundles
+      - name: Package single-file Windows x64 .exe binaries
         env:
           WINDOWS_TARGETS: ${{ needs.plan.outputs.windows_targets }}
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
