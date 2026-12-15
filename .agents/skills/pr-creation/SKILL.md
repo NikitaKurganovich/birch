@@ -1,15 +1,14 @@
 ---
 name: pr-creation
 description: >-
-  End-to-end Birch PR creation workflow: implement a feature or fix, run multiplatform tests, build Birch
-  core/showcase/native samples and capture offscreen desktop screenshots, publish a static preview site on
-  Tailscale HTTPS (`tailscale serve`), include the live preview URL in the PR, and request
-  `NikitaKurganovich` as reviewer.
+  End-to-end Birch PR creation workflow: implement a feature or fix, run multiplatform tests,
+  use automated GitHub Pages + Pre-Release PR sample hosting (with commit-message --NO-* skip flags)
+  and optional local Tailscale previewing, and request `NikitaKurganovich` as reviewer.
 ---
 
 # Birch PR Creation, Sample Hosting & Review Runbook
 
-This skill defines the Birch-specific workflow for delivering a change in `NikitaKurganovich/birch`: validating multiplatform tests, building sample targets and desktop screenshots, publishing a persistent static preview site via Tailscale HTTPS, and reporting live preview and PR links with `NikitaKurganovich` requested as reviewer.
+This skill defines the Birch-specific workflow for delivering a change in `NikitaKurganovich/birch`: validating multiplatform tests, opening a PR that automatically builds and hosts live Web bundles, Android APKs, and portable Linux/macOS/Windows desktop builds on GitHub Pages + GitHub Releases, and requesting `NikitaKurganovich` as reviewer.
 
 ---
 
@@ -28,33 +27,51 @@ This skill defines the Birch-specific workflow for delivering a change in `Nikit
    ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest --console=plain
    ```
 
-### Step 2: Build Samples & Capture Desktop Screenshots
-1. Build the sample targets relevant to your changes (or the full sample matrix below) — Web JS/Wasm bundles (`*BrowserDistribution`), Android APKs (`assembleDebug`), and Linux desktop binaries (`gtk`, `interop:app:compileKotlinJvm`, native GTK4 C host).
-2. Capture offscreen desktop screenshots using the Hyprland headless capture script:
-   ```bash
-   /usr/bin/python3 .agents/skills/pr-creation/scripts/capture_desktop_screenshots.py
-   ```
-3. Visually inspect the generated PNGs in `build/screenshots/` with `read_file` before publishing or reporting them.
+### Step 2: Automated GitHub Pages & Pre-Release PR Hosting (Default)
+Once a non-draft, same-repo PR targeting `main` is opened or updated (`opened`, `synchronize`, `reopened`, `ready_for_review`), GitHub Actions automatically builds and publishes samples without needing any local Tailscale server:
+1. **Build workflow** ([`.github/workflows/pr-samples.yml`](../../.github/workflows/pr-samples.yml)) builds enabled targets in parallel across Ubuntu, macOS, and Windows:
+   - **7 Web bundles**: `birch-wasm`, `birch-js`, `native`, `interop-wasm`, `interop-js`, `views-wasm`, `views-js`
+   - **4 Android APKs**: `birch-sample-debug.apk`, `native-sample-debug.apk`, `interop-sample-debug.apk`, `views-sample-debug.apk`
+   - **12 Self-Contained Desktop Binaries** (single-file Linux x64 ELF executables, macOS arm64 `.dmg` disk images, and Windows x64 `.exe` executables — with `libbirch_interop_gtk` statically linked into `c_host` and bundled GTK4/`jpackage` runtimes inside each file)
+   - **Offscreen Linux Xvfb screenshots** (best-effort Cairo captures embedded on the PR portal)
+2. **Publish workflow** ([`.github/workflows/pr-samples-publish.yml`](../../.github/workflows/pr-samples-publish.yml)) deploys:
+   - **PR Preview Portal**: `https://nikitakurganovich.github.io/birch/previews/pr-<N>/`
+   - **All Active PR Previews Index**: `https://nikitakurganovich.github.io/birch/previews/`
+   - **Rolling Pre-Release Downloads**: `https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-<N>`
+   - **Sticky PR Comment (`<!-- birch-pr-samples -->`)**: automatically posted/updated on the PR with direct Web launch links, APK/Desktop download tables, active `--NO-*` flags, and any partial-failure badges.
+3. **Automatic Cleanup on PR Merge / Close** ([`.github/workflows/pr-samples-cleanup.yml`](../../.github/workflows/pr-samples-cleanup.yml)):
+   - Removes `/previews/pr-<N>/` from GitHub Pages (squashing `gh-pages-previews` history to a single fresh commit), redeploys Pages, deletes the `pr-preview-<N>` Release and git tag, removes PR sample workflow artifacts, and updates the sticky PR comment with a cleanup notice.
 
-### Step 3: Publish Static Preview Site on Tailscale
-1. Generate the self-contained static preview site under `~/.local/share/birch-previews/<branch-slug>/` and expose `~/.local/share/birch-previews` via Tailscale HTTPS on port `8443`:
-   ```bash
-   /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py \
-     --title "<PR or feature title>" \
-     --summary "<1-line summary of changes>"
-   ```
-   - `publish_static_site.py` prints JSON containing `previewUrl` (`https://<tailnet-host>:8443/<branch-slug>/`), `indexUrl`, `manifestUrl`, `localUrl`, `serviceUnit`, and artifact counts.
-   - It writes self-contained static files to `~/.local/share/birch-previews/<branch-slug>/` plus a standalone server script at `~/.local/share/birch-previews/.server/static_server.py`, runs a single worktree-independent `systemd --user` unit (`birch-pr-previews.service`) bound to `127.0.0.1:8444`, and fronts it with `tailscale serve --bg --https=8443 http://127.0.0.1:8444`.
-   - **CRITICAL**: Do **not** launch preview servers via an agent tool `IsDaemon` background task (T3 Code cancels agent background tasks on server restarts). Using `publish_static_site.py`'s detached `systemd --user` unit ensures previews survive both T3 Code restarts and worktree deletion.
-2. Verify the published URLs with `curl` (see [Verification Checklist](#6-verification-checklist)).
+### Step 3: Controlling Rebuilds with Commit-Message Skip Flags (`--NO-*`)
+Put whole-token flags (case-insensitive) in the **PR head commit message** (subject or body) to skip unnecessary builds when pushing updates:
+
+| Flag | Effect |
+|---|---|
+| `--NO-HOST` / `--NO-SAMPLES` | Skips all sample builds and leaves any existing hosted PR preview untouched |
+| `--NO-WEB` | Skips all 7 Web JS/Wasm/Native bundles |
+| `--NO-ANDROID` | Skips all 4 Android APKs |
+| `--NO-LINUX` | Skips Linux x64 desktop packages (and Linux screenshots) |
+| `--NO-MACOS` | Skips macOS arm64 `.dmg` disk images |
+| `--NO-WINDOWS` | Skips Windows x64 single-file `.exe` binaries |
+| `--NO-DESKTOP` | Skips all 3 desktop OS builds (`--NO-LINUX` + `--NO-MACOS` + `--NO-WINDOWS`) |
+| `--NO-SCREENSHOTS` | Skips Linux offscreen Xvfb screenshot capture while still building Linux binaries |
+| `--NO-CORE` | Skips core parity samples (`birch-wasm`, `birch-js`, `birch` APK, `birch-gtk`) |
+| `--NO-NATIVE-ANDROID` | Skips `native` Jetpack Compose APK |
+| `--NO-NATIVE-WEB` | Skips `native` vanilla ES6/CSS web bundle |
+| `--NO-INTEROP` | Skips Interop Showcase across Web, Android, `interop-gtk`, and `interop-jvm` |
+| `--NO-VIEWS` | Skips Views Showcase across Web, Android, and `views-gtk` |
+| `--NO-JVM` | Skips `interop-jvm` (`jpackage` desktop JVM bundles) |
+
+- **Carry-Forward Behavior**: Skipped targets preserve their previously published Web bundles and Release binaries for that PR, displaying the original commit SHA and a `Carried from <sha>` badge on the portal and sticky PR comment.
+- **Partial Failures**: If one platform job fails, succeeded platforms still publish normally while previously built artifacts for the failed platform are preserved and annotated with a failure badge linking to the failed run.
 
 ### Step 4: Birch PR & Reporting Requirements
-1. Never commit `build/`, `.gradle/`, or preview artifacts.
+1. Never commit `build/`, `.gradle/`, `_previews_work/`, or preview artifacts.
 2. Target `main` and request `NikitaKurganovich` as reviewer (`--base main --reviewer NikitaKurganovich`).
-3. When sample builds or screenshots apply, include a `## Live Tailscale Preview` section in the PR body with clickable links to:
-   - Preview portal: `[https://<tailnet-host>:8443/<slug>/](https://<tailnet-host>:8443/<slug>/)`
-   - All PR previews: `[https://<tailnet-host>:8443/](https://<tailnet-host>:8443/)`
-4. When reporting back to the user, format both the GitHub PR URL and Tailscale preview URLs as clickable Markdown links rather than backtick inline code spans so desktop and mobile reviewers can open them with one tap.
+3. Include the predictable GitHub Pages preview links in the PR body (or wait for the sticky PR comment from `PR Samples Publish`):
+   - PR Portal: `[https://nikitakurganovich.github.io/birch/previews/pr-<N>/](https://nikitakurganovich.github.io/birch/previews/pr-<N>/)`
+   - All PR Previews: `[https://nikitakurganovich.github.io/birch/previews/](https://nikitakurganovich.github.io/birch/previews/)`
+4. When reporting back to the user, format both the GitHub PR URL and preview URLs as clickable Markdown links rather than backtick inline code spans so desktop and mobile reviewers can open them with one tap.
 
 ---
 
@@ -93,45 +110,33 @@ samples/
 
 ---
 
-## 4. Build & Screenshot Procedures
+## 4. Optional: Local / Offline Tailscale Preview & Build Commands
+
+For local iteration before pushing (or when testing offline on Tailscale devices), you can still build targets locally and host them via `.agents/skills/pr-creation/scripts/publish_static_site.py` and `.agents/skills/pr-creation/scripts/capture_desktop_screenshots.py`.
 
 ### A. Web Targets (Kotlin/JS & Kotlin/Wasm)
 
 Use `*BrowserDistribution` (not `*BrowserProductionWebpack` alone) so Gradle copies `index.html`, resources, and compiled bundles into `build/dist/<target>/productionExecutable/`:
 
-1. **Birch Core (Kotlin/JS & Kotlin/Wasm)**:
-   ```bash
-   export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
-   export PATH="$JAVA_HOME/bin:$PATH"
-   ./gradlew :samples:birch:app:jsBrowserDistribution :samples:birch:app:wasmJsBrowserDistribution
-   ```
-   *Outputs*:
-   - `samples/birch/app/build/dist/js/productionExecutable/`
-   - `samples/birch/app/build/dist/wasmJs/productionExecutable/`
-
-2. **Showcases (Interop & Views Web Bundles)**:
-   ```bash
-   export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
-   export PATH="$JAVA_HOME/bin:$PATH"
-   ./gradlew \
-     :samples:showcase:interop:app:jsBrowserDistribution \
-     :samples:showcase:interop:app:wasmJsBrowserDistribution \
-     :samples:showcase:views:app:jsBrowserDistribution \
-     :samples:showcase:views:app:wasmJsBrowserDistribution
-   ```
-
-3. **Native Web**:
-   - Location: `samples/native/web/` (`index.html`, `app.js`, `styles.css` — zero-build static files, automatically bundled by `publish_static_site.py`).
+```bash
+export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
+export PATH="$JAVA_HOME/bin:$PATH"
+./gradlew \
+  :samples:birch:app:jsBrowserDistribution \
+  :samples:birch:app:wasmJsBrowserDistribution \
+  :samples:showcase:interop:app:jsBrowserDistribution \
+  :samples:showcase:interop:app:wasmJsBrowserDistribution \
+  :samples:showcase:views:app:jsBrowserDistribution \
+  :samples:showcase:views:app:wasmJsBrowserDistribution
+```
 
 ### B. Android Targets (Core, Native Compose, Interop & Views)
 
 - **Package IDs**:
-  - `:samples:birch:android` -> `dev.babananick.birch.sample.birchandroid` (label: `Birch Demo`)
-  - `:samples:native:android` -> `dev.babananick.birch.sample.nativeandroid` (label: `Birch Native Demo`)
-  - `:samples:showcase:interop:android` -> `dev.babananick.birch.sample.interop` (label: `Birch Interop Showcase`)
-  - `:samples:showcase:views:android` -> `dev.babananick.birch.sample.views` (label: `Birch Views Showcase`)
-- **Debug Keystore Conflict Pitfall**:
-  - Android refuses to install an APK if the same `applicationId` is already installed on the device signed by a different debug keystore (`~/.android/debug.keystore`). Uninstall any conflicting package or use distinct `applicationId`s as configured above.
+  - `:samples:birch:android` -> `dev.babananick.birch.sample.birchandroid` (`Birch Demo`)
+  - `:samples:native:android` -> `dev.babananick.birch.sample.nativeandroid` (`Birch Native Demo`)
+  - `:samples:showcase:interop:android` -> `dev.babananick.birch.sample.interop` (`Birch Interop Showcase`)
+  - `:samples:showcase:views:android` -> `dev.babananick.birch.sample.views` (`Birch Views Showcase`)
 
 ```bash
 export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
@@ -143,9 +148,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
   :samples:showcase:views:android:assembleDebug
 ```
 
-`publish_static_site.py` reads the Gradle outputs directly (`samples/**/build/outputs/apk/debug/android-debug.apk`) and also falls back to `build/apks/*.apk` (picking whichever is newer).
-
-### C. Desktop Birch (GTK4 & JVM)
+### C. Desktop Birch (GTK4, C Host & JVM Portable Packaging)
 
 1. **Interactive Local Runs**:
    ```bash
@@ -157,94 +160,37 @@ export PATH="$JAVA_HOME/bin:$PATH"
    ```
    Optional flags: GTK4 samples (`:samples:birch:gtk`, `:samples:showcase:views:gtk`) accept `--devtools` and `--css <path>`.
 
-2. **Link & Capture Offscreen Desktop Screenshots**:
-   Uses a temporary Hyprland `headless` virtual output (`hyprctl output create headless`) + `grim` + Pillow crop so screenshots are captured offscreen without disturbing active monitors or focus:
+2. **Local Release Build + Portable Linux Packaging Smoke Test**:
    ```bash
    export JAVA_HOME=/home/linuxbrew/.linuxbrew/opt/openjdk@21
    export PATH="$JAVA_HOME/bin:$PATH"
    ./gradlew \
-     :samples:birch:gtk:linkDebugExecutableLinuxX64 \
-     :samples:showcase:views:gtk:linkDebugExecutableLinuxX64 \
-     :samples:showcase:interop:app:compileKotlinJvm
-   # Optional Interop C host:
-   # ./gradlew :samples:showcase:interop:gtk:linkDebugSharedLinuxX64 && make -C samples/showcase/interop/gtk/c_host
+     :samples:birch:gtk:linkReleaseExecutableLinuxX64 \
+     :samples:showcase:views:gtk:linkReleaseExecutableLinuxX64 \
+     :samples:showcase:interop:gtk:linkReleaseStaticLinuxX64 \
+     :samples:showcase:interop:app:prepareDesktopJpackageInput
+   make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
+   /usr/bin/python3 .github/scripts/package_desktop.py --os linux --workspace "$PWD" --out build/portable/linux
+   ```
 
+3. **Capture Offscreen Desktop Screenshots (Hyprland Headless)**:
+   ```bash
    /usr/bin/python3 .agents/skills/pr-creation/scripts/capture_desktop_screenshots.py
    ```
-   - Filter targets with `--targets gtk,views-gtk,interop-jvm,interop-gtk`.
-   - Pass `--build-type release` (after `linkReleaseExecutableLinuxX64`) for release binaries.
-   - Outputs land in `build/screenshots/`: `birch-gtk.png`, `views-gtk.png`, `interop-jvm.png`, `interop-gtk.png`.
-   - Inspect captured PNGs with `read_file` before publishing.
+   Outputs land in `build/screenshots/`: `birch-gtk.png`, `views-gtk.png`, `interop-jvm.png`, `interop-gtk.png`.
 
----
+### D. Local Tailscale Static Hosting & Guardrails
 
-## 5. Static Site Hosting & Tailscale Serve Management
+- **NEVER run `tailscale serve reset`** — on this machine, port `443` proxies T3 Code (`http://127.0.0.1:3773`). Always serve local previews on port `8443` via `publish_static_site.py`.
+- **CRITICAL**: Do **not** launch preview servers via an agent tool `IsDaemon` background task; use `publish_static_site.py`'s detached `systemd --user` service (`birch-pr-previews.service`).
 
-### How `publish_static_site.py` Works
-- Stages built artifacts atomically into `~/.local/share/birch-previews/<slug>/`:
-  - `index.html` & `manifest.json` (with relative links only — works cleanly under `/<slug>/`)
-  - `apks/*.apk` (any built core/native/interop/views APKs)
-  - `<web-app-id>/` (`birch-wasm`, `birch-js`, `native`, `interop-wasm`, `interop-js`, `views-wasm`, `views-js`)
-  - `screenshots/*.png` (all captured desktop PNGs)
-- Updates the root portal `~/.local/share/birch-previews/index.html` and `manifest.json` listing all published previews newest-first.
-- Installs a worktree-independent stdlib static HTTP server at `~/.local/share/birch-previews/.server/static_server.py` (supporting RFC 7233 `206 Partial Content` byte ranges for Android APKs, `.wasm`/`.mjs` MIME types, trailing-slash directory redirects, and hidden-path blocking) and manages it via a single detached `systemd --user` service (`birch-pr-previews.service` on `127.0.0.1:8444`, surviving T3 Code restarts and worktree cleanup).
-- Configures `tailscale serve --bg --https=8443 http://127.0.0.1:8444` (which works as the non-root `OperatorUser` without `sudo`) if not already configured.
-
-### Tailscale Safety Guardrails
-- **NEVER run `tailscale serve reset`** — on this machine, port `443` proxies T3 Code (`http://127.0.0.1:3773`). Resetting wipes it.
-- Always host sample previews on dedicated port **`8443`** proxying loopback port **`8444`** (the defaults in `publish_static_site.py`). The script refuses to overwrite port `443` if another handler is bound there.
-
-### Management Commands
 ```bash
-# Publish current branch's built samples (auto-slug from branch name)
+# Publish current branch's built samples locally to Tailscale HTTPS :8443
 /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py \
   --title "Add XYZ widget" \
-  --summary "Web JS/Wasm, Android APKs, and desktop GTK4/JVM screenshots"
+  --summary "Local Web JS/Wasm, Android APKs, and desktop screenshots"
 
-# Override slug or generate static files without starting systemd/Tailscale Serve
-/usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py --slug pr-42 --no-serve
-
-# List published previews
+# List or prune local previews
 /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py --list
-
-# Remove an old preview after its PR merges and refresh the root index
 /usr/bin/python3 .agents/skills/pr-creation/scripts/publish_static_site.py --prune <slug>
-
-# Inspect or stop the loopback static server service
-systemctl --user status birch-pr-previews.service
-journalctl --user -u birch-pr-previews -n 50
-systemctl --user stop birch-pr-previews.service
-
-# Inspect or disable ONLY port 8443 Tailscale Serve (never use `reset`)
-tailscale serve status
-tailscale serve --https=8443 off
-```
-
----
-
-## 6. Verification Checklist
-
-Run these checks after publishing the static preview site:
-
-```bash
-# 1. Verify Tailscale Serve exposes port 8443 AND left port 443 (T3 Code) intact
-tailscale serve status --json
-
-# 2. Verify static preview portal, manifest, web MIME types, screenshots, and APK 206 byte ranges
-TAILNET_HOST=$(tailscale status --json | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
-SLUG="<your-branch-slug>"
-BASE_URL="https://${TAILNET_HOST}:8443/${SLUG}"
-
-curl -sfI "https://${TAILNET_HOST}:8443/" | head -5
-curl -sfI "${BASE_URL}/" | head -5
-curl -sf "${BASE_URL}/manifest.json" | /usr/bin/python3 -m json.tool | head -30
-
-# Verify Wasm/JS MIME types (for any built web bundles)
-curl -sI "${BASE_URL}/birch-wasm/" | head -5
-curl -sI "${BASE_URL}/interop-js/skiko.mjs" | head -5
-curl -sI "${BASE_URL}/interop-js/skiko.wasm" | head -5
-
-# Verify APK headers and HTTP 206 Partial Content (required by Android DownloadManager)
-curl -sI "${BASE_URL}/apks/birch-sample-debug.apk" | head -8
-curl -sD - -o /dev/null -H "Range: bytes=0-63" "${BASE_URL}/apks/birch-sample-debug.apk" | head -8
 ```

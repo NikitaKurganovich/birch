@@ -1,0 +1,678 @@
+name: PR Samples Build
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional PR number metadata for manual runs"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-samples-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan PR Sample Builds
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.plan.outputs.should_publish }}
+      skip_reason: ${{ steps.plan.outputs.skip_reason }}
+      build_web: ${{ steps.plan.outputs.build_web }}
+      web_targets: ${{ steps.plan.outputs.web_targets }}
+      build_android: ${{ steps.plan.outputs.build_android }}
+      android_targets: ${{ steps.plan.outputs.android_targets }}
+      build_linux: ${{ steps.plan.outputs.build_linux }}
+      linux_targets: ${{ steps.plan.outputs.linux_targets }}
+      capture_screenshots: ${{ steps.plan.outputs.capture_screenshots }}
+      build_macos: ${{ steps.plan.outputs.build_macos }}
+      macos_targets: ${{ steps.plan.outputs.macos_targets }}
+      build_windows: ${{ steps.plan.outputs.build_windows }}
+      windows_targets: ${{ steps.plan.outputs.windows_targets }}
+      flags_display: ${{ steps.plan.outputs.flags_display }}
+      head_sha: ${{ steps.head.outputs.head_sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read PR head commit message and compute plan
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || 0 }}
+          PR_TITLE: ${{ github.event.pull_request.title || 'Manual PR Samples Run' }}
+          PR_URL: ${{ github.event.pull_request.html_url || '' }}
+          PR_BRANCH: ${{ github.head_ref || github.ref_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_IS_DRAFT: ${{ github.event.pull_request.draft || false }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$BASE_REPO" ]; then
+            IS_FORK="true"
+          else
+            IS_FORK="false"
+          fi
+
+          # Fetch exact PR head commit (actions/checkout checks out the PR merge commit).
+          if ! git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$PR_HEAD_SHA"
+          fi
+          git log -1 --format=%B "$PR_HEAD_SHA" > /tmp/pr_commit_msg.txt
+
+          python3 .github/scripts/pr_samples_plan.py \
+            --commit-message-file /tmp/pr_commit_msg.txt \
+            --pr-number "$PR_NUMBER" \
+            --pr-title "$PR_TITLE" \
+            --pr-url "$PR_URL" \
+            --branch "$PR_BRANCH" \
+            --head-sha "$PR_HEAD_SHA" \
+            --is-draft "$PR_IS_DRAFT" \
+            --is-fork "$IS_FORK" \
+            --meta-out /tmp/pr-samples-meta.json
+
+      - name: Record head SHA output
+        id: head
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: echo "head_sha=${PR_HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Write job summary
+        env:
+          SHOULD_PUBLISH: ${{ steps.plan.outputs.should_publish }}
+          SKIP_REASON: ${{ steps.plan.outputs.skip_reason }}
+          FLAGS_DISPLAY: ${{ steps.plan.outputs.flags_display }}
+          WEB_TARGETS: ${{ steps.plan.outputs.web_targets }}
+          ANDROID_TARGETS: ${{ steps.plan.outputs.android_targets }}
+          LINUX_TARGETS: ${{ steps.plan.outputs.linux_targets }}
+          MACOS_TARGETS: ${{ steps.plan.outputs.macos_targets }}
+          WINDOWS_TARGETS: ${{ steps.plan.outputs.windows_targets }}
+          CAPTURE_SHOTS: ${{ steps.plan.outputs.capture_screenshots }}
+        run: |
+          {
+            echo "### PR Samples Build Plan"
+            echo "- **Should Publish:** \`${SHOULD_PUBLISH}\`"
+            if [ -n "$SKIP_REASON" ]; then
+              echo "- **Skip Reason:** \`${SKIP_REASON}\`"
+            fi
+            echo "- **Active Skip Flags:** \`${FLAGS_DISPLAY}\`"
+            echo "- **Web Targets:** \`${WEB_TARGETS:-none}\`"
+            echo "- **Android Targets:** \`${ANDROID_TARGETS:-none}\`"
+            echo "- **Linux Targets:** \`${LINUX_TARGETS:-none}\` (Screenshots: \`${CAPTURE_SHOTS}\`)"
+            echo "- **macOS Targets:** \`${MACOS_TARGETS:-none}\`"
+            echo "- **Windows Targets:** \`${WINDOWS_TARGETS:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PR samples metadata
+        if: steps.plan.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-meta
+          path: /tmp/pr-samples-meta.json
+          retention-days: 1
+
+  build-web:
+    name: Build Web Samples
+    needs: plan
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.build_web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build enabled web sample distributions
+        env:
+          WEB_TARGETS: ${{ needs.plan.outputs.web_targets }}
+        run: |
+          TASKS=""
+          IFS=',' read -ra TARGETS <<< "$WEB_TARGETS"
+          for t in "${TARGETS[@]}"; do
+            case "$t" in
+              birch-wasm)   TASKS="$TASKS :samples:birch:app:wasmJsBrowserDistribution" ;;
+              birch-js)     TASKS="$TASKS :samples:birch:app:jsBrowserDistribution" ;;
+              interop-wasm) TASKS="$TASKS :samples:showcase:interop:app:wasmJsBrowserDistribution" ;;
+              interop-js)   TASKS="$TASKS :samples:showcase:interop:app:jsBrowserDistribution" ;;
+              views-wasm)   TASKS="$TASKS :samples:showcase:views:app:wasmJsBrowserDistribution" ;;
+              views-js)     TASKS="$TASKS :samples:showcase:views:app:jsBrowserDistribution" ;;
+              native)       ;;
+              *)            echo "Unknown web target: $t" >&2; exit 1 ;;
+            esac
+          done
+          if [ -n "$TASKS" ]; then
+            ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
+          fi
+
+      - name: Stage web bundles and result.json
+        env:
+          WEB_TARGETS: ${{ needs.plan.outputs.web_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, shutil
+          from pathlib import Path
+
+          mapping = {
+              "birch-wasm": "samples/birch/app/build/dist/wasmJs/productionExecutable",
+              "birch-js": "samples/birch/app/build/dist/js/productionExecutable",
+              "native": "samples/native/web",
+              "interop-wasm": "samples/showcase/interop/app/build/dist/wasmJs/productionExecutable",
+              "interop-js": "samples/showcase/interop/app/build/dist/js/productionExecutable",
+              "views-wasm": "samples/showcase/views/app/build/dist/wasmJs/productionExecutable",
+              "views-js": "samples/showcase/views/app/build/dist/js/productionExecutable",
+          }
+
+          out_dir = Path("_out_web")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          head_sha = os.environ.get("HEAD_SHA", "")
+          head_short = head_sha[:7]
+          now = datetime.datetime.now(datetime.timezone.utc)
+          items = []
+
+          for tid in [t.strip() for t in os.environ["WEB_TARGETS"].split(",") if t.strip()]:
+              src = Path(mapping[tid])
+              if not (src / "index.html").is_file():
+                  raise FileNotFoundError(f"Missing web bundle index.html for {tid}: {src}")
+              dst = out_dir / tid
+              shutil.copytree(src, dst)
+              total_bytes = sum(p.stat().st_size for p in dst.rglob("*") if p.is_file())
+              items.append({
+                  "id": tid,
+                  "route": f"{tid}/",
+                  "sizeBytes": total_bytes,
+                  "builtAt": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                  "builtAtEpoch": int(now.timestamp()),
+                  "commit": head_sha,
+                  "commitShort": head_short,
+              })
+
+          result = {
+              "commit": head_sha,
+              "commitShort": head_short,
+              "builtAt": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+              "builtAtEpoch": int(now.timestamp()),
+              "items": items,
+          }
+          (out_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload web samples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-web
+          path: _out_web
+          retention-days: 1
+
+  build-android:
+    name: Build Android APKs
+    needs: plan
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.build_android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble enabled Android sample APKs
+        env:
+          ANDROID_TARGETS: ${{ needs.plan.outputs.android_targets }}
+        run: |
+          TASKS=""
+          IFS=',' read -ra TARGETS <<< "$ANDROID_TARGETS"
+          for t in "${TARGETS[@]}"; do
+            case "$t" in
+              birch)   TASKS="$TASKS :samples:birch:android:assembleDebug" ;;
+              native)  TASKS="$TASKS :samples:native:android:assembleDebug" ;;
+              interop) TASKS="$TASKS :samples:showcase:interop:android:assembleDebug" ;;
+              views)   TASKS="$TASKS :samples:showcase:views:android:assembleDebug" ;;
+              *)       echo "Unknown android target: $t" >&2; exit 1 ;;
+            esac
+          done
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
+
+      - name: Stage APKs and result.json
+        env:
+          ANDROID_TARGETS: ${{ needs.plan.outputs.android_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, shutil
+          from pathlib import Path
+
+          mapping = {
+              "birch": ("samples/birch/android/build/outputs/apk/debug/android-debug.apk", "birch-sample-debug.apk"),
+              "native": ("samples/native/android/build/outputs/apk/debug/android-debug.apk", "native-sample-debug.apk"),
+              "interop": ("samples/showcase/interop/android/build/outputs/apk/debug/android-debug.apk", "interop-sample-debug.apk"),
+              "views": ("samples/showcase/views/android/build/outputs/apk/debug/android-debug.apk", "views-sample-debug.apk"),
+          }
+
+          out_dir = Path("_out_android")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          head_sha = os.environ.get("HEAD_SHA", "")
+          head_short = head_sha[:7]
+          now = datetime.datetime.now(datetime.timezone.utc)
+          items = []
+
+          for tid in [t.strip() for t in os.environ["ANDROID_TARGETS"].split(",") if t.strip()]:
+              src_rel, fname = mapping[tid]
+              src = Path(src_rel)
+              if not src.is_file():
+                  raise FileNotFoundError(f"Missing APK for {tid}: {src}")
+              dst = out_dir / fname
+              shutil.copy2(src, dst)
+              h = hashlib.sha256(dst.read_bytes()).hexdigest()
+              items.append({
+                  "id": tid,
+                  "filename": fname,
+                  "sizeBytes": dst.stat().st_size,
+                  "sha256": h,
+                  "builtAt": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                  "builtAtEpoch": int(now.timestamp()),
+                  "commit": head_sha,
+                  "commitShort": head_short,
+              })
+
+          result = {
+              "commit": head_sha,
+              "commitShort": head_short,
+              "builtAt": now.strftime("%Y-%m-%d %H:%M:%S UTC"),
+              "builtAtEpoch": int(now.timestamp()),
+              "items": items,
+          }
+          (out_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload Android APKs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-android
+          path: _out_android
+          retention-days: 1
+
+  build-linux:
+    name: Build Portable Linux x64 Samples
+    needs: plan
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.build_linux == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4, packaging, and Xvfb screenshot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev pkg-config gcc make patchelf zlib1g-dev \
+            adwaita-icon-theme hicolor-icon-theme librsvg2-common \
+            xvfb xauth openbox xdotool x11-utils imagemagick python3-pil
+          sudo apt-get install -y --no-install-recommends webp-pixbuf-loader || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build enabled Linux release sample targets
+        env:
+          LINUX_TARGETS: ${{ needs.plan.outputs.linux_targets }}
+        run: |
+          TASKS=""
+          BUILD_C_HOST="false"
+          IFS=',' read -ra TARGETS <<< "$LINUX_TARGETS"
+          for t in "${TARGETS[@]}"; do
+            case "$t" in
+              birch-gtk)   TASKS="$TASKS :samples:birch:gtk:linkReleaseExecutableLinuxX64" ;;
+              views-gtk)   TASKS="$TASKS :samples:showcase:views:gtk:linkReleaseExecutableLinuxX64" ;;
+              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseStaticLinuxX64"; BUILD_C_HOST="true" ;;
+              interop-jvm) TASKS="$TASKS :samples:showcase:interop:app:prepareDesktopJpackageInput" ;;
+              *)           echo "Unknown linux target: $t" >&2; exit 1 ;;
+            esac
+          done
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
+          if [ "$BUILD_C_HOST" = "true" ]; then
+            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
+          fi
+
+      - name: Package single-file Linux x64 binaries
+        env:
+          LINUX_TARGETS: ${{ needs.plan.outputs.linux_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          python3 .github/scripts/package_desktop.py \
+            --os linux \
+            --workspace "$PWD" \
+            --out _out_linux \
+            --targets "$LINUX_TARGETS" \
+            --build-type release \
+            --commit "$HEAD_SHA"
+
+      - name: Upload Linux portable samples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-linux
+          path: _out_linux
+          retention-days: 1
+
+      - name: Capture offscreen Linux screenshots (best-effort)
+        if: needs.plan.outputs.capture_screenshots == 'true'
+        continue-on-error: true
+        env:
+          LINUX_TARGETS: ${{ needs.plan.outputs.linux_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          xvfb-run -a -s "-screen 0 1280x900x24" python3 .github/scripts/capture_ci_screenshots.py \
+            --workspace "$PWD" \
+            --out _out_screenshots \
+            --targets "$LINUX_TARGETS" \
+            --portable-dir _out_linux \
+            --build-type release \
+            --commit "$HEAD_SHA"
+
+      - name: Upload Linux screenshots artifact
+        if: always() && needs.plan.outputs.capture_screenshots == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-screenshots
+          path: _out_screenshots
+          if-no-files-found: ignore
+          retention-days: 1
+
+  build-macos:
+    name: Build Portable macOS arm64 Samples
+    needs: plan
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.build_macos == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 and runtime assets via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install gtk4 pkg-config webp-pixbuf-loader librsvg adwaita-icon-theme hicolor-icon-theme
+          BREW_PREFIX="$(brew --prefix)"
+          gdk-pixbuf-query-loaders --update-cache
+          PKG_CONFIG_PATH="${BREW_PREFIX}/lib/pkgconfig:${BREW_PREFIX}/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+          XDG_DATA_DIRS="${BREW_PREFIX}/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+          export PKG_CONFIG_PATH XDG_DATA_DIRS
+          pkg-config --modversion gtk4
+          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${XDG_DATA_DIRS}" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build enabled macOS release sample targets
+        env:
+          MACOS_TARGETS: ${{ needs.plan.outputs.macos_targets }}
+        run: |
+          TASKS=""
+          BUILD_C_HOST="false"
+          IFS=',' read -ra TARGETS <<< "$MACOS_TARGETS"
+          for t in "${TARGETS[@]}"; do
+            case "$t" in
+              birch-gtk)   TASKS="$TASKS :samples:birch:gtk:linkReleaseExecutableMacosArm64" ;;
+              views-gtk)   TASKS="$TASKS :samples:showcase:views:gtk:linkReleaseExecutableMacosArm64" ;;
+              interop-gtk) TASKS="$TASKS :samples:showcase:interop:gtk:linkReleaseStaticMacosArm64"; BUILD_C_HOST="true" ;;
+              interop-jvm) TASKS="$TASKS :samples:showcase:interop:app:prepareDesktopJpackageInput" ;;
+              *)           echo "Unknown macos target: $t" >&2; exit 1 ;;
+            esac
+          done
+          ./gradlew $TASKS --console=plain || ./gradlew $TASKS --refresh-dependencies --console=plain
+          if [ "$BUILD_C_HOST" = "true" ]; then
+            make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
+          fi
+
+      - name: Package macOS arm64 .dmg disk images
+        env:
+          MACOS_TARGETS: ${{ needs.plan.outputs.macos_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          python3 .github/scripts/package_desktop.py \
+            --os macos \
+            --workspace "$PWD" \
+            --out _out_macos \
+            --targets "$MACOS_TARGETS" \
+            --build-type release \
+            --commit "$HEAD_SHA"
+
+      - name: Upload macOS portable samples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-macos
+          path: _out_macos
+          retention-days: 1
+
+  build-windows:
+    name: Build Portable Windows x64 Samples
+    needs: plan
+    if: needs.plan.outputs.should_publish == 'true' && needs.plan.outputs.build_windows == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 and runtime assets via MSYS2 (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          path-type: inherit
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-webp-pixbuf-loader
+            mingw-w64-ucrt-x86_64-librsvg
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            mingw-w64-ucrt-x86_64-hicolor-icon-theme
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-zlib
+
+      - name: Configure MSYS2 GTK4 environment
+        shell: msys2 {0}
+        run: |
+          gdk-pixbuf-query-loaders --update-cache
+          pkg-config --modversion gtk4
+          UCRT_BIN_WIN="$(cygpath -w /ucrt64/bin)"
+          if [ -x /ucrt64/bin/pkg-config.exe ]; then
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkg-config.exe)"
+          else
+            PKG_CONFIG_EXE="$(cygpath -m /ucrt64/bin/pkgconf.exe)"
+          fi
+          UCRT_PC_PATH="$(cygpath -m /ucrt64/lib/pkgconfig);$(cygpath -m /ucrt64/share/pkgconfig)"
+          UCRT_SHARE_WIN="$(cygpath -w /ucrt64/share)"
+          UCRT_ROOT_WIN="$(cygpath -m /ucrt64)"
+          echo "${UCRT_BIN_WIN}" >> "$GITHUB_PATH"
+          echo "MSYS2_ROOT=${UCRT_ROOT_WIN}" >> "$GITHUB_ENV"
+          echo "BIRCH_GTK_PKG_CONFIG=${PKG_CONFIG_EXE}" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${UCRT_PC_PATH}" >> "$GITHUB_ENV"
+          echo "XDG_DATA_DIRS=${UCRT_SHARE_WIN}" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build enabled Windows Gradle sample targets
+        env:
+          WINDOWS_TARGETS: ${{ needs.plan.outputs.windows_targets }}
+        run: |
+          $tasks = @()
+          foreach ($t in ($env:WINDOWS_TARGETS -split ',')) {
+            switch ($t.Trim()) {
+              'birch-gtk'   { $tasks += ':samples:birch:gtk:linkReleaseExecutableMingwX64' }
+              'views-gtk'   { $tasks += ':samples:showcase:views:gtk:linkReleaseExecutableMingwX64' }
+              'interop-gtk' { $tasks += ':samples:showcase:interop:gtk:linkReleaseStaticMingwX64' }
+              'interop-jvm' { $tasks += ':samples:showcase:interop:app:prepareDesktopJpackageInput' }
+              ''            { }
+              default       { throw "Unknown windows target: $t" }
+            }
+          }
+          .\gradlew.bat @tasks --console=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Interop GTK4 C host on Windows
+        if: contains(needs.plan.outputs.windows_targets, 'interop-gtk')
+        shell: msys2 {0}
+        run: make -C samples/showcase/interop/gtk/c_host BUILD_TYPE=release LINK_MODE=static
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Package single-file Windows x64 .exe binaries
+        env:
+          WINDOWS_TARGETS: ${{ needs.plan.outputs.windows_targets }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          python .github/scripts/package_desktop.py `
+            --os windows `
+            --workspace "$PWD" `
+            --out _out_windows `
+            --targets "$env:WINDOWS_TARGETS" `
+            --build-type release `
+            --msys2-root "$env:MSYS2_ROOT" `
+            --commit "$env:HEAD_SHA"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows portable samples artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-windows
+          path: _out_windows
+          retention-days: 1
+
+  finalize:
+    name: Finalize PR Samples Summary
+    needs: [plan, build-web, build-android, build-linux, build-macos, build-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download plan metadata
+        if: needs.plan.outputs.should_publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: pr-samples-meta
+          path: _meta
+
+      - name: Assemble PR samples summary
+        if: needs.plan.outputs.should_publish == 'true'
+        env:
+          RES_WEB: ${{ needs.build-web.result }}
+          RES_ANDROID: ${{ needs.build-android.result }}
+          RES_LINUX: ${{ needs.build-linux.result }}
+          RES_MACOS: ${{ needs.build-macos.result }}
+          RES_WINDOWS: ${{ needs.build-windows.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          meta = json.loads(Path("_meta/pr-samples-meta.json").read_text(encoding="utf-8"))
+          run_url = os.environ["RUN_URL"]
+          raw_results = {
+              "web": os.environ["RES_WEB"],
+              "android": os.environ["RES_ANDROID"],
+              "linux": os.environ["RES_LINUX"],
+              "macos": os.environ["RES_MACOS"],
+              "windows": os.environ["RES_WINDOWS"],
+          }
+          job_status = {}
+          for name, res in raw_results.items():
+              norm = res if res in {"success", "skipped"} else "failed"
+              job_status[name] = {"status": norm, "rawResult": res, "runUrl": run_url}
+          meta["jobStatus"] = job_status
+          meta["runId"] = os.environ.get("GITHUB_RUN_ID", "")
+          meta["runUrl"] = run_url
+
+          out = Path("_summary")
+          out.mkdir(parents=True, exist_ok=True)
+          (out / "pr-samples-summary.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload PR samples summary artifact
+        if: needs.plan.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-samples-summary
+          path: _summary/pr-samples-summary.json
+          retention-days: 1
+
+      - name: Verify no enabled build jobs failed
+        env:
+          SHOULD_PUBLISH: ${{ needs.plan.outputs.should_publish }}
+          RES_PLAN: ${{ needs.plan.result }}
+          RES_WEB: ${{ needs.build-web.result }}
+          RES_ANDROID: ${{ needs.build-android.result }}
+          RES_LINUX: ${{ needs.build-linux.result }}
+          RES_MACOS: ${{ needs.build-macos.result }}
+          RES_WINDOWS: ${{ needs.build-windows.result }}
+        run: |
+          if [ "$RES_PLAN" != "success" ]; then
+            echo "Plan job failed: $RES_PLAN" >&2
+            exit 1
+          fi
+          if [ "$SHOULD_PUBLISH" != "true" ]; then
+            echo "Publishing skipped (${{ needs.plan.outputs.skip_reason }})."
+            exit 0
+          fi
+          for pair in "web:$RES_WEB" "android:$RES_ANDROID" "linux:$RES_LINUX" "macos:$RES_MACOS" "windows:$RES_WINDOWS"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "Platform job '$name' did not succeed (result=$res)" >&2
+              exit 1
+            fi
+          done
+          echo "All enabled PR sample build jobs succeeded."

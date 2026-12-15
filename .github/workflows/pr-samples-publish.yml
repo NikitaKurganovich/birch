@@ -1,0 +1,173 @@
+name: PR Samples Publish
+
+on:
+  workflow_run:
+    workflows:
+      - "PR Samples Build"
+    types:
+      - completed
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish PR Sample Previews
+    if: >-
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download PR samples summary and check PR state
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p _artifacts_summary _artifacts _previews_work
+          if ! gh run download "$RUN_ID" --repo "$REPO" -n pr-samples-summary -D _artifacts_summary 2>/dev/null; then
+            echo "No pr-samples-summary artifact produced (likely skipped or draft). Skipping publish."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ ! -f _artifacts_summary/pr-samples-summary.json ]; then
+            echo "Summary JSON missing. Skipping publish."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_NUMBER="$(python3 -c 'import json; print(json.load(open("_artifacts_summary/pr-samples-summary.json"))["prNumber"])')"
+          if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "0" ]; then
+            echo "PR number is 0 (manual non-PR dispatch). Skipping PR publish."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_STATE="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.state' || echo "unknown")"
+          if [ "$PR_STATE" != "open" ]; then
+            echo "PR #${PR_NUMBER} state is '${PR_STATE}' (not open). Skipping publish to avoid resurrecting closed previews."
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PAGES_URL="$(gh api "repos/${REPO}/pages" --jq '.html_url' 2>/dev/null || true)"
+          if [ -z "$PAGES_URL" ]; then
+            OWNER="${REPO%%/*}"
+            NAME="${REPO#*/}"
+            PAGES_URL="https://${OWNER,,}.github.io/${NAME}"
+          fi
+          PAGES_URL="${PAGES_URL%/}"
+
+          echo "pr_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "pages_base_url=${PAGES_URL}" >> "$GITHUB_OUTPUT"
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download succeeded platform artifacts
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          for part in web android linux macos windows screenshots; do
+            mkdir -p "_artifacts/${part}"
+            gh run download "$RUN_ID" --repo "$REPO" -n "pr-samples-${part}" -D "_artifacts/${part}" 2>/dev/null || true
+          done
+
+      - name: Fetch existing gh-pages-previews branch
+        if: steps.check.outputs.proceed == 'true'
+        run: |
+          if git ls-remote --exit-code --heads origin gh-pages-previews >/dev/null 2>&1; then
+            git fetch --no-tags --depth=1 origin gh-pages-previews
+            git archive FETCH_HEAD | tar -x -C _previews_work
+          fi
+
+      - name: Publish PR release, update preview portal, and comment on PR
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PAGES_BASE_URL: ${{ steps.check.outputs.pages_base_url }}
+        run: |
+          python3 .github/scripts/pr_samples_publish.py publish \
+            --summary _artifacts_summary/pr-samples-summary.json \
+            --artifacts-dir _artifacts \
+            --previews-dir _previews_work \
+            --repo "$REPO" \
+            --pages-base-url "$PAGES_BASE_URL"
+
+      - name: Push updated gh-pages-previews orphan branch
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.check.outputs.pr_number }}
+        run: |
+          PUSH_STAGE="$(mktemp -d)"
+          cp -a _previews_work/. "$PUSH_STAGE"/
+          rm -rf "$PUSH_STAGE/.git"
+          (
+            cd "$PUSH_STAGE"
+            git init -q
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B gh-pages-previews
+            git add -A
+            git commit -q -m "Update PR #${PR_NUMBER} sample previews"
+            AUTH_B64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push --force "https://github.com/${REPO}.git" gh-pages-previews:refs/heads/gh-pages-previews
+          )
+          rm -rf "$PUSH_STAGE"
+
+      - name: Set up Python for MkDocs
+        if: steps.check.outputs.proceed == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install MkDocs Material
+        if: steps.check.outputs.proceed == 'true'
+        run: pip install --no-cache-dir "mkdocs-material>=9,<10"
+
+      - name: Build documentation site and merge previews
+        if: steps.check.outputs.proceed == 'true'
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: |
+          mkdocs build --strict
+          mkdir -p ./site/previews
+          cp -a _previews_work/. ./site/previews/
+          touch ./site/.nojekyll
+
+      - name: Configure GitHub Pages
+        if: steps.check.outputs.proceed == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: steps.check.outputs.proceed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./site
+
+      - name: Deploy to GitHub Pages
+        if: steps.check.outputs.proceed == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -12,6 +12,9 @@ kotlin {
             baseName = "birch_interop_gtk"
             linkerOpts.addAll(gtkLinkerOpts(target.targetName))
         }
+        target.binaries.staticLib {
+            baseName = "birch_interop_gtk"
+        }
     }
 
     sourceSets {
