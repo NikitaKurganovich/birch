@@ -524,7 +524,7 @@ internal object BirchAppleResourcesEmitter {
             val function = swiftFunctionName(key)
             require(function !in used) { "Swift formatter collision for resource key $key -> $function" }
             used += function
-            out.append("        /// `").append(template.replace("\\", "\\\\").replace("\"", "\\\"")).append("`\n")
+            out.append("        /// `").append(swiftEscape(template)).append("`\n")
             out.append("        public static func ").append(function)
                 .append(parameters.joinToString(", ", "(", ")")).append(" -> String {\n")
             out.append("            let template = NSLocalizedString(\"").append(swiftEscape(key)).append("\", tableName: \"")
@@ -679,8 +679,17 @@ internal object BirchAppleResourcesEmitter {
         out.append("}\n")
     }
 
-    private fun swiftEscape(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
+    private fun swiftEscape(value: String): String = buildString {
+        for (c in value) when {
+            c == '\\' -> append("\\\\")
+            c == '"' -> append("\\\"")
+            c == '\n' -> append("\\n")
+            c == '\r' -> append("\\r")
+            c == '\t' -> append("\\t")
+            c.code < 0x20 -> append("\\u{").append(c.code.toString(16)).append('}')
+            else -> append(c)
+        }
+    }
 
     /** Swift identifier for enum members/functions (lowerCamelCase with keyword escaping). */
     fun swiftFunctionName(key: String): String {

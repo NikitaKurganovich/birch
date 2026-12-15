@@ -65,7 +65,10 @@ internal object BirchResourceAssetScan {
     fun scanColors(resourceRoot: Path, diagnostics: MutableList<String>): Map<String, ColorAsset> {
         val light = LinkedHashMap<String, String>()
         val dark = LinkedHashMap<String, String>()
-        val references = LinkedHashMap<String, Pair<String, Boolean>>() // name -> (referenced name, isDark)
+        // Theme-specific aliases: a light and a dark `@color/` reference can
+        // share a name, so one flat name-keyed map silently dropped one theme.
+        val lightReferences = LinkedHashMap<String, String>()
+        val darkReferences = LinkedHashMap<String, String>()
 
         listChildDirectories(resourceRoot).sortedBy { it.name }.forEach { directory ->
             val colorsXml = directory.resolve("colors.xml")
@@ -88,7 +91,8 @@ internal object BirchResourceAssetScan {
                     continue
                 }
                 if (raw.startsWith("@color/")) {
-                    references[key] = raw.removePrefix("@color/") to isDark
+                    val referencedKey = raw.removePrefix("@color/")
+                    if (isDark) darkReferences[key] = referencedKey else lightReferences[key] = referencedKey
                 } else {
                     val normalized = normalizeColor(raw)
                         ?: run {
@@ -102,15 +106,24 @@ internal object BirchResourceAssetScan {
             }
         }
 
-        // Resolve @color/ references: dark references may point at dark or light entries.
-        for ((key, reference) in references) {
-            val (referencedKey, isDark) = reference
-            val resolved = if (isDark) dark[referencedKey] ?: light[referencedKey] else light[referencedKey]
+        // Resolve @color/ references per theme: light aliases resolve from the
+        // light palette, dark aliases from the dark palette (falling back to
+        // the light value when no dark override exists).
+        for ((key, referencedKey) in lightReferences) {
+            val resolved = light[referencedKey] ?: dark[referencedKey]
             if (resolved == null) {
                 diagnostics += "Unresolved @color/$referencedKey for <color name=\"$key\">"
                 continue
             }
-            if (isDark) dark[key] = resolved else light[key] = resolved
+            light[key] = resolved
+        }
+        for ((key, referencedKey) in darkReferences) {
+            val resolved = dark[referencedKey] ?: light[referencedKey]
+            if (resolved == null) {
+                diagnostics += "Unresolved @color/$referencedKey for <color name=\"$key\">"
+                continue
+            }
+            dark[key] = resolved
         }
 
         val keys = (light.keys + dark.keys).toSortedSet()

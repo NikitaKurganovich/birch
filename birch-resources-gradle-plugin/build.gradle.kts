@@ -2,13 +2,16 @@ import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
     `java-gradle-plugin`
+    `maven-publish`
 }
 
 val rootPropsFile = layout.projectDirectory.file("../gradle.properties").asFile
@@ -32,8 +35,18 @@ kotlin {
     compilerOptions {
         languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
         apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        // Gradle plugins are consumed by toolchains older than this repo's JDK;
+        // keep the published bytecode at Java 11 like every other Birch module.
+        jvmTarget.set(JvmTarget.JVM_11)
         freeCompilerArgs.add("-Xsuppress-version-warnings")
     }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+    withSourcesJar()
+    withJavadocJar()
 }
 
 abstract class GeneratePluginCoordinatesTask : DefaultTask() {
@@ -95,10 +108,67 @@ dependencies {
 }
 
 gradlePlugin {
+    // The plugin is published as a plain `dev.babananick.birch:birch-resources-gradle-plugin`
+    // artifact (classpath/buildscript usage). Automatic marker publications would
+    // write outside the `dev.babananick.birch` staging group, so they stay off.
+    isAutomatedPublishing = false
     plugins {
         create("birchResources") {
             id = "dev.babananick.birch.resources"
             implementationClass = "dev.babananick.birch.resources.gradle.BirchResourcesPlugin"
+        }
+    }
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            from(components["java"])
+            pom {
+                name.set("birch-resources-gradle-plugin")
+                description.set("Gradle Stage 1 generator for Birch localized resources.")
+                inceptionYear.set("2026")
+                url.set("https://github.com/NikitaKurganovich/birch")
+                licenses {
+                    license {
+                        name.set("The Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        distribution.set("repo")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("NikitaKurganovich")
+                        name.set("Nikita Kurganovich")
+                        url.set("https://github.com/NikitaKurganovich")
+                    }
+                }
+                scm {
+                    url.set("https://github.com/NikitaKurganovich/birch")
+                    connection.set("scm:git:git://github.com/NikitaKurganovich/birch.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/NikitaKurganovich/birch.git")
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/nikitakurganovich/birch")
+            credentials {
+                username = providers.gradleProperty("gpr.user")
+                    .orElse(providers.environmentVariable("GITHUB_ACTOR"))
+                    .orNull
+                password = providers.gradleProperty("gpr.key")
+                    .orElse(providers.environmentVariable("GITHUB_TOKEN"))
+                    .orNull
+            }
+        }
+        maven {
+            // Included builds do not share the root build's directory, so point
+            // at the same staging repository the rest of the modules publish to.
+            name = "localStaging"
+            url = layout.projectDirectory.dir("../build/staging-repo").asFile.toURI()
         }
     }
 }

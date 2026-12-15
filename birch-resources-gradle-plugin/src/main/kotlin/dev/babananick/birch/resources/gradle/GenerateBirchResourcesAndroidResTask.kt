@@ -1,6 +1,9 @@
 package dev.babananick.birch.resources.gradle
 
 import com.android.ide.common.vectordrawable.Svg2Vector
+import dev.babananick.birch.resources.PlaceholderPart
+import dev.babananick.birch.resources.PlaceholderType
+import dev.babananick.birch.resources.parsePlaceholders
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -117,7 +120,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
                 for ((category, template) in categories) {
                     val quantity = category.name.lowercase(Locale.ROOT)
                     xml.append("        <item quantity=\"").append(quantity).append("\">")
-                        .append(androidXmlEscape(template)).append("</item>\n")
+                        .append(androidXmlEscape(androidFormatted(template))).append("</item>\n")
                 }
                 xml.append("    </plurals>\n")
             }
@@ -138,7 +141,35 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     }
 
     private fun appendString(xml: StringBuilder, key: String, value: String) {
-        xml.append("    <string name=\"").append(key).append("\">").append(androidXmlEscape(value)).append("</string>\n")
+        xml.append("    <string name=\"").append(key).append("\">")
+            .append(androidXmlEscape(androidFormatted(value))).append("</string>\n")
+    }
+
+    /**
+     * Rewrites `%s %d` (implicit) templates into aapt2's required positional
+     * form (`%1$s %2$d`). AAPT2 rejects multiple implicit substitutions, so a
+     * template that validated in Birch previously failed the Android build.
+     */
+    private fun androidFormatted(value: String): String = try {
+        parsePlaceholders(value).joinToString("") { part ->
+            when (part) {
+                is PlaceholderPart.Literal -> part.text
+                is PlaceholderPart.Percent -> "%%"
+                is PlaceholderPart.Argument -> buildString {
+                    append('%').append(part.argumentIndex).append('$')
+                    part.precision?.let { append('.').append(it) }
+                    append(
+                        when (part.type) {
+                            PlaceholderType.String -> 's'
+                            PlaceholderType.Integer -> 'd'
+                            PlaceholderType.Float -> 'f'
+                        },
+                    )
+                }
+            }
+        }
+    } catch (_: IllegalArgumentException) {
+        value
     }
 
     /**

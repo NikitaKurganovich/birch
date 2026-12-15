@@ -34,7 +34,11 @@ import kotlinx.coroutines.ensureActive
 public object BirchAsyncResources {
     private val revisionCounter = AtomicLong(0L)
     private val listeners = AtomicReference<List<() -> Unit>>(emptyList())
-    private val localeChunkUrls = AtomicReference<Map<String, String>>(emptyMap())
+    // Multiple modules may ship a chunk for the same locale, so URLs are
+    // collected per tag instead of first-registration-wins. One module's
+    // translation chunk used to suppress another module's payload entirely.
+    private val localeChunkUrls = AtomicReference<Map<String, List<String>>>(emptyMap())
+    private val loadedChunkUrls = AtomicReference<Map<String, Set<String>>>(emptyMap())
     private val fileUrls = AtomicReference<Map<String, String>>(emptyMap())
     private val inlinedLocaleTags = AtomicReference<Set<String>>(emptySet())
     private val loadedCatalogs = AtomicReference<Map<String, ResourceCatalog>>(emptyMap())
@@ -48,14 +52,16 @@ public object BirchAsyncResources {
     /**
      * Registers relative asset URLs for async locale chunks (`tag → url`).
      * Called by generated Web packs; safe to call repeatedly and to merge
-     * across modules. A URL already registered for a tag is not overwritten
-     * (first registration wins, mirroring locale-pack priority).
+     * across modules. URLs accumulate per tag so several modules can ship a
+     * chunk for the same locale; a duplicate URL for a tag is ignored.
      */
     public fun registerLocaleChunkUrls(urls: Map<String, String>) {
         localeChunkUrls.updateCompat { current ->
             val merged = LinkedHashMap(current)
             for ((tag, url) in urls) {
-                if (tag.isNotBlank() && url.isNotBlank() && tag !in merged) merged[tag] = url
+                if (tag.isBlank() || url.isBlank()) continue
+                val existing = merged[tag].orEmpty()
+                if (url !in existing) merged[tag] = existing + url
             }
             merged
         }
@@ -88,8 +94,11 @@ public object BirchAsyncResources {
         assetBaseUrl.store(base)
     }
 
-    /** Registered chunk URL for [tag], or `null` when the locale is inlined/unknown. */
-    public fun localeChunkUrl(tag: String): String? = localeChunkUrls.load()[tag]
+    /** Registered chunk URL for [tag] (the first one registered), or `null`. */
+    public fun localeChunkUrl(tag: String): String? = localeChunkUrls.load()[tag]?.firstOrNull()
+
+    /** Every registered chunk URL for [tag] across modules (empty when unknown). */
+    public fun localeChunkUrls(tag: String): List<String> = localeChunkUrls.load()[tag].orEmpty()
 
     /** Registered asset URL for a `FileResource` [key], or `null`. */
     public fun fileUrl(key: String): String? = fileUrls.load()[key]
@@ -136,10 +145,15 @@ public object BirchAsyncResources {
                 }
                 is LocaleLoad.Claimed -> {
                     try {
-                        val resolvedUrl = resolveResourceUrl(claim.url)
-                        val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
-                        val catalog = parseLocaleChunk(tag, bytes.decodeToString())
-                        installLoadedCatalog(tag, catalog)
+                        var merged: ResourceCatalog? = null
+                        for (url in claim.urls) {
+                            val resolvedUrl = resolveResourceUrl(url)
+                            val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
+                            val catalog = parseLocaleChunk(tag, bytes.decodeToString())
+                            merged = merged?.let { mergeCatalog(it, catalog) } ?: catalog
+                        }
+                        installLoadedCatalog(tag, merged ?: ResourceCatalog.Empty)
+                        markChunkUrlsLoaded(tag, claim.urls)
                         claim.deferred.complete(Unit)
                         return
                     } catch (cause: Throwable) {
@@ -170,15 +184,24 @@ public object BirchAsyncResources {
     private sealed interface LocaleLoad {
         data object NothingToDo : LocaleLoad
         data class JoinExisting(val deferred: CompletableDeferred<Unit>) : LocaleLoad
-        data class Claimed(val deferred: CompletableDeferred<Unit>, val url: String) : LocaleLoad
+        data class Claimed(val deferred: CompletableDeferred<Unit>, val urls: List<String>) : LocaleLoad
     }
 
     private fun claimLocaleLoad(tag: String): LocaleLoad {
-        if (tag in inlinedLocaleTags.load() || tag in loadedCatalogs.load()) return LocaleLoad.NothingToDo
-        val url = localeChunkUrls.load()[tag] ?: throw IllegalArgumentException(
-            "No async locale chunk is registered for '$tag'. Registered: ${localeChunkUrls.load().keys}; " +
-                "inlined: ${inlinedLocaleTags.load()}. Locale chunks are emitted by the Web resource exporter.",
-        )
+        val registered = localeChunkUrls.load()[tag].orEmpty()
+        val loaded = loadedChunkUrls.load()[tag].orEmpty()
+        // Inlined locales still need their async chunks when another module
+        // registered one: the inlined table only carries the base module's keys.
+        val pending = registered.filter { it !in loaded }
+        if (pending.isEmpty()) {
+            if (registered.isEmpty() && tag !in inlinedLocaleTags.load() && tag !in loadedCatalogs.load()) {
+                throw IllegalArgumentException(
+                    "No async locale chunk is registered for '$tag'. Registered: ${localeChunkUrls.load().keys}; " +
+                        "inlined: ${inlinedLocaleTags.load()}. Locale chunks are emitted by the Web resource exporter.",
+                )
+            }
+            return LocaleLoad.NothingToDo
+        }
         var claimed: LocaleLoad? = null
         inFlight.updateCompat { current ->
             current[tag]?.let { shared ->
@@ -186,33 +209,69 @@ public object BirchAsyncResources {
                 return@updateCompat current
             }
             val deferred = CompletableDeferred<Unit>()
-            claimed = LocaleLoad.Claimed(deferred, url)
+            claimed = LocaleLoad.Claimed(deferred, pending)
             return@updateCompat current + (tag to deferred)
         }
         return claimed ?: LocaleLoad.NothingToDo
     }
 
+    private fun markChunkUrlsLoaded(tag: String, urls: List<String>) {
+        loadedChunkUrls.updateCompat { current ->
+            current + (tag to (current[tag].orEmpty() + urls))
+        }
+    }
+
+    /** Merges same-locale chunk fragments from several modules. */
+    private fun mergeCatalog(base: ResourceCatalog, extra: ResourceCatalog): ResourceCatalog {
+        val strings = LinkedHashMap(base.strings)
+        for ((key, translations) in extra.strings) {
+            strings[key] = (strings[key] ?: emptyMap()) + translations
+        }
+        val plurals = LinkedHashMap(base.plurals)
+        for ((key, translations) in extra.plurals) {
+            plurals[key] = (plurals[key] ?: emptyMap()) + translations
+        }
+        val stringArrays = LinkedHashMap(base.stringArrays)
+        for ((key, items) in extra.stringArrays) {
+            stringArrays[key] = (stringArrays[key] ?: emptyMap()) + items
+        }
+        return ResourceCatalog(
+            strings = strings,
+            plurals = plurals,
+            stringArrays = stringArrays,
+            fallbackLocale = base.fallbackLocale,
+        )
+    }
+
     /**
-     * Installs [catalog] for [tag] without network access. Generated packs and
-     * tests use this to seed preloaded data; bumps [revision] and notifies
-     * listeners so Compose readers re-resolve.
+     * Installs [catalog] for [tag] without network access. Multiple modules can
+     * contribute fragments for the same locale, so an existing catalog is
+     * merged rather than ignored. Bumps [revision] and notifies listeners when
+     * the merge actually adds entries.
      */
     public fun installLoadedCatalog(tag: String, catalog: ResourceCatalog) {
-        val firstInstall = isTagNewlyInstalled(tag, catalog)
-        if (firstInstall) notifyRevisionChanged()
+        val changed = isTagNewlyInstalled(tag, catalog)
+        if (changed) notifyRevisionChanged()
     }
 
     private fun isTagNewlyInstalled(tag: String, catalog: ResourceCatalog): Boolean {
-        var firstInstall = false
+        var changed = false
         loadedCatalogs.updateCompat { current ->
-            if (tag in current) {
-                current
-            } else {
-                firstInstall = true
+            val existing = current[tag]
+            if (existing == null) {
+                changed = true
                 current + (tag to catalog)
+            } else {
+                val merged = mergeCatalog(existing, catalog)
+                if (merged != existing) {
+                    changed = true
+                    current + (tag to merged)
+                } else {
+                    current
+                }
             }
         }
-        return firstInstall
+        return changed
     }
 
     /**
@@ -228,6 +287,7 @@ public object BirchAsyncResources {
     /** Test hook: clears every registration and listener; resets [revision]. */
     public fun reset() {
         localeChunkUrls.store(emptyMap())
+        loadedChunkUrls.store(emptyMap())
         fileUrls.store(emptyMap())
         inlinedLocaleTags.store(emptySet())
         loadedCatalogs.store(emptyMap())

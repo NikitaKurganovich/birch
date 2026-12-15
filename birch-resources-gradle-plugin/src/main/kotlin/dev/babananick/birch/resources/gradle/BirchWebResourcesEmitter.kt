@@ -144,7 +144,7 @@ internal object BirchWebResourcesEmitter {
             append(":root {\n")
             for (key in scan.colors.keys.sorted()) {
                 append("  --res-color-").append(BirchResourceAssetScan.cssColorToken(key)).append(": ")
-                    .append(scan.colors.getValue(key).light).append(";\n")
+                    .append(cssColor(scan.colors.getValue(key).light)).append(";\n")
             }
             append("}\n")
             val darkOverrides = scan.colors.values.filter { it.dark != null }
@@ -153,7 +153,7 @@ internal object BirchWebResourcesEmitter {
                 append("  :root {\n")
                 for (color in darkOverrides.sortedBy { it.key }) {
                     append("    --res-color-").append(BirchResourceAssetScan.cssColorToken(color.key)).append(": ")
-                        .append(color.dark).append(";\n")
+                        .append(cssColor(color.dark.orEmpty())).append(";\n")
                 }
                 append("  }\n")
                 append("}\n")
@@ -171,6 +171,19 @@ internal object BirchWebResourcesEmitter {
 
     private fun writeCss(scan: BirchResourcesGenerator.ScanResult, output: Path) {
         Files.writeString(output, buildCss(scan), StandardCharsets.UTF_8)
+    }
+
+    /**
+     * Converts a normalized Android color (`#rrggbb` or `#aarrggbb`) into CSS
+     * `#rrggbb` / `#rrggbbaa`. Emitting `#aarrggbb` verbatim made CSS parse the
+     * alpha channel as red and drop the real red channel.
+     */
+    fun cssColor(normalizedHex: String): String {
+        val raw = normalizedHex.removePrefix("#")
+        if (raw.length != 8) return normalizedHex
+        val alpha = raw.substring(0, 2)
+        val rgb = raw.substring(2)
+        return if (alpha.equals("FF", ignoreCase = true)) "#$rgb" else "#$rgb$alpha"
     }
 
     /** `@font-face` / CSS `font-family` name for a font resource key. */
@@ -425,10 +438,7 @@ internal object BirchWebResourcesEmitter {
     private fun esmImageEntry(asset: ImageAsset): String {
         val universal = universalVariant(asset)
         val dark = darkVariant(asset)
-        val srcSet = asset.variants.filter { it.density != null }
-            .sortedBy { it.density ?: 0f }
-            .joinToString(" ") { "\"${imageUrl(it)}\" ${formatDensity(it.density ?: 1f)}x" }
-            .takeIf { it.isNotEmpty() }
+        val srcSet = lightDensitySrcSet(asset)
         return buildString {
             append("{ url: ").append(jsonString(imageUrl(universal)))
             append(", darkUrl: ").append(if (dark != null) jsonString(imageUrl(dark)) else "null")
@@ -437,6 +447,18 @@ internal object BirchWebResourcesEmitter {
             append(" }")
         }
     }
+
+    /**
+     * Valid CSS `srcset`: comma-separated `url descriptor` candidates. Only
+     * light-mode density variants belong here; dark variants are selected via
+     * `darkUrl`, and quoting/space-separating candidates made browsers ignore
+     * the whole attribute.
+     */
+    fun lightDensitySrcSet(asset: ImageAsset): String? = asset.variants
+        .filter { it.density != null && !it.dark }
+        .sortedBy { it.density ?: 0f }
+        .joinToString(", ") { "${imageUrl(it)} ${formatDensity(it.density ?: 1f)}x" }
+        .takeIf { it.isNotEmpty() }
 
     private fun formatDensity(density: Float): String =
         if (density == density.toInt().toFloat()) density.toInt().toString() else density.toString()
@@ -458,9 +480,12 @@ internal object BirchWebResourcesEmitter {
         |    });
         |    PENDING.set(tag, pending);
         |  }
-        |  const chunk = await pending;
-        |  PENDING.delete(tag);
-        |  CHUNKS.set(tag, chunk);
+        |  try {
+        |    const chunk = await pending;
+        |    CHUNKS.set(tag, chunk);
+        |  } finally {
+        |    if (PENDING.get(tag) === pending) PENDING.delete(tag);
+        |  }
         |}
         |
         |function loadedLocales() {
@@ -492,7 +517,7 @@ internal object BirchWebResourcesEmitter {
         |function birchFormat(template, args) {
         |  let implicit = 0;
         |  return String(template).replace(
-        |    /%(\d+)\$(?:\.(\d+))?([sdf])|%(\.(\d+))?([sdf])|%%/g,
+        |    /%(\d+)\$(?:\.(\d+))?([sdf])|%(?:\.(\d+))?([sdf])|%%/g,
         |    (match, posIndex, posPrecision, posConv, impPrecision, impConv) => {
         |      if (match === "%%") return "%";
         |      const index = posIndex !== undefined ? parseInt(posIndex, 10) - 1 : implicit++;
@@ -721,10 +746,7 @@ internal object BirchWebResourcesEmitter {
             val asset = scan.images.getValue(key)
             val universal = universalVariant(asset)
             val dark = darkVariant(asset)
-            val srcSet = asset.variants.filter { it.density != null }
-                .sortedBy { it.density ?: 0f }
-                .joinToString(" ") { "\"${imageUrl(it)}\" ${formatDensity(it.density ?: 1f)}x" }
-                .takeIf { it.isNotEmpty() }
+            val srcSet = lightDensitySrcSet(asset)
             buildString {
                 append(kt(key))
                 append(" to WebImageEntry(")

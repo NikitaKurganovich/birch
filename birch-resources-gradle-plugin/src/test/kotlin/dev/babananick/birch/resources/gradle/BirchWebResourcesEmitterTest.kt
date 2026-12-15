@@ -112,6 +112,21 @@ class BirchWebResourcesEmitterTest {
         assertEquals("#FF0000", BirchResourceAssetScan.normalizeColor("#f00"))
     }
 
+    @Test fun cssColorsUseRgbaOrder() {
+        assertEquals("#3D5AFE", BirchWebResourcesEmitter.cssColor("#3D5AFE"))
+        assertEquals("#3D5AFE", BirchWebResourcesEmitter.cssColor("#FF3D5AFE"))
+        // CSS expects #rrggbbaa; emitting Android's #aarrggbb made CSS read the
+        // alpha byte as red.
+        assertEquals("#3D5AFE80", BirchWebResourcesEmitter.cssColor("#803D5AFE"))
+    }
+
+    @Test fun buildCssEmitsCssOrderForTranslucentColors() {
+        val scan = scanWith(colors = mapOf("overlay" to ColorAsset("overlay", "#803D5AFE", dark = "#CC112233")))
+        val css = BirchWebResourcesEmitter.buildCss(scan)
+        assertContains(css, "--res-color-overlay: #3D5AFE80;")
+        assertContains(css, "--res-color-overlay: #112233CC;")
+    }
+
     // ---------- Locale chunks ----------
 
     @Test fun localeChunkJsonIsCompactAndEscaped() {
@@ -170,7 +185,7 @@ class BirchWebResourcesEmitterTest {
         assertContains(mjs, "return birchFormat(templateFor(\"strings\", \"welcome_message\"")
         assertContains(mjs, "brandAccent: \"var(--res-color-brand-accent)\"")
         assertContains(mjs, "appLogo: { url: \"images/app_logo.svg\", darkUrl: \"images/app_logo-dark.svg\"")
-        assertContains(mjs, "srcSet: \"\\\"images/badge-xhdpi.png\\\" 2x\"")
+        assertContains(mjs, "srcSet: \"images/badge-xhdpi.png 2x\"")
         assertContains(mjs, "forDarkMode(dark)")
         assertContains(mjs, "interSemibold: { family: \"inter_semibold\", url: \"fonts/inter_semibold.ttf\" }")
         assertContains(mjs, "\"onboarding.json\": \"files/onboarding.json\"")

@@ -93,6 +93,22 @@ class BirchResourcesGeneratorTest {
         assertTrue(kotlin.contains("stringResource(Res.string.`score`, arg1, arg2, arg3)"), kotlin)
     }
 
+    @Test fun keywordResourceNamesEmitEscapedKotlinFunctions() {
+        val root = temp.newFolder("keyword").toPath()
+        write(root.resolve("values/strings.xml"), """
+            <resources>
+                <string name="when">At %1${'$'}s</string>
+                <string name="object">Object</string>
+            </resources>
+        """.trimIndent())
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val kotlin = BirchResourcesGenerator.generateKotlin(scan, "com.example.shared.res", "Res")
+        // `fun when()` would be a Kotlin parse error; the facade must backtick it.
+        assertTrue(kotlin.contains("public fun `when`(arg1: String): String"), kotlin)
+        assertTrue(kotlin.contains("public fun `object`(): String"), kotlin)
+        assertTrue(kotlin.contains("stringResource(Res.string.`when`, arg1)"), kotlin)
+    }
+
     @Test fun kotlinEscapingAndAndroidEscaping() {
         val root = temp.newFolder("escape").toPath()
         write(root.resolve("values/strings.xml"), """
@@ -160,6 +176,26 @@ class BirchResourcesGeneratorTest {
         assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-xhdpi") }
         assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-sw600dp") }
         assertFailsWith<IllegalArgumentException> { BirchResourcesGenerator.localeFromValuesDirectory("values-land") }
+    }
+
+    @Test fun colorAliasesResolveIndependentlyPerTheme() {
+        val root = temp.newFolder("color-aliases").toPath()
+        write(
+            root.resolve("values/colors.xml"),
+            "<resources><color name=\"brand\">#112233</color><color name=\"accent\">@color/brand</color></resources>",
+        )
+        write(
+            root.resolve("values-night/colors.xml"),
+            "<resources><color name=\"brand\">#445566</color><color name=\"accent\">@color/brand</color></resources>",
+        )
+        val diagnostics = mutableListOf<String>()
+        val scan = BirchResourcesGenerator.scan(root, "en", diagnostics)
+        val accent = scan.colors.getValue("accent")
+        // A dark alias used to clobber the light one (and vice versa) because
+        // aliases were tracked in a single name-keyed map.
+        assertEquals("#112233", accent.light)
+        assertEquals("#445566", accent.dark)
+        assertTrue(diagnostics.isEmpty(), diagnostics.toString())
     }
 
     @Test fun generatedCatalogDataWiresNativeMediaCatalogAcrossAllBackends() {

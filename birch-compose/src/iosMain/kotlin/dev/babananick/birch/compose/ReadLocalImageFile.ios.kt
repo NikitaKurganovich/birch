@@ -13,7 +13,7 @@ internal actual fun readLocalImageFile(path: String): ByteArray? {
     return data.toByteArray()
 }
 
-private fun NSData.toByteArray(): ByteArray {
+internal fun NSData.toByteArray(): ByteArray {
     val length = length.toInt()
     if (length == 0) return ByteArray(0)
     val source = bytes?.reinterpret<ByteVar>() ?: return ByteArray(0)

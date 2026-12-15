@@ -577,8 +577,16 @@ object BirchResourcesGenerator {
         }
         if (out.isEmpty()) out.append("_")
         if (out.first().isDigit()) out.insert(0, '_')
-        return out.toString()
+        // A resource named `when`/`object`/... must not emit `fun when()`, which
+        // is a Kotlin parse error; backticks keep the facade callable as `when()`.
+        return if (out.toString() in KOTLIN_HARD_KEYWORDS) "`$out`" else out.toString()
     }
+
+    private val KOTLIN_HARD_KEYWORDS = setOf(
+        "as", "break", "class", "continue", "do", "else", "false", "for", "fun", "if", "in",
+        "interface", "is", "null", "object", "package", "return", "super", "this", "throw",
+        "true", "try", "typealias", "typeof", "val", "var", "when", "while",
+    )
 
     private fun StringBuilder.appendDescriptors(
         objectName: String,

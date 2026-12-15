@@ -26,7 +26,10 @@ class BirchDesktopResourcesFunctionalTest {
                 id("dev.babananick.birch.resources")
             }
             kotlin { linuxX64 { binaries { executable() } } }
-            afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
+            afterEvaluate {
+                kotlin.sourceSets.forEach { it.kotlin.setSrcDirs(emptyList<String>()) }
+                kotlin.sourceSets.getByName("linuxX64Main").kotlin.srcDir("src/linuxX64Main/kotlin")
+            }
             birchResources {
                 packageName.set("com.example.desktop")
                 autoAddDependencies.set(false)
@@ -82,7 +85,10 @@ class BirchDesktopResourcesFunctionalTest {
                 id("dev.babananick.birch.resources")
             }
             kotlin { linuxX64() }
-            afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
+            afterEvaluate {
+                kotlin.sourceSets.forEach { it.kotlin.setSrcDirs(emptyList<String>()) }
+                kotlin.sourceSets.getByName("linuxX64Main").kotlin.srcDir("src/linuxX64Main/kotlin")
+            }
             birchResources {
                 packageName.set("com.example.lib.res")
                 autoAddDependencies.set(false)
@@ -106,7 +112,10 @@ class BirchDesktopResourcesFunctionalTest {
                 linuxX64 { binaries { executable() } }
                 sourceSets.linuxX64Main.dependencies { implementation(project(":lib")) }
             }
-            afterEvaluate { kotlin.sourceSets.getByName("commonMain").kotlin.setSrcDirs(emptyList<String>()) }
+            afterEvaluate {
+                kotlin.sourceSets.forEach { it.kotlin.setSrcDirs(emptyList<String>()) }
+                kotlin.sourceSets.getByName("linuxX64Main").kotlin.srcDir("src/linuxX64Main/kotlin")
+            }
             birchResources {
                 packageName.set("com.example.app.res")
                 autoAddDependencies.set(false)

@@ -104,6 +104,9 @@ public fun fileBytesResource(resource: FileResource): ByteArray? {
         resource.moduleAnchor,
         inMemory,
     ) {
+        // Reset before loading: produceState keeps the previous value across key
+        // changes, which briefly exposed the old resource's bytes under the new key.
+        value = null
         value = if (inMemory != null) {
             null
         } else {

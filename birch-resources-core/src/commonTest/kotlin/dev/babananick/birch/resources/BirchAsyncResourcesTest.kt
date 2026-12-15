@@ -24,20 +24,52 @@ class BirchAsyncResourcesTest {
     }
 
     @Test
-    fun installLoadedCatalogBumpsRevisionAndNotifiesOncePerTag() = runTest {
+    fun installLoadedCatalogMergesModulesAndOnlyNotifiesOnChange() = runTest {
         val revisions = mutableListOf<Long>()
         val remove = BirchAsyncResources.addListener { revisions.add(BirchAsyncResources.revision) }
         val catalog = ResourceCatalog(strings = mapOf("greeting" to mapOf("fr" to "Bonjour")))
         BirchAsyncResources.installLoadedCatalog("fr", catalog)
-        BirchAsyncResources.installLoadedCatalog("fr", ResourceCatalog(strings = mapOf("x" to mapOf("fr" to "y"))))
+        // Installing identical content again is a no-op.
+        BirchAsyncResources.installLoadedCatalog("fr", catalog)
         assertEquals(setOf("fr"), BirchAsyncResources.loadedLocaleTags())
         assertEquals(catalog, BirchAsyncResources.loadedCatalog("fr"))
-        assertEquals(1, revisions.size, "re-install of the same tag must not re-notify")
+        assertEquals(1, revisions.size, "re-install of identical content must not re-notify")
+        // A second module's fragment for the same locale must be merged in, not dropped.
+        BirchAsyncResources.installLoadedCatalog("fr", ResourceCatalog(strings = mapOf("farewell" to mapOf("fr" to "Au revoir"))))
+        val merged = BirchAsyncResources.loadedCatalog("fr")
+        assertEquals("Bonjour", merged?.strings?.getValue("greeting")?.getValue("fr"))
+        assertEquals("Au revoir", merged?.strings?.getValue("farewell")?.getValue("fr"))
+        assertEquals(2, revisions.size)
         remove()
         BirchAsyncResources.installLoadedCatalog("de", ResourceCatalog.Empty)
-        assertEquals(1, revisions.size, "removed listener must not fire")
+        assertEquals(2, revisions.size, "removed listener must not fire")
         BirchAsyncResources.reset()
         assertEquals(0L, BirchAsyncResources.revision)
+    }
+
+    @Test
+    fun preloadLocaleFetchesEveryRegisteredModuleChunk() = runTest {
+        BirchAsyncResources.registerLocaleChunkUrls(mapOf("fr" to "module-a/locales/fr.json"))
+        BirchAsyncResources.registerLocaleChunkUrls(mapOf("fr" to "module-b/locales/fr.json"))
+        val fetched = mutableListOf<String>()
+        BirchAsyncResources.fetchOverride = { url ->
+            fetched += url
+            if (url.startsWith("module-a")) {
+                "{\"strings\":{\"greeting\":\"Bonjour tous\"}}".encodeToByteArray()
+            } else {
+                "{\"strings\":{\"farewell\":\"Au revoir\"}}".encodeToByteArray()
+            }
+        }
+        BirchAsyncResources.preloadLocale("fr")
+        assertEquals(listOf("module-a/locales/fr.json", "module-b/locales/fr.json"), fetched)
+        val catalog = BirchAsyncResources.loadedCatalog("fr")
+        assertEquals("Bonjour tous", catalog?.strings?.getValue("greeting")?.getValue("fr"))
+        assertEquals("Au revoir", catalog?.strings?.getValue("farewell")?.getValue("fr"))
+        // Preloading again does not refetch chunks from modules already loaded.
+        BirchAsyncResources.preloadLocale("fr")
+        assertEquals(2, fetched.size)
+        BirchAsyncResources.fetchOverride = null
+        BirchAsyncResources.reset()
     }
 
     @Test

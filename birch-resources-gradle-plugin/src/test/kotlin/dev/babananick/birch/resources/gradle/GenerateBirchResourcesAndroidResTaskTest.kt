@@ -22,6 +22,7 @@ class GenerateBirchResourcesAndroidResTaskTest {
             <resources>
                 <string name="app_name">Birch &amp; Co</string>
                 <string name="welcome">Hello %1${'$'}s (%2${'$'}d)</string>
+                <string name="implicit">%s has %d apples</string>
                 <plurals name="apples"><item quantity="one">%1${'$'}d apple</item><item quantity="other">%1${'$'}d apples</item></plurals>
                 <string-array name="colors"><item>Red</item><item>Blue</item></string-array>
             </resources>
@@ -46,6 +47,8 @@ class GenerateBirchResourcesAndroidResTaskTest {
         val base = Files.readString(output.resolve("values/strings.xml"))
         assertContains(base, """<string name="app_name">Birch &amp; Co</string>""")
         assertContains(base, """<string name="welcome">Hello %1${'$'}s (%2${'$'}d)</string>""")
+        // AAPT2 only accepts positional substitutions when several are used.
+        assertContains(base, """<string name="implicit">%1${'$'}s has %2${'$'}d apples</string>""")
         assertContains(base, """<item quantity="one">%1${'$'}d apple</item>""")
         assertContains(base, """<item>Red</item>""")
         val french = Files.readString(output.resolve("values-fr-rCA/strings.xml"))

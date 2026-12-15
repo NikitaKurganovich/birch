@@ -46,6 +46,7 @@ class WebFacadeTypeScriptTest {
             "<resources>" +
                 "<string name=\"app_name\">Birch</string>" +
                 "<string name=\"welcome_message\">Hello, %1\$s! (%2\$d pts)</string>" +
+                "<string name=\"implicit\">%s has %d</string>" +
                 "</resources>",
         )
         resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
@@ -194,6 +195,8 @@ import { BirchRes } from "./birch-resources/birch-resources.mjs";
 // Inlined locale: synchronous, zero-fetch resolution.
 assert.strictEqual(BirchRes.strings.appName(), "Birch");
 assert.strictEqual(BirchRes.strings.welcomeMessage("Alice", 42), "Hello, Alice! (42 pts)");
+// Implicit (`%s`) placeholders must render their arguments, not `NaN`.
+assert.strictEqual(BirchRes.strings.implicit("Alice", 3), "Alice has 3");
 assert.strictEqual(BirchRes.colors.brandAccent, "var(--res-color-brand-accent)");
 assert.strictEqual(BirchRes.images.appLogo.url, "images/app_logo.svg");
 assert.strictEqual(BirchRes.images.appLogo.darkUrl, "images/app_logo-dark.svg");

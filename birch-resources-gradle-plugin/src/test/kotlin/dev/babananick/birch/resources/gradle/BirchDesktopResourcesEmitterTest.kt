@@ -57,6 +57,26 @@ class BirchDesktopResourcesEmitterTest {
         assertTrue(source.contains("if (locale && strcmp(locale, \"pt-BR\") == 0) return format_alloc("))
     }
 
+    @Test fun repeatedPlaceholdersPassOneArgumentAndOmittedHeaderSkipsInclude() {
+        val scan = BirchResourcesGenerator.ScanResult(
+            strings = linkedMapOf(
+                "repeat" to linkedMapOf("en" to "Hi %1${'$'}s and %1${'$'}s, %2${'$'}d"),
+            ),
+        )
+        val output = temporary.newFolder("repeat").toPath()
+        val options = BirchDesktopResourcesEmitter.DesktopOptions("app", "example.app", "external", false, false)
+        BirchDesktopResourcesEmitter.writeDistribution(scan, options, null, output, "en") { _, _, _ -> }
+
+        val source = Files.readString(output.resolve("app_res.c"))
+        // One C argument per referenced index: a repeated `%1$s` must not
+        // duplicate `arg1` in the format_alloc call.
+        assertTrue(source.contains("return format_alloc(\"Hi %1\$s and %1\$s, %2\$lld\", arg1, arg2);"), source)
+        assertFalse(source.contains("arg1, arg1"), source)
+        // The generated header is optional, so the source must not include it
+        // when the header is not emitted.
+        assertFalse(source.contains("#include \"app_res.h\""), source)
+    }
+
     @Test fun externalModeDoesNotEmbedPayloads() {
         val scan = BirchResourcesGenerator.ScanResult(
             colors = linkedMapOf("brand" to ColorAsset("brand", "#FFFFFF")),

@@ -261,7 +261,7 @@ class BirchResourcesFunctionalTest {
                     val resPaths = iosMain.resources.srcDirs.map { it.path }
                     check(kotlinPaths.any { it.endsWith("appleKotlin") }) { "missing appleKotlin: " + kotlinPaths }
                     check(kotlinPaths.any { it.endsWith("appleKotlinIos") }) { "missing appleKotlinIos: " + kotlinPaths }
-                    check(resPaths.any { it.endsWith("appleBundleFinal") }) { "missing appleBundleFinal: " + resPaths }
+                    check(resPaths.any { it.endsWith("appleBundleFinalIos") }) { "missing appleBundleFinalIos: " + resPaths }
                 }
             }
             """.trimIndent(),
