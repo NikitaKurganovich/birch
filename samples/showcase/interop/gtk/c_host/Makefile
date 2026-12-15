@@ -50,7 +50,7 @@ endif
 
 ifeq ($(RESOLVED_MODE),static)
   LINK_BIRCH := "$(STATIC_LIB)"
-  LINK_EXTRA := $(STATIC_SYS_LIBS)
+  LINK_EXTRA := $(shell "$(PKG_CONFIG)" --libs fontconfig pangoft2) $(STATIC_SYS_LIBS)
   LINK_DEP := $(STATIC_LIB)
 else
   LINK_EXTRA :=
