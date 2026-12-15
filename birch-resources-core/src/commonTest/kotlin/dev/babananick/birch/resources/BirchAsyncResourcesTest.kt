@@ -3,6 +3,7 @@ package dev.babananick.birch.resources
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,6 +11,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BirchAsyncResourcesTest {
+
+    @AfterTest
+    fun clearRegistry() {
+        BirchAsyncResources.fetchOverride = null
+        BirchAsyncResources.reset()
+    }
 
     @Test
     fun registersChunkAndFileUrlsWithFirstWins() = runTest {
@@ -20,7 +27,6 @@ class BirchAsyncResourcesTest {
         assertEquals("birch-resources/locales/de.json", BirchAsyncResources.localeChunkUrl("de"))
         assertEquals("birch-resources/files/onboarding.json", BirchAsyncResources.fileUrl("onboarding.json"))
         assertEquals(setOf("fr", "de"), BirchAsyncResources.registeredLocaleTags())
-        BirchAsyncResources.reset()
     }
 
     @Test
@@ -51,25 +57,25 @@ class BirchAsyncResourcesTest {
     fun preloadLocaleFetchesEveryRegisteredModuleChunk() = runTest {
         BirchAsyncResources.registerLocaleChunkUrls(mapOf("fr" to "module-a/locales/fr.json"))
         BirchAsyncResources.registerLocaleChunkUrls(mapOf("fr" to "module-b/locales/fr.json"))
+        val moduleA = resolveResourceUrl("module-a/locales/fr.json")
+        val moduleB = resolveResourceUrl("module-b/locales/fr.json")
         val fetched = mutableListOf<String>()
         BirchAsyncResources.fetchOverride = { url ->
             fetched += url
-            if (url.startsWith("module-a")) {
+            if (url == moduleA) {
                 "{\"strings\":{\"greeting\":\"Bonjour tous\"}}".encodeToByteArray()
             } else {
                 "{\"strings\":{\"farewell\":\"Au revoir\"}}".encodeToByteArray()
             }
         }
         BirchAsyncResources.preloadLocale("fr")
-        assertEquals(listOf("module-a/locales/fr.json", "module-b/locales/fr.json"), fetched)
+        assertEquals(listOf(moduleA, moduleB), fetched)
         val catalog = BirchAsyncResources.loadedCatalog("fr")
         assertEquals("Bonjour tous", catalog?.strings?.getValue("greeting")?.getValue("fr"))
         assertEquals("Au revoir", catalog?.strings?.getValue("farewell")?.getValue("fr"))
         // Preloading again does not refetch chunks from modules already loaded.
         BirchAsyncResources.preloadLocale("fr")
         assertEquals(2, fetched.size)
-        BirchAsyncResources.fetchOverride = null
-        BirchAsyncResources.reset()
     }
 
     @Test
@@ -79,7 +85,6 @@ class BirchAsyncResourcesTest {
         BirchAsyncResources.preloadLocale("en") // inlined: no-op, no fetch backend hit
         assertFalse(BirchAsyncResources.isLoaded("en"))
         assertFailsWith<IllegalArgumentException> { BirchAsyncResources.preloadLocale("") }
-        BirchAsyncResources.reset()
     }
 
     @Test
@@ -100,8 +105,6 @@ class BirchAsyncResourcesTest {
         second.await()
         assertEquals(1, fetches, "concurrent preloads must share one fetch")
         assertEquals("Saini", BirchAsyncResources.loadedCatalog("xx")?.strings?.getValue("greeting")?.getValue("xx"))
-        BirchAsyncResources.fetchOverride = null
-        BirchAsyncResources.reset()
     }
 
     @Test
@@ -120,8 +123,6 @@ class BirchAsyncResourcesTest {
         assertTrue(BirchAsyncResources.isLoaded("yy"))
         assertEquals("ok", BirchAsyncResources.loadedCatalog("yy")?.strings?.getValue("greeting")?.getValue("yy"))
         assertEquals(2, attempts)
-        BirchAsyncResources.fetchOverride = null
-        BirchAsyncResources.reset()
     }
 
     @Test
@@ -143,7 +144,5 @@ class BirchAsyncResourcesTest {
         joiner.await()
         assertTrue(BirchAsyncResources.isLoaded("zz"), "the surviving joiner must complete the load")
         assertEquals("late", BirchAsyncResources.loadedCatalog("zz")?.strings?.getValue("greeting")?.getValue("zz"))
-        BirchAsyncResources.fetchOverride = null
-        BirchAsyncResources.reset()
     }
 }
