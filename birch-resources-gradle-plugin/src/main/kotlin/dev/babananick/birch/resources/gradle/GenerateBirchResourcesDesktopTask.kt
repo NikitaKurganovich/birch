@@ -1,13 +1,16 @@
 package dev.babananick.birch.resources.gradle
 
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import javax.inject.Inject
 import kotlin.io.path.deleteRecursively
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
@@ -15,12 +18,18 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 
 @CacheableTask
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 abstract class GenerateBirchResourcesDesktopTask : DefaultTask() {
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
+    @get:Input val svgRasterizer: String
+        get() = findExecutable("rsvg-convert")?.let { "rsvg-convert" }
+            ?: findExecutable("resvg")?.let { "resvg" }
+            ?: "none"
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
     @get:Input abstract val packageName: Property<String>
     @get:Input abstract val moduleName: Property<String>
@@ -52,21 +61,28 @@ abstract class GenerateBirchResourcesDesktopTask : DefaultTask() {
         val executable = findExecutable("rsvg-convert") ?: findExecutable("resvg")
             ?: throw GradleException("SVG rasterization requires rsvg-convert or resvg on the build host (build-time only).")
         val scale = density.coerceAtLeast(1f).toString()
-        val arguments = if (executable.endsWith("rsvg-convert")) {
+        val isRsvgConvert = executable.substringAfterLast('/').substringAfterLast('\\')
+            .removeSuffix(".exe").equals("rsvg-convert", ignoreCase = true)
+        val arguments = if (isRsvgConvert) {
             listOf(executable, "--zoom", scale, "--output", destination.toString(), source.toString())
         } else listOf(executable, "--zoom", scale, source.toString(), destination.toString())
-        val result = ProcessBuilder(arguments).redirectErrorStream(true).start()
-        val message = result.inputStream.bufferedReader().readText()
-        if (result.waitFor() != 0) throw GradleException("SVG rasterization failed for $source:\n$message")
+        val output = ByteArrayOutputStream()
+        val result = execOperations.exec { spec ->
+            spec.commandLine(arguments)
+            spec.standardOutput = output
+            spec.errorOutput = output
+            spec.isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) throw GradleException("SVG rasterization failed for $source:\n$output")
     }
 }
 
-@CacheableTask
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 abstract class CompileBirchResourcesDesktopTask : DefaultTask() {
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:InputFiles @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceResourceDir: DirectoryProperty
     @get:Input abstract val packageName: Property<String>
     @get:Input abstract val emitGResource: Property<Boolean>
@@ -129,16 +145,27 @@ abstract class CompileBirchResourcesDesktopTask : DefaultTask() {
     }
 
     private fun run(arguments: List<String>, directory: java.nio.file.Path) {
-        val process = ProcessBuilder(arguments).directory(directory.toFile()).redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().readText()
-        if (process.waitFor() != 0) throw GradleException("Native resource command failed (${arguments.joinToString(" ")}):\n$text")
+        val output = ByteArrayOutputStream()
+        val result = execOperations.exec { spec ->
+            spec.commandLine(arguments)
+            spec.workingDir = directory.toFile()
+            spec.standardOutput = output
+            spec.errorOutput = output
+            spec.isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) throw GradleException("Native resource command failed (${arguments.joinToString(" ")}):\n$output")
     }
 
     private fun runCapture(arguments: List<String>): String {
-        val process = ProcessBuilder(arguments).redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().readText()
-        if (process.waitFor() != 0) throw GradleException("Native resource command failed: $text")
-        return text
+        val output = ByteArrayOutputStream()
+        val result = execOperations.exec { spec ->
+            spec.commandLine(arguments)
+            spec.standardOutput = output
+            spec.errorOutput = output
+            spec.isIgnoreExitValue = true
+        }
+        if (result.exitValue != 0) throw GradleException("Native resource command failed: $output")
+        return output.toString()
     }
 }
 
@@ -151,13 +178,13 @@ abstract class CompileBirchResourcesDesktopTask : DefaultTask() {
 @CacheableTask
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 abstract class StageOwnBirchDesktopResourcesTask : DefaultTask() {
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val sourceInputDir: DirectoryProperty
 
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val generatedDir: DirectoryProperty
 
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val compiledDir: DirectoryProperty
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty

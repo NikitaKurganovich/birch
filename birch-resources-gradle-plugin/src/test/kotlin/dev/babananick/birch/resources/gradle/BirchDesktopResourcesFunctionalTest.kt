@@ -57,7 +57,7 @@ class BirchDesktopResourcesFunctionalTest {
         assertTrue(Files.size(projectDir.resolve("build/generated/birchResources/desktop/embedded/images/icon.png")) > 0)
         val source = projectDir.resolve("build/generated/birchResources/desktop/embedded/desktop_resources_res.c").toFile().readText()
         assertContains(source, "static const uint8_t asset_file_data_json[]")
-        assertContains(source, "return format_alloc(\"Hello, %1\$s!\", arg1);")
+        assertContains(source, "return format_alloc(\"Hello, %s!\", arg1);")
         run(":linkReleaseExecutableLinuxX64")
         val releaseBinary = projectDir.resolve("build/bin/linuxX64/releaseExecutable/desktop-resources.kexe")
         assertTrue(Files.size(releaseBinary) > 0)

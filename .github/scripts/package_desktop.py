@@ -1624,6 +1624,16 @@ def find_linux_gtk_runtime() -> tuple[Path, Path | None, Path | None]:
     return share_root, loaders_dir, loaders_cache
 
 
+def copy_birch_resources(src_bin: Path, *dst_dirs: Path) -> list[Path]:
+    """Copy sibling `birch-resources/` directory alongside packaged executables if present."""
+    src_res = src_bin.parent / "birch-resources"
+    if not src_res.is_dir():
+        return []
+    for dst_dir in dst_dirs:
+        shutil.copytree(src_res, dst_dir / "birch-resources", dirs_exist_ok=True)
+    return sorted(p for p in src_res.rglob("*") if p.is_file())
+
+
 def package_linux_gtk(
     target_id: str,
     workspace: Path,
@@ -1652,8 +1662,9 @@ def package_linux_gtk(
     dst_bin = bin_dir / app_slug
     shutil.copy2(src_bin, dst_bin)
     dst_bin.chmod(0o755)
+    res_seed_files = copy_birch_resources(src_bin, bin_dir)
 
-    seed_files: list[Path] = [src_bin]
+    seed_files: list[Path] = [src_bin, *res_seed_files]
     shared_lib = detect_optional_shared_lib("linux", src_bin, paths.get("sharedLib"))
     if shared_lib is not None:
         dst_shared = lib_dir / shared_lib.name
@@ -2046,6 +2057,7 @@ def package_macos_gtk(
     real_bin = macos_dir / f"{app_name}-bin"
     shutil.copy2(src_bin, real_bin)
     real_bin.chmod(0o755)
+    copy_birch_resources(src_bin, resources_dir, macos_dir)
 
     info_plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -2279,8 +2291,9 @@ def package_windows_gtk(
 
     dst_exe = bin_dir / f"{app_slug}.exe"
     shutil.copy2(src_bin, dst_exe)
+    res_seed_files = copy_birch_resources(src_bin, bin_dir)
 
-    seed_files: list[Path] = [dst_exe]
+    seed_files: list[Path] = [dst_exe, *res_seed_files]
     shared_lib = detect_optional_shared_lib(
         "windows",
         src_bin,
