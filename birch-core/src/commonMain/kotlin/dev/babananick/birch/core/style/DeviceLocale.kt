@@ -2,7 +2,7 @@ package dev.babananick.birch.core.style
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 
 /**
  * Device-level locale preference the host reports. [preferredTags] holds
@@ -26,4 +26,4 @@ public data class DeviceLocale(public val preferredTags: List<String>) {
  * `CompositionLocalProvider(LocalDeviceLocale provides ...)`.
  */
 public val LocalDeviceLocale: ProvidableCompositionLocal<DeviceLocale> =
-    staticCompositionLocalOf { DeviceLocale.Default }
+    compositionLocalOf { DeviceLocale.Default }

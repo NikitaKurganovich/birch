@@ -46,14 +46,43 @@ class AsyncChunkMergeTest {
 
     @Test
     fun mergedCatalogContainsInlinedAndInstalledChunkLocales() = runTest {
-        val inlined = ResourceCatalog(strings = mapOf("greeting" to mapOf("en" to "Hello")))
+        val inlined = ResourceCatalog(
+            strings = mapOf(
+                "greeting" to mapOf("en" to "Hello"),
+                "farewell" to mapOf("en" to "Bye"),
+            ),
+        )
+        var mergedCatalog: ResourceCatalog? = null
+        var firstCall = ""
+        var secondCall = ""
+        val mount = runtime.mount(ChunkMergeNoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides inlined,
+                LocalResourceEnvironment provides ResourceEnvironment(localeTags = listOf("fr")),
+            ) {
+                mergedCatalog = rememberMergedResourceCatalog()
+                firstCall = stringResource(StringResource("greeting"))
+                secondCall = stringResource(StringResource("farewell"))
+            }
+        }
+        assertEquals("Hello", firstCall)
+        assertEquals("Bye", secondCall)
+
         BirchAsyncResources.installLoadedCatalog(
             "fr",
-            ResourceCatalog(strings = mapOf("greeting" to mapOf("fr" to "Bonjour"))),
+            ResourceCatalog(
+                strings = mapOf(
+                    "greeting" to mapOf("fr" to "Bonjour"),
+                    "farewell" to mapOf("fr" to "Au revoir"),
+                ),
+            ),
         )
-        val merged = mergedGreetingTranslations(inlined)
-        assertEquals("Hello", merged["en"])
-        assertEquals("Bonjour", merged["fr"])
+        kotlinx.coroutines.yield()
+        assertEquals("Bonjour", firstCall)
+        assertEquals("Au revoir", secondCall)
+        assertEquals("Hello", mergedCatalog?.strings?.get("greeting")?.get("en"))
+        assertEquals("Bonjour", mergedCatalog?.strings?.get("greeting")?.get("fr"))
+        mount.dispose()
     }
 
     @Test

@@ -222,6 +222,7 @@ class ResourcesTest {
         assertEquals(listOf(1.toByte(), 2.toByte(), 3.toByte()), fileBytes?.toList())
         assertTrue(missingFile)
         originalBytes[0] = 99
+        assertEquals(1.toByte(), fileBytes!![0])
         mount.dispose()
     }
 
@@ -298,10 +299,195 @@ class ResourcesTest {
         assertEquals(listOf("nope"), rendered)
     }
 
+    private var stringRecompositionCount = 0
+    private var colorRecompositionCount = 0
+
     @Composable
     private fun renderStringMissing() {
         stringResource(StringResource("nope"))
     }
+
+    @Test
+    fun themeChangeDoesNotRecomposeStringScopeAndLocaleChangeDoesNotRecomposeColorScope() = runTest {
+        val deviceLocale = mutableStateOf(DeviceLocale(listOf("en")))
+        val deviceTheme = mutableStateOf(DeviceTheme.Light)
+        val runtime = testRuntime(deviceLocale = deviceLocale, deviceTheme = deviceTheme)
+        val catalog = ResourceCatalog(strings = mapOf("hello" to mapOf("en" to "Hello", "fr" to "Bonjour")))
+        val media = ResourceMediaCatalog(
+            colors = mapOf("brand" to LightDarkResource(light = Color.Black, dark = Color.White)),
+        )
+        val incString = { stringRecompositionCount += 1 }
+        val incColor = { colorRecompositionCount += 1 }
+        stringRecompositionCount = 0
+        colorRecompositionCount = 0
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides catalog,
+                LocalResourceMediaCatalog provides media,
+            ) {
+                IsolatedStringScope(incString)
+                IsolatedColorScope(incColor)
+            }
+        }
+        try {
+            assertEquals(1, stringRecompositionCount)
+            assertEquals(1, colorRecompositionCount)
+
+            deviceTheme.value = DeviceTheme.Dark
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            kotlinx.coroutines.yield()
+            assertEquals(1, stringRecompositionCount, "theme change must not recompose stringResource scope")
+            assertEquals(2, colorRecompositionCount, "theme change must recompose colorResource scope")
+
+            deviceLocale.value = DeviceLocale(listOf("fr"))
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            kotlinx.coroutines.yield()
+            assertEquals(2, stringRecompositionCount, "locale change must recompose stringResource scope")
+            assertEquals(2, colorRecompositionCount, "locale change must not recompose colorResource scope")
+        } finally {
+            mount.dispose()
+        }
+    }
+
+    @Test
+    fun resourceMediaCatalogEqualsAndHashCodeCompareFileBytesByContent() {
+        val first = ResourceMediaCatalog(files = mapOf("a" to byteArrayOf(1, 2, 3)))
+        val second = ResourceMediaCatalog(files = mapOf("a" to byteArrayOf(1, 2, 3)))
+        val different = ResourceMediaCatalog(files = mapOf("a" to byteArrayOf(1, 2, 4)))
+        assertEquals(first, second)
+        assertEquals(first.hashCode(), second.hashCode())
+        assertTrue(first != different)
+    }
+
+    @Test
+    fun moduleAnchoredMediaResourcesResolveIndependently() = runTest {
+        val runtime = testRuntime()
+        val fontA = FontSource.System(dev.babananick.birch.core.ui.FontFamily.Default)
+        val fontB = FontSource.System(dev.babananick.birch.core.ui.FontFamily.Serif)
+        val imgA = ImageSource.LocalFile("a.png")
+        val imgB = ImageSource.LocalFile("b.png")
+        val dImgA = ImageSource.LocalFile("da.png")
+        val dImgB = ImageSource.LocalFile("db.png")
+        val media = ResourceMediaCatalog(
+            colors = mapOf(
+                resourceCatalogKey("com.a", "brand") to LightDarkResource(Color.Black),
+                resourceCatalogKey("com.b", "brand") to LightDarkResource(Color.White),
+            ),
+            images = mapOf(
+                resourceCatalogKey("com.a", "icon") to LightDarkResource(imgA),
+                resourceCatalogKey("com.b", "icon") to LightDarkResource(imgB),
+            ),
+            densityImages = mapOf(
+                resourceCatalogKey("com.a", "badge") to LightDarkResource(mapOf(1f to dImgA)),
+                resourceCatalogKey("com.b", "badge") to LightDarkResource(mapOf(1f to dImgB)),
+            ),
+            fonts = mapOf(
+                resourceCatalogKey("com.a", "body") to fontA,
+                resourceCatalogKey("com.b", "body") to fontB,
+            ),
+            files = mapOf(
+                resourceCatalogKey("com.a", "cfg") to byteArrayOf(10),
+                resourceCatalogKey("com.b", "cfg") to byteArrayOf(20),
+            ),
+        )
+        var colorA: Color? = null
+        var colorB: Color? = null
+        var imageA: ImageSource? = null
+        var imageB: ImageSource? = null
+        var dImageA: ImageSource? = null
+        var dImageB: ImageSource? = null
+        var resolvedFontA: FontSource? = null
+        var resolvedFontB: FontSource? = null
+        var fileA: ByteArray? = null
+        var fileB: ByteArray? = null
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(LocalResourceMediaCatalog provides media) {
+                colorA = colorResource(ColorResource("brand", moduleAnchor = "com.a"))
+                colorB = colorResource(ColorResource("brand", moduleAnchor = "com.b"))
+                imageA = imageResource(DrawableResource("icon", moduleAnchor = "com.a"))
+                imageB = imageResource(DrawableResource("icon", moduleAnchor = "com.b"))
+                dImageA = imageResource(DrawableResource("badge", moduleAnchor = "com.a"))
+                dImageB = imageResource(DrawableResource("badge", moduleAnchor = "com.b"))
+                resolvedFontA = fontResource(FontResource("body", moduleAnchor = "com.a"))
+                resolvedFontB = fontResource(FontResource("body", moduleAnchor = "com.b"))
+                fileA = fileBytesResource(FileResource("cfg", moduleAnchor = "com.a"))
+                fileB = fileBytesResource(FileResource("cfg", moduleAnchor = "com.b"))
+            }
+        }
+        assertEquals(Color.Black, colorA)
+        assertEquals(Color.White, colorB)
+        assertEquals(imgA, imageA)
+        assertEquals(imgB, imageB)
+        assertEquals(dImgA, dImageA)
+        assertEquals(dImgB, dImageB)
+        assertEquals(fontA, resolvedFontA)
+        assertEquals(fontB, resolvedFontB)
+        assertEquals(listOf(10.toByte()), fileA?.toList())
+        assertEquals(listOf(20.toByte()), fileB?.toList())
+        mount.dispose()
+    }
+
+    @Test
+    fun imageResourceIgnoresInvalidDensityKeys() = runTest {
+        val runtime = testRuntime()
+        val valid = ImageSource.LocalFile("valid.png")
+        val invalid = ImageSource.LocalFile("invalid.png")
+        val media = ResourceMediaCatalog(
+            densityImages = mapOf(
+                "logo" to LightDarkResource(
+                    mapOf(
+                        Float.NaN to invalid,
+                        0f to invalid,
+                        -2f to invalid,
+                        2f to valid,
+                    ),
+                ),
+            ),
+        )
+        var resolved: ImageSource? = null
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceMediaCatalog provides media,
+                LocalResourceEnvironment provides ResourceEnvironment(densityScale = 1f),
+            ) {
+                resolved = imageResource(DrawableResource("logo"))
+            }
+        }
+        assertEquals(valid, resolved)
+        mount.dispose()
+    }
+
+    @Test
+    fun fileBytesResourceReturnsStableReferenceAcrossUnrelatedRecompositions() = runTest {
+        val runtime = testRuntime()
+        val media = ResourceMediaCatalog(files = mapOf("cfg" to byteArrayOf(1, 2, 3)))
+        val tick = mutableStateOf(0)
+        val observed = mutableListOf<ByteArray?>()
+        val mount = runtime.mount(NoOpWidgetFactory) {
+            CompositionLocalProvider(LocalResourceMediaCatalog provides media) {
+                @Suppress("UNUSED_VARIABLE")
+                val currentTick = tick.value
+                observed += fileBytesResource(FileResource("cfg"))
+            }
+        }
+        tick.value = 1
+        kotlinx.coroutines.yield()
+        assertEquals(2, observed.size)
+        assertTrue(observed[0] === observed[1], "fileBytesResource must return a stable reference across recompositions")
+        mount.dispose()
+    }
+}
+
+@Composable
+private fun IsolatedStringScope(onRecompose: () -> Unit) {
+    onRecompose()
+    stringResource(StringResource("hello"))
+}
+
+@Composable
+private fun IsolatedColorScope(onRecompose: () -> Unit) {
+    onRecompose()
+    colorResource(ColorResource("brand"))
 }
 
 private fun testRuntime(

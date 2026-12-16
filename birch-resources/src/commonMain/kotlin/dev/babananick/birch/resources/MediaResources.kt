@@ -38,6 +38,56 @@ public data class ResourceMediaCatalog(
     /** key → raw encoded/plain file bytes; arrays are treated as read-only. */
     public val files: Map<String, ByteArray> = emptyMap(),
 ) {
+    public fun colorFor(resource: ColorResource): LightDarkResource<Color>? =
+        lookupAnchored(colors, resource)
+
+    public fun imageFor(resource: DrawableResource): LightDarkResource<ImageSource>? =
+        lookupAnchored(images, resource)
+
+    public fun densityImagesFor(resource: DrawableResource): LightDarkResource<DensityImageVariants>? =
+        lookupAnchored(densityImages, resource)
+
+    public fun fontFor(resource: FontResource): FontSource? =
+        lookupAnchored(fonts, resource)
+
+    public fun fileFor(resource: FileResource): ByteArray? =
+        lookupAnchored(files, resource)
+
+    private fun <T> lookupAnchored(map: Map<String, T>, resource: BirchResource): T? {
+        if (resource.moduleAnchor.isNotEmpty()) {
+            map[resourceCatalogKey(resource.moduleAnchor, resource.key)]?.let { return it }
+        }
+        return map[resource.key]
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ResourceMediaCatalog) return false
+        if (colors != other.colors) return false
+        if (images != other.images) return false
+        if (densityImages != other.densityImages) return false
+        if (fonts != other.fonts) return false
+        if (files.size != other.files.size) return false
+        for ((key, value) in files) {
+            val otherValue = other.files[key] ?: return false
+            if (!value.contentEquals(otherValue)) return false
+        }
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = colors.hashCode()
+        result = 31 * result + images.hashCode()
+        result = 31 * result + densityImages.hashCode()
+        result = 31 * result + fonts.hashCode()
+        var filesHash = 0
+        for ((key, value) in files) {
+            filesHash += key.hashCode() xor value.contentHashCode()
+        }
+        result = 31 * result + filesHash
+        return result
+    }
+
     public companion object { public val Empty: ResourceMediaCatalog = ResourceMediaCatalog() }
 }
 
@@ -45,38 +95,41 @@ public data class ResourceMediaCatalog(
 public val LocalResourceMediaCatalog: ProvidableCompositionLocal<ResourceMediaCatalog> =
     compositionLocalOf { ResourceMediaCatalog.Empty }
 
-/** Light/dark color resource resolved against [currentResourceEnvironment]. */
+/** Light/dark color resource resolved against [currentDarkMode]. */
 @Composable
 public fun colorResource(resource: ColorResource): Color {
-    val value = LocalResourceMediaCatalog.current.colors[resource.key]
+    val value = LocalResourceMediaCatalog.current.colorFor(resource)
         ?: throw missingMediaResource("color", resource)
-    return value.forDarkMode(currentResourceEnvironment().darkMode)
+    return value.forDarkMode(currentDarkMode())
 }
 
 /**
  * Light/dark image resource. Density-specific variants are selected against
- * [ResourceEnvironment.densityScale] when shipped; otherwise the single
+ * [currentDensityScale] when shipped; otherwise the single
  * [ImageSource] is returned unchanged. Renderer `PlatformHandle` support is
  * independently optional.
  */
 @Composable
 public fun imageResource(resource: DrawableResource): ImageSource {
-    val environment = currentResourceEnvironment()
     val catalog = LocalResourceMediaCatalog.current
-    catalog.densityImages[resource.key]?.let { variants ->
-        return selectDensityImage(variants.forDarkMode(environment.darkMode), environment.densityScale)
+    catalog.densityImagesFor(resource)?.let { variants ->
+        val darkMode = currentDarkMode()
+        val densityScale = currentDensityScale()
+        return selectDensityImage(variants.forDarkMode(darkMode), densityScale)
             ?: throw missingMediaResource("image", resource)
     }
-    val value = catalog.images[resource.key]
+    val value = catalog.imageFor(resource)
         ?: throw missingMediaResource("image", resource)
-    return value.forDarkMode(environment.darkMode)
+    return value.forDarkMode(currentDarkMode())
 }
 
 private fun selectDensityImage(variants: DensityImageVariants, densityScale: Float): ImageSource? {
     if (variants.isEmpty()) return null
+    val validScales = variants.keys.filter { it.isFinite() && it > 0f }
+    if (validScales.isEmpty()) return null
     val requested = densityScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val atOrAbove = variants.keys.filter { it >= requested }.minOrNull()
-    val selected = atOrAbove ?: variants.keys.max()
+    val atOrAbove = validScales.filter { it >= requested }.minOrNull()
+    val selected = atOrAbove ?: validScales.maxOrNull() ?: return null
     return variants[selected]
 }
 
@@ -86,55 +139,52 @@ private fun selectDensityImage(variants: DensityImageVariants, densityScale: Flo
  */
 @Composable
 public fun fontResource(resource: FontResource): FontSource =
-    LocalResourceMediaCatalog.current.fonts[resource.key]
+    LocalResourceMediaCatalog.current.fontFor(resource)
         ?: throw missingMediaResource("font", resource)
 
 /**
  * Remembered file bytes. In-memory payloads from [LocalResourceMediaCatalog]
  * win; otherwise [FileResource.readBytes] is read asynchronously and `null` is
- * returned when no payload is shipped or the read fails. Each call returns a
- * defensive copy, and source arrays are treated as read-only.
+ * returned when no payload is shipped or the read fails. Returns a remembered
+ * defensive copy so callers stay isolated from catalog backing arrays while
+ * keeping reference stability across unrelated recompositions; callers should
+ * treat the returned array as read-only.
  */
 private data class FileBytesState(
     val key: String,
     val moduleAnchor: String,
-    val inMemory: ByteArray?,
     val bytes: ByteArray?,
 )
 
 @Composable
 public fun fileBytesResource(resource: FileResource): ByteArray? {
-    val inMemory = LocalResourceMediaCatalog.current.files[resource.key]
+    val inMemory = LocalResourceMediaCatalog.current.fileFor(resource)
+    if (inMemory != null) {
+        return remember(resource.key, resource.moduleAnchor, inMemory) { inMemory.copyOf() }
+    }
     val asyncState by produceState<FileBytesState?>(
         initialValue = null,
         resource.key,
         resource.moduleAnchor,
-        inMemory,
     ) {
         // Reset before loading: produceState keeps the previous value across key
         // changes, which briefly exposed the old resource's bytes under the new key.
         value = null
-        val bytes = if (inMemory != null) {
+        val bytes = try {
+            resource.readBytes()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
             null
-        } else {
-            try {
-                resource.readBytes()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
-            }
         }
-        value = FileBytesState(resource.key, resource.moduleAnchor, inMemory, bytes)
+        value = FileBytesState(resource.key, resource.moduleAnchor, bytes)
     }
     // produceState's retained state is only updated after the new producer runs;
     // gate it on the identity it was produced for so the first composition after
-    // a key/anchor/in-memory change cannot expose the previous resource's bytes.
-    val asyncBytes = asyncState
-        ?.takeIf { it.key == resource.key && it.moduleAnchor == resource.moduleAnchor && it.inMemory === inMemory }
+    // a key/anchor change cannot expose the previous resource's bytes.
+    return asyncState
+        ?.takeIf { it.key == resource.key && it.moduleAnchor == resource.moduleAnchor }
         ?.bytes
-    val rememberedInMemory = remember(resource.key, inMemory) { inMemory?.copyOf() }
-    return (if (inMemory != null) rememberedInMemory else asyncBytes)?.copyOf()
 }
 
 private fun missingMediaResource(type: String, resource: BirchResource): IllegalStateException =

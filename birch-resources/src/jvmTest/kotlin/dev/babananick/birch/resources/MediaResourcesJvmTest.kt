@@ -29,45 +29,29 @@ import kotlinx.coroutines.withTimeout
 class MediaResourcesJvmTest {
     @Test
     fun fileBytesResourceNeverExposesPreviousKeyBytesAfterKeyChange() = runBlocking {
-        val directory = Files.createTempDirectory("birch-resources-file-identity")
-        val firstFile = directory.resolve("first.bin")
-        val secondFile = directory.resolve("second.bin")
-        Files.write(firstFile, byteArrayOf(1, 2, 3))
-        Files.write(secondFile, byteArrayOf(4, 5, 6))
-
         val runtime = BirchRuntime(
             // Resume composition on this event loop after the real Dispatchers.IO read.
             mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
             frameClock = FileBytesNoOpFrameClock,
         )
-        val resourceKey = mutableStateOf(firstFile.toString())
+        val resourceKey = mutableStateOf("onboarding.json")
         val observed = Channel<Pair<String, List<Byte>?>>(Channel.UNLIMITED)
-        val mount = try {
-            runtime.mount(FileBytesNoOpWidgetFactory) {
-                val key = resourceKey.value
-                val bytes = fileBytesResource(FileResource(key))
-                observed.trySend(key to bytes?.toList())
-            }
-        } catch (t: Throwable) {
-            Files.deleteIfExists(firstFile)
-            Files.deleteIfExists(secondFile)
-            Files.deleteIfExists(directory)
-            throw t
+        val mount = runtime.mount(FileBytesNoOpWidgetFactory) {
+            val key = resourceKey.value
+            val bytes = fileBytesResource(FileResource(key))
+            observed.trySend(key to bytes?.toList())
         }
         try {
             withTimeout(5_000) {
-                assertEquals(listOf<Byte>(1, 2, 3), observed.receiveBytes(firstFile.toString()))
-                resourceKey.value = secondFile.toString()
+                assertEquals("""{"step":1}""".encodeToByteArray().toList(), observed.receiveBytes("onboarding.json"))
+                resourceKey.value = "second.json"
                 val (key, bytes) = observed.receive()
-                assertEquals(secondFile.toString(), key)
+                assertEquals("second.json", key)
                 assertNull(bytes, "The first composition under the new key must not retain old bytes")
-                assertEquals(listOf<Byte>(4, 5, 6), observed.receiveBytes(key))
+                assertEquals("""{"step":2}""".encodeToByteArray().toList(), observed.receiveBytes(key))
             }
         } finally {
             mount.dispose()
-            Files.deleteIfExists(firstFile)
-            Files.deleteIfExists(secondFile)
-            Files.deleteIfExists(directory)
         }
     }
 

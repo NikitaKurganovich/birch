@@ -28,6 +28,9 @@ import dev.babananick.birch.core.widgets.Image
 import dev.babananick.birch.core.widgets.Row
 import dev.babananick.birch.core.widgets.ScrollableColumn
 import dev.babananick.birch.core.widgets.Text
+import dev.babananick.birch.resources.bestLocaleMatch
+import dev.babananick.birch.resources.rememberMergedResourceCatalog
+import dev.babananick.birch.resources.resourceCatalogKey
 import dev.babananick.birch.resources.colorResource
 import dev.babananick.birch.resources.currentResourceEnvironment
 import dev.babananick.birch.resources.fileBytesResource
@@ -63,9 +66,21 @@ public fun ResourcesDemo(
     var fileCount by remember { mutableStateOf(1) }
 
     val environment = currentResourceEnvironment()
+    val mergedCatalog = rememberMergedResourceCatalog()
     val deviceLocaleTags = LocalDeviceLocale.current.preferredTags
     val activeLocale = environment.localeTags.firstOrNull() ?: "en"
-    val resolvedCategory = pluralCategory(activeLocale, fileCount)
+    val pluralKey = ViewsRes.plural.downloaded_files
+    val availablePluralLocales = (
+        mergedCatalog.plurals[resourceCatalogKey(pluralKey.moduleAnchor, pluralKey.key)]
+            ?: mergedCatalog.plurals[pluralKey.key]
+        )?.keys
+        .orEmpty()
+    val matchedPluralLocale = bestLocaleMatch(
+        preferredTags = environment.localeTags,
+        availableTags = availablePluralLocales.toList(),
+        fallbackTag = mergedCatalog.fallbackLocaleFor(pluralKey.moduleAnchor),
+    ) ?: "en"
+    val resolvedCategory = pluralCategory(matchedPluralLocale, fileCount)
 
     val brandAccent = colorResource(ViewsRes.color.brand_accent)
     val cardSurface = colorResource(ViewsRes.color.card_surface)

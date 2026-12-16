@@ -372,8 +372,16 @@ public object BirchAsyncResources {
      * disposal).
      */
     public fun addListener(listener: () -> Unit): () -> Unit {
-        listeners.updateCompat { current -> current + listener }
-        return { listeners.updateCompat { current -> current - listener } }
+        if (listeners.load().none { it === listener }) {
+            listeners.updateCompat { current ->
+                if (current.any { it === listener }) current else current + listener
+            }
+        }
+        return {
+            if (listeners.load().any { it === listener }) {
+                listeners.updateCompat { current -> current.filter { it !== listener } }
+            }
+        }
     }
 
     /** Test hook: clears every registration and listener; resets [revision]. */
