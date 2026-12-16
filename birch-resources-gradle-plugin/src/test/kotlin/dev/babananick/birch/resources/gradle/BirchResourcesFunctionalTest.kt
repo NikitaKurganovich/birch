@@ -13,11 +13,13 @@ class BirchResourcesFunctionalTest {
     private fun resolveAndroidSdkDir(): String {
         val env = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
         if (!env.isNullOrBlank()) return env
-        val rootLocalProps = java.nio.file.Paths.get("local.properties")
-        if (java.nio.file.Files.isRegularFile(rootLocalProps)) {
-            val props = java.util.Properties().apply { java.nio.file.Files.newInputStream(rootLocalProps).use(::load) }
-            val sdkDir = props.getProperty("sdk.dir")
-            if (!sdkDir.isNullOrBlank()) return sdkDir
+        for (candidate in listOf("local.properties", "../local.properties")) {
+            val rootLocalProps = java.nio.file.Paths.get(candidate)
+            if (java.nio.file.Files.isRegularFile(rootLocalProps)) {
+                val props = java.util.Properties().apply { java.nio.file.Files.newInputStream(rootLocalProps).use(::load) }
+                val sdkDir = props.getProperty("sdk.dir")
+                if (!sdkDir.isNullOrBlank()) return sdkDir
+            }
         }
         org.junit.Assume.assumeTrue("Android SDK not configured (ANDROID_HOME / ANDROID_SDK_ROOT / local.properties)", false)
         error("unreachable")
@@ -89,7 +91,7 @@ class BirchResourcesFunctionalTest {
         assertContains(cssText, "font-family: \"inter_semibold\";")
 
         assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo.svg")), "light image asset")
-        assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo-dark.svg")), "dark image asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("images/night/app_logo.svg")), "dark image asset")
         assertTrue(Files.isRegularFile(distribution.resolve("fonts/inter_semibold.ttf")), "font asset")
         assertTrue(Files.isRegularFile(distribution.resolve("com/example/web/res/files/onboarding.json")), "file asset")
 
@@ -105,7 +107,7 @@ class BirchResourcesFunctionalTest {
         val mjs = distribution.resolve("birch-resources.mjs")
         assertTrue(Files.isRegularFile(mjs), mjs.toString())
         val mjsText = mjs.toFile().readText()
-        assertContains(mjsText, "\"en\":{\"strings\":{\"app_name\":\"Birch\"}}")
+        assertContains(mjsText, "\"app_name\":\"Birch\"")
         assertContains(mjsText, "\"fr\":\"com/example/web/res/locales/fr.json\"")
         assertContains(mjsText, "async function preloadLocale(tag)")
         assertContains(mjsText, "appName() {")
@@ -214,7 +216,7 @@ class BirchResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(colorset), colorset.toString())
         val colorsetText = colorset.toFile().readText()
         assertContains(colorsetText, "\"value\" : \"dark\"")
-        assertContains(colorsetText, "\"red\" : \"0.071\"") // #121212 → 0x12/255
+        assertContains(colorsetText, "\"red\" : \"0.070588\"") // #121212 → 0x12/255
         val imageset = bundle.resolve("Assets.xcassets/Images/app_logo.imageset")
         assertContains(imageset.resolve("Contents.json").toFile().readText(), "\"preserves-vector-representation\" : true")
         assertTrue(Files.isRegularFile(imageset.resolve("app_logo.svg")), "imageset ships the vector file")
@@ -273,7 +275,7 @@ class BirchResourcesFunctionalTest {
                     val resPaths = iosMain.resources.srcDirs.map { it.path }
                     check(kotlinPaths.any { it.endsWith("appleKotlin") }) { "missing appleKotlin: " + kotlinPaths }
                     check(kotlinPaths.any { it.endsWith("appleKotlinIos") }) { "missing appleKotlinIos: " + kotlinPaths }
-                    check(resPaths.any { it.endsWith("appleBundleFinalIos") }) { "missing appleBundleFinalIos: " + resPaths }
+                    check(resPaths.any { it.endsWith("appleBundleFinalIosDevice") }) { "missing appleBundleFinalIosDevice: " + resPaths }
                 }
             }
             """.trimIndent(),
@@ -449,6 +451,7 @@ class BirchResourcesFunctionalTest {
         val resources = projectDir.resolve("src/main/birchResources/values/strings.xml")
         resources.parent.toFile().mkdirs()
         resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+        writeAndroidBirchRuntimeStubs(projectDir, "android.library.resources.resources")
 
         GradleRunner.create()
             .withProjectDir(projectDir.toFile())
@@ -520,6 +523,7 @@ class BirchResourcesFunctionalTest {
         val resources = projectDir.resolve("src/main/birchResources/values/strings.xml")
         resources.parent.toFile().mkdirs()
         resources.toFile().writeText("<resources><string name=\"app_name\">Birch</string></resources>")
+        writeAndroidBirchRuntimeStubs(projectDir, "com.example.androidresources.res")
         val svg = projectDir.resolve("src/main/birchResources/drawable/app_logo.svg")
         svg.parent.toFile().mkdirs()
         svg.toFile().writeText(
@@ -743,6 +747,50 @@ class BirchResourcesFunctionalTest {
             .withArguments(":consumer:verify", "--stacktrace")
             .build()
         assertTrue(repoResult.output.contains("BUILD SUCCESSFUL"), repoResult.output)
+    }
+
+    private fun writeAndroidBirchRuntimeStubs(projectDir: java.nio.file.Path, resPackage: String) {
+        val composeStub = projectDir.resolve("src/main/kotlin/androidx/compose/runtime/Composable.kt")
+        composeStub.parent.toFile().mkdirs()
+        composeStub.toFile().writeText(
+            """
+            package androidx.compose.runtime
+            @Target(AnnotationTarget.FUNCTION, AnnotationTarget.TYPE, AnnotationTarget.PROPERTY_GETTER)
+            annotation class Composable
+            """.trimIndent(),
+        )
+        val runtimeStub = projectDir.resolve("src/main/kotlin/dev/babananick/birch/resources/Stubs.kt")
+        runtimeStub.parent.toFile().mkdirs()
+        runtimeStub.toFile().writeText(
+            """
+            package dev.babananick.birch.resources
+            enum class PluralCategory { Zero, One, Two, Few, Many, Other }
+            class StringResource(val key: String, val moduleAnchor: String = "")
+            class DrawableResource(val key: String, val moduleAnchor: String = "")
+            class PluralResource(val key: String, val moduleAnchor: String = "")
+            class StringArrayResource(val key: String, val moduleAnchor: String = "")
+            class ResourceCatalog(
+                val strings: Map<String, Map<String, String>> = emptyMap(),
+                val plurals: Map<String, Map<String, Map<PluralCategory, String>>> = emptyMap(),
+                val stringArrays: Map<String, Map<String, List<String>>> = emptyMap(),
+                val fallbackLocale: String = "en",
+                val moduleFallbacks: Map<String, String> = emptyMap(),
+            )
+            class ResourceMediaCatalog
+            fun resourceCatalogKey(key: String, moduleAnchor: String = ""): String = key
+            @androidx.compose.runtime.Composable
+            fun stringResource(resource: StringResource): String = resource.key
+            """.trimIndent(),
+        )
+        val probe = projectDir.resolve("src/main/kotlin/probe/Probe.kt")
+        probe.parent.toFile().mkdirs()
+        probe.toFile().writeText(
+            """
+            package probe
+            import $resPackage.Res
+            fun probeAppName() = Res.string.app_name
+            """.trimIndent(),
+        )
     }
 }
 

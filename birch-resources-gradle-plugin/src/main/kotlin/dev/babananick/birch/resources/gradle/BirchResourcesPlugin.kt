@@ -7,18 +7,8 @@ import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DuplicatesStrategy
 import org.gradle.api.provider.Provider
-import org.jetbrains.kotlin.gradle.ComposeKotlinGradlePluginApi
-import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
-import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
-import org.jetbrains.kotlin.gradle.plugin.mpp.Executable
-import org.jetbrains.kotlin.gradle.plugin.mpp.Framework
-import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
-import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
-import org.jetbrains.kotlin.gradle.plugin.mpp.resources.KotlinTargetResourcesPublication
-import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 
 /** Gradle plugin `dev.babananick.birch.resources`; KMP generated sources + native platform resource transport. */
-@OptIn(ComposeKotlinGradlePluginApi::class)
 class BirchResourcesPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("birchResources", BirchResourcesExtension::class.java)
@@ -81,87 +71,7 @@ class BirchResourcesPlugin : Plugin<Project> {
         registerRuntimeDependencies(project, extension)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
-            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-            val resourcesPublication = project.extensions.getExtraProperties().get(KotlinTargetResourcesPublication.EXTENSION_NAME)
-                as KotlinTargetResourcesPublication
-            val emptyResourceRoot = project.layout.buildDirectory.dir("generated/birchResources/empty").map { it.asFile }
-            val sourceResourceRoot = inputDir.map { it.asFile }
-            val relativePlacement: Provider<File> = extension.packageName.map { packageName ->
-                File("birch-resources", packageName.replace('.', File.separatorChar))
-            }
-
-            kotlin.targets.all { target ->
-                if (target !is KotlinJvmTarget) return@all
-                if (!resourcesPublication.canPublishResources(target)) return@all
-                resourcesPublication.publishResourcesAsKotlinComponent(
-                    target,
-                    { sourceSet ->
-                        if (sourceSet.name == extension.sourceSet.get()) {
-                            KotlinTargetResourcesPublication.ResourceRoot(sourceResourceRoot, emptyList(), emptyList())
-                        } else {
-                            KotlinTargetResourcesPublication.ResourceRoot(emptyResourceRoot, emptyList(), emptyList())
-                        }
-                    },
-                    relativePlacement,
-                )
-            }
-
-            project.afterEvaluate {
-                val nonCommonTargets = kotlin.targets.filter {
-                    it.platformType != KotlinPlatformType.common
-                }
-                val webTargetsPresent = nonCommonTargets.any {
-                    it.platformType == KotlinPlatformType.js || it.platformType == KotlinPlatformType.wasm
-                }
-                // Every real target needs its platform-specific media catalog
-                // (R.drawable, UIImage, file paths, ...). The old condition only
-                // split for web/multi-target builds, so a single Android/iOS/
-                // desktop target silently received a colors-only catalog and
-                // every image/font lookup threw at runtime.
-                val useSplitCatalog = nonCommonTargets.isNotEmpty()
-                if (!useSplitCatalog) {
-                    // Explicit dir (not the task provider): the task has extra
-                    // expect/actual outputs that must not leak into commonMain
-                    // when the split isn't wired.
-                    kotlin.sourceSets.getByName(extension.sourceSet.get())
-                        .kotlin.srcDir(generate.map { it.outputDir })
-                } else {
-                    // Multi-target / web projects: commonMain gets the expect-shaped
-                    // `Res` object and every non-test compilation gets its target-specific
-                    // catalog + native mediaCatalog `actual`.
-                    kotlin.sourceSets.getByName(extension.sourceSet.get())
-                        .kotlin.srcDir(generate.map { it.catalogExpectOutputDir })
-                    val webGenerateTask = if (webTargetsPresent) {
-                        project.tasks.named("generateBirchResourcesWeb", GenerateBirchResourcesWebTask::class.java)
-                    } else {
-                        null
-                    }
-                    for (target in nonCommonTargets) {
-                        val catalogData = when {
-                            target.platformType == KotlinPlatformType.js ||
-                                target.platformType == KotlinPlatformType.wasm ->
-                                webGenerateTask!!.map { it.webCatalogDataOutputDir }
-                            target.platformType == KotlinPlatformType.androidJvm ->
-                                generate.map { it.androidCatalogDataOutputDir }
-                            target.platformType == KotlinPlatformType.jvm ->
-                                generate.map { it.jvmCatalogDataOutputDir }
-                            target.platformType == KotlinPlatformType.native &&
-                                target.name.startsWith("ios", ignoreCase = true) ->
-                                generate.map { it.iosCatalogDataOutputDir }
-                            target.platformType == KotlinPlatformType.native &&
-                                (target.name.startsWith("linux", ignoreCase = true) ||
-                                    target.name.startsWith("mingw", ignoreCase = true) ||
-                                    target.name.startsWith("macos", ignoreCase = true)) ->
-                                generate.map { it.desktopCatalogDataOutputDir }
-                            else -> generate.map { it.catalogDataOutputDir }
-                        }
-                        for (compilation in target.compilations) {
-                            if (compilation.name == "test" || compilation.name.endsWith("Test")) continue
-                            compilation.defaultSourceSet.kotlin.srcDir(catalogData)
-                        }
-                    }
-                }
-            }
+            BirchResourcesKmpWiring.wireKmp(project, extension, inputDir, generate)
         }
 
         fun registerAndroid() {
@@ -219,19 +129,7 @@ class BirchResourcesPlugin : Plugin<Project> {
         }
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
-            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-            project.afterEvaluate {
-                val webSourceSets = webTargetSourceSets(kotlin)
-                if (webSourceSets.isEmpty()) return@afterEvaluate
-                for (name in webSourceSets) {
-                    val sourceSet = kotlin.sourceSets.getByName(name)
-                    sourceSet.kotlin.srcDir(webGenerate.map { it.webKotlinOutputDir })
-                    sourceSet.resources.srcDir(webGenerate.map { it.webOutputDir })
-                }
-            }
-            // Touch the provider so the task wiring participates even when the
-            // consumer only reads the extension (keeps lazy resolution honest).
-            project.afterEvaluate { sourceSetProvider.get() }
+            BirchResourcesKmpWiring.wireWeb(project, extension, webGenerate)
         }
     }
 
@@ -274,171 +172,51 @@ class BirchResourcesPlugin : Plugin<Project> {
             task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
         }
 
-        val appleBundleFinal = extension.sourceSet.flatMap { sourceSet ->
-            project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundleFinal")
-        }
-        val stageBundle = project.tasks.register("assembleBirchResourcesAppleBundle", org.gradle.api.tasks.Sync::class.java) { task ->
-            task.group = "birch resources"
-            task.description = "Stage the generated Apple resource bundle into its final (optionally actool-compiled) location."
-            task.from(appleGenerate.map { it.bundleOutputDir })
-            task.into(appleBundleFinal)
-        }
-        appleGenerate.configure { it.finalizedBy(stageBundle) }
-
-        // iOS and macOS need catalog copies compiled for their own platform:
-        // a single iphoneos-compiled Assets.car is not valid inside a macOS
-        // framework. Each platform stages and compiles an independent bundle.
-        fun bundleDirectory(root: Provider<Directory>): Provider<Directory> = root.map { directory ->
-            directory.dir(BirchAppleResourcesEmitter.bundleDirectoryName(extension.apple.bundleName.get()))
-        }
         fun registerPlatformBundle(
             suffix: String,
             platform: String,
+            scratchName: String,
             root: Provider<Directory>,
-        ): org.gradle.api.tasks.TaskProvider<org.gradle.api.tasks.Sync> {
-            val stage = project.tasks.register(
+        ): org.gradle.api.tasks.TaskProvider<*> = if (isMacOsHost()) {
+            project.tasks.register(
+                "compileBirchResourcesAppleAssets$suffix",
+                CompileBirchResourcesAppleAssetsTask::class.java,
+            ) { task ->
+                task.group = "birch resources"
+                task.description = "Compile Assets.xcassets for $platform via xcrun actool (macOS hosts only)."
+                task.inputBundleDir.set(appleGenerate.flatMap { it.bundleOutputDir })
+                task.outputBundleDir.set(root)
+                task.platform.set(platform)
+                task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
+                task.scratchDir.set(project.layout.buildDirectory.dir("generated/birchResources/$scratchName"))
+            }
+        } else {
+            project.tasks.register(
                 "assembleBirchResourcesAppleBundle$suffix",
                 org.gradle.api.tasks.Sync::class.java,
             ) { task ->
                 task.group = "birch resources"
                 task.description = "Stage the generated Apple bundle for $platform."
-                task.from(stageBundle)
+                task.from(appleGenerate.flatMap { it.bundleOutputDir })
                 task.into(root)
             }
-            if (isMacOsHost()) {
-                val actool = project.tasks.register(
-                    "compileBirchResourcesAppleAssets$suffix",
-                    CompileBirchResourcesAppleAssetsTask::class.java,
-                ) { task ->
-                    task.group = "birch resources"
-                    task.description = "Compile Assets.xcassets for $platform via xcrun actool (macOS hosts only)."
-                    task.bundleDir.set(bundleDirectory(root))
-                    task.platform.set(platform)
-                    task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
-                    task.scratchDir.set(project.layout.buildDirectory.dir("generated/birchResources/apple-actool-scratch"))
-                }
-                stage.configure { it.finalizedBy(actool) }
-            }
-            return stage
         }
-        val iosBundleFinal = extension.sourceSet.flatMap { sourceSet ->
-            project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundleFinalIos")
+
+        val iosDeviceBundleFinal = extension.sourceSet.flatMap { sourceSet ->
+            project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundleFinalIosDevice")
+        }
+        val iosSimBundleFinal = extension.sourceSet.flatMap { sourceSet ->
+            project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundleFinalIosSim")
         }
         val macosBundleFinal = extension.sourceSet.flatMap { sourceSet ->
             project.layout.buildDirectory.dir("generated/birchResources/$sourceSet/appleBundleFinalMacos")
         }
-        val stageIosBundle = registerPlatformBundle("Ios", "iphoneos", iosBundleFinal)
-        val stageMacosBundle = registerPlatformBundle("Macos", "macosx", macosBundleFinal)
+        val iosDeviceBundle = registerPlatformBundle("IosDevice", "iphoneos", "apple-actool-scratch-ios-device", iosDeviceBundleFinal)
+        val iosSimBundle = registerPlatformBundle("IosSim", "iphonesimulator", "apple-actool-scratch-ios-simulator", iosSimBundleFinal)
+        val macosBundle = registerPlatformBundle("Macos", "macosx", "apple-actool-scratch-macos", macosBundleFinal)
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
-            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-            project.afterEvaluate {
-                val hasIos = kotlin.targets.any {
-                    it.platformType == KotlinPlatformType.native && it.name.startsWith("ios", ignoreCase = true)
-                }
-                val hasMacos = kotlin.targets.any {
-                    it.platformType == KotlinPlatformType.native && it.name.startsWith("macos", ignoreCase = true)
-                }
-                val iosStage = stageIosBundle.takeIf { hasIos }
-                val macosStage = stageMacosBundle.takeIf { hasMacos }
-                val sourceSetNames = kotlin.sourceSets.names
-                val appleMainPresent = "appleMain" in sourceSetNames
-                if (appleMainPresent) {
-                    val appleMain = kotlin.sourceSets.getByName("appleMain")
-                    appleMain.kotlin.srcDir(appleGenerate.flatMap { it.appleKotlinOutputDir })
-                    wireAppleConversionSourceSets(kotlin, sourceSetNames, "ios", appleGenerate.flatMap { it.iosKotlinOutputDir }, stageBundle = iosStage)
-                    wireAppleConversionSourceSets(kotlin, sourceSetNames, "macos", appleGenerate.flatMap { it.macosKotlinOutputDir }, stageBundle = macosStage)
-                } else {
-                    // Custom hierarchy templates may omit appleMain; give iosMain/macosMain
-                    // (or leaf ios*/macos* main source sets) both ResApple + platform conversions + bundle.
-                    wireAppleConversionSourceSets(
-                        kotlin,
-                        sourceSetNames,
-                        prefix = "ios",
-                        conversionDir = appleGenerate.flatMap { it.iosKotlinOutputDir },
-                        stageBundle = iosStage,
-                        appleBaseDir = appleGenerate.flatMap { it.appleKotlinOutputDir },
-                    )
-                    wireAppleConversionSourceSets(
-                        kotlin,
-                        sourceSetNames,
-                        prefix = "macos",
-                        conversionDir = appleGenerate.flatMap { it.macosKotlinOutputDir },
-                        stageBundle = macosStage,
-                        appleBaseDir = appleGenerate.flatMap { it.appleKotlinOutputDir },
-                    )
-                }
-                packageAppleBundleIntoFrameworks(project, kotlin) { targetName ->
-                    when {
-                        targetName.startsWith("ios", ignoreCase = true) -> iosStage
-                        targetName.startsWith("macos", ignoreCase = true) -> macosStage
-                        else -> null
-                    }
-                }
-            }
-        }
-    }
-
-    private fun wireAppleConversionSourceSets(
-        kotlin: KotlinMultiplatformExtension,
-        sourceSetNames: Set<String>,
-        prefix: String,
-        conversionDir: Provider<Directory>,
-        stageBundle: org.gradle.api.tasks.TaskProvider<org.gradle.api.tasks.Sync>?,
-        appleBaseDir: Provider<Directory>? = null,
-    ) {
-        val groupName = "${prefix}Main"
-        val targetsPresent = kotlin.targets.any {
-            it.platformType == KotlinPlatformType.native && it.name.startsWith(prefix, ignoreCase = true)
-        }
-        if (!targetsPresent) return
-        if (groupName in sourceSetNames) {
-            val sourceSet = kotlin.sourceSets.getByName(groupName)
-            if (appleBaseDir != null) sourceSet.kotlin.srcDir(appleBaseDir)
-            sourceSet.kotlin.srcDir(conversionDir)
-            if (stageBundle != null) sourceSet.resources.srcDir(stageBundle)
-        } else {
-            for (target in kotlin.targets) {
-                if (target.platformType != KotlinPlatformType.native || !target.name.startsWith(prefix, ignoreCase = true)) continue
-                for (compilation in target.compilations) {
-                    if (compilation.name == "test" || compilation.name.endsWith("Test")) continue
-                    if (appleBaseDir != null) compilation.defaultSourceSet.kotlin.srcDir(appleBaseDir)
-                    compilation.defaultSourceSet.kotlin.srcDir(conversionDir)
-                    if (stageBundle != null) compilation.defaultSourceSet.resources.srcDir(stageBundle)
-                }
-            }
-        }
-    }
-
-    /**
-     * Kotlin/Native ignores `resources.srcDir` for native source sets when
-     * packaging framework binaries, so `<Name>.bundle` would never reach the
-     * built framework. Copy the staged bundle into each framework binary's
-     * output directory after its link task (the framework `NSBundle` then
-     * resolves through `allFrameworks` in [BirchAppleBundleLocator]).
-     */
-    private fun packageAppleBundleIntoFrameworks(
-        project: Project,
-        kotlin: KotlinMultiplatformExtension,
-        bundleForTarget: (String) -> org.gradle.api.tasks.TaskProvider<org.gradle.api.tasks.Sync>?,
-    ) {
-        for (target in kotlin.targets) {
-            val nativeTarget = target as? KotlinNativeTarget ?: continue
-            val stageBundle = bundleForTarget(nativeTarget.name) ?: continue
-            for (binary in nativeTarget.binaries) {
-                if (binary !is Framework) continue
-                val frameworkDir = binary.outputDirectoryProperty.dir(binary.baseName + ".framework")
-                val copy = project.tasks.register(
-                    "packageBirchResourcesApple${target.name.replaceFirstChar { it.uppercase() }}${binary.name.replaceFirstChar { it.uppercase() }}",
-                    org.gradle.api.tasks.Copy::class.java,
-                ) { task ->
-                    task.group = "birch resources"
-                    task.description = "Package the Birch resource bundle into the ${binary.name} framework output."
-                    task.from(stageBundle)
-                    task.into(frameworkDir)
-                }
-                binary.linkTaskProvider.configure { it.finalizedBy(copy) }
-            }
+            BirchResourcesKmpWiring.wireApple(project, appleGenerate, iosDeviceBundle, iosSimBundle, macosBundle)
         }
     }
 
@@ -490,37 +268,16 @@ class BirchResourcesPlugin : Plugin<Project> {
                 compileExternalTask = compile
             }
             project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
-                val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-                project.afterEvaluate {
-                    for (target in kotlin.targets) {
-                        if (target.platformType != KotlinPlatformType.native || (!target.name.startsWith("linux") && !target.name.startsWith("mingw"))) continue
-                        val nativeTarget = target as KotlinNativeTarget
-                        for (binary in nativeTarget.binaries) {
-                            if ((binary.buildType == NativeBuildType.RELEASE) == release) {
-                                binary.linkTaskProvider.configure { it.dependsOn(compile) }
-                                val objectCompatible = hostCanCompileObjectFor(target.name)
-                                val embeddedLinked = compile.get().compileObject.get() && objectCompatible
-                                if (embeddedLinked) {
-                                    val cName = BirchDesktopResourcesEmitter.sanitize(moduleName) + "_res.o"
-                                    binary.linkerOpts(compiled.map { it.file(cName).asFile.absolutePath }.get())
-                                    if (gresourceEnabled.get()) {
-                                        binary.linkerOpts(compiled.map { it.file("birch-resources-gresource.o").asFile.absolutePath }.get())
-                                    }
-                                } else if (compile.get().compileObject.get() && !objectCompatible) {
-                                    project.logger.warn(
-                                        "Birch resources: embedded desktop resources are compiled with the host toolchain, " +
-                                            "which cannot produce objects for native target '${target.name}' on this host. " +
-                                            "The ${binary.name} binary links without embedded resource objects.",
-                                    )
-                                }
-                                if (target.name.startsWith("linux") && gresourceEnabled.get() && embeddedLinked) {
-                                    listOf("fontconfig", "gio-2.0").mapNotNull(::librarySearchPath).distinct().forEach { binary.linkerOpts("-L$it") }
-                                    binary.linkerOpts("-lfontconfig", "-lgio-2.0", "-lgobject-2.0", "-lglib-2.0")
-                                }
-                            }
-                        }
-                    }
-                }
+                BirchResourcesKmpWiring.wireDesktopVariant(
+                    project = project,
+                    compile = compile,
+                    compiled = compiled,
+                    moduleName = moduleName,
+                    release = release,
+                    gresourceEnabled = gresourceEnabled,
+                    hostCanCompileObjectFor = ::hostCanCompileObjectFor,
+                    librarySearchPath = ::librarySearchPath,
+                )
             }
         }
         registerVariant("external", "external", release = false)
@@ -556,42 +313,7 @@ class BirchResourcesPlugin : Plugin<Project> {
         }
 
         project.plugins.withId("org.jetbrains.kotlin.multiplatform") {
-            val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-            project.afterEvaluate {
-                for (target in kotlin.targets) {
-                    val isDesktop = target.platformType == KotlinPlatformType.native &&
-                        (target.name.startsWith("linux") || target.name.startsWith("mingw") || target.name.startsWith("macos"))
-                    if (!isDesktop) continue
-                    val nativeTarget = target as KotlinNativeTarget
-                    for (binary in nativeTarget.binaries) {
-                        if (binary !is Executable) continue
-                        // Every desktop binary keeps the external `birch-resources/`
-                        // distribution next to it (also in embedded release mode).
-                        // The Kotlin media catalog and FileResource readers resolve
-                        // filesystem paths, so dropping it made release builds see
-                        // missing images, fonts, and files.
-                        val includeOwnExternal = true
-                        val stage = project.tasks.register(
-                            "stageBirchResources${target.name.replaceFirstChar { it.uppercase() }}${binary.name.replaceFirstChar { it.uppercase() }}",
-                            org.gradle.api.tasks.Sync::class.java,
-                        ) { task ->
-                            task.group = "birch resources"
-                            task.description = "Stage Birch desktop resources next to ${binary.name} for ${target.name}."
-                            task.duplicatesStrategy = DuplicatesStrategy.INCLUDE
-                            task.from(desktopDepsPath)
-                            if (includeOwnExternal) {
-                                task.from(packageOwnExternal.flatMap { it.outputDir })
-                            }
-                            task.into(binary.outputDirectoryProperty.dir("birch-resources"))
-                        }
-                        binary.linkTaskProvider.configure { it.finalizedBy(stage) }
-                        val runTaskName = "run${binary.name.replaceFirstChar { it.uppercase() }}${target.name.replaceFirstChar { it.uppercase() }}"
-                        project.tasks.matching { it.name == runTaskName }.configureEach {
-                            it.dependsOn(stage)
-                        }
-                    }
-                }
-            }
+            BirchResourcesKmpWiring.wireDesktopStaging(project, packageOwnExternal, desktopDepsPath)
         }
     }
 
@@ -633,15 +355,7 @@ class BirchResourcesPlugin : Plugin<Project> {
             if (dependenciesToAdd.isEmpty()) return@afterEvaluate
 
             if (project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
-                val kotlin = project.extensions.getByName("kotlin") as KotlinMultiplatformExtension
-                val sourceSet = kotlin.sourceSets.findByName(extension.sourceSet.get())
-                    ?: kotlin.sourceSets.findByName("commonMain")
-                    ?: return@afterEvaluate
-                val isInternal = extension.visibility.get() == "internal"
-                val configName = if (isInternal) sourceSet.implementationConfigurationName else sourceSet.apiConfigurationName
-                for (dependency in dependenciesToAdd) {
-                    project.dependencies.add(configName, dependency)
-                }
+                BirchResourcesKmpWiring.wireRuntimeDependencies(project, extension, dependenciesToAdd)
             } else {
                 val isInternal = extension.visibility.get() == "internal"
                 val preferApi = !isInternal && (project.plugins.hasPlugin("com.android.library") ||
@@ -655,26 +369,6 @@ class BirchResourcesPlugin : Plugin<Project> {
                 for (dependency in dependenciesToAdd) {
                     project.dependencies.add(configName, dependency)
                 }
-            }
-        }
-    }
-
-    /**
-     * Web target main source sets to wire. Prefers an existing shared
-     * `webMain` (custom hierarchy templates); otherwise registers into
-     * `jsMain` and `wasmJsMain` directly (each compilation sees one copy).
-     */
-    private fun webTargetSourceSets(kotlin: KotlinMultiplatformExtension): List<String> {
-        val targetNames = kotlin.targets.names
-        val hasJs = "js" in targetNames
-        val hasWasmJs = "wasmJs" in targetNames
-        if (!hasJs && !hasWasmJs) return emptyList()
-        val existing = kotlin.sourceSets.names
-        return when {
-            "webMain" in existing -> listOf("webMain")
-            else -> buildList {
-                if (hasJs && "jsMain" in existing) add("jsMain")
-                if (hasWasmJs && "wasmJsMain" in existing) add("wasmJsMain")
             }
         }
     }
@@ -701,19 +395,6 @@ class BirchResourcesPlugin : Plugin<Project> {
                 part.first().uppercaseChar() + part.drop(1)
             }.ifEmpty { "Birch" }
             return (if (pascal.first().isDigit()) "_$pascal" else pascal) + "Resources"
-        }
-    }
-}
-
-private object BirchResourcesJvmWiring {
-    fun wireJvm(
-        project: Project,
-        generate: org.gradle.api.tasks.TaskProvider<GenerateBirchResourcesTask>,
-    ) {
-        val kotlinJvm = project.extensions.findByName("kotlin")
-            as? org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension ?: return
-        kotlinJvm.sourceSets.named("main").configure { sourceSet ->
-            sourceSet.kotlin.srcDir(generate.map { it.outputDir })
         }
     }
 }

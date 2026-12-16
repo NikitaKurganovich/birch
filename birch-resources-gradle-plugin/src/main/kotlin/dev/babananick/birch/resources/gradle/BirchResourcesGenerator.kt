@@ -179,7 +179,9 @@ object BirchResourcesGenerator {
         visibility: String,
         fallbackLocale: String,
         catalogDataObjectName: String?,
-    ): String = buildString {
+    ): String {
+        validateGeneratorConfig(packageName, objectName, visibility)
+        return buildString {
         append("package ").append(packageName).append("\n\n")
         append("import androidx.compose.runtime.Composable\n")
         if (catalogDataObjectName == null && scanResult.colors.isNotEmpty()) {
@@ -247,6 +249,7 @@ object BirchResourcesGenerator {
         }
         appendTypedStringFormatters(scanResult.strings, objectName, visibility, fallbackLocale)
         append("}\n")
+        }
     }
 
     /**
@@ -266,6 +269,7 @@ object BirchResourcesGenerator {
         androidNamespace: String? = null,
         androidResourcesEnabled: Boolean = false,
     ): String {
+        validateGeneratorConfig(packageName, objectName, "internal")
         fun <V> filterTranslations(translations: Map<String, V>): Map<String, V> =
             if (locales == null) translations else translations.filterKeys { it in locales || it == fallbackLocale }
 
@@ -425,7 +429,7 @@ object BirchResourcesGenerator {
         else -> throw IllegalArgumentException("Unknown plural quantity '$quantity' for $key")
     }
 
-    private fun unescapeAndroid(value: String): String {
+    internal fun unescapeAndroid(value: String): String {
         val trimmed = value.trim()
         val content = if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
             trimmed.substring(1, trimmed.length - 1)

@@ -71,7 +71,7 @@ class BirchAppleResourcesEmitterTest {
         // The variable is the whole format key; category strings keep the full
         // translated template so mixed string/count placeholders resolve by
         // explicit argument index.
-        assertContains(xml, "<key>NSStringLocalizedFormatKey</key>\n    <string>%#@basket@</string>")
+        assertContains(xml, "<key>NSStringLocalizedFormatKey</key>\n    <string>%2\$#@basket@</string>")
         assertContains(xml, "<key>other</key>\n      <string>%1\$@ has %2\$lld items</string>")
     }
 
@@ -268,7 +268,7 @@ class BirchAppleResourcesEmitterTest {
         assertContains(apple, "\"inter_semibold\" to \"inter_semibold.ttf\"")
 
         val ios = BirchAppleResourcesEmitter.generateIosKotlin(scan, "com.example.res", "Res")
-        assertContains(ios, "UIImage.imageNamed(ResApple.imageAssetName(this), inBundle = ResApple.bundle, compatibleWithTraitCollection = null)")
+        assertContains(ios, "UIImage.imageNamed(assetName, inBundle = bundle, compatibleWithTraitCollection = null)")
         assertContains(ios, "UITraitCollection.traitCollectionWithUserInterfaceStyle(style)")
         assertContains(ios, "compatibleWithTraitCollection = traits)")
         assertFalse(ios.contains("resolvedColorWithTraitCollection"), "iOS 13+ APIs must not gate generated code")

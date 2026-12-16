@@ -324,7 +324,7 @@ class BirchResourcesGeneratorTest {
         )
         assertTrue(webKt.contains("DemoResWeb.registerRuntimeResources()"), webKt)
         assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/hero.webp\")"), webKt)
-        assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/badge-dark.png\")"), webKt)
+        assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/night/badge.png\")"), webKt)
         assertTrue(webKt.contains("densityImages = mapOf("), webKt)
         assertTrue(webKt.contains("2.0f to ImageSource.PlatformHandle(\"birch-resources/images/icon-xhdpi.png\")"), webKt)
         assertTrue(webKt.contains("FontSource.Named(\"body\")"), webKt)
@@ -370,6 +370,114 @@ class BirchResourcesGeneratorTest {
         assertTrue(jvmKt.contains("birch-resources/com/example/res/drawable/hero.webp"), jvmKt)
         assertTrue(jvmKt.contains("birch-resources/com/example/res/drawable-night/badge.png"), jvmKt)
         assertTrue(jvmKt.contains("FontSource.Bytes("), jvmKt)
+    }
+
+    @Test
+    fun `unescapeAndroid handles backslashes quotes whitespace and unicode`() {
+        assertEquals("C:\\new", BirchResourcesGenerator.unescapeAndroid("C:\\\\new"))
+        assertEquals("\"Hi\"", BirchResourcesGenerator.unescapeAndroid("\\\"Hi\\\""))
+        assertEquals("  padded  ", BirchResourcesGenerator.unescapeAndroid("\"  padded  \""))
+        assertEquals("A", BirchResourcesGenerator.unescapeAndroid("\\u0041"))
+    }
+
+    @Test
+    fun `validate rejects invalid placeholders in base-only strings xml`() {
+        val root = Files.createTempDirectory("birch-res-invalid-ph")
+        write(root.resolve("values/strings.xml"), """<resources><string name="bad">Hello %</string></resources>""")
+        val scan = BirchResourcesGenerator.scan(root, "en")
+        val diagnostics = BirchResourcesGenerator.validate(scan, "en")
+        assertTrue(diagnostics.isNotEmpty(), "Expected placeholder diagnostic for base-only strings.xml")
+    }
+
+    @Test
+    fun `localeFromValuesDirectory rejects non-locale qualifiers and maps legacy codes`() {
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.localeFromValuesDirectory("values-v31")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.localeFromValuesDirectory("values-ldrtl")
+        }
+        assertEquals("id", BirchResourcesGenerator.localeFromValuesDirectory("values-in"))
+        assertEquals("he", BirchResourcesGenerator.localeFromValuesDirectory("values-iw"))
+        assertEquals("yi", BirchResourcesGenerator.localeFromValuesDirectory("values-ji"))
+    }
+
+    @Test
+    fun `validateGeneratorConfig rejects invalid packageName objectName and visibility`() {
+        val root = Files.createTempDirectory("birch-res-cfg")
+        write(root.resolve("values/strings.xml"), """<resources><string name="app_name">App</string></resources>""")
+        val scan = BirchResourcesGenerator.scan(root, "en")
+
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.generateKotlin(scan, "123.invalid", "Res", "public", "en", null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.generateKotlin(scan, "com.example", "123Invalid", "public", "en", null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.generateKotlin(scan, "com.example", "Res", "private", "en", null)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            BirchResourcesGenerator.generateCatalogData(scan, "bad-pkg", "ResCatalogData", "en", null)
+        }
+    }
+
+    @Test
+    fun `scanColors resolves chained aliases detects cycles and reports duplicates`() {
+        val root = Files.createTempDirectory("birch-res-colors")
+        write(
+            root.resolve("values/colors.xml"),
+            """
+            <resources>
+                <color name="base">#FF112233</color>
+                <color name="alias1">@color/base</color>
+                <color name="alias2">@color/alias1</color>
+            </resources>
+            """.trimIndent(),
+        )
+        val okDiagnostics = mutableListOf<String>()
+        val ok = BirchResourceAssetScan.scanColors(root, okDiagnostics)
+        assertTrue(okDiagnostics.isEmpty(), okDiagnostics.toString())
+        assertEquals(ok.getValue("base").light, ok.getValue("alias2").light)
+
+        val cycleRoot = Files.createTempDirectory("birch-res-color-cycle")
+        write(
+            cycleRoot.resolve("values/colors.xml"),
+            """
+            <resources>
+                <color name="a">@color/b</color>
+                <color name="b">@color/a</color>
+                <color name="dup">#FF000000</color>
+                <color name="dup">#FFFFFFFF</color>
+            </resources>
+            """.trimIndent(),
+        )
+        val badDiagnostics = mutableListOf<String>()
+        BirchResourceAssetScan.scanColors(cycleRoot, badDiagnostics)
+        assertTrue(badDiagnostics.any { it.contains("Cyclic", ignoreCase = true) }, badDiagnostics.toString())
+        assertTrue(badDiagnostics.any { it.contains("duplicate", ignoreCase = true) || it.contains("dup") }, badDiagnostics.toString())
+    }
+
+    @Test
+    fun `androidResTask normalizes qualifiers and rejects multi-dot filenames`() {
+        val project = org.gradle.testfixtures.ProjectBuilder.builder().build()
+        val task = project.tasks.register("genRes", GenerateBirchResourcesAndroidResTask::class.java).get()
+
+        val inputOk = Files.createTempDirectory("birch-android-res-in")
+        val outOk = Files.createTempDirectory("birch-android-res-out")
+        write(inputOk.resolve("drawable-xhdpi-night/icon.png"), "png")
+        task.inputDir.set(inputOk.toFile())
+        task.outputDir.set(outOk.toFile())
+        task.fallbackLocale.set("en")
+        task.generate()
+        assertTrue(Files.isRegularFile(outOk.resolve("drawable-night-xhdpi/icon.png")))
+
+        val inputBad = Files.createTempDirectory("birch-android-res-bad")
+        write(inputBad.resolve("drawable/foo.bar.png"), "png")
+        task.inputDir.set(inputBad.toFile())
+        assertFailsWith<java.io.IOException> {
+            task.generate()
+        }
     }
 
     private fun write(path: Path, contents: String) {

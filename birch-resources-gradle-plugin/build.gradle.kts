@@ -43,9 +43,7 @@ kotlin {
         // Gradle plugins are consumed by toolchains older than this repo's JDK;
         // keep the published bytecode at Java 11 like every other Birch module.
         jvmTarget.set(JvmTarget.JVM_11)
-        // TODO(Wave 2D): Enable -Xjdk-release=11 once Stream.toList() (JDK 16) is replaced
-        // in BirchResourceAssetScan.kt and the GenerateBirchResources*Task.kt files.
-        // freeCompilerArgs.add("-Xjdk-release=11")
+        freeCompilerArgs.add("-Xjdk-release=11")
         freeCompilerArgs.add("-Xsuppress-version-warnings")
     }
 }

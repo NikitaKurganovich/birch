@@ -42,7 +42,9 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
         val output = outputDir.asFile.get().toPath()
         if (output.isDirectory()) {
-            val stale = Files.walk(output).use { stream -> stream.sorted(Comparator.reverseOrder()).toList() }
+            val stale = Files.walk(output).use { stream ->
+                stream.sorted(Comparator.reverseOrder()).collect(java.util.stream.Collectors.toList())
+            }
             for (path in stale) if (path != output) Files.deleteIfExists(path)
         }
         Files.createDirectories(output)
