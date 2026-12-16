@@ -1099,7 +1099,7 @@ extension View {
     }
 }
 
-func birch2DAlignment(_ ordinal: Int) -> Alignment {
+func birch2DAlignment(_ ordinal: Int) -> SwiftUI.Alignment {
     let h: HorizontalAlignment
     switch ordinal % 3 {
     case 0: h = .leading
@@ -1112,7 +1112,7 @@ func birch2DAlignment(_ ordinal: Int) -> Alignment {
     case 1: v = .center
     default: v = .bottom
     }
-    return Alignment(horizontal: h, vertical: v)
+    return SwiftUI.Alignment(horizontal: h, vertical: v)
 }
 
 // MARK: - Bridge
@@ -1291,7 +1291,7 @@ private struct BirchRootOverlayItemView: View {
 
     var body: some View {
         let alignment = overlay.kind == BirchKind.bottomSheet
-            ? Alignment.bottom
+            ? SwiftUI.Alignment.bottom
             : birch2DAlignment(overlay.overlayAlignment)
         ZStack(alignment: alignment) {
             if overlay.overlayModal {
