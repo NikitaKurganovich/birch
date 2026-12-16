@@ -3,14 +3,18 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    id("org.jetbrains.dokka") version libs.versions.dokka.get()
     `java-gradle-plugin`
     `maven-publish`
 }
@@ -28,7 +32,7 @@ val birchVersion: String = providers.gradleProperty("birch.version")
 
 group = birchGroup
 version = birchVersion
-description = "Gradle Stage 1 generator for Birch localized resources."
+description = "Gradle plugin for Birch multiplatform resources (Stage 1 codegen + Android/JVM/Web/Apple/Desktop native resource exporters)"
 
 kotlin {
     jvmToolchain(21)
@@ -39,6 +43,9 @@ kotlin {
         // Gradle plugins are consumed by toolchains older than this repo's JDK;
         // keep the published bytecode at Java 11 like every other Birch module.
         jvmTarget.set(JvmTarget.JVM_11)
+        // TODO(Wave 2D): Enable -Xjdk-release=11 once Stream.toList() (JDK 16) is replaced
+        // in BirchResourceAssetScan.kt and the GenerateBirchResources*Task.kt files.
+        // freeCompilerArgs.add("-Xjdk-release=11")
         freeCompilerArgs.add("-Xsuppress-version-warnings")
     }
 }
@@ -50,6 +57,7 @@ java {
     withJavadocJar()
 }
 
+@CacheableTask
 abstract class GeneratePluginCoordinatesTask : DefaultTask() {
     @get:Input
     abstract val birchGroup: Property<String>
@@ -64,17 +72,28 @@ abstract class GeneratePluginCoordinatesTask : DefaultTask() {
     fun generate() {
         val pkgDir = outputDir.get().asFile.resolve("dev/babananick/birch/resources/gradle")
         pkgDir.mkdirs()
+        val escapedGroup = escapeKotlinString(birchGroup.get())
+        val escapedVersion = escapeKotlinString(birchVersion.get())
         pkgDir.resolve("BirchResourcesPluginCoordinates.kt").writeText(
             """
             package dev.babananick.birch.resources.gradle
 
             internal object BirchResourcesPluginCoordinates {
-                internal const val GROUP: String = "${birchGroup.get()}"
-                internal const val VERSION: String = "${birchVersion.get()}"
+                internal const val GROUP: String = "$escapedGroup"
+                internal const val VERSION: String = "$escapedVersion"
             }
             """.trimIndent() + "\n",
         )
     }
+
+    private fun escapeKotlinString(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("$", "\\$")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t")
 }
 
 val syncBirchResourcesCoreShared by tasks.registering(Sync::class) {
@@ -131,7 +150,7 @@ publishing {
             from(components["java"])
             pom {
                 name.set("birch-resources-gradle-plugin")
-                description.set("Gradle Stage 1 generator for Birch localized resources.")
+                description.set("Gradle plugin for Birch multiplatform resources (Stage 1 codegen + Android/JVM/Web/Apple/Desktop native resource exporters)")
                 inceptionYear.set("2026")
                 url.set("https://github.com/NikitaKurganovich/birch")
                 licenses {
@@ -223,6 +242,16 @@ publishing {
             url = layout.buildDirectory.dir("test-plugin-repo").get().asFile.toURI()
         }
     }
+}
+
+tasks.named<Jar>("javadocJar") {
+    dependsOn("dokkaGeneratePublicationHtml")
+    from(tasks.named("dokkaGeneratePublicationHtml").map { it.outputs })
+}
+
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
 }
 
 tasks.named<Test>("test") {

@@ -27,11 +27,18 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run JVM & Compose Desktop tests
-        run: ./gradlew :birch-core:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest --console=plain
+        run: ./gradlew :birch-core:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest :birch-resources-core:jvmTest :birch-resources:jvmTest :birch-resources-gradle-plugin:test :samples:showcase:views:app:jvmTest :birch-android:testDebugUnitTest :birch-core:compileAndroidMain :birch-compose:compileAndroidMain :birch-resources-core:compileAndroidMain :birch-resources:compileAndroidMain --console=plain
 
       - name: Upload JVM test results
         if: always()
@@ -67,7 +74,7 @@ jobs:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test --console=plain
+          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test :birch-resources-core:linuxX64Test :birch-resources:linuxX64Test :samples:showcase:views:app:linuxX64Test --console=plain
 
       - name: Upload Linux native test results
         if: always()
@@ -106,7 +113,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/tmp" >> "$GITHUB_ENV"
 
       - name: Run Kotlin/JS and Kotlin/WasmJs browser tests
-        run: ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-interop:jsBrowserTest :birch-interop:wasmJsBrowserTest :birch-animation:jsBrowserTest :birch-animation:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest :birch-resources-core:jsBrowserTest :birch-resources-core:wasmJsBrowserTest :birch-resources:jsBrowserTest :birch-resources:wasmJsBrowserTest --console=plain
+        run: ./gradlew :birch-core:jsBrowserTest :birch-core:wasmJsBrowserTest :birch-interop:jsBrowserTest :birch-interop:wasmJsBrowserTest :birch-animation:jsBrowserTest :birch-animation:wasmJsBrowserTest :birch-web:jsBrowserTest :birch-web:wasmJsBrowserTest :birch-resources-core:jsBrowserTest :birch-resources-core:wasmJsBrowserTest :birch-resources:jsBrowserTest :birch-resources:wasmJsBrowserTest :samples:showcase:views:app:jsBrowserTest :samples:showcase:views:app:wasmJsBrowserTest --console=plain
 
       - name: Verify generated Web resource facade (tsc --noEmit + Node runtime check)
         run: |
@@ -157,10 +164,18 @@ jobs:
         env:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
-        run: ./gradlew :birch-core:macosArm64Test :birch-interop:macosArm64Test :birch-animation:macosArm64Test :birch-gtk:macosArm64Test --console=plain
+        run: ./gradlew :birch-core:macosArm64Test :birch-interop:macosArm64Test :birch-animation:macosArm64Test :birch-gtk:macosArm64Test :birch-resources-core:macosArm64Test :birch-resources:macosArm64Test --console=plain
 
       - name: Run iOS Simulator tests
-        run: ./gradlew :birch-ios:iosSimulatorArm64Test --console=plain
+        run: ./gradlew :birch-ios:iosSimulatorArm64Test :birch-resources-core:iosSimulatorArm64Test :birch-resources:iosSimulatorArm64Test --console=plain
+
+      - name: Type-check BirchSwiftUI against BirchKit framework
+        run: |
+          ./gradlew :birch-ios:linkDebugFrameworkIosSimulatorArm64 --console=plain
+          xcrun --sdk iphonesimulator swiftc -typecheck \
+            -target arm64-apple-ios15.0-simulator \
+            -F birch-ios/build/bin/iosSimulatorArm64/debugFramework \
+            birch-swiftui/Sources/BirchSwiftUI.swift
 
       - name: Upload Apple test results
         if: always()
@@ -224,7 +239,7 @@ jobs:
         env:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
-        run: .\gradlew.bat :birch-core:mingwX64Test :birch-interop:mingwX64Test :birch-animation:mingwX64Test :birch-gtk:mingwX64Test --console=plain
+        run: .\gradlew.bat :birch-core:mingwX64Test :birch-interop:mingwX64Test :birch-animation:mingwX64Test :birch-gtk:mingwX64Test :birch-resources-core:mingwX64Test :birch-resources:mingwX64Test --console=plain
 
       - name: Upload Windows native test results
         if: always()
