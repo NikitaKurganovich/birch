@@ -956,6 +956,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
     private var lastAppliedEngine: ImageNetworkEngine? = null
     private var sourceLoaded = false
     private var pendingReloadOnReuse = false
+    private var activeBlobUrl: String? = null
 
     init {
         img.style.setProperty("display", "block")
@@ -987,6 +988,12 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         ContentScale.None -> "none"
     }
 
+    private fun releaseActiveBlob() {
+        val old = activeBlobUrl ?: return
+        releaseBlobObjectUrl(old)
+        activeBlobUrl = null
+    }
+
     private fun applySource(force: Boolean) {
         val src = source
         val engine = if (src is ImageSource.Remote) networkEngine else null
@@ -998,6 +1005,10 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         sourceLoaded = false
         pendingReloadOnReuse = false
         val myGen = ++generation
+        val keepBlob = src is ImageSource.PlatformHandle && isBlobHandle(src.handle)
+        if (activeBlobUrl != null && !keepBlob) {
+            releaseActiveBlob()
+        }
         when (src) {
             is ImageSource.LocalFile -> {
                 if (img.getAttribute("src") != src.path) img.setAttribute("src", src.path)
@@ -1030,7 +1041,23 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
                 }
             }
             is ImageSource.PlatformHandle -> {
-                val url = (src.handle as? String) ?: platformImageSourceUrl(src.handle)
+                val handle = src.handle
+                val url: String? = when {
+                    handle is String -> {
+                        releaseActiveBlob()
+                        handle.takeIf { it.isNotBlank() }
+                    }
+                    isBlobHandle(handle) -> {
+                        releaseActiveBlob()
+                        val newUrl = acquireBlobObjectUrl(handle)
+                        activeBlobUrl = newUrl
+                        newUrl
+                    }
+                    else -> {
+                        releaseActiveBlob()
+                        platformImageSourceUrl(handle)
+                    }
+                }
                 if (url == null) {
                     img.removeAttribute("src")
                 } else {
@@ -1049,6 +1076,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         generation++
         scope.coroutineContext.cancelChildren()
         pendingReloadOnReuse = !sourceLoaded
+        releaseActiveBlob()
         img.removeAttribute("src")
         super.onDeactivate()
     }
@@ -1066,6 +1094,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         disposed = true
         generation++
         scope.cancel()
+        releaseActiveBlob()
         img.removeAttribute("src")
     }
 

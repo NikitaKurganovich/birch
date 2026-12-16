@@ -15,14 +15,40 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 internal expect fun registerCssFontFace(familyName: String, url: String)
 
+/** Mint (or reuse) an object URL for [blob], tracking the reference count. */
+internal expect fun acquireBlobObjectUrl(blob: Any): String?
+
+/** Release one previously acquired blob object URL; revokes when the count reaches 0. */
+internal expect fun releaseBlobObjectUrl(url: String)
+
+/** True when [handle] is a Blob (a reference-counted object URL source). */
+internal expect fun isBlobHandle(handle: Any): Boolean
+
+/** Test-only helper: creates a Blob with [content]. */
+internal expect fun createTestBlob(content: String): Any
+
 /** CSS `font-family` value for a non-string platform font handle (e.g. a JS `FontFace.family`), or null. */
 internal expect fun platformFontFamilyCss(handle: Any): String?
 
 /** URL for a non-string platform image handle (e.g. `HTMLImageElement.src`, canvas data URL), or null. */
 internal expect fun platformImageSourceUrl(handle: Any): String?
 
-internal fun cssQuotedFontFamily(name: String): String =
-    "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+internal fun cssQuotedFontFamily(name: String): String {
+    val escaped = buildString {
+        for (c in name) {
+            when (c) {
+                '\u0000' -> {} // strip NUL bytes entirely
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\A ")
+                '\r' -> append("\\D ")
+                '\u000C' -> append("\\C ")
+                else -> append(c)
+            }
+        }
+    }
+    return "\"" + escaped + "\""
+}
 
 internal fun cssFontFamilyFromSource(source: FontSource): String = when (source) {
     is FontSource.System -> cssFontFamily(source.family)
@@ -50,17 +76,26 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
 /**
  * Base64 data URLs are computed once per distinct [FontSource.Bytes] payload,
  * not once per text-node style application. Kotlin array equality/hashCode are
- * reference-based, so the cache keys on the payload array itself (stable while
- * the same style source is alive) and is bounded against churn.
+ * reference-based (and would retain every payload), so the cache keys on a
+ * 64-bit content hash + length string and is bounded against churn.
  */
-private val fontDataUrlCache = HashMap<ByteArray, String>()
+private val fontDataUrlCache = HashMap<String, String>()
 private const val FONT_DATA_URL_CACHE_LIMIT = 32
 
+private fun contentKey(data: ByteArray): String {
+    var hash = 0xcbf29ce484222325uL
+    for (b in data) {
+        hash = (hash xor b.toUByte().toULong()) * 0x100000001b3uL
+    }
+    return "${data.size}:${hash.toString(16)}"
+}
+
 private fun fontDataUrlFor(source: FontSource.Bytes): String {
-    fontDataUrlCache[source.data]?.let { return it }
+    val key = contentKey(source.data)
+    fontDataUrlCache[key]?.let { return it }
     val encoded = fontDataUrl(source.data)
     if (fontDataUrlCache.size >= FONT_DATA_URL_CACHE_LIMIT) fontDataUrlCache.clear()
-    fontDataUrlCache[source.data] = encoded
+    fontDataUrlCache[key] = encoded
     return encoded
 }
 

@@ -61,7 +61,7 @@ internal object BirchWebRuntime {
     private val mutableDeviceLocale = mutableStateOf(readBrowserDeviceLocale())
     private var mediaQuery: MediaQueryList? = null
     private var listener: ((Event) -> Unit)? = null
-    private var localeListener: ((Event) -> Unit)? = null
+    private var localeCleanup: (() -> Unit)? = null
 
     val deviceTheme: State<DeviceTheme>
         get() = mutableDeviceTheme
@@ -85,10 +85,11 @@ internal object BirchWebRuntime {
         mediaQuery = mq
         listener = cb
 
-        mutableDeviceLocale.value = readBrowserDeviceLocale()
         val localeCb: (Event) -> Unit = { mutableDeviceLocale.value = readBrowserDeviceLocale() }
-        window.addEventListener("languagechange", localeCb)
-        localeListener = localeCb
+        localeCleanup = observeWindowLanguageChange(localeCb)
+        // Re-read right after attaching so a change that landed between the
+        // values above and the listener registration is not missed.
+        mutableDeviceLocale.value = readBrowserDeviceLocale()
     }
 
     private fun stopObservers() {
@@ -97,14 +98,18 @@ internal object BirchWebRuntime {
         if (mq != null && cb != null) {
             mq.removeEventListener("change", cb)
         }
-        localeListener?.let { window.removeEventListener("languagechange", it) }
+        val cleanup = localeCleanup
+        localeCleanup = null
+        if (cleanup != null) cleanup()
         mediaQuery = null
         listener = null
-        localeListener = null
     }
 }
 
 internal expect fun readNavigatorLanguages(): List<String>
+
+/** Subscribe to `languagechange`; returns an unsubscribe lambda. No-op when `window` is unavailable. */
+internal expect fun observeWindowLanguageChange(cb: (Event) -> Unit): () -> Unit
 
 internal expect fun readNavigatorLanguage(): String?
 
