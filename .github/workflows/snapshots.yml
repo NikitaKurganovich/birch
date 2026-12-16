@@ -291,6 +291,7 @@ jobs:
         run: |
           ./gradlew -p birch-resources-gradle-plugin -Pbirch.version="${{ needs.prepare.outputs.version }}" \
             publishMavenPublicationToGitHubPackagesRepository \
+            publishPluginMarkerPublicationToGitHubPackagesRepository \
             --console=plain
 
   publish-linux:

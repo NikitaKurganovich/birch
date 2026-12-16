@@ -167,8 +167,8 @@ internal object BirchDesktopResourcesEmitter {
             for ((key, translations) in scan.strings.toSortedMap()) {
                 // Same template the source selects — a `values.first()` prototype
                 // can disagree with the fallback-locale implementation.
-                val base = translations[fallbackLocale] ?: translations.values.first()
-                val parameters = cParameters(base)
+                val plan = cArgumentPlan(key, translations, fallbackLocale)
+                val parameters = cParameters(plan)
                 append("char *birch_res_string_").append(sanitize(key)).append("(const char *locale")
                 if (parameters.isNotEmpty()) append(", ").append(parameters)
                 append(");\n")
@@ -186,16 +186,52 @@ internal object BirchDesktopResourcesEmitter {
         }
     }
 
-    private fun cParameters(template: String): String = try {
-        parsePlaceholders(template).filterIsInstance<PlaceholderPart.Argument>()
-            .distinctBy { it.argumentIndex }.sortedBy { it.argumentIndex }.joinToString(", ") {
-                when (it.type) {
-                    PlaceholderType.String -> "const char *arg${it.argumentIndex}"
-                    PlaceholderType.Integer -> "int64_t arg${it.argumentIndex}"
-                    PlaceholderType.Float -> "double arg${it.argumentIndex}"
-                }
+    /**
+     * One consolidated C signature per string key. Every translation shares the
+     * base placeholder index set (enforced by validation), but that set may be
+     * sparse (`%2$s` alone, `%1$s %3$s`). C format strings address varargs in
+     * declaration order, so original indices are remapped to contiguous
+     * `%1$..%N$` and matching `arg1..argN` parameters across all translations.
+     */
+    private data class CArgumentPlan(
+        val types: List<PlaceholderType>,
+        val remap: Map<Int, Int>,
+    )
+
+    private fun cArgumentPlan(
+        key: String,
+        translations: Map<String, String>,
+        fallbackLocale: String,
+    ): CArgumentPlan {
+        val templates = buildList {
+            translations[fallbackLocale]?.let(::add)
+            addAll(translations.toSortedMap().values)
+        }
+        val typesByIndex = linkedMapOf<Int, PlaceholderType>()
+        for (template in templates) {
+            val arguments = try {
+                parsePlaceholders(template).filterIsInstance<PlaceholderPart.Argument>()
+            } catch (_: IllegalArgumentException) {
+                emptyList()
             }
-    } catch (_: IllegalArgumentException) { "" }
+            for (argument in arguments) typesByIndex.putIfAbsent(argument.argumentIndex, argument.type)
+        }
+        val orderedIndices = typesByIndex.keys.sorted()
+        val remap = orderedIndices.withIndex().associate { (position, index) -> index to position + 1 }
+        return CArgumentPlan(
+            types = orderedIndices.map { typesByIndex.getValue(it) },
+            remap = remap,
+        )
+    }
+
+    private fun cParameters(plan: CArgumentPlan): String =
+        plan.types.withIndex().joinToString(", ") { (position, type) ->
+            when (type) {
+                PlaceholderType.String -> "const char *arg${position + 1}"
+                PlaceholderType.Integer -> "int64_t arg${position + 1}"
+                PlaceholderType.Float -> "double arg${position + 1}"
+            }
+        }
 
     private fun cSource(scan: BirchResourcesGenerator.ScanResult, options: DesktopOptions, fallbackLocale: String): String {
         val p = options.symbolPrefix
@@ -204,7 +240,7 @@ internal object BirchDesktopResourcesEmitter {
             if (options.emitCHeader) {
                 append("#include \"").append(sanitize(options.moduleName)).append("_res.h\"\n")
             }
-            append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdarg.h>\n")
+            append("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <stdarg.h>\n#include <stdint.h>\n")
             if (options.emitGResource) {
                 append("#if defined(__linux__) || defined(__GLIBC__)\n#include <gio/gio.h>\n#include <fontconfig/fontconfig.h>\n#include <unistd.h>\n#include <glib/gstdio.h>\n#include <limits.h>\n")
                 append("static int registered = 0;\n")
@@ -246,8 +282,8 @@ internal object BirchDesktopResourcesEmitter {
             append("  va_end(args); return result;\n}\n")
             for ((key, translations) in scan.strings.toSortedMap()) {
                 val base = translations[fallbackLocale] ?: translations.values.first()
-                val params = cParameters(base)
-                val args = cArguments(base)
+                val plan = cArgumentPlan(key, translations, fallbackLocale)
+                val params = cParameters(plan)
                 append("char *birch_res_string_").append(sanitize(key)).append("(const char *locale")
                 if (params.isNotEmpty()) append(", ").append(params)
                 append(") {\n")
@@ -256,8 +292,9 @@ internal object BirchDesktopResourcesEmitter {
                 // prefix overwriting one `value` made the last sorted variant
                 // win (`pt-BR` users got `pt-PT`).
                 for ((locale, template) in translations.toSortedMap()) {
+                    val args = cArguments(template, plan)
                     append("  if (locale && strcmp(locale, ").append(cQuoted(locale)).append(") == 0) return format_alloc(")
-                        .append(cQuoted(cFormat(template))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
+                        .append(cQuoted(cFormat(template, plan))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
                 }
                 val languageGroups = translations.keys.filter { it != fallbackLocale }
                     .groupBy { it.substringBefore('-') }
@@ -267,12 +304,14 @@ internal object BirchDesktopResourcesEmitter {
                     val representative = translations[language]
                         ?: locales.sorted().firstOrNull()?.let { translations[it] }
                         ?: continue
+                    val args = cArguments(representative, plan)
                     append("  if (locale && (strncmp(locale, ").append(cQuoted(language)).append(", ").append(language.length)
                         .append(") == 0) && (locale[").append(language.length).append("] == '\\0' || locale[")
                         .append(language.length).append("] == '-' || locale[").append(language.length).append("] == '_')) return format_alloc(")
-                        .append(cQuoted(cFormat(representative))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
+                        .append(cQuoted(cFormat(representative, plan))).append(if (args.isEmpty()) "" else ", $args").append(");\n")
                 }
-                append("  return format_alloc(").append(cQuoted(cFormat(base))).append(if (args.isEmpty()) "" else ", $args").append(");\n}\n")
+                val baseArgs = cArguments(base, plan)
+                append("  return format_alloc(").append(cQuoted(cFormat(base, plan))).append(if (baseArgs.isEmpty()) "" else ", $baseArgs").append(");\n}\n")
             }
             for (color in scan.colors.values.sortedBy { it.key }) {
                 append("uint32_t birch_res_color_").append(sanitize(color.key)).append("(int is_dark) { return is_dark ? ")
@@ -337,26 +376,31 @@ internal object BirchDesktopResourcesEmitter {
         return "0x" + if (value.length == 8) value else "FF$value"
     }
 
-    private fun cArguments(template: String): String = try {
+    private fun cArguments(template: String, plan: CArgumentPlan): String = try {
         parsePlaceholders(template).filterIsInstance<PlaceholderPart.Argument>()
-            .distinctBy { it.argumentIndex }
-            .sortedBy { it.argumentIndex }
-            .joinToString(", ") { "arg${it.argumentIndex}" }
+            .map { it.argumentIndex }
+            .distinct()
+            .sorted()
+            .joinToString(", ") { index ->
+                "arg" + (plan.remap[index] ?: error("Unplanned placeholder index $index"))
+            }
     } catch (_: IllegalArgumentException) { "" }
 
     /**
-     * Always emits positional C specifiers (`%1$s`, `%2$lld`). Mixing
-     * implicit and explicit placeholders (`%1$s %s`) otherwise reads a second
-     * vararg that was never passed, and repeated placeholders duplicated
-     * arguments. One argument per referenced index keeps the call and the
-     * format string in lockstep.
+     * Always emits positional C specifiers (`%1$s`, `%2$lld`) with indices
+     * remapped to the consolidated contiguous signature. Mixing implicit and
+     * explicit placeholders (`%1$s %s`) otherwise reads a second vararg that
+     * was never passed, repeated placeholders duplicated arguments, and a
+     * sparse original index set (`%2$s`) addressed vararg slot 2 while C
+     * passes only one. One argument per referenced index keeps the call and
+     * the format string in lockstep.
      */
-    private fun cFormat(template: String): String = try {
+    private fun cFormat(template: String, plan: CArgumentPlan): String = try {
         parsePlaceholders(template).joinToString("") { part -> when (part) {
             is PlaceholderPart.Literal -> part.text
             is PlaceholderPart.Percent -> "%%"
             is PlaceholderPart.Argument -> buildString {
-                append('%').append(part.argumentIndex).append('$')
+                append('%').append(plan.remap[part.argumentIndex] ?: error("Unplanned placeholder index ${part.argumentIndex}")).append('$')
                 part.precision?.let { append('.').append(it) }
                 append(when (part.type) { PlaceholderType.String -> "s"; PlaceholderType.Integer -> "lld"; PlaceholderType.Float -> "f" })
             }

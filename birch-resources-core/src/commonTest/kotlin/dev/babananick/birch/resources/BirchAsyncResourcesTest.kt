@@ -30,6 +30,34 @@ class BirchAsyncResourcesTest {
     }
 
     @Test
+    fun anchoredFileUrlsKeepSameKeyAcrossModulesDistinct() = runTest {
+        BirchAsyncResources.registerFileUrls(
+            "com.example.alpha",
+            mapOf("onboarding.json" to "birch-resources/com/example/alpha/files/onboarding.json"),
+        )
+        BirchAsyncResources.registerFileUrls(
+            "com.example.beta",
+            mapOf("onboarding.json" to "birch-resources/com/example/beta/files/onboarding.json"),
+        )
+        assertEquals(
+            "birch-resources/com/example/alpha/files/onboarding.json",
+            BirchAsyncResources.fileUrl("onboarding.json", "com.example.alpha"),
+        )
+        assertEquals(
+            "birch-resources/com/example/beta/files/onboarding.json",
+            BirchAsyncResources.fileUrl("onboarding.json", "com.example.beta"),
+        )
+        // An anchored lookup falls back to a legacy unanchored registration,
+        // while legacy lookups never see module-anchored entries.
+        assertEquals(null, BirchAsyncResources.fileUrl("onboarding.json"))
+        BirchAsyncResources.registerFileUrls(mapOf("legacy.txt" to "birch-resources/files/legacy.txt"))
+        assertEquals(
+            "birch-resources/files/legacy.txt",
+            BirchAsyncResources.fileUrl("legacy.txt", "com.example.alpha"),
+        )
+    }
+
+    @Test
     fun installLoadedCatalogMergesModulesAndOnlyNotifiesOnChange() = runTest {
         val revisions = mutableListOf<Long>()
         val remove = BirchAsyncResources.addListener { revisions.add(BirchAsyncResources.revision) }

@@ -40,6 +40,7 @@ class BirchDesktopResourcesEmitterTest {
         // must not collide with, say, `files/nested/data.xml`.
         assertTrue(header.contains("const uint8_t *birch_res_bytes_file_nested_data_json(size_t *out_len);"))
         val source = Files.readString(output.resolve("shared_ui_res.c"))
+        assertTrue(source.contains("#include <stdint.h>"))
         assertTrue(source.contains("1,2,3,4"))
         assertTrue(source.contains("Bonjour"))
         assertFalse(source.contains("__BIRCH_ASSET_"))
@@ -75,6 +76,36 @@ class BirchDesktopResourcesEmitterTest {
         // The generated header is optional, so the source must not include it
         // when the header is not emitted.
         assertFalse(source.contains("#include \"app_res.h\""), source)
+    }
+
+    @Test fun sparsePlaceholderIndicesRemapToContiguousCArguments() {
+        val scan = BirchResourcesGenerator.ScanResult(
+            strings = linkedMapOf(
+                "sparse" to linkedMapOf("en" to "Only %2${'$'}s", "fr" to "Seulement %2${'$'}s"),
+                "gap" to linkedMapOf("en" to "%1${'$'}s / %3${'$'}d"),
+            ),
+        )
+        val output = temporary.newFolder("sparse").toPath()
+        val options = BirchDesktopResourcesEmitter.DesktopOptions("app", "example.app", "external", false, true)
+        BirchDesktopResourcesEmitter.writeDistribution(scan, options, null, output, "en") { _, _, _ -> }
+
+        val header = Files.readString(output.resolve("app_res.h"))
+        val source = Files.readString(output.resolve("app_res.c"))
+        assertTrue(
+            header.contains("char *birch_res_string_sparse(const char *locale, const char *arg1);"),
+            header,
+        )
+        assertTrue(
+            header.contains("char *birch_res_string_gap(const char *locale, const char *arg1, int64_t arg2);"),
+            header,
+        )
+        // A lone `%2$s` used to emit `%2$s` with a single vararg (UB); it is
+        // remapped to `%1$s`, and `%1$s / %3$d` becomes contiguous `%1$s / %2$lld`.
+        assertTrue(source.contains("format_alloc(\"Only %1\$s\", arg1)"), source)
+        assertTrue(source.contains("format_alloc(\"%1\$s / %2\$lld\", arg1, arg2)"), source)
+        assertFalse(source.contains("%2\$s"), source)
+        assertFalse(source.contains("%3\$"), source)
+        assertFalse(source.contains("arg3"), source)
     }
 
     @Test fun externalModeDoesNotEmbedPayloads() {

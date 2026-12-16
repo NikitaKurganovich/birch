@@ -40,6 +40,7 @@ public object BirchAsyncResources {
     private val localeChunkUrls = AtomicReference<Map<String, List<String>>>(emptyMap())
     private val loadedChunkUrls = AtomicReference<Map<String, Set<String>>>(emptyMap())
     private val fileUrls = AtomicReference<Map<String, String>>(emptyMap())
+    private val anchoredFileUrls = AtomicReference<Map<String, String>>(emptyMap())
     private val inlinedLocaleTags = AtomicReference<Set<String>>(emptySet())
     private val loadedCatalogs = AtomicReference<Map<String, ResourceCatalog>>(emptyMap())
     private val inFlight = AtomicReference<Map<String, CompletableDeferred<Unit>>>(emptyMap())
@@ -81,6 +82,32 @@ public object BirchAsyncResources {
         }
     }
 
+    /**
+     * Registers module-anchored static asset URLs backing
+     * `FileResource.readBytes()` (`resource key → url`). Modules shipping the
+     * same key register under distinct anchors instead of shadowing each other.
+     */
+    public fun registerFileUrls(moduleAnchor: String, urls: Map<String, String>) {
+        val anchor = moduleAnchor.trim()
+        if (anchor.isEmpty()) {
+            registerFileUrls(urls)
+            return
+        }
+        anchoredFileUrls.updateCompat { current ->
+            val merged = LinkedHashMap(current)
+            for ((key, url) in urls) {
+                val composite = anchoredFileKey(anchor, key)
+                if (key.isNotBlank() && url.isNotBlank() && composite !in merged) merged[composite] = url
+            }
+            merged
+        }
+    }
+
+    private fun anchoredFileKey(moduleAnchor: String, key: String): String {
+        val path = moduleAnchor.replace('.', '/').trim('/')
+        return "$path\u0000$key"
+    }
+
     /** Marks locales whose payloads are compiled into the Kotlin/JS tables. */
     public fun markInlinedLocales(tags: Collection<String>) {
         inlinedLocaleTags.updateCompat { current -> current + tags.filter { it.isNotBlank() } }
@@ -102,6 +129,15 @@ public object BirchAsyncResources {
 
     /** Registered asset URL for a `FileResource` [key], or `null`. */
     public fun fileUrl(key: String): String? = fileUrls.load()[key]
+
+    /** Anchored asset URL for [key] in [moduleAnchor], falling back to the unanchored registration. */
+    public fun fileUrl(key: String, moduleAnchor: String): String? {
+        val anchor = moduleAnchor.trim()
+        if (anchor.isNotEmpty()) {
+            anchoredFileUrls.load()[anchoredFileKey(anchor, key)]?.let { return it }
+        }
+        return fileUrl(key)
+    }
 
     /** Locales with registered async chunks (may or may not be loaded yet). */
     public fun registeredLocaleTags(): Set<String> = localeChunkUrls.load().keys.toSet()
@@ -289,6 +325,7 @@ public object BirchAsyncResources {
         localeChunkUrls.store(emptyMap())
         loadedChunkUrls.store(emptyMap())
         fileUrls.store(emptyMap())
+        anchoredFileUrls.store(emptyMap())
         inlinedLocaleTags.store(emptySet())
         loadedCatalogs.store(emptyMap())
         inFlight.store(emptyMap())

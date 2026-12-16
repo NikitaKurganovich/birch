@@ -238,6 +238,7 @@ jobs:
         run: |
           ./gradlew -p birch-resources-gradle-plugin -Pbirch.version="${{ needs.validate.outputs.version }}" \
             publishMavenPublicationToLocalStagingRepository \
+            publishPluginMarkerPublicationToLocalStagingRepository \
             --console=plain
 
       - name: Upload JVM / Android / Web / BOM staging repository
@@ -590,6 +591,7 @@ jobs:
         run: |
           ./gradlew -p birch-resources-gradle-plugin -Pbirch.version="${{ needs.validate.outputs.version }}" \
             publishMavenPublicationToGitHubPackagesRepository \
+            publishPluginMarkerPublicationToGitHubPackagesRepository \
             --console=plain
 
   publish-linux:

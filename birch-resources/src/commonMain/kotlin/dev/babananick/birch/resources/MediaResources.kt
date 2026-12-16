@@ -95,10 +95,17 @@ public fun fontResource(resource: FontResource): FontSource =
  * returned when no payload is shipped or the read fails. Each call returns a
  * defensive copy, and source arrays are treated as read-only.
  */
+private data class FileBytesState(
+    val key: String,
+    val moduleAnchor: String,
+    val inMemory: ByteArray?,
+    val bytes: ByteArray?,
+)
+
 @Composable
 public fun fileBytesResource(resource: FileResource): ByteArray? {
     val inMemory = LocalResourceMediaCatalog.current.files[resource.key]
-    val asyncBytes by produceState<ByteArray?>(
+    val asyncState by produceState<FileBytesState?>(
         initialValue = null,
         resource.key,
         resource.moduleAnchor,
@@ -107,7 +114,7 @@ public fun fileBytesResource(resource: FileResource): ByteArray? {
         // Reset before loading: produceState keeps the previous value across key
         // changes, which briefly exposed the old resource's bytes under the new key.
         value = null
-        value = if (inMemory != null) {
+        val bytes = if (inMemory != null) {
             null
         } else {
             try {
@@ -118,7 +125,14 @@ public fun fileBytesResource(resource: FileResource): ByteArray? {
                 null
             }
         }
+        value = FileBytesState(resource.key, resource.moduleAnchor, inMemory, bytes)
     }
+    // produceState's retained state is only updated after the new producer runs;
+    // gate it on the identity it was produced for so the first composition after
+    // a key/anchor/in-memory change cannot expose the previous resource's bytes.
+    val asyncBytes = asyncState
+        ?.takeIf { it.key == resource.key && it.moduleAnchor == resource.moduleAnchor && it.inMemory === inMemory }
+        ?.bytes
     val rememberedInMemory = remember(resource.key, inMemory) { inMemory?.copyOf() }
     return (if (inMemory != null) rememberedInMemory else asyncBytes)?.copyOf()
 }

@@ -1,13 +1,17 @@
 package dev.babananick.birch.resources.gradle
 
 import dev.babananick.birch.resources.PluralCategory
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 
 class BirchWebResourcesEmitterTest {
+    @get:Rule val temporary = TemporaryFolder()
 
     private fun scanWith(
         strings: Map<String, Map<String, String>> = emptyMap(),
@@ -175,11 +179,16 @@ class BirchWebResourcesEmitterTest {
             files = mapOf("onboarding.json" to FileAsset("onboarding.json", "files/onboarding.json")),
         )
         val split = BirchWebResourcesEmitter.HybridSplit(inlinedLocales = setOf("en"), asyncLocales = setOf("fr"))
-        val mjs = BirchWebResourcesEmitter.buildEsmFacade(scan, split, fallbackLocale = "en")
+        val mjs = BirchWebResourcesEmitter.buildEsmFacade(
+            scan,
+            split,
+            fallbackLocale = "en",
+            packageName = "com.example.web.res",
+        )
 
         assertContains(mjs, "const FALLBACK_LOCALE = \"en\";")
         assertContains(mjs, "\"en\":{\"strings\":{\"welcome_message\":\"Hello, %1\$s! (%2\$d pts)\"}}")
-        assertContains(mjs, "\"fr\":\"locales/fr.json\"")
+        assertContains(mjs, "\"fr\":\"com/example/web/res/locales/fr.json\"")
         assertContains(mjs, "async function preloadLocale(tag)")
         assertContains(mjs, "welcomeMessage(arg1, arg2) {")
         assertContains(mjs, "return birchFormat(templateFor(\"strings\", \"welcome_message\"")
@@ -188,12 +197,68 @@ class BirchWebResourcesEmitterTest {
         assertContains(mjs, "srcSet: \"images/badge-xhdpi.png 2x\"")
         assertContains(mjs, "forDarkMode(dark)")
         assertContains(mjs, "interSemibold: { family: \"inter_semibold\", url: \"fonts/inter_semibold.ttf\" }")
-        assertContains(mjs, "\"onboarding.json\": \"files/onboarding.json\"")
+        assertContains(mjs, "\"onboarding.json\": \"com/example/web/res/files/onboarding.json\"")
         assertContains(mjs, "locales: {")
         assertContains(mjs, "inlined: [\"en\"],")
         assertContains(mjs, "async: [\"fr\"],")
         assertContains(mjs, "export { BirchRes };")
         assertContains(mjs, "export default BirchRes;")
+    }
+
+    @Test fun webKotlinNamespacesChunkAndFileUrlsAndRootsSrcSet() {
+        val scan = scanWith(
+            images = mapOf(
+                "badge" to ImageAsset(
+                    "badge",
+                    variants = listOf(
+                        ImageVariant("drawable-mdpi/badge.png", density = 1f, dark = false, extension = "png"),
+                        ImageVariant("drawable-xhdpi/badge.png", density = 2f, dark = false, extension = "png"),
+                    ),
+                ),
+            ),
+            files = mapOf("onboarding.json" to FileAsset("onboarding.json", "files/onboarding.json")),
+        )
+        val split = BirchWebResourcesEmitter.HybridSplit(inlinedLocales = setOf("en"), asyncLocales = setOf("fr"))
+        val source = BirchWebResourcesEmitter.generateWebKotlin(
+            scan,
+            split,
+            packageName = "com.example.web.app",
+            objectName = "Res",
+        )
+        assertContains(source, "\"fr\" to \"birch-resources/com/example/web/app/locales/fr.json\"")
+        assertContains(source, "\"onboarding.json\" to \"birch-resources/com/example/web/app/files/onboarding.json\"")
+        assertContains(source, "BirchAsyncResources.registerFileUrls(\"com.example.web.app\", fileAssetUrls)")
+        assertContains(
+            source,
+            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", null, " +
+                "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\")",
+        )
+    }
+
+    @Test fun writeDistributionNamespacesChunksAndFilesAcrossModules() {
+        val outputRoot = temporary.newFolder("web-modules").toPath()
+        for ((module, body) in listOf("com.example.alpha" to "alpha", "com.example.beta" to "beta")) {
+            val input = temporary.newFolder("web-module-$body").toPath()
+            Files.createDirectories(input.resolve("values"))
+            Files.createDirectories(input.resolve("values-fr"))
+            Files.createDirectories(input.resolve("files"))
+            Files.writeString(input.resolve("values/strings.xml"), "<resources><string name='app_name'>$body</string></resources>")
+            Files.writeString(input.resolve("values-fr/strings.xml"), "<resources><string name='app_name'>$body-fr</string></resources>")
+            Files.writeString(input.resolve("files/onboarding.json"), "{\"module\":\"$body\"}")
+            val scan = BirchResourcesGenerator.scan(input, "en")
+            val options = BirchWebResourcesEmitter.WebOptions("async-all", setOf("en"), 24, true)
+            BirchWebResourcesEmitter.writeDistribution(scan, options, "en", input, outputRoot, module)
+        }
+        val alpha = outputRoot.resolve("birch-resources/com/example/alpha")
+        val beta = outputRoot.resolve("birch-resources/com/example/beta")
+        assertTrue(Files.isRegularFile(alpha.resolve("locales/fr.json")))
+        assertTrue(Files.isRegularFile(beta.resolve("locales/fr.json")))
+        assertTrue(Files.isRegularFile(alpha.resolve("files/onboarding.json")))
+        assertTrue(Files.isRegularFile(beta.resolve("files/onboarding.json")))
+        assertContains(Files.readString(alpha.resolve("files/onboarding.json")), "alpha")
+        assertContains(Files.readString(beta.resolve("files/onboarding.json")), "beta")
+        assertFalse(Files.exists(outputRoot.resolve("birch-resources/locales/fr.json")))
+        assertFalse(Files.exists(outputRoot.resolve("birch-resources/files/onboarding.json")))
     }
 
     @Test fun typeScriptFacadeMirrorsTheEsmSurface() {

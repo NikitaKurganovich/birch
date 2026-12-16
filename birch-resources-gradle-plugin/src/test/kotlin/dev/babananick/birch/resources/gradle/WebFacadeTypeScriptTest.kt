@@ -47,6 +47,8 @@ class WebFacadeTypeScriptTest {
                 "<string name=\"app_name\">Birch</string>" +
                 "<string name=\"welcome_message\">Hello, %1\$s! (%2\$d pts)</string>" +
                 "<string name=\"implicit\">%s has %d</string>" +
+                "<string name=\"plain_float\">%1\$f</string>" +
+                "<string name=\"precise_float\">%1\$.2f</string>" +
                 "</resources>",
         )
         resources.resolve("values-fr/strings.xml").apply { parent.toFile().mkdirs() }.toFile().writeText(
@@ -179,6 +181,9 @@ const darkLogo: string = BirchRes.images.appLogo.forDarkMode(true);
 const family: string = BirchRes.fonts.interSemibold.family;
 // Files map to static asset URLs:
 const onboardingUrl: string = BirchRes.files["onboarding.json"];
+// Float formatting defaults to 6 decimals, matching Kotlin's `formatFixed`.
+const plainFloat: string = BirchRes.strings.plainFloat(1.5);
+const preciseFloat: string = BirchRes.strings.preciseFloat(1.5);
 // Hybrid locale metadata and the async preload contract:
 const locales: readonly string[] = BirchRes.locales.inlined;
 const asyncLocales: readonly string[] = BirchRes.locales.async;
@@ -197,13 +202,15 @@ assert.strictEqual(BirchRes.strings.appName(), "Birch");
 assert.strictEqual(BirchRes.strings.welcomeMessage("Alice", 42), "Hello, Alice! (42 pts)");
 // Implicit (`%s`) placeholders must render their arguments, not `NaN`.
 assert.strictEqual(BirchRes.strings.implicit("Alice", 3), "Alice has 3");
+assert.strictEqual(BirchRes.strings.plainFloat(1.5), "1.500000");
+assert.strictEqual(BirchRes.strings.preciseFloat(1.5), "1.50");
 assert.strictEqual(BirchRes.colors.brandAccent, "var(--res-color-brand-accent)");
 assert.strictEqual(BirchRes.images.appLogo.url, "images/app_logo.svg");
 assert.strictEqual(BirchRes.images.appLogo.darkUrl, "images/app_logo-dark.svg");
 assert.strictEqual(BirchRes.images.appLogo.forDarkMode(true), "images/app_logo-dark.svg");
 assert.strictEqual(BirchRes.fonts.interSemibold.family, "inter_semibold");
 assert.strictEqual(BirchRes.fonts.interSemibold.url, "fonts/inter_semibold.ttf");
-assert.strictEqual(BirchRes.files["onboarding.json"], "files/onboarding.json");
+assert.strictEqual(BirchRes.files["onboarding.json"], "com/example/ts/res/files/onboarding.json");
 assert.deepStrictEqual(BirchRes.locales.inlined, ["en"]);
 assert.deepStrictEqual(BirchRes.locales.async, ["fr"]);
 

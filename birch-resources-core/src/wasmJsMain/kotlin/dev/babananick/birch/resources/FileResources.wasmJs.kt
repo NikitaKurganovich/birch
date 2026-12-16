@@ -6,7 +6,7 @@ package dev.babananick.birch.resources
  * `fetch` against the resolved asset URL.
  */
 public actual suspend fun FileResource.readBytes(): ByteArray {
-    val url = BirchAsyncResources.fileUrl(key)
+    val url = BirchAsyncResources.fileUrl(key, moduleAnchor)
         ?: throw IllegalStateException(
             "No Web file asset is registered for file resource '$key'. " +
                 "Static file payloads are emitted and registered by the Web resource exporter.",

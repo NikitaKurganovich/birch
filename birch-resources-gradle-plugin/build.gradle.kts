@@ -6,6 +6,7 @@ import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.testing.Test
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -107,14 +108,18 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+val gradlePluginId = "dev.babananick.birch.resources"
+
 gradlePlugin {
-    // The plugin is published as a plain `dev.babananick.birch:birch-resources-gradle-plugin`
-    // artifact (classpath/buildscript usage). Automatic marker publications would
-    // write outside the `dev.babananick.birch` staging group, so they stay off.
+    // The plugin is published as `dev.babananick.birch:birch-resources-gradle-plugin`
+    // plus an explicit plugin marker (`dev.babananick.birch.resources.gradle.plugin`)
+    // so consumers can apply it through the `plugins { id(...) version ... }` DSL.
+    // Automated publishing stays off so the marker POM shares the exact metadata
+    // and cannot drift from the explicit marker publication below.
     isAutomatedPublishing = false
     plugins {
         create("birchResources") {
-            id = "dev.babananick.birch.resources"
+            id = gradlePluginId
             implementationClass = "dev.babananick.birch.resources.gradle.BirchResourcesPlugin"
         }
     }
@@ -150,6 +155,44 @@ publishing {
                 }
             }
         }
+        create<MavenPublication>("pluginMarker") {
+            groupId = gradlePluginId
+            artifactId = "$gradlePluginId.gradle.plugin"
+            version = birchVersion
+            pom {
+                name.set(gradlePluginId)
+                description.set("Gradle plugin marker for dev.babananick.birch.resources.")
+                inceptionYear.set("2026")
+                url.set("https://github.com/NikitaKurganovich/birch")
+                packaging = "pom"
+                licenses {
+                    license {
+                        name.set("The Apache License, Version 2.0")
+                        url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                        distribution.set("repo")
+                    }
+                }
+                developers {
+                    developer {
+                        id.set("NikitaKurganovich")
+                        name.set("Nikita Kurganovich")
+                        url.set("https://github.com/NikitaKurganovich")
+                    }
+                }
+                scm {
+                    url.set("https://github.com/NikitaKurganovich/birch")
+                    connection.set("scm:git:git://github.com/NikitaKurganovich/birch.git")
+                    developerConnection.set("scm:git:ssh://git@github.com/NikitaKurganovich/birch.git")
+                }
+                withXml {
+                    val dependencies = asNode().appendNode("dependencies")
+                    val dependency = dependencies.appendNode("dependency")
+                    dependency.appendNode("groupId", birchGroup)
+                    dependency.appendNode("artifactId", "birch-resources-gradle-plugin")
+                    dependency.appendNode("version", birchVersion)
+                }
+            }
+        }
     }
     repositories {
         maven {
@@ -168,7 +211,25 @@ publishing {
             // Included builds do not share the root build's directory, so point
             // at the same staging repository the rest of the modules publish to.
             name = "localStaging"
-            url = layout.projectDirectory.dir("../build/staging-repo").asFile.toURI()
+            url = providers.gradleProperty("birch.stagingRepo")
+                .map { uri(it) }
+                .orElse(layout.projectDirectory.dir("../build/staging-repo").asFile.toURI())
+                .get()
+        }
+        maven {
+            // Local repository consumed by the plugins-DSL functional test. The
+            // test task publishes both the plugin and its marker here first.
+            name = "testLocal"
+            url = layout.buildDirectory.dir("test-plugin-repo").get().asFile.toURI()
         }
     }
+}
+
+tasks.named<Test>("test") {
+    dependsOn(
+        "publishMavenPublicationToTestLocalRepository",
+        "publishPluginMarkerPublicationToTestLocalRepository",
+    )
+    systemProperty("birch.test.pluginRepo", layout.buildDirectory.dir("test-plugin-repo").get().asFile.absolutePath)
+    systemProperty("birch.test.pluginVersion", birchVersion)
 }

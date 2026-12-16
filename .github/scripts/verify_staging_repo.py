@@ -169,6 +169,55 @@ def _scan_zip_classes(zf: zipfile.ZipFile, source_path: pathlib.Path, errors: li
         )
 
 
+PLUGIN_MARKER_SUFFIX = ".resources"
+PLUGIN_IMPLEMENTATION_ARTIFACT = "birch-resources-gradle-plugin"
+
+
+def verify_plugin_marker(
+    staging_dir: pathlib.Path,
+    group: str,
+    expected_version: str,
+    errors: list[str],
+) -> None:
+    marker_group = f"{group}{PLUGIN_MARKER_SUFFIX}"
+    marker_artifact = f"{marker_group}.gradle.plugin"
+    marker_group_root = staging_dir.joinpath(*marker_group.split("."))
+    version_dir = marker_group_root / marker_artifact / expected_version
+    pom_path = version_dir / f"{marker_artifact}-{expected_version}.pom"
+    if not pom_path.is_file():
+        errors.append(f"Missing Gradle plugin marker POM: {pom_path}")
+        return
+    verify_pom(pom_path, marker_group, expected_version, errors)
+    try:
+        root = ET.parse(pom_path).getroot()
+    except ET.ParseError:
+        return
+    packaging = text_of(root, "packaging")
+    if packaging and packaging != "pom":
+        errors.append(f"{pom_path}: marker packaging must be 'pom', got '{packaging}'")
+    dependencies_el = find_child(root, "dependencies")
+    dependencies = find_children(dependencies_el, "dependency") if dependencies_el is not None else []
+    expected_dep = (group, PLUGIN_IMPLEMENTATION_ARTIFACT, expected_version)
+    found = any(
+        (text_of(dep, "groupId"), text_of(dep, "artifactId"), text_of(dep, "version")) == expected_dep
+        for dep in dependencies
+    )
+    if not found:
+        errors.append(
+            f"{pom_path}: marker POM must depend on {expected_dep[0]}:{expected_dep[1]}:{expected_dep[2]}"
+        )
+    extra_files = sorted(
+        p.relative_to(version_dir).as_posix()
+        for p in version_dir.rglob("*")
+        if p.is_file()
+        and p != pom_path
+        and not p.name.endswith(".repositories")
+        and not p.name.endswith((".md5", ".sha1", ".sha256", ".sha512"))
+    )
+    if extra_files:
+        errors.append(f"{version_dir}: unexpected plugin marker files {extra_files}")
+
+
 def verify_pom(pom_path: pathlib.Path, expected_group: str, expected_version: str, errors: list[str]) -> None:
     try:
         root = ET.parse(pom_path).getroot()
@@ -297,7 +346,16 @@ def main() -> int:
         print(f"ERROR: staging group directory does not exist: {group_root}", file=sys.stderr)
         return 1
 
-    present_artifacts = sorted(p.name for p in group_root.iterdir() if p.is_dir())
+    marker_group = f"{args.group}{PLUGIN_MARKER_SUFFIX}"
+    marker_artifact = f"{marker_group}.gradle.plugin"
+    marker_group_root = args.staging_dir.joinpath(*marker_group.split("."))
+    marker_relative_name = marker_group.split(".")[-1]
+
+    present_artifacts = sorted(
+        p.name
+        for p in group_root.iterdir()
+        if p.is_dir() and not (p == marker_group_root and p.name == marker_relative_name)
+    )
 
     for artifact in present_artifacts:
         if artifact.startswith(("samples", "build-logic")) or "sample" in artifact:
@@ -315,6 +373,17 @@ def main() -> int:
                 target_artifact = f"{root_mod}-{suffix}"
                 if target_artifact not in present_artifacts:
                     errors.append(f"Missing expected target artifact directory: {target_artifact}")
+        if not marker_group_root.is_dir():
+            errors.append(f"Missing Gradle plugin marker group directory: {marker_group_root}")
+
+    if marker_group_root.is_dir():
+        verify_plugin_marker(args.staging_dir, args.group, args.version, errors)
+        marker_artifacts = sorted(
+            p.name for p in marker_group_root.iterdir() if p.is_dir()
+        )
+        unexpected = [name for name in marker_artifacts if name != marker_artifact]
+        if unexpected:
+            errors.append(f"Unexpected entries in plugin marker group {marker_group_root}: {unexpected}")
 
     for artifact in present_artifacts:
         version_dir = group_root / artifact / args.version

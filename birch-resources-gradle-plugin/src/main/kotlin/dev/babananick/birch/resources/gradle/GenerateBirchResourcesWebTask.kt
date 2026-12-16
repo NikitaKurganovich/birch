@@ -72,6 +72,7 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
             fallbackLocale = fallbackLocale.get(),
             resourceRoot = input ?: outputRoot, // absent input: empty scan, nothing to copy
             outputRoot = outputRoot,
+            packageName = packageName.get(),
         )
         BirchWebResourcesEmitter.writeWebKotlin(
             scan = scan,

@@ -79,14 +79,14 @@ class BirchResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo.svg")), "light image asset")
         assertTrue(Files.isRegularFile(distribution.resolve("images/app_logo-dark.svg")), "dark image asset")
         assertTrue(Files.isRegularFile(distribution.resolve("fonts/inter_semibold.ttf")), "font asset")
-        assertTrue(Files.isRegularFile(distribution.resolve("files/onboarding.json")), "file asset")
+        assertTrue(Files.isRegularFile(distribution.resolve("com/example/web/res/files/onboarding.json")), "file asset")
 
         // inlineThresholdKb=0 + inlineLocales=[en]: base inlined, fr shipped as a chunk.
-        val chunk = distribution.resolve("locales/fr.json")
+        val chunk = distribution.resolve("com/example/web/res/locales/fr.json")
         assertTrue(Files.isRegularFile(chunk), chunk.toString())
         assertContains(chunk.toFile().readText(), "\"strings\":{\"app_name\":\"Bouleau\"}")
         assertTrue(
-            !Files.exists(distribution.resolve("locales/en.json")),
+            !Files.exists(distribution.resolve("com/example/web/res/locales/en.json")),
             "inlined base locale must not ship as a chunk",
         )
 
@@ -94,7 +94,7 @@ class BirchResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(mjs), mjs.toString())
         val mjsText = mjs.toFile().readText()
         assertContains(mjsText, "\"en\":{\"strings\":{\"app_name\":\"Birch\"}}")
-        assertContains(mjsText, "\"fr\":\"locales/fr.json\"")
+        assertContains(mjsText, "\"fr\":\"com/example/web/res/locales/fr.json\"")
         assertContains(mjsText, "async function preloadLocale(tag)")
         assertContains(mjsText, "appName() {")
         assertContains(mjsText, "export { BirchRes };")
@@ -108,8 +108,8 @@ class BirchResourcesFunctionalTest {
         val webKotlinText = webKotlin.toFile().readText()
         assertContains(webKotlinText, "package com.example.web.res")
         assertContains(webKotlinText, "public object ResWeb {")
-        assertContains(webKotlinText, "\"fr\" to \"birch-resources/locales/fr.json\"")
-        assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/files/onboarding.json\"")
+        assertContains(webKotlinText, "\"fr\" to \"birch-resources/com/example/web/res/locales/fr.json\"")
+        assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/com/example/web/res/files/onboarding.json\"")
         assertContains(webKotlinText, "public fun registerRuntimeResources()")
 
         // Web targets exist: commonMain gets the expect-shaped `Res` object and
@@ -546,6 +546,63 @@ class BirchResourcesFunctionalTest {
         // `@string/app_name`, and `@drawable/app_logo` all resolve against generated platform resources.
         val apk = projectDir.resolve("build/outputs/apk/debug").toFile().walkTopDown().firstOrNull { it.extension == "apk" }
         assertTrue(apk != null && apk.length() > 0, "Debug APK was not produced")
+    }
+
+    @Test fun pluginsDslConsumerResolvesAndAppliesPublishedPluginMarker() {
+        val repo = File(
+            System.getProperty("birch.test.pluginRepo")
+                ?: error("birch.test.pluginRepo system property is missing; run via Gradle"),
+        )
+        val version = System.getProperty("birch.test.pluginVersion")
+            ?: BirchResourcesPluginCoordinates.VERSION
+        val projectDir = temp.newFolder("plugins-dsl-consumer").toPath()
+        val markerPom = repo.resolve(
+            "dev/babananick/birch/resources/dev.babananick.birch.resources.gradle.plugin/$version/" +
+                "dev.babananick.birch.resources.gradle.plugin-$version.pom",
+        )
+        assertTrue(markerPom.isFile, "published plugin marker POM missing: $markerPom")
+        assertContains(markerPom.readText(), "<artifactId>birch-resources-gradle-plugin</artifactId>")
+        projectDir.resolve("settings.gradle.kts").toFile().writeText(
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri("${repo.toURI()}") }
+                    gradlePluginPortal()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = "plugins-dsl-consumer"
+            """.trimIndent(),
+        )
+        projectDir.resolve("build.gradle.kts").toFile().writeText(
+            """
+            plugins {
+                kotlin("multiplatform") version "2.3.20"
+                id("dev.babananick.birch.resources") version "$version"
+            }
+            kotlin { jvm() }
+            birchResources {
+                packageName.set("com.example.pluginsdsl.res")
+            }
+            tasks.register("verifyPluginsDsl") {
+                doLast {
+                    val extension = project.extensions.getByType(dev.babananick.birch.resources.gradle.BirchResourcesExtension::class.java)
+                    check(extension.packageName.get() == "com.example.pluginsdsl.res") {
+                        "unexpected packageName: ${'$'}{extension.packageName.get()}"
+                    }
+                    check(project.tasks.findByName("generateBirchResources") != null) {
+                        "plugin tasks were not registered"
+                    }
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir.toFile())
+            .withArguments("verifyPluginsDsl", "--stacktrace")
+            .build()
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
     }
 
     @Test fun autoAddsRuntimeDependenciesForExternalKmpAndOptOutAndOverride() {
