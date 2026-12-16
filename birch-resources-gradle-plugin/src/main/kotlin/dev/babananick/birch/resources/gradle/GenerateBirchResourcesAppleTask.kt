@@ -7,6 +7,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
@@ -24,7 +25,7 @@ import org.gradle.api.tasks.TaskAction
 @CacheableTask
 @OptIn(kotlin.io.path.ExperimentalPathApi::class)
 abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
 
     /** Bundle staging output: `<BundleName>.bundle/...` shipped as Apple-target resources. */
@@ -48,6 +49,7 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
     @get:Input abstract val bundleName: Property<String>
     @get:Input abstract val emitSwiftFacade: Property<Boolean>
     @get:Input abstract val minDeploymentTarget: Property<String>
+    @get:Input @get:Optional abstract val visibility: Property<String>
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
@@ -86,6 +88,7 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
             }
         }
 
+        val vis = visibility.orNull ?: "public"
         writeKotlinFile(
             appleKotlinOutputDir.asFile.get().toPath(),
             "${objectName.get()}Apple.kt",
@@ -95,6 +98,7 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
                 objectName = objectName.get(),
                 options = options,
                 fallbackLocale = fallbackLocale.get(),
+                visibility = vis,
             ),
         )
         writeKotlinFile(
@@ -104,6 +108,7 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
                 scan = scan,
                 packageName = packageName.get(),
                 objectName = objectName.get(),
+                visibility = vis,
             ),
         )
         writeKotlinFile(
@@ -113,11 +118,13 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
                 scan = scan,
                 packageName = packageName.get(),
                 objectName = objectName.get(),
+                visibility = vis,
             ),
         )
     }
 
     private fun writeKotlinFile(outputDirectory: java.nio.file.Path, fileName: String, source: String) {
+        outputDirectory.deleteRecursively()
         Files.createDirectories(outputDirectory)
         Files.writeString(outputDirectory.resolve(fileName), source, Charsets.UTF_8)
     }

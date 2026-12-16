@@ -79,8 +79,7 @@ internal object BirchAppleResourcesEmitter {
     }
 
     private fun appleSpecifier(argument: PlaceholderPart.Argument): String = buildString {
-        append('%')
-        if (argument.explicitlyIndexed) append(argument.argumentIndex).append('$')
+        append('%').append(argument.argumentIndex).append('$')
         if (argument.precision != null) append('.').append(argument.precision)
         when (argument.type) {
             PlaceholderType.String -> append('@')
@@ -110,12 +109,14 @@ internal object BirchAppleResourcesEmitter {
 
     private fun stringsQuoted(value: String): String = buildString {
         append('"')
-        for (c in value) when (c) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
+        for (c in value) when {
+            c == '\\' -> append("\\\\")
+            c == '"' -> append("\\\"")
+            c == '\n' -> append("\\n")
+            c == '\r' -> append("\\r")
+            c == '\t' -> append("\\t")
+            c.code < 0x20 || c == '\u2028' || c == '\u2029' ->
+                append("\\U").append(c.code.toString(16).padStart(4, '0'))
             else -> append(c)
         }
         append('"')
@@ -140,17 +141,34 @@ internal object BirchAppleResourcesEmitter {
         append("<plist version=\"1.0\">\n<dict>\n")
         for (key in plurals.keys.sorted()) {
             val variableName = pluralVariableName(key)
+            val categories = plurals.getValue(key)
+            val sampleTemplate = categories["other"] ?: categories.values.firstOrNull() ?: ""
+            val requirements = try {
+                dev.babananick.birch.resources.placeholderSignature(sampleTemplate)
+            } catch (_: IllegalArgumentException) {
+                emptyMap()
+            }
+            val qtyIndex = requirements.entries
+                .sortedBy { it.key }
+                .firstOrNull { it.value == PlaceholderType.Integer }
+                ?.key
+                ?: 1
+            val localizedFormatKey = if (qtyIndex == 1) {
+                "%#@$variableName@"
+            } else {
+                "%$qtyIndex\$#@$variableName@"
+            }
             append("  <key>").append(xmlEscape(key)).append("</key>\n  <dict>\n")
             append("    <key>NSStringLocalizedFormatKey</key>\n")
-            append("    <string>%#@").append(xmlEscape(variableName)).append("@</string>\n")
+            append("    <string>").append(xmlEscape(localizedFormatKey)).append("</string>\n")
             append("    <key>").append(xmlEscape(variableName)).append("</key>\n    <dict>\n")
             append("      <key>NSStringFormatSpecTypeKey</key>\n")
             append("      <string>").append(PLURAL_FORMAT_SPEC_TYPE).append("</string>\n")
             append("      <key>NSStringFormatValueTypeKey</key>\n")
             append("      <string>lld</string>\n")
-            for (category in plurals.getValue(key).keys.sorted()) {
+            for (category in categories.keys.sorted()) {
                 append("      <key>").append(xmlEscape(category)).append("</key>\n")
-                append("      <string>").append(xmlEscape(appleTemplate(plurals.getValue(key).getValue(category)))).append("</string>\n")
+                append("      <string>").append(xmlEscape(appleTemplate(categories.getValue(category)))).append("</string>\n")
             }
             append("    </dict>\n  </dict>\n")
         }
@@ -185,6 +203,17 @@ internal object BirchAppleResourcesEmitter {
     /** Asset-catalog name for a resource key (file-system + Xcode safe). */
     fun catalogAssetName(key: String): String =
         key.map { if (it.isLetterOrDigit() || it == '_') it else '_' }.joinToString("").ifEmpty { "asset" }
+
+    private fun checkCatalogAssetNameCollisions(kind: String, keys: Iterable<String>) {
+        val seen = mutableMapOf<String, String>()
+        for (key in keys) {
+            val name = catalogAssetName(key)
+            val previous = seen.put(name, key)
+            require(previous == null || previous == key) {
+                "Asset catalog $kind name collision: '$previous' and '$key' both map to '$name'"
+            }
+        }
+    }
 
     /**
      * colorset JSON with light (+ optional dark `luminosity` appearance)
@@ -233,7 +262,7 @@ internal object BirchAppleResourcesEmitter {
             "ff" to normalized
         }
         fun component(pair: String): String =
-            String.format(Locale.ROOT, "%.3f", pair.toInt(16) / 255.0)
+            String.format(Locale.ROOT, "%.6f", pair.toInt(16) / 255.0)
         return SrgbComponents(
             alpha = component(alphaHex),
             red = component(rgbHex.substring(0, 2)),
@@ -268,7 +297,21 @@ internal object BirchAppleResourcesEmitter {
 
         val entries = mutableListOf<Entry>()
         // Universal light first (single-scale default), then dark, then density variants.
-        for (variant in asset.variants.sortedWith(compareBy({ !it.dark }, { it.density ?: Float.MAX_VALUE }, { it.relativePath }))) {
+        // Prefer exact 1x/2x/3x densities (e.g. xhdpi 2.0 over hdpi 1.5) when deduplicating scale slots.
+        for (variant in asset.variants.sortedWith(
+            compareBy(
+                { it.dark },
+                {
+                    when (it.density) {
+                        null -> 0
+                        1.0f, 2.0f, 3.0f -> 1
+                        else -> 2
+                    }
+                },
+                { it.density ?: Float.MAX_VALUE },
+                { it.relativePath },
+            ),
+        )) {
             val scale = appleScale(variant.density)
             val slot = variant.dark to scale
             if (!seen.add(slot)) continue
@@ -317,6 +360,8 @@ internal object BirchAppleResourcesEmitter {
         resourceRoot: Path?,
         outputRoot: Path,
     ): Path {
+        checkCatalogAssetNameCollisions("color", scan.colors.keys)
+        checkCatalogAssetNameCollisions("image", scan.images.keys)
         val bundle = outputRoot.resolve(bundleDirectoryName(options.bundleName))
         Files.createDirectories(bundle)
         // Root manifest: lets the pure-Kotlin bundle locator identify merged
@@ -357,21 +402,54 @@ internal object BirchAppleResourcesEmitter {
                 }
             }
             if (scan.images.isNotEmpty()) {
-                val images = catalog.resolve("Images")
-                Files.createDirectories(images)
-                Files.writeString(images.resolve("Contents.json"), buildRootContentsJson(), StandardCharsets.UTF_8)
-                for (asset in scan.images.values.sortedBy { key -> key.key }) {
-                    val imageset = images.resolve(catalogAssetName(asset.key) + ".imageset")
-                    Files.createDirectories(imageset)
-                    val (json, referenced) = buildImagesetJson(asset)
-                    Files.writeString(imageset.resolve("Contents.json"), json, StandardCharsets.UTF_8)
-                    if (resourceRoot != null) {
-                        for (variant in referenced) {
+                val xcassetsImages = scan.images.values
+                    .sortedBy { it.key }
+                    .filter { asset -> asset.variants.none { it.extension.equals("webp", ignoreCase = true) } }
+                val rawBundleImages = scan.images.values
+                    .sortedBy { it.key }
+                    .filter { asset -> asset.variants.any { it.extension.equals("webp", ignoreCase = true) } }
+                if (xcassetsImages.isNotEmpty()) {
+                    val images = catalog.resolve("Images")
+                    Files.createDirectories(images)
+                    Files.writeString(images.resolve("Contents.json"), buildRootContentsJson(), StandardCharsets.UTF_8)
+                    for (asset in xcassetsImages) {
+                        val imageset = images.resolve(catalogAssetName(asset.key) + ".imageset")
+                        Files.createDirectories(imageset)
+                        val (json, referenced) = buildImagesetJson(asset)
+                        Files.writeString(imageset.resolve("Contents.json"), json, StandardCharsets.UTF_8)
+                        if (resourceRoot != null) {
+                            for (variant in referenced) {
+                                Files.copy(
+                                    resourceRoot.resolve(variant.relativePath),
+                                    imageset.resolve(imagesetVariantFileName(variant)),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                )
+                            }
+                        }
+                    }
+                }
+                // `actool` does not support `.webp` inside `.imageset`; stage `.webp`
+                // assets under `images/` so iOS 14+ / macOS 11+ load them directly.
+                if (rawBundleImages.isNotEmpty()) {
+                    val rawImagesDir = bundle.resolve("images")
+                    Files.createDirectories(rawImagesDir)
+                    for (asset in rawBundleImages) {
+                        val baseName = catalogAssetName(asset.key)
+                        val light = asset.variants.firstOrNull { !it.dark } ?: asset.variants.first()
+                        val dark = asset.variants.firstOrNull { it.dark }?.takeIf { it != light }
+                        if (resourceRoot != null) {
                             Files.copy(
-                                resourceRoot.resolve(variant.relativePath),
-                                imageset.resolve(imagesetVariantFileName(variant)),
+                                resourceRoot.resolve(light.relativePath),
+                                rawImagesDir.resolve("$baseName.${light.extension}"),
                                 java.nio.file.StandardCopyOption.REPLACE_EXISTING,
                             )
+                            if (dark != null) {
+                                Files.copy(
+                                    resourceRoot.resolve(dark.relativePath),
+                                    rawImagesDir.resolve("$baseName-dark.${dark.extension}"),
+                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                )
+                            }
                         }
                     }
                 }
@@ -467,12 +545,13 @@ internal object BirchAppleResourcesEmitter {
         append("]\n\n")
 
         appendSwiftStrings(this, scan, options, fallbackLocale)
+        appendSwiftPlurals(this, scan, options, fallbackLocale)
         appendSwiftColors(this, scan, options)
         appendSwiftImages(this, scan, options)
         appendSwiftFonts(this, scan, options)
         appendSwiftFiles(this, scan, options)
-        append("}\n\n")
-        appendSwiftValueTypes(this, options)
+        appendSwiftValueTypes(this)
+        append("}\n")
     }
 
     /** Swift facade enum name derived from the bundle name (`SharedUiResources` → `SharedUiResourcesRes`). */
@@ -483,7 +562,7 @@ internal object BirchAppleResourcesEmitter {
 
     private fun appendSwiftBundleDiscovery(out: StringBuilder, options: AppleOptions) {
         out.append("    /// Resource bundle name (without extension).\n")
-        out.append("    public static let bundleName = \"").append(options.bundleName).append("\"\n\n")
+        out.append("    public static let bundleName = \"").append(swiftEscape(options.bundleName)).append("\"\n\n")
         out.append("    /// App → framework → Xcode Previews bundle resolution (mirrors the Kotlin anchor).\n")
         out.append("    public static let bundle: Bundle = {\n")
         out.append("        let frameworkBundle = Bundle(for: type(of: BundleBundleAnchor()))\n")
@@ -531,7 +610,11 @@ internal object BirchAppleResourcesEmitter {
                 .append(STRINGS_TABLE).append("\", bundle: ").append(swiftFacadeName(options)).append(".bundle, value: \"")
                 .append(swiftEscape(appleTemplate(template))).append("\", comment: \"\")\n")
             if (formatArgs.isEmpty()) {
-                out.append("            return template\n")
+                if ("%%" in appleTemplate(template)) {
+                    out.append("            return template.replacingOccurrences(of: \"%%\", with: \"%\")\n")
+                } else {
+                    out.append("            return template\n")
+                }
             } else {
                 out.append("            return String(format: template, arguments: [")
             out.append(formatArgs.joinToString(", ") { it })
@@ -542,14 +625,60 @@ internal object BirchAppleResourcesEmitter {
         out.append("    }\n\n")
     }
 
+    private fun appendSwiftPlurals(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions, fallbackLocale: String) {
+        if (scan.plurals.isEmpty()) return
+        val facade = swiftFacadeName(options)
+        val used = mutableSetOf<String>()
+        out.append("    public enum Plurals {\n")
+        for (key in scan.plurals.keys.sorted()) {
+            val translations = scan.plurals.getValue(key)
+            val categories = translations[fallbackLocale] ?: translations.values.firstOrNull() ?: emptyMap()
+            val fallbackTemplate = categories[dev.babananick.birch.resources.PluralCategory.Other]
+                ?: categories.values.firstOrNull() ?: ""
+            val requirements = try { dev.babananick.birch.resources.placeholderSignature(fallbackTemplate) } catch (_: IllegalArgumentException) { emptyMap() }
+            val argumentCount = requirements.keys.maxOrNull() ?: 0
+            val parameters = mutableListOf<String>()
+            val formatArgs = mutableListOf<String>()
+            if (argumentCount == 0) {
+                parameters += "_ count: Int64"
+                formatArgs += "count"
+            } else {
+                for (index in 1..argumentCount) {
+                    parameters += when (requirements[index]) {
+                        PlaceholderType.String -> "_ arg$index: String"
+                        PlaceholderType.Integer -> "_ arg$index: Int64"
+                        PlaceholderType.Float -> "_ arg$index: Double"
+                        null -> "_ arg$index: String"
+                    }
+                    formatArgs += "arg$index"
+                }
+            }
+            val function = swiftFunctionName(key)
+            require(used.add(function)) { "Swift plural formatter collision for resource key $key -> $function" }
+            out.append("        /// `").append(swiftEscape(fallbackTemplate)).append("`\n")
+            out.append("        public static func ").append(function)
+                .append(parameters.joinToString(", ", "(", ")")).append(" -> String {\n")
+            out.append("            let format = NSLocalizedString(\"").append(swiftEscape(key)).append("\", tableName: \"")
+                .append(STRINGS_TABLE).append("\", bundle: ").append(facade).append(".bundle, value: \"")
+                .append(swiftEscape(appleTemplate(fallbackTemplate))).append("\", comment: \"\")\n")
+            out.append("            return String.localizedStringWithFormat(format, ")
+                .append(formatArgs.joinToString(", ")).append(")\n")
+            out.append("        }\n")
+        }
+        out.append("    }\n\n")
+    }
+
     private fun appendSwiftColors(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions) {
         if (scan.colors.isEmpty()) return
         val facade = swiftFacadeName(options)
+        val used = mutableSetOf<String>()
         out.append("    public enum Colors {\n")
         for (key in scan.colors.keys.sorted()) {
             val name = catalogAssetName(key)
-            out.append("        public static var ").append(swiftFunctionName(key))
-                .append(": BirchResColor { BirchResColor(name: \"").append(name).append("\", bundle: ").append(facade).append(".bundle) }\n")
+            val prop = swiftFunctionName(key)
+            require(used.add(prop)) { "Swift color identifier collision for resource key $key -> $prop" }
+            out.append("        public static var ").append(prop)
+                .append(": ColorValue { ColorValue(name: \"").append(swiftEscape(name)).append("\", bundle: ").append(facade).append(".bundle) }\n")
         }
         out.append("    }\n\n")
     }
@@ -557,11 +686,14 @@ internal object BirchAppleResourcesEmitter {
     private fun appendSwiftImages(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions) {
         if (scan.images.isEmpty()) return
         val facade = swiftFacadeName(options)
+        val used = mutableSetOf<String>()
         out.append("    public enum Images {\n")
         for (key in scan.images.keys.sorted()) {
             val name = catalogAssetName(key)
-            out.append("        public static var ").append(swiftFunctionName(key))
-                .append(": BirchResImage { BirchResImage(name: \"").append(name).append("\", bundle: ").append(facade).append(".bundle) }\n")
+            val prop = swiftFunctionName(key)
+            require(used.add(prop)) { "Swift image identifier collision for resource key $key -> $prop" }
+            out.append("        public static var ").append(prop)
+                .append(": ImageValue { ImageValue(name: \"").append(swiftEscape(name)).append("\", bundle: ").append(facade).append(".bundle) }\n")
         }
         out.append("    }\n\n")
     }
@@ -569,48 +701,69 @@ internal object BirchAppleResourcesEmitter {
     private fun appendSwiftFonts(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions) {
         if (scan.fonts.isEmpty()) return
         val facade = swiftFacadeName(options)
+        val used = mutableSetOf<String>()
         out.append("    public enum Fonts {\n")
         for (key in scan.fonts.keys.sorted()) {
             val font = scan.fonts.getValue(key)
             val fileName = font.relativePath.substringAfterLast('/')
+            val rawCamel = BirchWebResourcesEmitter.tsFunctionName(key)
+            require(used.add(rawCamel)) { "Swift font identifier collision for resource key $key -> $rawCamel" }
+            val fontFunc = swiftMemberName(rawCamel)
+            val uiFontFunc = swiftMemberName("${rawCamel}UIFont")
+            val nsFontFunc = swiftMemberName("${rawCamel}NSFont")
+            val escapedKey = swiftEscape(key)
             out.append("        /// `fonts/").append(fileName).append("`\n")
-            out.append("        public static func ").append(swiftFunctionName(key)).append("(size: CGFloat) -> SwiftUI.Font {\n")
-            out.append("            let family = fontFamily(\"").append(key).append("\") ?? \"").append(swiftEscape(key)).append("\"\n")
+            out.append("        public static func ").append(fontFunc).append("(size: CGFloat) -> SwiftUI.Font {\n")
+            out.append("            let family = fontFamily(\"").append(escapedKey).append("\") ?? \"").append(escapedKey).append("\"\n")
             out.append("            return SwiftUI.Font.custom(family, size: size)\n")
             out.append("        }\n")
             out.append("        #if canImport(UIKit)\n")
-            out.append("        public static func ").append(swiftFunctionName(key)).append("UIFont(size: CGFloat) -> UIFont? {\n")
-            out.append("            UIFont(name: fontFamily(\"").append(key).append("\") ?? \"").append(swiftEscape(key)).append("\", size: size)\n")
+            out.append("        public static func ").append(uiFontFunc).append("(size: CGFloat) -> UIFont? {\n")
+            out.append("            UIFont(name: fontFamily(\"").append(escapedKey).append("\") ?? \"").append(escapedKey).append("\", size: size)\n")
             out.append("        }\n")
             out.append("        #elseif canImport(AppKit)\n")
-            out.append("        public static func ").append(swiftFunctionName(key)).append("NSFont(size: CGFloat) -> NSFont? {\n")
-            out.append("            NSFont(name: fontFamily(\"").append(key).append("\") ?? \"").append(swiftEscape(key)).append("\", size: size)\n")
+            out.append("        public static func ").append(nsFontFunc).append("(size: CGFloat) -> NSFont? {\n")
+            out.append("            NSFont(name: fontFamily(\"").append(escapedKey).append("\") ?? \"").append(escapedKey).append("\", size: size)\n")
             out.append("        }\n")
             out.append("        #endif\n")
         }
         out.append("        /// Registers every bundled font into CoreText once and discovers font names.\n")
         out.append("        public static func fontFamily(_ key: String) -> String? {\n")
-        out.append("            if let cached = registeredFamilies[key] { return cached }\n")
+        out.append("            familiesLock.lock()\n")
+        out.append("            if let cached = registeredFamilies[key] {\n")
+        out.append("                familiesLock.unlock()\n")
+        out.append("                return cached\n")
+        out.append("            }\n")
+        out.append("            familiesLock.unlock()\n")
         out.append("            let fileNames: [String] = fontFileNames[key] ?? []\n")
         out.append("            for fileName in fileNames {\n")
-        out.append("                let parts = fileName.split(separator: \".\", maxSplits: 1).map(String.init)\n")
-        out.append("                guard parts.count == 2, let url = ").append(facade)
-            .append(".bundle.url(forResource: parts[0], withExtension: parts[1], subdirectory: \"fonts\") else { continue }\n")
+        out.append("                let url: URL?\n")
+        out.append("                if let dot = fileName.lastIndex(of: \".\") {\n")
+        out.append("                    let base = String(fileName[..<dot])\n")
+        out.append("                    let ext = String(fileName[fileName.index(after: dot)...])\n")
+        out.append("                    url = ").append(facade).append(".bundle.url(forResource: base, withExtension: ext, subdirectory: \"fonts\")\n")
+        out.append("                } else {\n")
+        out.append("                    url = ").append(facade).append(".bundle.url(forResource: fileName, withExtension: nil, subdirectory: \"fonts\")\n")
+        out.append("                }\n")
+        out.append("                guard let url else { continue }\n")
         out.append("                _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)\n")
         out.append("                guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],\n")
         out.append("                      let descriptor = descriptors.first,\n")
         out.append("                      // Full/PostScript font name: `UIFont(name:)`/`NSFont(name:)` need it;\n")
         out.append("                      // family names fail for multi-face families.\n")
         out.append("                      let family = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else { continue }\n")
+        out.append("                familiesLock.lock()\n")
         out.append("                registeredFamilies[key] = family\n")
+        out.append("                familiesLock.unlock()\n")
         out.append("                return family\n")
         out.append("            }\n")
         out.append("            return nil\n")
         out.append("        }\n")
-        out.append("        private static var registeredFamilies: [String: String] = [:]\n")
+        out.append("        private static let familiesLock = NSLock()\n")
+        out.append("        private nonisolated(unsafe) static var registeredFamilies: [String: String] = [:]\n")
         out.append("        private static let fontFileNames: [String: [String]] = [")
         out.append(scan.fonts.values.sortedBy { it.key }.joinToString(", ") { font ->
-            "\"${font.key}\": [\"${font.relativePath.substringAfterLast('/')}\"]"
+            "\"${swiftEscape(font.key)}\": [\"${swiftEscape(font.relativePath.substringAfterLast('/'))}\"]"
         })
         out.append("]\n")
         out.append("    }\n\n")
@@ -619,64 +772,71 @@ internal object BirchAppleResourcesEmitter {
     private fun appendSwiftFiles(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions) {
         if (scan.files.isEmpty()) return
         val facade = swiftFacadeName(options)
+        val used = mutableSetOf<String>()
         out.append("    public enum Files {\n")
         for (key in scan.files.keys.sorted()) {
-            val function = swiftFunctionName(key)
-            val relative = key
-            val base = relative.substringBeforeLast('.', missingDelimiterValue = relative)
-            val ext = if (relative.contains('.')) relative.substringAfterLast('.') else ""
-            out.append("        /// `files/").append(relative).append("`\n")
-            out.append("        public static func ").append(function).append("Url() -> URL? {\n")
+            val rawCamel = BirchWebResourcesEmitter.tsFunctionName(key)
+            val urlFunc = swiftMemberName("${rawCamel}Url")
+            val dataFunc = swiftMemberName("${rawCamel}Data")
+            require(used.add(urlFunc) && used.add(dataFunc)) {
+                "Swift file identifier collision for resource key $key -> $urlFunc"
+            }
+            val dirPart = key.substringBeforeLast('/', missingDelimiterValue = "")
+            val fileName = key.substringAfterLast('/')
+            val subdirectory = if (dirPart.isEmpty()) "files" else "files/$dirPart"
+            val base = fileName.substringBeforeLast('.', missingDelimiterValue = fileName)
+            val extLiteral = if ('.' in fileName) "\"${swiftEscape(fileName.substringAfterLast('.'))}\"" else "nil"
+            out.append("        /// `files/").append(key).append("`\n")
+            out.append("        public static func ").append(urlFunc).append("() -> URL? {\n")
             out.append("            ").append(facade).append(".bundle.url(forResource: \"").append(swiftEscape(base))
-                .append("\", withExtension: \"").append(ext).append("\", subdirectory: \"files\")\n")
+                .append("\", withExtension: ").append(extLiteral).append(", subdirectory: \"").append(swiftEscape(subdirectory)).append("\")\n")
             out.append("        }\n")
-            out.append("        public static func ").append(function).append("Data() -> Data? {\n")
-            out.append("            ").append(function).append("Url().flatMap { try? Data(contentsOf: $0) }\n")
+            out.append("        public static func ").append(dataFunc).append("() -> Data? {\n")
+            out.append("            ").append(urlFunc).append("().flatMap { try? Data(contentsOf: $0) }\n")
             out.append("        }\n")
         }
         out.append("    }\n\n")
     }
 
-    private fun appendSwiftValueTypes(out: StringBuilder, options: AppleOptions) {
-        val facade = swiftFacadeName(options)
-        out.append("/// Color handle backed by the compiled asset catalog (`SwiftUI` + `UIKit`/`AppKit`).\n")
-        out.append("public struct BirchResColor {\n")
-        out.append("    public let name: String\n")
-        out.append("    public let bundle: Bundle\n")
-        out.append("    public init(name: String, bundle: Bundle) {\n")
-        out.append("        self.name = name\n")
-        out.append("        self.bundle = bundle\n")
+    private fun appendSwiftValueTypes(out: StringBuilder) {
+        out.append("    /// Color handle backed by the compiled asset catalog (`SwiftUI` + `UIKit`/`AppKit`).\n")
+        out.append("    public struct ColorValue: Sendable {\n")
+        out.append("        public let name: String\n")
+        out.append("        public let bundle: Bundle\n")
+        out.append("        public init(name: String, bundle: Bundle) {\n")
+        out.append("            self.name = name\n")
+        out.append("            self.bundle = bundle\n")
+        out.append("        }\n")
+        out.append("        public var swiftUIColor: SwiftUI.Color { SwiftUI.Color(name, bundle: bundle) }\n")
+        out.append("        #if canImport(UIKit)\n")
+        out.append("        public var uiColor: UIColor? { UIColor(named: name, in: bundle, compatibleWith: nil) }\n")
+        out.append("        public func uiColor(darkMode: Bool) -> UIColor? {\n")
+        out.append("            let traits = UITraitCollection(userInterfaceStyle: darkMode ? .dark : .light)\n")
+        out.append("            return UIColor(named: name, in: bundle, compatibleWith: traits)?.resolvedColor(with: traits)\n")
+        out.append("        }\n")
+        out.append("        #elseif canImport(AppKit)\n")
+        out.append("        public var nsColor: NSColor? { NSColor(named: name, bundle: bundle) }\n")
+        out.append("        #endif\n")
+        out.append("    }\n\n")
+        out.append("    /// Image handle backed by the compiled asset catalog (`SwiftUI` + `UIKit`/`AppKit`).\n")
+        out.append("    public struct ImageValue: Sendable {\n")
+        out.append("        public let name: String\n")
+        out.append("        public let bundle: Bundle\n")
+        out.append("        public init(name: String, bundle: Bundle) {\n")
+        out.append("            self.name = name\n")
+        out.append("            self.bundle = bundle\n")
+        out.append("        }\n")
+        out.append("        public var swiftUIImage: SwiftUI.Image { SwiftUI.Image(name, bundle: bundle) }\n")
+        out.append("        #if canImport(UIKit)\n")
+        out.append("        public var uiImage: UIImage? { UIImage(named: name, in: bundle, compatibleWith: nil) }\n")
+        out.append("        public func uiImage(darkMode: Bool) -> UIImage? {\n")
+        out.append("            let traits = UITraitCollection(userInterfaceStyle: darkMode ? .dark : .light)\n")
+        out.append("            return UIImage(named: name, in: bundle, compatibleWith: traits)\n")
+        out.append("        }\n")
+        out.append("        #elseif canImport(AppKit)\n")
+        out.append("        public var nsImage: NSImage? { bundle.image(forResource: name) }\n")
+        out.append("        #endif\n")
         out.append("    }\n")
-        out.append("    public var swiftUIColor: SwiftUI.Color { SwiftUI.Color(name, bundle: bundle) }\n")
-        out.append("    #if canImport(UIKit)\n")
-        out.append("    public var uiColor: UIColor? { UIColor(named: name, in: bundle, compatibleWith: nil) }\n")
-        out.append("    public func uiColor(darkMode: Bool) -> UIColor? {\n")
-        out.append("        let traits = UITraitCollection(userInterfaceStyle: darkMode ? .dark : .light)\n")
-        out.append("        return UIColor(named: name, in: bundle, compatibleWith: traits)?.resolvedColor(with: traits)\n")
-        out.append("    }\n")
-        out.append("    #elseif canImport(AppKit)\n")
-        out.append("    public var nsColor: NSColor? { NSColor(named: name, bundle: bundle) }\n")
-        out.append("    #endif\n")
-        out.append("}\n\n")
-        out.append("/// Image handle backed by the compiled asset catalog (`SwiftUI` + `UIKit`/`AppKit`).\n")
-        out.append("public struct BirchResImage {\n")
-        out.append("    public let name: String\n")
-        out.append("    public let bundle: Bundle\n")
-        out.append("    public init(name: String, bundle: Bundle) {\n")
-        out.append("        self.name = name\n")
-        out.append("        self.bundle = bundle\n")
-        out.append("    }\n")
-        out.append("    public var swiftUIImage: SwiftUI.Image { SwiftUI.Image(name, bundle: bundle) }\n")
-        out.append("    #if canImport(UIKit)\n")
-        out.append("    public var uiImage: UIImage? { UIImage(named: name, in: bundle, compatibleWith: nil) }\n")
-        out.append("    public func uiImage(darkMode: Bool) -> UIImage? {\n")
-        out.append("        let traits = UITraitCollection(userInterfaceStyle: darkMode ? .dark : .light)\n")
-        out.append("        return UIImage(named: name, in: bundle, compatibleWith: traits)\n")
-        out.append("    }\n")
-        out.append("    #elseif canImport(AppKit)\n")
-        out.append("    public var nsImage: NSImage? { bundle.image(forResource: name) }\n")
-        out.append("    #endif\n")
-        out.append("}\n")
     }
 
     private fun swiftEscape(value: String): String = buildString {
@@ -692,10 +852,11 @@ internal object BirchAppleResourcesEmitter {
     }
 
     /** Swift identifier for enum members/functions (lowerCamelCase with keyword escaping). */
-    fun swiftFunctionName(key: String): String {
-        val base = BirchWebResourcesEmitter.tsFunctionName(key)
-        return if (base in SWIFT_KEYWORDS) "`$base`" else base
-    }
+    fun swiftFunctionName(key: String): String =
+        swiftMemberName(BirchWebResourcesEmitter.tsFunctionName(key))
+
+    private fun swiftMemberName(rawCamel: String): String =
+        if (rawCamel in SWIFT_KEYWORDS) "`$rawCamel`" else rawCamel
 
     private fun swiftIdentifier(value: String): String {
         val parts = value.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
@@ -723,7 +884,9 @@ internal object BirchAppleResourcesEmitter {
         objectName: String,
         options: AppleOptions,
         fallbackLocale: String,
+        visibility: String = "public",
     ): String = buildString {
+        val vis = visibility.trim().ifEmpty { "public" }
         append("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)\n\n")
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.resources.ColorResource\n")
@@ -753,7 +916,7 @@ internal object BirchAppleResourcesEmitter {
         append(" * Strings resolve through `NSBundle` so the OS-preferred language is honored;\n")
         append(" * plurals/arrays stay on the pure-Kotlin CLDR engine from the common catalog.\n")
         append(" */\n")
-        append("public object ").append(objectName).append("Apple {\n")
+        append(vis).append(" object ").append(objectName).append("Apple {\n")
         append("    public const val bundleName: String = \"").append(options.bundleName).append("\"\n\n")
         append("    /** Resource bundle located via the pure-Kotlin anchor (main → framework → previews). */\n")
         append("    public val bundle: NSBundle by lazy { BirchAppleBundleLocator.locate(bundleName) }\n\n")
@@ -785,9 +948,12 @@ internal object BirchAppleResourcesEmitter {
         append("    public fun fontFamily(font: FontResource): String? = registerFonts()[font.key]\n\n")
         append("    /** Bundled raw-file URL (`files/<subpath>`), or `null` when absent. */\n")
         append("    public fun fileUrl(file: FileResource): NSURL? {\n")
-        append("        val base = file.key.substringBeforeLast('.')\n")
-        append("        val extension = if ('.' in file.key) file.key.substringAfterLast('.') else \"\"\n")
-        append("        return bundle.URLForResource(base, withExtension = extension, subdirectory = \"files\")\n")
+        append("        val dirPart = file.key.substringBeforeLast('/', missingDelimiterValue = \"\")\n")
+        append("        val fileName = file.key.substringAfterLast('/')\n")
+        append("        val subdirectory = if (dirPart.isEmpty()) \"files\" else \"files/\$dirPart\"\n")
+        append("        val base = fileName.substringBeforeLast('.', missingDelimiterValue = fileName)\n")
+        append("        val extension = if ('.' in fileName) fileName.substringAfterLast('.') else null\n")
+        append("        return bundle.URLForResource(base, withExtension = extension, subdirectory = subdirectory)\n")
         append("    }\n\n")
         append("    private var fileBackendRegistered = false\n\n")
         append("    /**\n")
@@ -833,7 +999,9 @@ internal object BirchAppleResourcesEmitter {
         scan: BirchResourcesGenerator.ScanResult,
         packageName: String,
         objectName: String,
+        visibility: String = "public",
     ): String = buildString {
+        val vis = visibility.trim().ifEmpty { "public" }
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.resources.ColorResource\n")
         append("import dev.babananick.birch.resources.DrawableResource\n")
@@ -846,19 +1014,28 @@ internal object BirchAppleResourcesEmitter {
         append("import platform.UIKit.colorNamed\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
         append("/** UIKit handles for the `").append(objectName).append("Apple` bundle (iOS). */\n")
-        append("public fun DrawableResource.toUIImage(): UIImage? =\n")
-        append("    UIImage.imageNamed(").append(objectName).append("Apple.imageAssetName(this), inBundle = ")
-        append(objectName).append("Apple.bundle, compatibleWithTraitCollection = null)\n\n")
-        append("public fun DrawableResource.toUIImage(darkMode: Boolean): UIImage? {\n")
+        append(vis).append(" fun DrawableResource.toUIImage(): UIImage? {\n")
+        append("    val assetName = ").append(objectName).append("Apple.imageAssetName(this)\n")
+        append("    val bundle = ").append(objectName).append("Apple.bundle\n")
+        append("    UIImage.imageNamed(assetName, inBundle = bundle, compatibleWithTraitCollection = null)?.let { return it }\n")
+        append("    val webpPath = bundle.pathForResource(assetName, ofType = \"webp\", inDirectory = \"images\") ?: return null\n")
+        append("    return UIImage.imageWithContentsOfFile(webpPath)\n")
+        append("}\n\n")
+        append(vis).append(" fun DrawableResource.toUIImage(darkMode: Boolean): UIImage? {\n")
+        append("    val assetName = ").append(objectName).append("Apple.imageAssetName(this)\n")
+        append("    val bundle = ").append(objectName).append("Apple.bundle\n")
         append("    val style = if (darkMode) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight\n")
         append("    val traits = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)\n")
-        append("    return UIImage.imageNamed(").append(objectName).append("Apple.imageAssetName(this), inBundle = ")
-        append(objectName).append("Apple.bundle, compatibleWithTraitCollection = traits)\n")
+        append("    UIImage.imageNamed(assetName, inBundle = bundle, compatibleWithTraitCollection = traits)?.let { return it }\n")
+        append("    val webpPath = (if (darkMode) bundle.pathForResource(\"\$assetName-dark\", ofType = \"webp\", inDirectory = \"images\") else null)\n")
+        append("        ?: bundle.pathForResource(assetName, ofType = \"webp\", inDirectory = \"images\")\n")
+        append("        ?: return null\n")
+        append("    return UIImage.imageWithContentsOfFile(webpPath)\n")
         append("}\n\n")
-        append("public fun ColorResource.toUIColor(): UIColor? =\n")
+        append(vis).append(" fun ColorResource.toUIColor(): UIColor? =\n")
         append("    UIColor.colorNamed(").append(objectName).append("Apple.colorAssetName(this), inBundle = ")
         append(objectName).append("Apple.bundle, compatibleWithTraitCollection = null)\n\n")
-        append("public fun ColorResource.toUIColor(darkMode: Boolean): UIColor? {\n")
+        append(vis).append(" fun ColorResource.toUIColor(darkMode: Boolean): UIColor? {\n")
         append("    // Dynamic colors resolve per trait at use site; trait-compatible lookup\n")
         append("    // picks the requested appearance without iOS 13+ `resolvedColor` calls.\n")
         append("    val style = if (darkMode) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight\n")
@@ -866,7 +1043,7 @@ internal object BirchAppleResourcesEmitter {
         append("    return UIColor.colorNamed(").append(objectName).append("Apple.colorAssetName(this), inBundle = ")
         append(objectName).append("Apple.bundle, compatibleWithTraitCollection = traits)\n")
         append("}\n\n")
-        append("public fun FontResource.toUIFont(size: Double): UIFont? {\n")
+        append(vis).append(" fun FontResource.toUIFont(size: Double): UIFont? {\n")
         if (scan.fonts.isNotEmpty()) {
             append("    val family = ").append(objectName).append("Apple.fontFamily(this) ?: return null\n")
             append("    return UIFont.fontWithName(family, size)\n")
@@ -889,7 +1066,9 @@ internal object BirchAppleResourcesEmitter {
         scan: BirchResourcesGenerator.ScanResult,
         packageName: String,
         objectName: String,
+        visibility: String = "public",
     ): String = buildString {
+        val vis = visibility.trim().ifEmpty { "public" }
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.resources.ColorResource\n")
         append("import dev.babananick.birch.resources.FontResource\n")
@@ -897,10 +1076,10 @@ internal object BirchAppleResourcesEmitter {
         append("import platform.AppKit.NSFont\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
         append("/** AppKit handles for the `").append(objectName).append("Apple` bundle (macOS). */\n")
-        append("public fun ColorResource.toNSColor(): NSColor? =\n")
+        append(vis).append(" fun ColorResource.toNSColor(): NSColor? =\n")
         append("    NSColor.Companion.colorNamed(").append(objectName).append("Apple.colorAssetName(this), bundle = ")
         append(objectName).append("Apple.bundle)\n\n")
-        append("public fun FontResource.toNSFont(size: Double): NSFont? {\n")
+        append(vis).append(" fun FontResource.toNSFont(size: Double): NSFont? {\n")
         if (scan.fonts.isNotEmpty()) {
             append("    val family = ").append(objectName).append("Apple.fontFamily(this) ?: return null\n")
             append("    return NSFont.fontWithName(family, size)\n")
