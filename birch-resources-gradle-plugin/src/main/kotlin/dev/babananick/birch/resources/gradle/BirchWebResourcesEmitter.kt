@@ -133,9 +133,10 @@ internal object BirchWebResourcesEmitter {
         split: HybridSplit,
         packageName: String,
         objectName: String,
+        fallbackLocale: String,
         outputDirectory: Path,
     ) {
-        val source = generateWebKotlin(scan, split, packageName, objectName)
+        val source = generateWebKotlin(scan, split, packageName, objectName, fallbackLocale)
         Files.createDirectories(outputDirectory)
         Files.writeString(outputDirectory.resolve(WEB_KOTLIN_FILE), source, StandardCharsets.UTF_8)
     }
@@ -452,27 +453,40 @@ internal object BirchWebResourcesEmitter {
     private fun esmImageEntry(asset: ImageAsset): String {
         val universal = universalVariant(asset)
         val dark = darkVariant(asset)
-        val srcSet = lightDensitySrcSet(asset)
+        val lightCandidates = densityCandidates(asset, darkMode = false)
+        val darkCandidates = densityCandidates(asset, darkMode = true)
         return buildString {
-            append("{ url: ").append(jsonString(imageUrl(universal)))
+            append("makeImageEntry({ url: ").append(jsonString(imageUrl(universal)))
             append(", darkUrl: ").append(if (dark != null) jsonString(imageUrl(dark)) else "null")
-            append(", srcSet: ").append(if (srcSet != null) jsonString(srcSet) else "null")
-            append(", forDarkMode(dark) { return dark && this.darkUrl ? this.darkUrl : this.url; }")
-            append(" }")
+            append(", light: ").append(esmDensityCandidates(lightCandidates))
+            append(", dark: ").append(esmDensityCandidates(darkCandidates))
+            append(" })")
         }
+    }
+
+    private fun densityCandidates(asset: ImageAsset, darkMode: Boolean): List<ImageVariant> = asset.variants
+        .filter { it.density != null && it.dark == darkMode }
+        .sortedBy { it.density ?: 0f }
+
+    private fun esmDensityCandidates(variants: List<ImageVariant>): String = variants.joinToString(",", "[", "]") {
+        "[${jsonString(imageUrl(it))},${formatDensity(it.density ?: 1f)}]"
     }
 
     /**
      * Valid CSS `srcset`: comma-separated `url descriptor` candidates. Only
      * light-mode density variants belong here; dark variants are selected via
-     * `darkUrl`, and quoting/space-separating candidates made browsers ignore
-     * the whole attribute.
+     * `darkUrl` (and the dark density set), and quoting/space-separating
+     * candidates made browsers ignore the whole attribute.
      */
-    fun lightDensitySrcSet(asset: ImageAsset): String? = asset.variants
-        .filter { it.density != null && !it.dark }
-        .sortedBy { it.density ?: 0f }
-        .joinToString(", ") { "${imageUrl(it)} ${formatDensity(it.density ?: 1f)}x" }
-        .takeIf { it.isNotEmpty() }
+    fun lightDensitySrcSet(asset: ImageAsset): String? = densitySrcSet(asset, darkMode = false)
+
+    /** Valid CSS `srcset` for dark-mode density variants, or `null` when none shipped. */
+    fun darkDensitySrcSet(asset: ImageAsset): String? = densitySrcSet(asset, darkMode = true)
+
+    private fun densitySrcSet(asset: ImageAsset, darkMode: Boolean): String? =
+        densityCandidates(asset, darkMode)
+            .joinToString(", ") { "${imageUrl(it)} ${formatDensity(it.density ?: 1f)}x" }
+            .takeIf { it.isNotEmpty() }
 
     private fun formatDensity(density: Float): String =
         if (density == density.toInt().toFloat()) density.toInt().toString() else density.toString()
@@ -481,6 +495,30 @@ internal object BirchWebResourcesEmitter {
         |
         |const CHUNKS = new Map();
         |const PENDING = new Map();
+        |
+        |function assetUrl(path) {
+        |  return new URL(path, import.meta.url).href;
+        |}
+        |
+        |function buildSrcSet(candidates) {
+        |  if (!candidates || candidates.length === 0) return null;
+        |  return candidates.map((candidate) => assetUrl(candidate[0]) + " " + candidate[1] + "x").join(", ");
+        |}
+        |
+        |function makeImageEntry(spec) {
+        |  const url = assetUrl(spec.url);
+        |  const darkUrl = spec.darkUrl ? assetUrl(spec.darkUrl) : null;
+        |  const srcSet = buildSrcSet(spec.light);
+        |  const darkSrcSet = buildSrcSet(spec.dark);
+        |  return {
+        |    url,
+        |    darkUrl,
+        |    srcSet,
+        |    darkSrcSet,
+        |    forDarkMode(dark) { return dark && darkUrl ? darkUrl : url; },
+        |    forDarkModeSrcSet(dark) { return dark && darkUrl ? darkSrcSet : srcSet; },
+        |  };
+        |}
         |
         |async function preloadLocale(tag) {
         |  if (Object.prototype.hasOwnProperty.call(INLINED, tag) || CHUNKS.has(tag)) return;
@@ -576,7 +614,9 @@ internal object BirchWebResourcesEmitter {
         append("  readonly url: string;\n")
         append("  readonly darkUrl: string | null;\n")
         append("  readonly srcSet: string | null;\n")
+        append("  readonly darkSrcSet: string | null;\n")
         append("  forDarkMode(dark: boolean): string;\n")
+        append("  forDarkModeSrcSet(dark: boolean): string | null;\n")
         append("}\n")
 
         append("\nexport interface BirchResImages {\n")
@@ -674,6 +714,7 @@ internal object BirchWebResourcesEmitter {
         split: HybridSplit,
         packageName: String,
         objectName: String,
+        fallbackLocale: String = "en",
     ): String = buildString {
         val module = modulePath(packageName)
         append("package ").append(packageName).append("\n\n")
@@ -710,7 +751,8 @@ internal object BirchWebResourcesEmitter {
         append("     */\n")
         append("    public fun registerRuntimeResources() {\n")
         append("        BirchAsyncResources.markInlinedLocales(inlinedLocales)\n")
-        append("        BirchAsyncResources.registerLocaleChunkUrls(asyncLocaleChunkUrls)\n")
+        append("        BirchAsyncResources.registerLocaleChunkUrls(")
+            .append(kt(packageName)).append(", asyncLocaleChunkUrls, ").append(kt(fallbackLocale)).append(")\n")
         append("        BirchAsyncResources.registerFileUrls(\"").append(escapeKotlinString(packageName)).append("\", fileAssetUrls)\n")
         append("    }\n\n")
 
@@ -724,8 +766,15 @@ internal object BirchWebResourcesEmitter {
         append("    /** Dark-mode asset URL, or `null` when no `-night` variant shipped. */\n")
         append("    public fun darkUrl(image: DrawableResource): String? = imageEntries.getValue(image.key).darkUrl\n\n")
 
-        append("    /** `srcSet` for density variants (`... 1x, ... 2x`), or `null`. */\n")
+        append("    /** Light-mode `srcSet` for density variants (`... 1x, ... 2x`), or `null`. */\n")
         append("    public fun srcSet(image: DrawableResource): String? = imageEntries.getValue(image.key).srcSet\n\n")
+        append("    /** Dark-mode `srcSet` for density variants, or `null` when no dark densities shipped. */\n")
+        append("    public fun darkSrcSet(image: DrawableResource): String? = imageEntries.getValue(image.key).darkSrcSet\n\n")
+        append("    /** Theme-selectable `srcSet`: dark set in dark mode when a dark asset exists, else the light set. */\n")
+        append("    public fun srcSet(image: DrawableResource, darkMode: Boolean): String? {\n")
+        append("        val entry = imageEntries.getValue(image.key)\n")
+        append("        return if (darkMode && entry.darkUrl != null) entry.darkSrcSet else entry.srcSet\n")
+        append("    }\n\n")
 
         append("    /** `@font-face` family name matching the emitted stylesheet. */\n")
         append("    public fun fontFamily(font: FontResource): String = fontEntries.getValue(font.key).family\n\n")
@@ -742,7 +791,7 @@ internal object BirchWebResourcesEmitter {
         append("    /** Fetches and installs the async locale chunk for [tag] (no-op when inlined/loaded). */\n")
         append("    public suspend fun preloadLocale(tag: String): Unit = BirchAsyncResources.preloadLocale(tag)\n\n")
 
-        append("    private data class WebImageEntry(val url: String, val darkUrl: String?, val srcSet: String?)\n\n")
+        append("    private data class WebImageEntry(val url: String, val darkUrl: String?, val srcSet: String?, val darkSrcSet: String?)\n\n")
         append("    private data class WebFontEntry(val family: String, val url: String)\n\n")
 
         append("    private val asyncLocaleChunkUrls: Map<String, String> = mapOf(")
@@ -763,6 +812,7 @@ internal object BirchWebResourcesEmitter {
             val universal = universalVariant(asset)
             val dark = darkVariant(asset)
             val srcSet = lightDensitySrcSet(asset)
+            val darkSrcSet = darkDensitySrcSet(asset)
             buildString {
                 append(kt(key))
                 append(" to WebImageEntry(")
@@ -771,6 +821,8 @@ internal object BirchWebResourcesEmitter {
                 append(dark?.let { kt("$DISTRIBUTION_DIRECTORY/${imageUrl(it)}") } ?: "null")
                 append(", ")
                 append(srcSet?.let { kt(rootSrcSet(it)) } ?: "null")
+                append(", ")
+                append(darkSrcSet?.let { kt(rootSrcSet(it)) } ?: "null")
                 append(")")
             }
         })

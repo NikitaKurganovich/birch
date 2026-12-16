@@ -26,9 +26,12 @@ import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.resources.ResourceEnvironment
+import dev.babananick.birch.resources.pluralTranslations
 import dev.babananick.birch.resources.resolvePlural
 import dev.babananick.birch.resources.resolveString
 import dev.babananick.birch.resources.resolveStringArray
+import dev.babananick.birch.resources.stringArrayTranslations
+import dev.babananick.birch.resources.stringTranslations
 import dev.babananick.birch.showcase.views.resources.ViewsRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -42,7 +45,9 @@ class ViewsResourcesDemoTest {
 
     @Test
     fun catalogResolvesAllLocalesBcp47FallbackAndCldrPlurals() {
-        val welcome = ViewsRes.catalog.strings.getValue("resources_welcome_formatted")
+        val welcome = assertNotNull(
+            ViewsRes.catalog.stringTranslations(ViewsRes.string.resources_welcome_formatted),
+        )
         assertEquals(
             "Welcome, Ada! Build #51 (4.2 ms frame)",
             resolveString(welcome, ResourceEnvironment(listOf("en")), listOf("Ada", 51L, 4.2)),
@@ -61,20 +66,24 @@ class ViewsResourcesDemoTest {
         )
 
         // fr-CA inherits un-overridden keys from fr.
-        val tabImages = ViewsRes.catalog.strings.getValue("tab_images")
+        val tabImages = assertNotNull(ViewsRes.catalog.stringTranslations(ViewsRes.string.tab_images))
         assertEquals("Images", resolveString(tabImages, ResourceEnvironment(listOf("fr-CA"))))
-        val openBtn = ViewsRes.catalog.strings.getValue("resources_open_images_btn")
+        val openBtn = assertNotNull(ViewsRes.catalog.stringTranslations(ViewsRes.string.resources_open_images_btn))
         assertEquals("Ouvrir Démo Images", resolveString(openBtn, ResourceEnvironment(listOf("fr-CA"))))
 
         // Russian CLDR plural categories: one(1, 21), few(2), many(0, 5).
-        val plurals = ViewsRes.catalog.plurals.getValue("downloaded_files")
+        val plurals = assertNotNull(
+            ViewsRes.catalog.pluralTranslations(ViewsRes.plural.downloaded_files),
+        )
         assertEquals("0 файлов упаковано", resolvePlural(plurals, 0, ResourceEnvironment(listOf("ru")), listOf(0)))
         assertEquals("1 файл упакован", resolvePlural(plurals, 1, ResourceEnvironment(listOf("ru")), listOf(1)))
         assertEquals("2 файла упакованы", resolvePlural(plurals, 2, ResourceEnvironment(listOf("ru")), listOf(2)))
         assertEquals("5 файлов упаковано", resolvePlural(plurals, 5, ResourceEnvironment(listOf("ru")), listOf(5)))
         assertEquals("21 файл упакован", resolvePlural(plurals, 21, ResourceEnvironment(listOf("ru")), listOf(21)))
 
-        val platforms = ViewsRes.catalog.stringArrays.getValue("supported_platforms")
+        val platforms = assertNotNull(
+            ViewsRes.catalog.stringArrayTranslations(ViewsRes.stringArray.supported_platforms),
+        )
         assertEquals(
             listOf("Android", "iOS", "Web (JS/Wasm)", "Escritorio (GTK4)"),
             resolveStringArray(platforms, ResourceEnvironment(listOf("es"))),

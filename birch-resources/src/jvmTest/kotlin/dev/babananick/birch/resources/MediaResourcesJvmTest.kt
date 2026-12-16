@@ -17,16 +17,18 @@ import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import java.nio.file.Files
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.test.runTest
+import kotlin.test.assertNull
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class MediaResourcesJvmTest {
     @Test
-    fun fileBytesResourceNeverExposesPreviousKeyBytesAfterKeyChange() = runTest {
+    fun fileBytesResourceNeverExposesPreviousKeyBytesAfterKeyChange() = runBlocking {
         val directory = Files.createTempDirectory("birch-resources-file-identity")
         val firstFile = directory.resolve("first.bin")
         val secondFile = directory.resolve("second.bin")
@@ -34,16 +36,17 @@ class MediaResourcesJvmTest {
         Files.write(secondFile, byteArrayOf(4, 5, 6))
 
         val runtime = BirchRuntime(
-            mainDispatcher = Dispatchers.Unconfined,
+            // Resume composition on this event loop after the real Dispatchers.IO read.
+            mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
             frameClock = FileBytesNoOpFrameClock,
         )
         val resourceKey = mutableStateOf(firstFile.toString())
-        val observed = mutableListOf<Pair<String, List<Byte>?>>()
+        val observed = Channel<Pair<String, List<Byte>?>>(Channel.UNLIMITED)
         val mount = try {
             runtime.mount(FileBytesNoOpWidgetFactory) {
                 val key = resourceKey.value
                 val bytes = fileBytesResource(FileResource(key))
-                observed += key to bytes?.toList()
+                observed.trySend(key to bytes?.toList())
             }
         } catch (t: Throwable) {
             Files.deleteIfExists(firstFile)
@@ -52,21 +55,14 @@ class MediaResourcesJvmTest {
             throw t
         }
         try {
-            awaitCondition { observed.lastOrNull()?.second == listOf<Byte>(1, 2, 3) }
-            assertEquals(listOf<Byte>(1, 2, 3), observed.last().second)
-
-            resourceKey.value = secondFile.toString()
-            awaitCondition { observed.lastOrNull()?.second == listOf<Byte>(4, 5, 6) }
-
-            val underSecondKey = observed.filter { it.first == secondFile.toString() }
-            assertTrue(underSecondKey.isNotEmpty(), "expected at least one composition under the new key")
-            // The composition that first observed the new key must not have
-            // rendered the old resource's retained async bytes.
-            assertFalse(
-                underSecondKey.any { it.second == listOf<Byte>(1, 2, 3) },
-                "stale bytes from the previous file key surfaced: $underSecondKey",
-            )
-            assertTrue(underSecondKey.first().second == null)
+            withTimeout(5_000) {
+                assertEquals(listOf<Byte>(1, 2, 3), observed.receiveBytes(firstFile.toString()))
+                resourceKey.value = secondFile.toString()
+                val (key, bytes) = observed.receive()
+                assertEquals(secondFile.toString(), key)
+                assertNull(bytes, "The first composition under the new key must not retain old bytes")
+                assertEquals(listOf<Byte>(4, 5, 6), observed.receiveBytes(key))
+            }
         } finally {
             mount.dispose()
             Files.deleteIfExists(firstFile)
@@ -75,14 +71,11 @@ class MediaResourcesJvmTest {
         }
     }
 
-    private suspend fun awaitCondition(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMillis * 1_000_000
-        while (!condition()) {
-            if (System.nanoTime() > deadline) {
-                throw AssertionError("Timed out waiting for asynchronous file read")
-            }
-            kotlinx.coroutines.yield()
-            Thread.sleep(5)
+    private suspend fun Channel<Pair<String, List<Byte>?>>.receiveBytes(expectedKey: String): List<Byte> {
+        while (true) {
+            val (key, bytes) = receive()
+            assertEquals(expectedKey, key)
+            if (bytes != null) return bytes
         }
     }
 }

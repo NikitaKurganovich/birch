@@ -45,13 +45,26 @@ internal expect suspend fun fetchImageBytes(url: String): ByteArray?
  * rasterized through the browser's `HTMLImageElement` + canvas pipeline so
  * vector resources render on JS and Wasm alike.
  */
-internal suspend fun decodeFetchedImageBitmap(bytes: ByteArray): ImageBitmap? {
-    runCatching { Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()?.let { return it }
+internal suspend fun decodeFetchedImageBitmap(
+    bytes: ByteArray,
+    svgDecoder: suspend (ByteArray) -> ByteArray = ::decodeSvgBytesToPng,
+): ImageBitmap? {
+    try {
+        return Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        // Fall through: the payload may be an SVG rather than a raster image.
+    }
     if (!looksLikeSvg(bytes)) return null
-    return runCatching {
-        val pngBytes = decodeSvgBytesToPng(bytes)
+    return try {
+        val pngBytes = svgDecoder(bytes)
         Image.makeFromEncoded(pngBytes).toComposeImageBitmap()
-    }.getOrNull()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        null
+    }
 }
 
 internal expect suspend fun decodeSvgBytesToPng(bytes: ByteArray): ByteArray

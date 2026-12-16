@@ -193,9 +193,15 @@ class BirchWebResourcesEmitterTest {
         assertContains(mjs, "welcomeMessage(arg1, arg2) {")
         assertContains(mjs, "return birchFormat(templateFor(\"strings\", \"welcome_message\"")
         assertContains(mjs, "brandAccent: \"var(--res-color-brand-accent)\"")
-        assertContains(mjs, "appLogo: { url: \"images/app_logo.svg\", darkUrl: \"images/app_logo-dark.svg\"")
-        assertContains(mjs, "srcSet: \"images/badge-xhdpi.png 2x\"")
+        assertContains(
+            mjs,
+            "appLogo: makeImageEntry({ url: \"images/app_logo.svg\", darkUrl: \"images/app_logo-dark.svg\", " +
+                "light: [[\"images/badge-xhdpi.png\",2]], dark: [] })",
+        )
+        assertContains(mjs, "function assetUrl(path)")
+        assertContains(mjs, "new URL(path, import.meta.url).href")
         assertContains(mjs, "forDarkMode(dark)")
+        assertContains(mjs, "forDarkModeSrcSet(dark)")
         assertContains(mjs, "interSemibold: { family: \"inter_semibold\", url: \"fonts/inter_semibold.ttf\" }")
         assertContains(mjs, "\"onboarding.json\": \"com/example/web/res/files/onboarding.json\"")
         assertContains(mjs, "locales: {")
@@ -224,15 +230,83 @@ class BirchWebResourcesEmitterTest {
             split,
             packageName = "com.example.web.app",
             objectName = "Res",
+            fallbackLocale = "en",
         )
         assertContains(source, "\"fr\" to \"birch-resources/com/example/web/app/locales/fr.json\"")
         assertContains(source, "\"onboarding.json\" to \"birch-resources/com/example/web/app/files/onboarding.json\"")
+        assertContains(
+            source,
+            "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.web.app\", asyncLocaleChunkUrls, \"en\")",
+        )
         assertContains(source, "BirchAsyncResources.registerFileUrls(\"com.example.web.app\", fileAssetUrls)")
         assertContains(
             source,
             "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", null, " +
-                "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\")",
+                "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\", null)",
         )
+        assertContains(source, "public fun darkSrcSet(image: DrawableResource): String?")
+        assertContains(source, "public fun srcSet(image: DrawableResource, darkMode: Boolean): String?")
+    }
+
+    @Test fun darkAndLightDensitySetsExposeSeparateSlotsAndRootKotlinPaths() {
+        val asset = ImageAsset(
+            "badge",
+            variants = listOf(
+                ImageVariant("drawable-mdpi/badge.png", density = 1f, dark = false, extension = "png"),
+                ImageVariant("drawable-xhdpi/badge.png", density = 2f, dark = false, extension = "png"),
+                ImageVariant("drawable-night-mdpi/badge.png", density = 1f, dark = true, extension = "png"),
+                ImageVariant("drawable-night-xhdpi/badge.png", density = 2f, dark = true, extension = "png"),
+            ),
+        )
+        val lightOnly = ImageAsset(
+            "light_only",
+            variants = listOf(
+                ImageVariant("drawable/light_only.png", density = null, dark = false, extension = "png"),
+                ImageVariant("drawable-mdpi/light_only.png", density = 1f, dark = false, extension = "png"),
+            ),
+        )
+        val scan = scanWith(images = mapOf("badge" to asset, "light_only" to lightOnly))
+        assertEquals(
+            "images/badge-mdpi.png 1x, images/badge-xhdpi.png 2x",
+            BirchWebResourcesEmitter.lightDensitySrcSet(asset),
+        )
+        assertEquals(
+            "images/badge-dark-mdpi.png 1x, images/badge-dark-xhdpi.png 2x",
+            BirchWebResourcesEmitter.darkDensitySrcSet(asset),
+        )
+        assertEquals(null, BirchWebResourcesEmitter.darkDensitySrcSet(lightOnly))
+
+        val split = BirchWebResourcesEmitter.HybridSplit(setOf("en"), emptySet())
+        val mjs = BirchWebResourcesEmitter.buildEsmFacade(scan, split, "en", "com.example.web.app")
+        assertContains(
+            mjs,
+            "badge: makeImageEntry({ url: \"images/badge-mdpi.png\", darkUrl: \"images/badge-dark-mdpi.png\", " +
+                "light: [[\"images/badge-mdpi.png\",1],[\"images/badge-xhdpi.png\",2]], " +
+                "dark: [[\"images/badge-dark-mdpi.png\",1],[\"images/badge-dark-xhdpi.png\",2]] })",
+        )
+        assertContains(
+            mjs,
+            "lightOnly: makeImageEntry({ url: \"images/light_only.png\", darkUrl: null, " +
+                "light: [[\"images/light_only-mdpi.png\",1]], dark: [] })",
+        )
+        val dts = BirchWebResourcesEmitter.buildTypeScriptFacade(scan, split, "en")
+        assertContains(dts, "readonly darkSrcSet: string | null;")
+        assertContains(dts, "forDarkModeSrcSet(dark: boolean): string | null;")
+
+        val kotlin = BirchWebResourcesEmitter.generateWebKotlin(scan, split, "com.example.web.app", "Res")
+        assertContains(
+            kotlin,
+            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", \"birch-resources/images/badge-dark-mdpi.png\", " +
+                "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\", " +
+                "\"birch-resources/images/badge-dark-mdpi.png 1x, birch-resources/images/badge-dark-xhdpi.png 2x\")",
+        )
+        assertContains(
+            kotlin,
+            "WebImageEntry(\"birch-resources/images/light_only.png\", null, " +
+                "\"birch-resources/images/light_only-mdpi.png 1x\", null)",
+        )
+        assertContains(mjs, "forDarkModeSrcSet(dark) { return dark && darkUrl ? darkSrcSet : srcSet; },")
+        assertContains(kotlin, "return if (darkMode && entry.darkUrl != null) entry.darkSrcSet else entry.srcSet")
     }
 
     @Test fun writeDistributionNamespacesChunksAndFilesAcrossModules() {

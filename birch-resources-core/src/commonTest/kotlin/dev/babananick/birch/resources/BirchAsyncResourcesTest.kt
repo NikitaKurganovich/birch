@@ -107,6 +107,74 @@ class BirchAsyncResourcesTest {
     }
 
     @Test
+    fun joinerRechecksPendingWorkRegisteredDuringSharedClaim() = runTest {
+        val alphaAnchor = "com.example.alpha"
+        val betaAnchor = "com.example.beta"
+        val alphaUrl = "module-a/locales/fr.json"
+        val betaUrl = "module-b/locales/fr.json"
+        val resolvedAlpha = resolveResourceUrl(alphaUrl)
+        val resolvedBeta = resolveResourceUrl(betaUrl)
+        BirchAsyncResources.registerLocaleChunkUrls(alphaAnchor, mapOf("fr" to alphaUrl), "en")
+        val fetchStarted = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val fetched = mutableListOf<String>()
+        BirchAsyncResources.fetchOverride = { url ->
+            fetched += url
+            when (url) {
+                resolvedAlpha -> {
+                    fetchStarted.complete(Unit)
+                    gate.await()
+                    "{\"strings\":{\"title\":\"Alpha FR\"}}".encodeToByteArray()
+                }
+                resolvedBeta -> "{\"strings\":{\"title\":\"Beta FR\"}}".encodeToByteArray()
+                else -> error("unexpected url $url")
+            }
+        }
+        val first = async { BirchAsyncResources.preloadLocale("fr") }
+        fetchStarted.await()
+        // Module B registers and starts preloading while A's claim is in flight.
+        BirchAsyncResources.registerLocaleChunkUrls(betaAnchor, mapOf("fr" to betaUrl), "de")
+        val late = async { BirchAsyncResources.preloadLocale("fr") }
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        first.await()
+        late.await()
+        assertEquals(listOf(resolvedAlpha, resolvedBeta), fetched)
+        val catalog = BirchAsyncResources.loadedCatalog("fr")!!
+        assertEquals("Alpha FR", catalog.strings.getValue(resourceCatalogKey(alphaAnchor, "title")).getValue("fr"))
+        assertEquals("Beta FR", catalog.strings.getValue(resourceCatalogKey(betaAnchor, "title")).getValue("fr"))
+    }
+
+    @Test
+    fun lateRegistrationSharingLoadedUrlInstallsItsAnchoredTranslations() = runTest {
+        val alphaAnchor = "com.example.alpha"
+        val betaAnchor = "com.example.beta"
+        val sharedUrl = "shared/locales/fr.json"
+        val resolved = resolveResourceUrl(sharedUrl)
+        var fetches = 0
+        BirchAsyncResources.fetchOverride = { url ->
+            assertEquals(resolved, url)
+            fetches += 1
+            "{\"strings\":{\"title\":\"Partagé\"}}".encodeToByteArray()
+        }
+        BirchAsyncResources.registerLocaleChunkUrls(alphaAnchor, mapOf("fr" to sharedUrl), "en")
+        BirchAsyncResources.preloadLocale("fr")
+        assertEquals(1, fetches)
+        // Module B reuses the already-loaded URL under its own anchor; its
+        // registration identity is new, so its translations must be installed.
+        BirchAsyncResources.registerLocaleChunkUrls(betaAnchor, mapOf("fr" to sharedUrl), "de")
+        BirchAsyncResources.preloadLocale("fr")
+        assertEquals(2, fetches)
+        val catalog = BirchAsyncResources.loadedCatalog("fr")!!
+        assertEquals("Partagé", catalog.strings.getValue(resourceCatalogKey(alphaAnchor, "title")).getValue("fr"))
+        assertEquals("Partagé", catalog.strings.getValue(resourceCatalogKey(betaAnchor, "title")).getValue("fr"))
+        assertEquals("de", catalog.fallbackLocaleFor(betaAnchor))
+        // Both registration identities are loaded: preloading again is a no-op.
+        BirchAsyncResources.preloadLocale("fr")
+        assertEquals(2, fetches)
+    }
+
+    @Test
     fun preloadLocaleRejectsUnknownTagsAndAcceptsInlined() = runTest {
         BirchAsyncResources.markInlinedLocales(listOf("en"))
         assertFailsWith<IllegalArgumentException> { BirchAsyncResources.preloadLocale("fr") }
@@ -151,6 +219,63 @@ class BirchAsyncResourcesTest {
         assertTrue(BirchAsyncResources.isLoaded("yy"))
         assertEquals("ok", BirchAsyncResources.loadedCatalog("yy")?.strings?.getValue("greeting")?.getValue("yy"))
         assertEquals(2, attempts)
+    }
+
+    @Test
+    fun anchoredChunksKeepSameLocaleKeyAndIndependentFallbacksInBothLoadOrders() = runTest {
+        val alphaAnchor = "com.example.alpha"
+        val betaAnchor = "com.example.beta"
+        val alphaUrl = "module-a/locales/fr.json"
+        val betaUrl = "module-b/locales/fr.json"
+        val resolvedAlpha = resolveResourceUrl(alphaUrl)
+        val resolvedBeta = resolveResourceUrl(betaUrl)
+        for (order in listOf(listOf(alphaAnchor to alphaUrl, betaAnchor to betaUrl), listOf(betaAnchor to betaUrl, alphaAnchor to alphaUrl))) {
+            BirchAsyncResources.reset()
+            val fallbackByAnchor = mapOf(alphaAnchor to "en", betaAnchor to "de")
+            for ((anchor, url) in order) {
+                BirchAsyncResources.registerLocaleChunkUrls(anchor, mapOf("fr" to url), fallbackByAnchor.getValue(anchor))
+            }
+            BirchAsyncResources.fetchOverride = { url ->
+                when (url) {
+                    resolvedAlpha -> "{\"strings\":{\"title\":\"Alpha FR\"}," +
+                        "\"plurals\":{\"items\":{\"other\":\"%1\$d Alpha objets\"}}," +
+                        "\"stringArrays\":{\"labels\":[\"A1\",\"A2\"]}}"
+                    resolvedBeta -> "{\"strings\":{\"title\":\"Beta FR\"}," +
+                        "\"plurals\":{\"items\":{\"other\":\"%1\$d Beta Dinge\"}}," +
+                        "\"stringArrays\":{\"labels\":[\"B1\",\"B2\"]}}"
+                    else -> error("unexpected url $url")
+                }.encodeToByteArray()
+            }
+            BirchAsyncResources.preloadLocale("fr")
+            val catalog = BirchAsyncResources.loadedCatalog("fr")!!
+            val alphaKey = resourceCatalogKey(alphaAnchor, "title")
+            val betaKey = resourceCatalogKey(betaAnchor, "title")
+            assertEquals("Alpha FR", catalog.strings.getValue(alphaKey).getValue("fr"))
+            assertEquals("Beta FR", catalog.strings.getValue(betaKey).getValue("fr"))
+            assertEquals("en", catalog.fallbackLocaleFor(alphaAnchor))
+            assertEquals("de", catalog.fallbackLocaleFor(betaAnchor))
+            // Bare-key lookups are not polluted by module-scoped entries.
+            assertEquals(null, catalog.strings["title"])
+            // Independent plural and string-array entries also stay distinct.
+            assertEquals(
+                "1 Alpha objets",
+                resolvePlural(
+                    catalog.plurals.getValue(resourceCatalogKey(alphaAnchor, "items")),
+                    1,
+                    environment = ResourceEnvironment(localeTags = listOf("fr")),
+                    args = listOf(1),
+                    fallbackLocale = catalog.fallbackLocaleFor(alphaAnchor),
+                ),
+            )
+            assertEquals(
+                listOf("B1", "B2"),
+                resolveStringArray(
+                    catalog.stringArrays.getValue(resourceCatalogKey(betaAnchor, "labels")),
+                    environment = ResourceEnvironment(localeTags = listOf("fr")),
+                    fallbackLocale = catalog.fallbackLocaleFor(betaAnchor),
+                ),
+            )
+        }
     }
 
     @Test

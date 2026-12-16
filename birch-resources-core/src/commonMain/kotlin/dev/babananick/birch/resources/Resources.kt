@@ -68,11 +68,10 @@ public data class ResourceEnvironment(
 )
 
 /**
- * In-memory localized resources keyed by stable resource name. Values are
- * per-locale payloads; generated resource packs can populate this shape or
- * back the higher-level APIs with their own native handles. [moduleAnchor]
- * on descriptors selects among generated packs in generated integrations;
- * this in-memory catalog is keyed by resource key.
+ * In-memory translations indexed by [resourceCatalogKey]. Generated packs
+ * scope names by module. App-local catalogs can still use bare names.
+ * Look up descriptors with [stringTranslations], [pluralTranslations] or
+ * [stringArrayTranslations] to support both forms.
  */
 public data class ResourceCatalog(
     /** key → locale tag → template. */
@@ -88,6 +87,19 @@ public data class ResourceCatalog(
      * default to `"en"`.
      */
     public val fallbackLocale: String = "en",
+    /**
+     * Per-module fallback locales for catalogs merged from several generated
+     * modules. [moduleAnchor] → BCP-47 tag. Modules absent from this map fall
+     * back to [fallbackLocale].
+     */
+    public val moduleFallbacks: Map<String, String> = emptyMap(),
 ) {
+    /** Fallback locale for [moduleAnchor], falling back to the catalog default. */
+    public fun fallbackLocaleFor(moduleAnchor: String): String {
+        val anchor = moduleAnchor.trim()
+        if (anchor.isNotEmpty()) moduleFallbacks[anchor]?.let { return it }
+        return fallbackLocale
+    }
+
     public companion object { public val Empty: ResourceCatalog = ResourceCatalog() }
 }

@@ -79,6 +79,7 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
             split = split,
             packageName = packageName.get(),
             objectName = objectName.get(),
+            fallbackLocale = fallbackLocale.get(),
             outputDirectory = webKotlinOutputDir.asFile.get().toPath(),
         )
         // Web compilations get a catalog `actual` holding only the inlined

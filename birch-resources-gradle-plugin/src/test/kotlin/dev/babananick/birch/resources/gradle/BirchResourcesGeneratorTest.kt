@@ -66,13 +66,102 @@ class BirchResourcesGeneratorTest {
         assertTrue(kotlin.contains("public object Res"), kotlin)
         assertTrue(kotlin.contains("public val catalog: ResourceCatalog = ResourceCatalog("), kotlin)
         assertTrue(kotlin.contains("public object string"), kotlin)
-        assertTrue(kotlin.contains("public val `app_name`: StringResource = StringResource(\"app_name\")"), kotlin)
-        assertTrue(kotlin.contains("public val `welcome_user`: StringResource = StringResource(\"welcome.user\")"), kotlin)
+        assertTrue(
+            kotlin.contains(
+                "public val `app_name`: StringResource = StringResource(\"app_name\", moduleAnchor = \"com.example.shared.res\")",
+            ),
+            kotlin,
+        )
+        assertTrue(
+            kotlin.contains(
+                "public val `welcome_user`: StringResource = StringResource(\"welcome.user\", moduleAnchor = \"com.example.shared.res\")",
+            ),
+            kotlin,
+        )
         assertTrue(kotlin.contains("public object plural"), kotlin)
-        assertTrue(kotlin.contains("public val `apples`: PluralResource = PluralResource(\"apples\")"), kotlin)
+        assertTrue(
+            kotlin.contains(
+                "public val `apples`: PluralResource = PluralResource(\"apples\", moduleAnchor = \"com.example.shared.res\")",
+            ),
+            kotlin,
+        )
         assertTrue(kotlin.contains("public object stringArray"), kotlin)
-        assertTrue(kotlin.contains("public val `colors`: StringArrayResource = StringArrayResource(\"colors\")"), kotlin)
+        assertTrue(
+            kotlin.contains(
+                "public val `colors`: StringArrayResource = StringArrayResource(\"colors\", moduleAnchor = \"com.example.shared.res\")",
+            ),
+            kotlin,
+        )
         assertTrue(kotlin.contains("""PluralCategory.Other to "%1\${'$'}d apples""""), kotlin)
+        // Catalog entries are module-scoped too, so two generated modules with
+        // the same key/locale can be merged without shadowing each other.
+        assertTrue(
+            kotlin.contains("resourceCatalogKey(\"com.example.shared.res\", \"app_name\") to mapOf("),
+            kotlin,
+        )
+        assertTrue(
+            kotlin.contains("resourceCatalogKey(\"com.example.shared.res\", \"apples\") to mapOf("),
+            kotlin,
+        )
+        assertTrue(
+            kotlin.contains("resourceCatalogKey(\"com.example.shared.res\", \"colors\") to mapOf("),
+            kotlin,
+        )
+        assertTrue(kotlin.contains("moduleFallbacks = mapOf(\"com.example.shared.res\" to \"en\")"), kotlin)
+    }
+
+    @Test fun generatedModulesWithSameKeysAreModuleScopedAcrossLoadOrders() {
+        var scanIndex = 0
+        fun scanFor(body: String): BirchResourcesGenerator.ScanResult {
+            val root = temp.newFolder("module-$body-${scanIndex++}").toPath()
+            write(
+                root.resolve("values/strings.xml"),
+                "<resources>" +
+                    "<string name=\"title\">$body base</string>" +
+                    "<plurals name=\"items\"><item quantity=\"other\">%1${'$'}d $body items</item></plurals>" +
+                    "<string-array name=\"labels\"><item>$body label</item></string-array>" +
+                    "</resources>",
+            )
+            write(root.resolve("values-fr/strings.xml"), "<resources><string name=\"title\">$body fr</string></resources>")
+            return BirchResourcesGenerator.scan(root, "en")
+        }
+        val alpha = BirchResourcesGenerator.generateKotlin(scanFor("alpha"), "com.example.alpha", "AlphaRes")
+        val beta = BirchResourcesGenerator.generateKotlin(scanFor("beta"), "com.example.beta", "BetaRes")
+        for (source in listOf(alpha, beta)) {
+            assertTrue(source.contains("moduleFallbacks = mapOf("), source)
+        }
+        assertTrue(alpha.contains("moduleAnchor = \"com.example.alpha\""), alpha)
+        assertTrue(beta.contains("moduleAnchor = \"com.example.beta\""), beta)
+        assertTrue(alpha.contains("resourceCatalogKey(\"com.example.alpha\", \"title\")"), alpha)
+        assertTrue(beta.contains("resourceCatalogKey(\"com.example.beta\", \"title\")"), beta)
+        assertTrue(alpha.contains("resourceCatalogKey(\"com.example.alpha\", \"items\")"), alpha)
+        assertTrue(alpha.contains("resourceCatalogKey(\"com.example.alpha\", \"labels\")"), alpha)
+        val webAlpha = BirchWebResourcesEmitter.generateWebKotlin(
+            scanFor("alpha"),
+            BirchWebResourcesEmitter.HybridSplit(setOf("en"), setOf("fr")),
+            "com.example.alpha",
+            "AlphaRes",
+            fallbackLocale = "en",
+        )
+        val webBeta = BirchWebResourcesEmitter.generateWebKotlin(
+            scanFor("beta"),
+            BirchWebResourcesEmitter.HybridSplit(setOf("en"), setOf("fr")),
+            "com.example.beta",
+            "BetaRes",
+            fallbackLocale = "de",
+        )
+        assertTrue(
+            webAlpha.contains(
+                "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.alpha\", asyncLocaleChunkUrls, \"en\")",
+            ),
+            webAlpha,
+        )
+        assertTrue(
+            webBeta.contains(
+                "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.beta\", asyncLocaleChunkUrls, \"de\")",
+            ),
+            webBeta,
+        )
     }
 
     @Test fun generatedStringFormattersCarryTypedPlaceholderSignatures() {

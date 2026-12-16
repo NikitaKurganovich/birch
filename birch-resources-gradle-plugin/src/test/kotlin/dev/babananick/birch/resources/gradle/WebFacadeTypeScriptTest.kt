@@ -66,6 +66,19 @@ class WebFacadeTypeScriptTest {
         resources.resolve("drawable-night/app_logo.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
         )
+        for (dir in listOf("drawable-mdpi", "drawable-xhdpi", "drawable-night-mdpi", "drawable-night-xhdpi")) {
+            resources.resolve("$dir/app_logo.png").apply { parent.toFile().mkdirs() }.toFile()
+                .writeBytes(byteArrayOf(1, 2, 3))
+        }
+        resources.resolve("drawable/light_only.svg").apply { parent.toFile().mkdirs() }.toFile().writeText(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\"/>",
+        )
+        resources.resolve("drawable-mdpi/light_only.png").apply { parent.toFile().mkdirs() }.toFile()
+            .writeBytes(byteArrayOf(4, 5, 6))
+        for (dir in listOf("drawable", "drawable-mdpi", "drawable-xhdpi", "drawable-night")) {
+            resources.resolve("$dir/universal_dark.png").apply { parent.toFile().mkdirs() }.toFile()
+                .writeBytes(byteArrayOf(7, 8, 9))
+        }
         resources.resolve("font/inter_semibold.ttf").apply { parent.toFile().mkdirs() }.toFile().writeBytes(byteArrayOf(0, 1, 0, 0))
         resources.resolve("files/onboarding.json").apply { parent.toFile().mkdirs() }.toFile().writeText("{}")
 
@@ -175,8 +188,10 @@ const appName: string = BirchRes.strings.appName();
 const welcome: string = BirchRes.strings.welcomeMessage("Alice", 42);
 // Colors map to CSS custom properties (light/dark via the stylesheet):
 const accent: string = BirchRes.colors.brandAccent;
-// Images expose url / darkUrl / srcSet and a light-dark selector:
+// Images expose url / darkUrl / srcSet / darkSrcSet and light-dark selectors:
 const darkLogo: string = BirchRes.images.appLogo.forDarkMode(true);
+const darkSrcSet: string | null = BirchRes.images.appLogo.darkSrcSet;
+const themedSrcSet: string | null = BirchRes.images.appLogo.forDarkModeSrcSet(true);
 // Fonts resolve to the emitted `@font-face` families and asset URLs:
 const family: string = BirchRes.fonts.interSemibold.family;
 // Files map to static asset URLs:
@@ -190,7 +205,7 @@ const asyncLocales: readonly string[] = BirchRes.locales.async;
 async function preload(): Promise<void> {
   await BirchRes.preloadLocale("fr");
 }
-console.log(appName, welcome, accent, darkLogo, family, onboardingUrl, locales, asyncLocales, preload);
+console.log(appName, welcome, accent, darkLogo, darkSrcSet, themedSrcSet, family, onboardingUrl, locales, asyncLocales, preload);
 """
 
 private const val RUNTIME_CHECK_MJS = """
@@ -205,9 +220,38 @@ assert.strictEqual(BirchRes.strings.implicit("Alice", 3), "Alice has 3");
 assert.strictEqual(BirchRes.strings.plainFloat(1.5), "1.500000");
 assert.strictEqual(BirchRes.strings.preciseFloat(1.5), "1.50");
 assert.strictEqual(BirchRes.colors.brandAccent, "var(--res-color-brand-accent)");
-assert.strictEqual(BirchRes.images.appLogo.url, "images/app_logo.svg");
-assert.strictEqual(BirchRes.images.appLogo.darkUrl, "images/app_logo-dark.svg");
-assert.strictEqual(BirchRes.images.appLogo.forDarkMode(true), "images/app_logo-dark.svg");
+// Every image URL (including srcSet candidates) resolves against the ESM module URL.
+const distModuleUrl = new URL("./birch-resources/birch-resources.mjs", import.meta.url);
+const imageUrl = (path) => new URL(path, distModuleUrl).href;
+const logo = BirchRes.images.appLogo;
+assert.strictEqual(logo.url, imageUrl("images/app_logo.svg"));
+assert.strictEqual(logo.darkUrl, imageUrl("images/app_logo-dark.svg"));
+assert.strictEqual(logo.forDarkMode(false), imageUrl("images/app_logo.svg"));
+assert.strictEqual(logo.forDarkMode(true), imageUrl("images/app_logo-dark.svg"));
+const lightSrcSet =
+  imageUrl("images/app_logo-mdpi.png") + " 1x, " + imageUrl("images/app_logo-xhdpi.png") + " 2x";
+const darkSrcSet =
+  imageUrl("images/app_logo-dark-mdpi.png") + " 1x, " + imageUrl("images/app_logo-dark-xhdpi.png") + " 2x";
+assert.strictEqual(logo.srcSet, lightSrcSet);
+assert.strictEqual(logo.darkSrcSet, darkSrcSet);
+assert.strictEqual(logo.forDarkModeSrcSet(false), lightSrcSet);
+assert.strictEqual(logo.forDarkModeSrcSet(true), darkSrcSet);
+// Missing dark density set falls back to the light set (and light URL).
+const lightOnly = BirchRes.images.lightOnly;
+assert.strictEqual(lightOnly.darkUrl, null);
+assert.strictEqual(lightOnly.darkSrcSet, null);
+assert.strictEqual(lightOnly.forDarkMode(true), imageUrl("images/light_only.svg"));
+assert.strictEqual(lightOnly.forDarkModeSrcSet(true), imageUrl("images/light_only-mdpi.png") + " 1x");
+// Universal dark asset without dark density variants returns dark URL and null srcSet in dark mode.
+const universalDark = BirchRes.images.universalDark;
+const universalDarkLightSrcSet =
+  imageUrl("images/universal_dark-mdpi.png") + " 1x, " + imageUrl("images/universal_dark-xhdpi.png") + " 2x";
+assert.strictEqual(universalDark.srcSet, universalDarkLightSrcSet);
+assert.strictEqual(universalDark.darkUrl, imageUrl("images/universal_dark-dark.png"));
+assert.strictEqual(universalDark.darkSrcSet, null);
+assert.strictEqual(universalDark.forDarkMode(true), imageUrl("images/universal_dark-dark.png"));
+assert.strictEqual(universalDark.forDarkModeSrcSet(false), universalDarkLightSrcSet);
+assert.strictEqual(universalDark.forDarkModeSrcSet(true), null);
 assert.strictEqual(BirchRes.fonts.interSemibold.family, "inter_semibold");
 assert.strictEqual(BirchRes.fonts.interSemibold.url, "fonts/inter_semibold.ttf");
 assert.strictEqual(BirchRes.files["onboarding.json"], "com/example/ts/res/files/onboarding.json");

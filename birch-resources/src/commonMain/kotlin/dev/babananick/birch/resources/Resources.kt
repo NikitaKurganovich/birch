@@ -127,6 +127,7 @@ private fun mergeAsyncCatalogs(provided: ResourceCatalog): ResourceCatalog {
     val strings = LinkedHashMap(provided.strings)
     val plurals = LinkedHashMap(provided.plurals)
     val stringArrays = LinkedHashMap(provided.stringArrays)
+    val moduleFallbacks = LinkedHashMap(provided.moduleFallbacks)
     for (chunk in loaded.values) {
         for ((key, translations) in chunk.strings) {
             strings[key] = (strings[key] ?: emptyMap()) + translations
@@ -137,14 +138,20 @@ private fun mergeAsyncCatalogs(provided: ResourceCatalog): ResourceCatalog {
         for ((key, items) in chunk.stringArrays) {
             stringArrays[key] = (stringArrays[key] ?: emptyMap()) + items
         }
+        for ((anchor, fallback) in chunk.moduleFallbacks) {
+            if (anchor !in moduleFallbacks) moduleFallbacks[anchor] = fallback
+        }
     }
-    // The inlined catalog owns the fallback locale: async chunks ship exactly
-    // one locale each and must not redefine the base translations.
+    // The inlined catalog owns the default fallback locale: async chunks ship
+    // exactly one locale each and must not redefine the base translations.
+    // Per-module fallbacks restored above keep independently generated modules
+    // resolving against their own base locale.
     return ResourceCatalog(
         strings = strings,
         plurals = plurals,
         stringArrays = stringArrays,
         fallbackLocale = provided.fallbackLocale,
+        moduleFallbacks = moduleFallbacks,
     )
 }
 
@@ -164,10 +171,14 @@ public fun stringResource(resource: StringResource, vararg args: Any?): String {
     val environment = currentResourceEnvironment()
     val catalog = rememberMergedResourceCatalog()
     val policy = LocalResourceMissingPolicy.current
-    val translations = catalog.strings[resource.key]
+    val translations = catalog.stringTranslations(resource)
         ?: return missingResourceFallback(policy, "string", resource)
-    return resolveString(translations, environment, args.toList(), fallbackLocale = catalog.fallbackLocale)
-        ?: return missingResourceFallback(policy, "string", resource)
+    return resolveString(
+        translations,
+        environment,
+        args.toList(),
+        fallbackLocale = catalog.fallbackLocaleFor(resource.moduleAnchor),
+    ) ?: return missingResourceFallback(policy, "string", resource)
 }
 
 /** Open-target localized plural. [quantity] isn't implicitly added to [args]. */
@@ -180,14 +191,14 @@ public fun pluralStringResource(
     val environment = currentResourceEnvironment()
     val catalog = rememberMergedResourceCatalog()
     val policy = LocalResourceMissingPolicy.current
-    val translations = catalog.plurals[resource.key]
+    val translations = catalog.pluralTranslations(resource)
         ?: return missingResourceFallback(policy, "plural", resource)
     return resolvePlural(
         translations = translations,
         quantity = quantity,
         environment = environment,
         args = args.toList(),
-        fallbackLocale = catalog.fallbackLocale,
+        fallbackLocale = catalog.fallbackLocaleFor(resource.moduleAnchor),
     ) ?: return missingResourceFallback(policy, "plural", resource)
 }
 
@@ -197,8 +208,11 @@ public fun stringArrayResource(resource: StringArrayResource): List<String> {
     val environment = currentResourceEnvironment()
     val catalog = rememberMergedResourceCatalog()
     val policy = LocalResourceMissingPolicy.current
-    val translations = catalog.stringArrays[resource.key]
+    val translations = catalog.stringArrayTranslations(resource)
         ?: return listOf(missingResourceFallback(policy, "string-array", resource))
-    return resolveStringArray(translations, environment, fallbackLocale = catalog.fallbackLocale)
-        ?: listOf(missingResourceFallback(policy, "string-array", resource))
+    return resolveStringArray(
+        translations,
+        environment,
+        fallbackLocale = catalog.fallbackLocaleFor(resource.moduleAnchor),
+    ) ?: listOf(missingResourceFallback(policy, "string-array", resource))
 }
