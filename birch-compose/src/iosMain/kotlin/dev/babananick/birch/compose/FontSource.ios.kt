@@ -10,6 +10,7 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.platform.SystemFont
 import androidx.compose.ui.text.platform.Typeface
 import dev.babananick.birch.core.ui.FontSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Typeface as SkiaTypeface
@@ -27,9 +28,15 @@ private fun FontSource.asyncFileFontFamily(source: FontSource.FilePath): FontFam
     val family = produceState<FontFamily>(FontFamily.Default, source.path) {
         // Kotlin/Native has no Dispatchers.IO; Default is the off-main pool.
         value = withContext(Dispatchers.Default) {
-            readLocalImageFile(source.path)
-                ?.let { FontFamily(Font(source.fontIdentity(), it)) }
-                ?: FontFamily.Default
+            try {
+                readLocalImageFile(source.path)
+                    ?.let { FontFamily(Font(source.fontIdentity(), it)) }
+                    ?: FontFamily.Default
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                FontFamily.Default
+            }
         }
     }
     return family.value
@@ -39,9 +46,7 @@ private fun skiaFontFamily(source: FontSource): FontFamily = when (source) {
     is FontSource.System -> source.family.toCompose()
     is FontSource.Named -> FontFamily(SystemFont(source.familyName))
     is FontSource.Bytes -> FontFamily(Font(source.fontIdentity(), source.data))
-    is FontSource.FilePath -> readLocalImageFile(source.path)
-        ?.let { FontFamily(Font(source.fontIdentity(), it)) }
-        ?: FontFamily.Default
+    is FontSource.FilePath -> FontFamily.Default
     is FontSource.PlatformHandle -> when (val handle = source.handle) {
         is SkiaTypeface -> FontFamily(Typeface(handle))
         is androidx.compose.ui.text.font.Typeface -> FontFamily(handle)
@@ -50,7 +55,7 @@ private fun skiaFontFamily(source: FontSource): FontFamily = when (source) {
 }
 
 private fun FontSource.fontIdentity(): String = when (this) {
-    is FontSource.Bytes -> familyHint ?: "BirchFont-${hashCode()}"
+    is FontSource.Bytes -> "${familyHint ?: "BirchFont"}-${data.contentHashCode()}-${data.size}"
     is FontSource.FilePath -> path
     else -> "BirchFont-${hashCode()}"
 }

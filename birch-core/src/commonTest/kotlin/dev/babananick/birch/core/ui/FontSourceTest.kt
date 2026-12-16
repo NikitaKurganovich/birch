@@ -33,5 +33,9 @@ class FontSourceTest {
         assertEquals(FontFamily.Serif, merged.fontFamily) // FontFamily preserved
         assertEquals(custom, merged.merge(TextStyle(fontWeight = FontWeight.Bold)).fontSource)
         assertEquals(custom, merged.merge(TextStyle(fontSource = null)).fontSource)
+
+        val overriddenByFamily = merged.merge(TextStyle(fontFamily = FontFamily.Monospace))
+        assertEquals(null, overriddenByFamily.fontSource)
+        assertEquals(FontFamily.Monospace, overriddenByFamily.fontFamily)
     }
 }

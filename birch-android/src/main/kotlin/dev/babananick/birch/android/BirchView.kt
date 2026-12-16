@@ -85,6 +85,7 @@ public fun <Props : Any, Events : Any> BirchScreenView(
     deviceTheme: DeviceTheme? = null,
     slots: Map<String, @Composable @UiComposable () -> Unit> = emptyMap(),
 ) {
+    rememberBirchResourceContext()
     val backRegistry = remember { BackHandlerRegistry() }
     BackHandler(enabled = backRegistry.hasEnabledHandlers) {
         backRegistry.dispatch()

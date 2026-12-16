@@ -84,7 +84,11 @@ public data class TextStyle(
         color = over.color ?: color,
         textAlign = over.textAlign ?: textAlign,
         lineHeight = if (over.lineHeight.isSpecified) over.lineHeight else lineHeight,
-        fontSource = over.fontSource ?: fontSource,
+        fontSource = when {
+            over.fontSource != null -> over.fontSource
+            over.fontFamily != null -> null
+            else -> fontSource
+        },
     )
 }
 

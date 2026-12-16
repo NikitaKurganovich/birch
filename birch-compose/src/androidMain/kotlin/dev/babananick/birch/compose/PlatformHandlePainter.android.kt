@@ -1,9 +1,12 @@
 package dev.babananick.birch.compose
 
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
@@ -12,13 +15,15 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import dev.babananick.birch.core.image.AndroidDrawableHandle
 
 /** Resource type names a `@DrawableRes`-style Int can actually render. */
 private val DRAWABLE_RESOURCE_TYPES = setOf("drawable", "mipmap")
 
 @Composable
 internal actual fun platformHandlePainter(handle: Any): Painter? = when (handle) {
-    is Int -> resourcePainter(handle)
+    is Int -> resourcePainter(id = handle, darkMode = null)
+    is AndroidDrawableHandle -> resourcePainter(id = handle.resId, darkMode = handle.darkMode)
     // Rasterizing a Drawable allocates a bitmap and draws — remember the
     // painter per handle so recompositions don't re-allocate every frame.
     is Bitmap -> remember(handle) { BitmapPainter(handle.asImageBitmap()) }
@@ -36,19 +41,47 @@ internal actual fun platformHandlePainter(handle: Any): Painter? = when (handle)
  * the renderer's "unsupported handle" empty state instead.
  */
 @Composable
-private fun resourcePainter(id: Int): Painter? {
+private fun resourcePainter(id: Int, darkMode: Boolean?): Painter? {
     val context = LocalContext.current
     val config = LocalConfiguration.current
-    val resources = context.resources
-    val typeName = try {
-        resources.getResourceTypeName(id)
-    } catch (_: Resources.NotFoundException) {
-        null
+    val typeName = remember(id, context) {
+        try {
+            context.resources.getResourceTypeName(id)
+        } catch (_: Resources.NotFoundException) {
+            null
+        }
     }
     if (typeName !in DRAWABLE_RESOURCE_TYPES) return null
-    val drawable = remember(id, typeName, config.uiMode, config.densityDpi) {
+
+    val localeKey: Any? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        config.locales
+    } else {
+        @Suppress("DEPRECATION")
+        config.locale
+    }
+
+    val drawable = remember(
+        id,
+        typeName,
+        darkMode,
+        context,
+        context.theme,
+        config.uiMode,
+        config.densityDpi,
+        localeKey,
+        config.layoutDirection,
+    ) {
         try {
-            resources.getDrawable(id, context.theme)
+            val targetResources = if (darkMode != null) {
+                val overrideConfig = Configuration(config).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (darkMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                }
+                context.createConfigurationContext(overrideConfig).resources
+            } else {
+                context.resources
+            }
+            targetResources.getDrawable(id, context.theme)
         } catch (_: Exception) {
             // NotFoundException (stale/foreign id) or a malformed drawable XML.
             null
@@ -58,11 +91,22 @@ private fun resourcePainter(id: Int): Painter? {
 }
 
 private fun Drawable.rasterizedPainter(): BitmapPainter {
+    if (this is BitmapDrawable) {
+        val bmp = bitmap
+        if (bmp != null && !bmp.isRecycled) {
+            return BitmapPainter(bmp.asImageBitmap())
+        }
+    }
     val width = intrinsicWidth.coerceAtLeast(1)
     val height = intrinsicHeight.coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
+    val savedBounds = copyBounds()
+    try {
+        setBounds(0, 0, canvas.width, canvas.height)
+        draw(canvas)
+    } finally {
+        bounds = savedBounds
+    }
     return BitmapPainter(bitmap.asImageBitmap())
 }

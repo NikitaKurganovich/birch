@@ -301,15 +301,16 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         val buttonContentColor = LocalButtonContentColor.current
         val defaultTextFg = LocalBirchTheme.current.style(DefaultStyleKeys.Text)?.foreground
         val explicitStyleFg = style.foreground?.takeIf { buttonContentColor == null || it != defaultTextFg }
+        val effectiveTextStyle = style.textStyle?.merge(textStyle) ?: textStyle
         val resolvedColor = explicitStyleFg?.toComposeColor()
-            ?: textStyle.color?.toComposeColor()
+            ?: effectiveTextStyle.color?.toComposeColor()
             ?: buttonContentColor
             ?: style.foreground?.toComposeColor()
             ?: ComposeColor.Unspecified
         Text(
             text = text,
             modifier = birchBoxModifier(modifier, style),
-            style = textStyle.toComposeTextStyle().copy(color = resolvedColor),
+            style = effectiveTextStyle.toComposeTextStyle().copy(color = resolvedColor),
         )
     }
 
@@ -752,18 +753,21 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         networkEngine: ImageNetworkEngine?,
     ) {
-        val handlePainter = (source as? ImageSource.PlatformHandle)?.let { platformHandlePainter(it.handle) }
-        val painter by produceState<Painter?>(initialValue = handlePainter, source, networkEngine, handlePainter) {
-            value = handlePainter ?: try {
-                resolveImagePainter(source, networkEngine)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                null
+        val resolved: Painter? = if (source is ImageSource.PlatformHandle) {
+            platformHandlePainter(source.handle)
+        } else {
+            val asyncPainter by produceState<Painter?>(initialValue = null, source, networkEngine) {
+                value = try {
+                    resolveImagePainter(source, networkEngine)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
             }
+            asyncPainter
         }
         val boxModifier = birchBoxModifier(modifier, style)
-        val resolved = painter
         if (resolved != null) {
             androidx.compose.foundation.Image(
                 painter = resolved,
