@@ -225,13 +225,13 @@ const distModuleUrl = new URL("./birch-resources/birch-resources.mjs", import.me
 const imageUrl = (path) => new URL(path, distModuleUrl).href;
 const logo = BirchRes.images.appLogo;
 assert.strictEqual(logo.url, imageUrl("images/app_logo.svg"));
-assert.strictEqual(logo.darkUrl, imageUrl("images/app_logo-dark.svg"));
+assert.strictEqual(logo.darkUrl, imageUrl("images/night/app_logo.svg"));
 assert.strictEqual(logo.forDarkMode(false), imageUrl("images/app_logo.svg"));
-assert.strictEqual(logo.forDarkMode(true), imageUrl("images/app_logo-dark.svg"));
+assert.strictEqual(logo.forDarkMode(true), imageUrl("images/night/app_logo.svg"));
 const lightSrcSet =
   imageUrl("images/app_logo-mdpi.png") + " 1x, " + imageUrl("images/app_logo-xhdpi.png") + " 2x";
 const darkSrcSet =
-  imageUrl("images/app_logo-dark-mdpi.png") + " 1x, " + imageUrl("images/app_logo-dark-xhdpi.png") + " 2x";
+  imageUrl("images/night/app_logo-mdpi.png") + " 1x, " + imageUrl("images/night/app_logo-xhdpi.png") + " 2x";
 assert.strictEqual(logo.srcSet, lightSrcSet);
 assert.strictEqual(logo.darkSrcSet, darkSrcSet);
 assert.strictEqual(logo.forDarkModeSrcSet(false), lightSrcSet);
@@ -247,14 +247,15 @@ const universalDark = BirchRes.images.universalDark;
 const universalDarkLightSrcSet =
   imageUrl("images/universal_dark-mdpi.png") + " 1x, " + imageUrl("images/universal_dark-xhdpi.png") + " 2x";
 assert.strictEqual(universalDark.srcSet, universalDarkLightSrcSet);
-assert.strictEqual(universalDark.darkUrl, imageUrl("images/universal_dark-dark.png"));
+assert.strictEqual(universalDark.darkUrl, imageUrl("images/night/universal_dark.png"));
 assert.strictEqual(universalDark.darkSrcSet, null);
-assert.strictEqual(universalDark.forDarkMode(true), imageUrl("images/universal_dark-dark.png"));
+assert.strictEqual(universalDark.forDarkMode(true), imageUrl("images/night/universal_dark.png"));
 assert.strictEqual(universalDark.forDarkModeSrcSet(false), universalDarkLightSrcSet);
 assert.strictEqual(universalDark.forDarkModeSrcSet(true), null);
 assert.strictEqual(BirchRes.fonts.interSemibold.family, "inter_semibold");
-assert.strictEqual(BirchRes.fonts.interSemibold.url, "fonts/inter_semibold.ttf");
-assert.strictEqual(BirchRes.files["onboarding.json"], "com/example/ts/res/files/onboarding.json");
+assert.strictEqual(BirchRes.fonts.interSemibold.url, imageUrl("fonts/inter_semibold.ttf"));
+assert.strictEqual(BirchRes.files["onboarding.json"], imageUrl("com/example/ts/res/files/onboarding.json"));
+assert.strictEqual(BirchRes.strings.welcomeMessage("Birch", -3.7), "Hello, Birch! (-3 pts)");
 assert.deepStrictEqual(BirchRes.locales.inlined, ["en"]);
 assert.deepStrictEqual(BirchRes.locales.async, ["fr"]);
 

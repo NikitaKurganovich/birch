@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
@@ -187,7 +188,7 @@ class BirchWebResourcesEmitterTest {
         )
 
         assertContains(mjs, "const FALLBACK_LOCALE = \"en\";")
-        assertContains(mjs, "\"en\":{\"strings\":{\"welcome_message\":\"Hello, %1\$s! (%2\$d pts)\"}}")
+        assertContains(mjs, "\"en\":{\"strings\":{\"welcome_message\":\"Hello, %1\$s! (%2\$d pts)\"},\"stringArrays\":{}}")
         assertContains(mjs, "\"fr\":\"com/example/web/res/locales/fr.json\"")
         assertContains(mjs, "async function preloadLocale(tag)")
         assertContains(mjs, "welcomeMessage(arg1, arg2) {")
@@ -195,15 +196,15 @@ class BirchWebResourcesEmitterTest {
         assertContains(mjs, "brandAccent: \"var(--res-color-brand-accent)\"")
         assertContains(
             mjs,
-            "appLogo: makeImageEntry({ url: \"images/app_logo.svg\", darkUrl: \"images/app_logo-dark.svg\", " +
+            "appLogo: makeImageEntry({ url: \"images/app_logo.svg\", darkUrl: \"images/night/app_logo.svg\", " +
                 "light: [[\"images/badge-xhdpi.png\",2]], dark: [] })",
         )
         assertContains(mjs, "function assetUrl(path)")
         assertContains(mjs, "new URL(path, import.meta.url).href")
         assertContains(mjs, "forDarkMode(dark)")
         assertContains(mjs, "forDarkModeSrcSet(dark)")
-        assertContains(mjs, "interSemibold: { family: \"inter_semibold\", url: \"fonts/inter_semibold.ttf\" }")
-        assertContains(mjs, "\"onboarding.json\": \"com/example/web/res/files/onboarding.json\"")
+        assertContains(mjs, "interSemibold: { family: \"inter_semibold\", url: assetUrl(\"fonts/inter_semibold.ttf\") }")
+        assertContains(mjs, "\"onboarding.json\": assetUrl(\"com/example/web/res/files/onboarding.json\")")
         assertContains(mjs, "locales: {")
         assertContains(mjs, "inlined: [\"en\"],")
         assertContains(mjs, "async: [\"fr\"],")
@@ -271,7 +272,7 @@ class BirchWebResourcesEmitterTest {
             BirchWebResourcesEmitter.lightDensitySrcSet(asset),
         )
         assertEquals(
-            "images/badge-dark-mdpi.png 1x, images/badge-dark-xhdpi.png 2x",
+            "images/night/badge-mdpi.png 1x, images/night/badge-xhdpi.png 2x",
             BirchWebResourcesEmitter.darkDensitySrcSet(asset),
         )
         assertEquals(null, BirchWebResourcesEmitter.darkDensitySrcSet(lightOnly))
@@ -280,9 +281,9 @@ class BirchWebResourcesEmitterTest {
         val mjs = BirchWebResourcesEmitter.buildEsmFacade(scan, split, "en", "com.example.web.app")
         assertContains(
             mjs,
-            "badge: makeImageEntry({ url: \"images/badge-mdpi.png\", darkUrl: \"images/badge-dark-mdpi.png\", " +
+            "badge: makeImageEntry({ url: \"images/badge-mdpi.png\", darkUrl: \"images/night/badge-mdpi.png\", " +
                 "light: [[\"images/badge-mdpi.png\",1],[\"images/badge-xhdpi.png\",2]], " +
-                "dark: [[\"images/badge-dark-mdpi.png\",1],[\"images/badge-dark-xhdpi.png\",2]] })",
+                "dark: [[\"images/night/badge-mdpi.png\",1],[\"images/night/badge-xhdpi.png\",2]] })",
         )
         assertContains(
             mjs,
@@ -296,9 +297,9 @@ class BirchWebResourcesEmitterTest {
         val kotlin = BirchWebResourcesEmitter.generateWebKotlin(scan, split, "com.example.web.app", "Res")
         assertContains(
             kotlin,
-            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", \"birch-resources/images/badge-dark-mdpi.png\", " +
+            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", \"birch-resources/images/night/badge-mdpi.png\", " +
                 "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\", " +
-                "\"birch-resources/images/badge-dark-mdpi.png 1x, birch-resources/images/badge-dark-xhdpi.png 2x\")",
+                "\"birch-resources/images/night/badge-mdpi.png 1x, birch-resources/images/night/badge-xhdpi.png 2x\")",
         )
         assertContains(
             kotlin,
@@ -362,7 +363,7 @@ class BirchWebResourcesEmitterTest {
             BirchWebResourcesEmitter.imageUrl(ImageVariant("drawable/app_logo.svg", null, false, "svg")),
         )
         assertEquals(
-            "images/app_logo-dark.svg",
+            "images/night/app_logo.svg",
             BirchWebResourcesEmitter.imageUrl(ImageVariant("drawable-night/app_logo.svg", null, true, "svg")),
         )
         assertEquals(
@@ -370,8 +371,46 @@ class BirchWebResourcesEmitterTest {
             BirchWebResourcesEmitter.imageUrl(ImageVariant("drawable-xhdpi/badge.png", 2f, false, "png")),
         )
         assertEquals(
-            "images/badge-dark-xxxhdpi.png",
+            "images/night/badge-xxxhdpi.png",
             BirchWebResourcesEmitter.imageUrl(ImageVariant("drawable-night-xxxhdpi/badge.png", 4f, true, "png")),
         )
+    }
+
+    @Test fun cssColorTokenCollisionFailsFast() {
+        val scan = scanWith(
+            colors = mapOf(
+                "brand_accent" to ColorAsset("brand_accent", "#112233", null),
+                "brand-accent" to ColorAsset("brand-accent", "#445566", null),
+            ),
+        )
+        assertFailsWith<IllegalArgumentException> {
+            BirchWebResourcesEmitter.buildCss(scan)
+        }
+    }
+
+    @Test fun drawableLogoDarkDoesNotCollideWithDrawableNightLogo() {
+        val lightDarkNamed = ImageVariant("drawable/logo-dark.png", null, false, "png")
+        val nightVariant = ImageVariant("drawable-night/logo.png", null, true, "png")
+        assertEquals("images/logo-dark.png", BirchWebResourcesEmitter.imageUrl(lightDarkNamed))
+        assertEquals("images/night/logo.png", BirchWebResourcesEmitter.imageUrl(nightVariant))
+    }
+
+    @Test fun writeWebKotlinRespectsVisibilityAndObjectName() {
+        val outDir = temporary.newFolder("web-kt").toPath()
+        val scan = scanWith()
+        val split = BirchWebResourcesEmitter.HybridSplit(setOf("en"), emptySet())
+        BirchWebResourcesEmitter.writeWebKotlin(
+            scan = scan,
+            split = split,
+            packageName = "com.example.web",
+            objectName = "AppRes",
+            fallbackLocale = "en",
+            outputDirectory = outDir,
+            visibility = "internal",
+        )
+        val generated = outDir.resolve("AppResWeb.kt")
+        assertTrue(Files.isRegularFile(generated))
+        val content = Files.readString(generated)
+        assertContains(content, "internal object AppResWeb {")
     }
 }

@@ -135,10 +135,11 @@ internal object BirchWebResourcesEmitter {
         objectName: String,
         fallbackLocale: String,
         outputDirectory: Path,
+        visibility: String = "public",
     ) {
-        val source = generateWebKotlin(scan, split, packageName, objectName, fallbackLocale)
+        val source = generateWebKotlin(scan, split, packageName, objectName, fallbackLocale, visibility)
         Files.createDirectories(outputDirectory)
-        Files.writeString(outputDirectory.resolve(WEB_KOTLIN_FILE), source, StandardCharsets.UTF_8)
+        Files.writeString(outputDirectory.resolve("${objectName}Web.kt"), source, StandardCharsets.UTF_8)
     }
 
     // ---------- CSS ----------
@@ -153,6 +154,14 @@ internal object BirchWebResourcesEmitter {
             return@buildString
         }
         if (scan.colors.isNotEmpty()) {
+            val seenTokens = mutableMapOf<String, String>()
+            for (key in scan.colors.keys.sorted()) {
+                val token = BirchResourceAssetScan.cssColorToken(key)
+                val previous = seenTokens.put(token, key)
+                require(previous == null) {
+                    "Duplicate CSS color token '--res-color-$token' for keys '$previous' and '$key'."
+                }
+            }
             append(":root {\n")
             for (key in scan.colors.keys.sorted()) {
                 append("  --res-color-").append(BirchResourceAssetScan.cssColorToken(key)).append(": ")
@@ -217,11 +226,9 @@ internal object BirchWebResourcesEmitter {
     /** Distribution-relative URL for an image variant, e.g. `images/app_logo-dark-xhdpi.svg`. */
     fun imageUrl(variant: ImageVariant): String {
         val base = variant.relativePath.substringAfterLast('/').substringBeforeLast('.')
-        val suffix = buildString {
-            if (variant.dark) append("-dark")
-            if (variant.density != null) append("-").append(densityToken(variant.density))
-        }
-        return "images/$base$suffix.${variant.extension}"
+        val prefix = if (variant.dark) "images/night/" else "images/"
+        val suffix = if (variant.density != null) "-${densityToken(variant.density)}" else ""
+        return "$prefix$base$suffix.${variant.extension}"
     }
 
     private fun densityToken(density: Float): String = when (density) {
@@ -244,11 +251,11 @@ internal object BirchWebResourcesEmitter {
 
     private fun copyImageAssets(scan: BirchResourcesGenerator.ScanResult, resourceRoot: Path, distribution: Path) {
         if (scan.images.isEmpty()) return
-        val images = distribution.resolve("images")
-        Files.createDirectories(images)
         for (asset in scan.images.values) {
             for (variant in asset.variants) {
-                Files.copy(resourceRoot.resolve(variant.relativePath), images.resolve(imageUrl(variant).substringAfterLast('/')))
+                val target = distribution.resolve(imageUrl(variant))
+                Files.createDirectories(target.parent)
+                Files.copy(resourceRoot.resolve(variant.relativePath), target)
             }
         }
     }
@@ -381,18 +388,34 @@ internal object BirchWebResourcesEmitter {
         append("\nconst BirchRes = {\n")
 
         append("  strings: {\n")
+        checkUniqueEsmIdentifiers("strings", scan.strings.keys)
         for (key in scan.strings.keys.sorted()) {
-            val signature = typedSignature(baseTemplate(scan, key))
+            val base = baseTemplate(scan, key, fallbackLocale)
+            val signature = typedSignature(base)
             append("    ").append(tsFunctionName(key)).append("(").append(signature.parameters).append(") {\n")
             append("      return birchFormat(templateFor(\"strings\", ").append(jsonString(key))
-            append(", ").append(jsonString(baseTemplate(scan, key))).append("), [")
+            append(", ").append(jsonString(base)).append("), [")
             append(signature.arguments.joinToString(", "))
             append("]);\n")
             append("    },\n")
         }
         append("  },\n")
 
+        append("  stringArrays: {\n")
+        checkUniqueEsmIdentifiers("stringArrays", scan.stringArrays.keys)
+        for (key in scan.stringArrays.keys.sorted()) {
+            val fallbackArray = scan.stringArrays.getValue(key)[fallbackLocale]
+                ?: scan.stringArrays.getValue(key).entries.firstOrNull()?.value
+                ?: emptyList()
+            val fallbackJson = fallbackArray.joinToString(",", "[", "]") { jsonString(it) }
+            append("    ").append(tsFunctionName(key)).append("() {\n")
+            append("      return stringArrayFor(").append(jsonString(key)).append(", ").append(fallbackJson).append(");\n")
+            append("    },\n")
+        }
+        append("  },\n")
+
         append("  colors: {\n")
+        checkUniqueEsmIdentifiers("colors", scan.colors.keys)
         for (key in scan.colors.keys.sorted()) {
             append("    ").append(tsFunctionName(key)).append(": ")
                 .append(jsonString("var(--res-color-${BirchResourceAssetScan.cssColorToken(key)})")).append(",\n")
@@ -400,6 +423,7 @@ internal object BirchWebResourcesEmitter {
         append("  },\n")
 
         append("  images: {\n")
+        checkUniqueEsmIdentifiers("images", scan.images.keys)
         for (key in scan.images.keys.sorted()) {
             append("    ").append(tsFunctionName(key)).append(": ")
                 .append(esmImageEntry(scan.images.getValue(key))).append(",\n")
@@ -407,17 +431,18 @@ internal object BirchWebResourcesEmitter {
         append("  },\n")
 
         append("  fonts: {\n")
+        checkUniqueEsmIdentifiers("fonts", scan.fonts.keys)
         for (key in scan.fonts.keys.sorted()) {
             val font = scan.fonts.getValue(key)
             val url = "fonts/" + font.relativePath.substringAfterLast('/')
             append("    ").append(tsFunctionName(key)).append(": { family: ").append(jsonString(fontCssFamily(key)))
-                .append(", url: ").append(jsonString(url)).append(" },\n")
+                .append(", url: assetUrl(").append(jsonString(url)).append(") },\n")
         }
         append("  },\n")
 
         append("  files: {\n")
         for (key in scan.files.keys.sorted()) {
-            append("    ").append(jsonString(key)).append(": ").append(jsonString("$module/files/$key")).append(",\n")
+            append("    ").append(jsonString(key)).append(": assetUrl(").append(jsonString("$module/files/$key")).append("),\n")
         }
         append("  },\n")
 
@@ -441,14 +466,36 @@ internal object BirchWebResourcesEmitter {
         val locales = (split.inlinedLocales + fallbackLocale).toSortedSet()
         return locales.joinToString(",", "{", "}") { locale ->
             val strings = localeStrings(scan, locale)
+            val stringArrays = localeStringArrays(scan, locale)
             "${jsonString(locale)}:{\"strings\":{" +
                 strings.entries.joinToString(",") { (key, template) -> "${jsonString(key)}:${jsonString(template)}" } +
+                "},\"stringArrays\":{" +
+                stringArrays.entries.joinToString(",") { (key, items) ->
+                    "${jsonString(key)}:${items.joinToString(",", "[", "]") { jsonString(it) }}"
+                } +
                 "}}"
         }
     }
 
-    private fun baseTemplate(scan: BirchResourcesGenerator.ScanResult, key: String): String =
-        scan.strings.getValue(key).entries.firstOrNull()?.value ?: ""
+    private fun baseTemplate(
+        scan: BirchResourcesGenerator.ScanResult,
+        key: String,
+        fallbackLocale: String,
+    ): String {
+        val entries = scan.strings.getValue(key)
+        return entries[fallbackLocale] ?: entries.entries.firstOrNull()?.value ?: ""
+    }
+
+    private fun checkUniqueEsmIdentifiers(category: String, keys: Iterable<String>) {
+        val seen = mutableMapOf<String, String>()
+        for (key in keys) {
+            val id = tsFunctionName(key)
+            val previous = seen.put(id, key)
+            require(previous == null) {
+                "Duplicate ESM $category identifier '$id' for keys '$previous' and '$key'."
+            }
+        }
+    }
 
     private fun esmImageEntry(asset: ImageAsset): String {
         val universal = universalVariant(asset)
@@ -497,7 +544,12 @@ internal object BirchWebResourcesEmitter {
         |const PENDING = new Map();
         |
         |function assetUrl(path) {
-        |  return new URL(path, import.meta.url).href;
+        |  try {
+        |    if (typeof import.meta !== "undefined" && import.meta.url) {
+        |      return new URL(path, import.meta.url).href;
+        |    }
+        |  } catch (_) {}
+        |  return path;
         |}
         |
         |function buildSrcSet(candidates) {
@@ -551,19 +603,75 @@ internal object BirchWebResourcesEmitter {
         |  return langs.concat(FALLBACK_LOCALE);
         |}
         |
+        |function normalizeTag(tag) {
+        |  const parts = String(tag || "").trim().replace(/_/g, "-").split("-").filter(Boolean);
+        |  let inExtension = false;
+        |  return parts.map((part, idx) => {
+        |    if (idx === 0) return part.toLowerCase();
+        |    if (part.length === 1) { inExtension = true; return part.toLowerCase(); }
+        |    if (inExtension) return part.toLowerCase();
+        |    if (part.length === 4) return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+        |    if (part.length === 2 || part.length === 3) return part.toUpperCase();
+        |    return part.toLowerCase();
+        |  }).join("-");
+        |}
+        |
+        |function localeFallbackChain(tag) {
+        |  const norm = normalizeTag(tag);
+        |  if (!norm) return [];
+        |  const parts = norm.split("-");
+        |  const chain = [];
+        |  for (let i = parts.length; i >= 1; i--) {
+        |    chain.push(parts.slice(0, i).join("-"));
+        |  }
+        |  return chain;
+        |}
+        |
+        |function findLocaleEntry(table, candidate) {
+        |  if (!table) return undefined;
+        |  if (Object.prototype.hasOwnProperty.call(table, candidate)) return table[candidate];
+        |  const lower = candidate.toLowerCase();
+        |  for (const key of Object.keys(table)) {
+        |    if (key.toLowerCase() === lower) return table[key];
+        |  }
+        |  return undefined;
+        |}
+        |
+        |function findChunk(candidate) {
+        |  if (CHUNKS.has(candidate)) return CHUNKS.get(candidate);
+        |  const lower = candidate.toLowerCase();
+        |  for (const [key, val] of CHUNKS.entries()) {
+        |    if (key.toLowerCase() === lower) return val;
+        |  }
+        |  return undefined;
+        |}
+        |
         |function templateFor(kind, key, baseTemplate) {
         |  for (const preferred of preferredTags()) {
-        |    const candidates = [preferred, preferred.split("-")[0]];
-        |    for (const candidate of candidates) {
-        |      if (!candidate) continue;
-        |      const chunk = CHUNKS.get(candidate);
+        |    for (const candidate of localeFallbackChain(preferred)) {
+        |      const chunk = findChunk(candidate);
         |      const fromChunk = chunk && chunk[kind] && chunk[kind][key];
         |      if (typeof fromChunk === "string") return fromChunk;
-        |      const inlined = INLINED[candidate] && INLINED[candidate][kind] && INLINED[candidate][kind][key];
+        |      const inlinedEntry = findLocaleEntry(INLINED, candidate);
+        |      const inlined = inlinedEntry && inlinedEntry[kind] && inlinedEntry[kind][key];
         |      if (typeof inlined === "string") return inlined;
         |    }
         |  }
         |  return baseTemplate;
+        |}
+        |
+        |function stringArrayFor(key, baseArray) {
+        |  for (const preferred of preferredTags()) {
+        |    for (const candidate of localeFallbackChain(preferred)) {
+        |      const chunk = findChunk(candidate);
+        |      const fromChunk = chunk && chunk.stringArrays && chunk.stringArrays[key];
+        |      if (Array.isArray(fromChunk)) return fromChunk;
+        |      const inlinedEntry = findLocaleEntry(INLINED, candidate);
+        |      const inlined = inlinedEntry && inlinedEntry.stringArrays && inlinedEntry.stringArrays[key];
+        |      if (Array.isArray(inlined)) return inlined;
+        |    }
+        |  }
+        |  return baseArray;
         |}
         |
         |function birchFormat(template, args) {
@@ -577,7 +685,7 @@ internal object BirchWebResourcesEmitter {
         |      const precision = posPrecision !== undefined ? posPrecision : impPrecision;
         |      const value = args[index];
         |      if (conversion === "s") return String(value);
-        |      if (conversion === "d") return String(Math.round(Number(value)));
+        |      if (conversion === "d") return String(Math.trunc(Number(value)));
         |      if (precision !== undefined) return Number(value).toFixed(parseInt(precision, 10));
         |      if (conversion === "f") return Number(value).toFixed(6);
         |      return String(Number(value));
@@ -605,8 +713,14 @@ internal object BirchWebResourcesEmitter {
         append("// Type declarations for the birch-resources ESM facade (birch-resources.mjs).\n")
         append("\nexport interface BirchResStrings {\n")
         for (key in scan.strings.keys.sorted()) {
-            val signature = typedSignature(baseTemplate(scan, key))
+            val signature = typedSignature(baseTemplate(scan, key, fallbackLocale))
             append("  ").append(tsFunctionName(key)).append("(").append(signature.tsParameters).append("): string;\n")
+        }
+        append("}\n")
+
+        append("\nexport interface BirchResStringArrays {\n")
+        for (key in scan.stringArrays.keys.sorted()) {
+            append("  ").append(tsFunctionName(key)).append("(): readonly string[];\n")
         }
         append("}\n")
 
@@ -646,6 +760,7 @@ internal object BirchWebResourcesEmitter {
 
         append("\nexport interface BirchRes {\n")
         append("  readonly strings: BirchResStrings;\n")
+        append("  readonly stringArrays: BirchResStringArrays;\n")
         append("  readonly colors: BirchResColors;\n")
         append("  readonly images: BirchResImages;\n")
         append("  readonly fonts: BirchResFonts;\n")
@@ -715,7 +830,11 @@ internal object BirchWebResourcesEmitter {
         packageName: String,
         objectName: String,
         fallbackLocale: String = "en",
+        visibility: String = "public",
     ): String = buildString {
+        require(visibility == "public" || visibility == "internal") {
+            "Unsupported visibility '$visibility'; expected 'public' or 'internal'."
+        }
         val module = modulePath(packageName)
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.core.ui.FontSource\n")
@@ -730,7 +849,7 @@ internal object BirchWebResourcesEmitter {
         append(" * JS/Wasm bundle. Native TS/ESM hosts consume the same files through\n")
         append(" * `birch-resources.mjs` + `birch-resources.d.ts`.\n")
         append(" */\n")
-        append("public object ").append(objectName).append("Web {\n")
+        append(visibility).append(" object ").append(objectName).append("Web {\n")
 
         append("    /** Locales compiled into the Kotlin/JS lookup tables (synchronous first frame). */\n")
         append("    public val inlinedLocales: Set<String> = setOf(")
