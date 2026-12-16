@@ -64,16 +64,26 @@ import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.elements
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
-import platform.CoreFoundation.CFRelease
-import platform.CoreFoundation.CFURLRef
+import platform.CoreFoundation.*
+import platform.CoreText.*
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSUUID
+import platform.UIKit.UIFontDescriptorSystemDesignSerif
 import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGAffineTransformMakeTranslation
@@ -174,8 +184,12 @@ internal fun uiFont(style: TextStyle): UIFont {
     val weight = (style.fontWeight ?: FontWeight.Normal).uiKitWeight()
     fun systemFont(): UIFont = UIFont.systemFontOfSize(size, weight)
     fun familyFont(family: FontFamily?): UIFont = when (family) {
-        FontFamily.Serif -> UIFont.fontWithName("Georgia", size) ?: systemFont()
-        FontFamily.Monospace -> UIFont.fontWithName("Courier", size) ?: systemFont()
+        FontFamily.Serif -> {
+            val descriptor = systemFont().fontDescriptor.fontDescriptorWithDesign(UIFontDescriptorSystemDesignSerif)
+            if (descriptor != null) UIFont.fontWithDescriptor(descriptor, size)
+            else UIFont.fontWithName("Georgia", size) ?: systemFont()
+        }
+        FontFamily.Monospace -> UIFont.monospacedSystemFontOfSize(size, weight)
         else -> systemFont()
     }
 
@@ -209,16 +223,12 @@ private fun imageNamedInLoadedBundles(name: String): UIImage? {
 
 /** Registers custom font files/data with CoreText once per distinct source. */
 private object UiFontRegistry {
-    // ByteArray equals/hashCode are reference-based in Kotlin, so these maps
-    // key on payload identity — O(1) per text-node sync with no content
-    // hashing. Registration itself is idempotent per content-addressed file.
-    private val registeredBytes = mutableSetOf<ByteArray>()
-    private val resolvedBytesNames = mutableMapOf<ByteArray, String?>()
+    private val resolvedBytesNames = mutableMapOf<String, String?>()
     private val registeredFilePaths = mutableSetOf<String>()
     private val resolvedFileNames = mutableMapOf<String, String?>()
 
     fun fontForBytes(data: ByteArray, familyHint: String?, size: Double): UIFont? {
-        val name = resolveBytesOnce(data, familyHint) { registerFontFile(writeTempFont(data)) }
+        val name = resolveBytesOnce(data, familyHint)
         return name?.let { UIFont.fontWithName(it, size) }
     }
 
@@ -227,15 +237,23 @@ private object UiFontRegistry {
         return name?.let { UIFont.fontWithName(it, size) }
     }
 
-    private fun resolveBytesOnce(data: ByteArray, familyHint: String?, register: () -> String?): String? {
-        if (data !in resolvedBytesNames) {
-            if (registeredBytes.add(data)) {
-                val discovered = register()
-                val resolved = familyHint?.takeIf { UIFont.fontWithName(it, 17.0) != null } ?: discovered
-                resolvedBytesNames[data] = resolved
-            }
+    private fun contentKey(data: ByteArray): String {
+        var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325UL.toLong()
+        for (b in data) {
+            hash = hash xor (b.toLong() and 0xffL)
+            hash *= 0x100000001b3L
         }
-        return resolvedBytesNames[data]
+        return "${hash.toULong()}_${data.size}"
+    }
+
+    private fun resolveBytesOnce(data: ByteArray, familyHint: String?): String? {
+        val key = contentKey(data)
+        if (key !in resolvedBytesNames) {
+            val discovered = registerFontFile(writeTempFont(data, key))
+            val resolved = familyHint?.takeIf { UIFont.fontWithName(it, 17.0) != null } ?: discovered
+            resolvedBytesNames[key] = resolved
+        }
+        return resolvedBytesNames[key]
     }
 
     private fun resolveFileOnce(path: String, register: () -> String?): String? {
@@ -247,35 +265,86 @@ private object UiFontRegistry {
         return resolvedFileNames[path]
     }
 
-    private fun writeTempFont(data: ByteArray): String? {
-        // Content-addressed: the file is computed once per distinct payload
-        // identity here (inside the register lambda) and reused across
-        // registrations of equal data.
-        val path = NSTemporaryDirectory() + "birch-font-${data.contentHashCode()}.ttf"
-        val written = nsDataFromBytes(data)?.writeToFile(path, true) == true
-        return if (written) path else null
+    private fun writeTempFont(data: ByteArray, key: String): String? {
+        val fm = NSFileManager.defaultManager
+        val targetPath = NSTemporaryDirectory() + "birch-font-$key.ttf"
+        if (fm.fileExistsAtPath(targetPath)) return targetPath
+        val tmpPath = "$targetPath.${NSUUID().UUIDString}.tmp"
+        val written = nsDataFromBytes(data)?.writeToFile(tmpPath, true) == true
+        if (!written) return null
+        if (fm.moveItemAtPath(tmpPath, toPath = targetPath, error = null)) {
+            return targetPath
+        }
+        fm.removeItemAtPath(tmpPath, error = null)
+        return if (fm.fileExistsAtPath(targetPath)) targetPath else null
     }
 
     private fun registerFontFile(path: String?): String? {
         if (path.isNullOrEmpty()) return null
-        val before = UIFont.familyNames.filterIsInstance<String>().toSet()
         val url = NSURL.fileURLWithPath(path)
-        // NSURL is toll-free bridged to CFURLRef, but Kotlin treats them as
-        // unrelated types; retain to get the CF reference and release it after
-        // registration.
         val bridgedUrl = CFBridgingRetain(url) ?: return null
+        val fontUrl = bridgedUrl as CFURLRef
         try {
-            CTFontManagerRegisterFontsForURL(bridgedUrl as CFURLRef, kCTFontManagerScopeProcess, null)
+            val registered = memScoped {
+                val errorVar = alloc<CFErrorRefVar>()
+                val ok = CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, errorVar.ptr)
+                val err = errorVar.value
+                if (err != null) {
+                    try {
+                        val domain = CFErrorGetDomain(err)
+                        val alreadyRegistered = domain != null &&
+                            CFStringCompare(domain, kCTFontManagerErrorDomain, 0u) == kCFCompareEqualTo &&
+                            CFErrorGetCode(err) == kCTFontManagerErrorAlreadyRegistered
+                        ok || alreadyRegistered
+                    } finally {
+                        CFRelease(err)
+                    }
+                } else {
+                    ok
+                }
+            }
+            if (!registered) return null
+
+            val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
+            try {
+                if (CFArrayGetCount(descriptors) <= 0L) return null
+                val descriptor = CFArrayGetValueAtIndex(descriptors, 0) as? platform.CoreText.CTFontDescriptorRef ?: return null
+                return copyDescriptorStringAttribute(descriptor, kCTFontNameAttribute)
+                    ?: copyDescriptorStringAttribute(descriptor, kCTFontFamilyNameAttribute)
+            } finally {
+                CFRelease(descriptors)
+            }
         } finally {
             CFRelease(bridgedUrl)
         }
-        for (family in UIFont.familyNames) {
-            val familyName = family as? String ?: continue
-            if (familyName in before) continue
-            val fontNames = UIFont.fontNamesForFamilyName(familyName)
-            (fontNames.firstOrNull() as? String)?.let { return it }
+    }
+
+    private fun copyDescriptorStringAttribute(
+        descriptor: platform.CoreText.CTFontDescriptorRef,
+        attribute: CFStringRef?,
+    ): String? {
+        val value = CTFontDescriptorCopyAttribute(descriptor, attribute) ?: return null
+        try {
+            return cfStringToKString(value)
+        } finally {
+            CFRelease(value)
         }
-        return null
+    }
+
+    private fun cfStringToKString(reference: CFTypeRef): String? {
+        val cfString = reference as CFStringRef
+        val length = CFStringGetLength(cfString)
+        if (length < 0L) return null
+        if (length == 0L) return ""
+        return memScoped {
+            val bufferSize = length * 4L + 1L
+            val buffer = allocArray<ByteVar>(bufferSize)
+            if (CFStringGetCString(cfString, buffer, bufferSize, kCFStringEncodingUTF8)) {
+                buffer.toKString()
+            } else {
+                null
+            }
+        }
     }
 }
 

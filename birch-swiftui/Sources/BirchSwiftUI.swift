@@ -10,6 +10,7 @@
 // a hand-written SwiftUI app.
 //
 
+import CoreGraphics
 import CoreText
 import SwiftUI
 import UIKit
@@ -163,17 +164,27 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     func refresh(from node: SwiftUINode) {
         if text != node.text { text = node.text }
         let nextFontSize = CGFloat(node.fontSize)
-        if fontSize != nextFontSize { fontSize = nextFontSize }
+        let fontSizeChanged = fontSize != nextFontSize
+        if fontSizeChanged { fontSize = nextFontSize }
         let nextFontWeight = Int(node.fontWeight)
-        if fontWeightIndex != nextFontWeight { fontWeightIndex = nextFontWeight }
+        let fontWeightChanged = fontWeightIndex != nextFontWeight
+        if fontWeightChanged { fontWeightIndex = nextFontWeight }
         let nextTextAlign = Int(node.textAlign)
         if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
         let nextFontKind = Int(node.fontKind)
-        if fontKind != nextFontKind { fontKind = nextFontKind }
-        if fontFamilyName != node.fontFamilyName { fontFamilyName = node.fontFamilyName }
-        if fontDataBase64 != node.fontDataBase64 { fontDataBase64 = node.fontDataBase64 }
-        if fontFilePath != node.fontFilePath { fontFilePath = node.fontFilePath }
-        if fontHandle !== node.fontHandle { fontHandle = node.fontHandle }
+        let fontKindChanged = fontKind != nextFontKind
+        if fontKindChanged { fontKind = nextFontKind }
+        let fontFamilyChanged = fontFamilyName != node.fontFamilyName
+        if fontFamilyChanged { fontFamilyName = node.fontFamilyName }
+        let fontDataChanged = fontDataBase64 != node.fontDataBase64
+        if fontDataChanged { fontDataBase64 = node.fontDataBase64 }
+        let fontFileChanged = fontFilePath != node.fontFilePath
+        if fontFileChanged { fontFilePath = node.fontFilePath }
+        let fontHandleChanged = fontHandle !== node.fontHandle
+        if fontHandleChanged { fontHandle = node.fontHandle }
+        if fontSizeChanged || fontWeightChanged || fontKindChanged || fontFamilyChanged || fontDataChanged || fontFileChanged || fontHandleChanged {
+            updateResolvedFont()
+        }
         if backgroundArgb != node.backgroundArgb { backgroundArgb = node.backgroundArgb }
         if foregroundArgb != node.foregroundArgb { foregroundArgb = node.foregroundArgb }
         if borderColorArgb != node.borderColorArgb { borderColorArgb = node.borderColorArgb }
@@ -234,7 +245,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
                     if !nextB64.isEmpty, let data = Data(base64Encoded: nextB64), !data.isEmpty {
                         decoded = UIImage(data: data)
                     } else if !nextPath.isEmpty {
-                        decoded = UIImage(contentsOfFile: nextPath)
+                        decoded = Self.loadImage(namedOrAtPath: nextPath)
                     } else {
                         decoded = nil
                     }
@@ -297,24 +308,23 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     var backgroundColor: Color? { color(backgroundArgb) }
     var borderColor: Color? { color(borderColorArgb) }
 
+    private var resolvedFont: Font = .system(size: 17, weight: .regular)
     private var customFontCache: Font?
     private var customFontCacheKey = ""
-    private var fontDigestMemo: String?
 
-    /// Content digest of the current byte/file font input, recomputed only when
-    /// the memo key changes. The memo must cover *every* input of the digest —
-    /// kind, size and source string — otherwise a bare size change keeps
-    /// rendering the previously cached font at its old size (and the old
-    /// `.count`-only key collided between different fonts of the same length).
-    private var customFontDigest: String {
-        let source = fontKind == 4 ? fontDataBase64 : fontFilePath
-        let memoKey = "kind\(fontKind)|\(fontSize)|\(source)"
-        if fontDigestMemo == memoKey, !customFontCacheKey.isEmpty {
-            return customFontCacheKey
+    private static func loadImage(namedOrAtPath pathOrName: String) -> UIImage? {
+        if let fileImage = UIImage(contentsOfFile: pathOrName) {
+            return fileImage
         }
-        let digest = "kind\(fontKind)|\(fontSize)|\(source.count)|\(Self.fnv1a(source.utf8))"
-        fontDigestMemo = memoKey
-        return digest
+        if let mainImage = UIImage(named: pathOrName) {
+            return mainImage
+        }
+        for bundle in Bundle.allBundles + Bundle.allFrameworks {
+            if let bundleImage = UIImage(named: pathOrName, in: bundle, compatibleWith: nil) {
+                return bundleImage
+            }
+        }
+        return nil
     }
 
     private static func fnv1a(_ bytes: some Sequence<UInt8>) -> UInt64 {
@@ -329,46 +339,56 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     private static let registeredGraphicsFontLock = NSLock()
     private static var registeredGraphicsFontKeys: Set<String> = []
 
-    /// Registers a graphics font into CoreText once per digest so
+    /// Registers a graphics font into CoreText once per content digest so
     /// `Font.custom(name:)` resolves instead of silently falling back to the
     /// system font (`CTFontCreateWithGraphicsFont` alone never registers).
     private static func registerGraphicsFont(_ cgFont: CGFont, key: String) {
         registeredGraphicsFontLock.lock()
         defer { registeredGraphicsFontLock.unlock() }
         guard !registeredGraphicsFontKeys.contains(key) else { return }
-        if CTFontManagerRegisterGraphicsFont(cgFont, nil) == noErr {
+        var error: Unmanaged<CFError>?
+        if CTFontManagerRegisterGraphicsFont(cgFont, &error) {
+            registeredGraphicsFontKeys.insert(key)
+        } else if let cfError = error?.takeRetainedValue(),
+                  (CFErrorGetDomain(cfError) as String?) == (kCTFontManagerErrorDomain as String),
+                  CFErrorGetCode(cfError) == CTFontManagerError.alreadyRegistered.rawValue {
             registeredGraphicsFontKeys.insert(key)
         }
     }
 
-    var font: Font {
+    var font: Font { resolvedFont }
+
+    private func updateResolvedFont() {
         let weights: [Font.Weight] = [.thin, .ultraLight, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
         let w = weights.indices.contains(fontWeightIndex) ? weights[fontWeightIndex] : .regular
         switch fontKind {
         case 1:
-            return .system(size: fontSize, weight: w, design: .serif)
+            resolvedFont = .system(size: fontSize, weight: w, design: .serif)
         case 2:
-            return .system(size: fontSize, weight: w, design: .monospaced)
+            resolvedFont = .system(size: fontSize, weight: w, design: .monospaced)
         case 3:
-            return fontFamilyName.isEmpty ? .system(size: fontSize, weight: w) : .custom(fontFamilyName, size: fontSize)
+            resolvedFont = fontFamilyName.isEmpty ? .system(size: fontSize, weight: w) : .custom(fontFamilyName, size: fontSize)
         case 4, 5:
-            let digest = customFontDigest
-            if customFontCacheKey != digest || customFontCache == nil {
-                customFontCacheKey = digest
-                customFontCache = customFontFromData() ?? .system(size: fontSize, weight: w)
+            let source = fontKind == 4 ? fontDataBase64 : fontFilePath
+            let contentDigest = "kind\(fontKind)|\(source.count)|\(Self.fnv1a(source.utf8))"
+            let cacheKey = "\(contentDigest)|\(fontSize)"
+            if customFontCacheKey != cacheKey || customFontCache == nil {
+                customFontCacheKey = cacheKey
+                customFontCache = customFontFromData(registrationKey: contentDigest) ?? .system(size: fontSize, weight: w)
             }
-            return customFontCache ?? .system(size: fontSize, weight: w)
+            resolvedFont = customFontCache ?? .system(size: fontSize, weight: w)
         case 6:
             if let handle = fontHandle {
-                return .custom(handle.fontName, size: fontSize)
+                resolvedFont = Font(handle.withSize(fontSize) as CTFont)
+            } else {
+                resolvedFont = .system(size: fontSize, weight: w)
             }
-            return .system(size: fontSize, weight: w)
         default:
-            return .system(size: fontSize, weight: w)
+            resolvedFont = .system(size: fontSize, weight: w)
         }
     }
 
-    private func customFontFromData() -> Font? {
+    private func customFontFromData(registrationKey: String) -> Font? {
         let data: Data?
         if fontKind == 4 {
             data = Data(base64Encoded: fontDataBase64)
@@ -378,10 +398,9 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         guard let data, !data.isEmpty,
               let provider = CGDataProvider(data: data as CFData),
               let cgFont = CGFont(provider) else { return nil }
-        Self.registerGraphicsFont(cgFont, key: customFontCacheKey)
+        Self.registerGraphicsFont(cgFont, key: registrationKey)
         let ctFont = CTFontCreateWithGraphicsFont(cgFont, fontSize, nil, nil)
-        let uiFont = UIFont.font(withCTFont: ctFont)
-        return .custom(uiFont.fontName, size: fontSize)
+        return Font(ctFont)
     }
 
     var textAlignment: TextAlignment {

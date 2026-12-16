@@ -123,18 +123,28 @@ internal fun BirchNode.fillSizeInto(target: SwiftUINode) {
 
 /**
  * Base64 font payloads are encoded once per distinct byte payload, not once
- * per text-node sync. Kotlin array equality/hashCode are reference-based, so
- * the cache keys on the payload array itself and stays bounded against churn.
+ * per text-node sync. Keyed by content hash + length so we never retain strong
+ * `ByteArray` references indefinitely.
  */
-private val fontDataBase64Cache = HashMap<ByteArray, String>()
+private val fontDataBase64Cache = HashMap<String, String>()
 private const val FONT_DATA_BASE64_CACHE_LIMIT = 64
+
+private fun fontPayloadKey(data: ByteArray): String {
+    var hash = -0x340d631b7bdddcdbL
+    for (b in data) {
+        hash = hash xor (b.toLong() and 0xffL)
+        hash *= 0x100000001b3L
+    }
+    return "${hash.toULong()}_${data.size}"
+}
 
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 private fun fontDataBase64For(source: FontSource.Bytes): String {
-    fontDataBase64Cache[source.data]?.let { return it }
+    val key = fontPayloadKey(source.data)
+    fontDataBase64Cache[key]?.let { return it }
     val encoded = kotlin.io.encoding.Base64.Default.encode(source.data)
     if (fontDataBase64Cache.size >= FONT_DATA_BASE64_CACHE_LIMIT) fontDataBase64Cache.clear()
-    fontDataBase64Cache[source.data] = encoded
+    fontDataBase64Cache[key] = encoded
     return encoded
 }
 
