@@ -51,8 +51,12 @@ private fun renderArgument(
                 )
             val numericValue = number.toDouble()
             val integerValue = number.toLong()
-            // Kotlin/JS `is Int` doesn't reject a runtime `1.5`; check numeric integrality explicitly.
-            if (!numericValue.isFinite() || numericValue != integerValue.toDouble()) {
+            // Kotlin/JS `is Int` doesn't reject a runtime `1.5`; check numeric integrality and Long range explicitly.
+            if (!numericValue.isFinite() ||
+                numericValue >= 9223372036854775808.0 ||
+                numericValue < -9223372036854775808.0 ||
+                numericValue != integerValue.toDouble()
+            ) {
                 throw IllegalArgumentException(
                     "Argument ${placeholder.argumentIndex} for %d must be an integer number, was $number",
                 )
@@ -133,7 +137,7 @@ public fun formatFixed(value: Double, precision: Int): String {
     return result.toString()
 }
 
-private const val MAX_SCALED_VALUE: Double = 9.2e18
+private const val MAX_SCALED_VALUE: Double = 9_007_199_254_740_991.0 // 2^53 - 1: exact Double integer limit
 
 /** Increments a digit string by one (`"999"` → `"1000"`); never empty. */
 private fun incrementDecimalDigits(digits: String): String {

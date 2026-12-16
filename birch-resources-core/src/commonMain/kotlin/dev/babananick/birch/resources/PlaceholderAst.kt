@@ -121,7 +121,7 @@ private fun parsePlaceholdersUncached(template: String): List<PlaceholderPart> {
             j++
             while (j < template.length && template[j].isDigit()) j++
             precision = template.substring(precisionStart, j).toIntOrNull()
-                ?.takeIf { it >= 0 }
+                ?.takeIf { it in 0..18 }
                 ?: throw IllegalArgumentException("Bad precision in placeholder at $i")
         }
         if (j >= template.length) throw IllegalArgumentException("Truncated placeholder at $i")

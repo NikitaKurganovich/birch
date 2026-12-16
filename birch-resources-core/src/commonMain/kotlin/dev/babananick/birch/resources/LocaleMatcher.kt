@@ -25,27 +25,30 @@ public data class LocaleTag(
             if (normalized.startsWith("b+") || normalized.startsWith("B+")) {
                 val parts = normalized.drop(2).split('+').filter { it.isNotEmpty() }
                 if (parts.isEmpty()) return null
+                val language = normalizeLanguage(parts[0]) ?: return null
+                if (language.length !in 2..3) return null
                 var script: String? = null
                 var region: String? = null
                 for (part in parts.drop(1)) {
+                    if (part.length == 1) break
                     when {
-                        script == null && part.length == 4 && part.all { it.isLetter() } ->
+                        script == null && region == null && part.length == 4 && part.all { it.isAsciiLetter() } ->
                             script = part.first().uppercaseChar() + part.drop(1).lowercase()
                         region == null -> region = normalizeRegion(part)
                         else -> { /* extra variants ignored in baseline */ }
                     }
                 }
-                return LocaleTag(parts[0].lowercase(), script, region)
+                return LocaleTag(language, script, region)
             }
             val parts = normalized.split('-').filter { it.isNotEmpty() }
             if (parts.isEmpty()) return null
-            val language = parts[0].lowercase()
-            if (language.length !in 2..8 || !language.all { it.isLetter() }) return null
+            val language = normalizeLanguage(parts[0]) ?: return null
             var script: String? = null
             var region: String? = null
             for (part in parts.drop(1)) {
+                if (part.length == 1) break
                 when {
-                    script == null && region == null && part.length == 4 && part.all { it.isLetter() } ->
+                    script == null && region == null && part.length == 4 && part.all { it.isAsciiLetter() } ->
                         script = part.first().uppercaseChar() + part.drop(1).lowercase()
                     region == null -> region = normalizeRegion(part)
                     else -> { /* variants / extensions ignored in baseline */ }
@@ -54,20 +57,34 @@ public data class LocaleTag(
             return LocaleTag(language, script, region)
         }
 
+        private fun normalizeLanguage(raw: String): String? {
+            val lower = raw.lowercase()
+            if (lower.length !in 2..8 || !lower.all { it.isAsciiLetter() }) return null
+            return when (lower) {
+                "iw" -> "he"
+                "in" -> "id"
+                "ji" -> "yi"
+                else -> lower
+            }
+        }
+
         private fun normalizeRegion(raw: String): String? {
             val cleaned = if (raw.length == 3 && raw.first().lowercaseChar() == 'r' &&
-                raw.drop(1).all { it.isLetter() }
+                raw.drop(1).all { it.isAsciiLetter() }
             ) {
                 raw.drop(1)
             } else {
                 raw
             }
             return when {
-                cleaned.length == 2 && cleaned.all { it.isLetter() } -> cleaned.uppercase()
-                cleaned.length == 3 && cleaned.all { it.isDigit() } -> cleaned
+                cleaned.length == 2 && cleaned.all { it.isAsciiLetter() } -> cleaned.uppercase()
+                cleaned.length == 3 && cleaned.all { it.isAsciiDigit() } -> cleaned
                 else -> null
             }
         }
+
+        private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
+        private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
     }
 }
 

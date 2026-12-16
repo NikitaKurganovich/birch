@@ -5,6 +5,7 @@ package dev.babananick.birch.resources
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 
 /**
@@ -13,10 +14,7 @@ import kotlinx.coroutines.withContext
  * [BirchNativeFileResources.registerFileReader]; without one, reads fail
  * with a clear error.
  */
-public actual suspend fun FileResource.readBytes(): ByteArray = withContext(Dispatchers.Default) {
-    // Registered native readers do synchronous bundle/file reads; they run off
-    // the caller's (main) dispatcher. Dispatchers.IO is JVM-only in
-    // kotlinx-coroutines, so native uses Default.
+public actual suspend fun FileResource.readBytes(): ByteArray = withContext(Dispatchers.IO) {
     BirchNativeFileResources.readBytes(this@readBytes)
         ?: throw IllegalStateException(
             "No native file backend is registered for file resource '$key'. " +
@@ -46,11 +44,7 @@ public object BirchNativeFileResources {
     /** Snapshot read through registered readers (first non-null wins). */
     internal fun readBytes(resource: FileResource): ByteArray? {
         for (reader in readers.load()) {
-            val bytes = try {
-                reader(resource)
-            } catch (_: Exception) {
-                null
-            } ?: continue
+            val bytes = reader(resource) ?: continue
             return bytes
         }
         return null

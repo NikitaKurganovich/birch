@@ -15,5 +15,9 @@ internal actual fun currentExecutableDirectory(): String? = memScoped {
     if (len <= 0 || len >= bufferSize) return null
     val fullPath = CharArray(len) { idx -> buffer[idx].toInt().toChar() }.concatToString()
     val slash = maxOf(fullPath.lastIndexOf('\\'), fullPath.lastIndexOf('/'))
-    if (slash > 0) fullPath.substring(0, slash) else null
+    when {
+        slash == 2 && fullPath.length >= 3 && fullPath[1] == ':' -> fullPath.substring(0, 3)
+        slash > 0 -> fullPath.substring(0, slash)
+        else -> null
+    }
 }

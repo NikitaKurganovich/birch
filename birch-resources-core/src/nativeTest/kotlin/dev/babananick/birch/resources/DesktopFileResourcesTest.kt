@@ -3,21 +3,31 @@
 package dev.babananick.birch.resources
 
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.test.runTest
 import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fwrite
-import platform.posix.mkdir
+import platform.posix.getenv
 import platform.posix.remove
 import platform.posix.rmdir
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+internal expect fun posixMkdir(path: String): Int
+
 class DesktopFileResourcesTest {
+
+    @AfterTest
+    fun tearDown() {
+        BirchDesktopFileResources.reset()
+        BirchNativeFileResources.reset()
+    }
 
     @Test
     fun resolvesAssetsAndRejectsTraversal() = runTest {
@@ -25,11 +35,14 @@ class DesktopFileResourcesTest {
         assertNull(BirchDesktopFileResources.resolveAssetPath("../secret.txt"))
         assertNull(BirchDesktopFileResources.resolveAssetPath("files/../../secret.txt"))
         assertNull(BirchDesktopFileResources.resolveAssetPath(""))
+        assertNull(BirchDesktopFileResources.resolveAssetPath("C:\\secret.txt"))
+        assertNull(BirchDesktopFileResources.resolveAssetPath("\\\\server\\share\\secret.txt"))
 
-        val tmpRoot = "/tmp/birch_desktop_res_test"
+        val baseTmp = (getenv("TMPDIR")?.toKString() ?: getenv("TEMP")?.toKString() ?: "/tmp").trimEnd('/', '\\')
+        val tmpRoot = "$baseTmp/birch_desktop_res_test"
         val filesDir = "$tmpRoot/files"
-        mkdir(tmpRoot, 493u)
-        mkdir(filesDir, 493u)
+        posixMkdir(tmpRoot)
+        posixMkdir(filesDir)
         val payload = "hello desktop".encodeToByteArray()
         val filePath = "$filesDir/hello.txt"
         val handle = fopen(filePath, "wb")
@@ -52,8 +65,6 @@ class DesktopFileResourcesTest {
             val readBack = FileResource("hello.txt").readBytes()
             assertTrue(readBack.contentEquals(payload))
         } finally {
-            BirchDesktopFileResources.useDirectory("")
-            BirchNativeFileResources.reset()
             remove(filePath)
             rmdir(filesDir)
             rmdir(tmpRoot)

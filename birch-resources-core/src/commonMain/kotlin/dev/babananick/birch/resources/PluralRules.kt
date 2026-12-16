@@ -107,9 +107,7 @@ private fun findRules(
     for (candidate in chain) {
         table[candidate]?.let { return it }
     }
-    // CLDR keys sometimes retain legacy regional/script aliases; match canonical keys already normalized.
-    val language = chain.lastOrNull() ?: return null
-    return table[language]
+    return null
 }
 
 private data class PluralOperands(
@@ -198,31 +196,31 @@ private fun evalOr(condition: String, operands: PluralOperands): Boolean =
     parsedConditionGroups(condition).any { group -> group.relations.all { evalRelation(it, operands) } }
 
 private fun evalRelation(relation: ParsedRelation, operands: PluralOperands): Boolean {
-    var actual = when (relation.operand) {
-        'n' -> operands.n
-        'i' -> operands.i.toDouble()
-        'v' -> operands.v.toDouble()
-        'w' -> operands.w.toDouble()
-        'f' -> operands.f.toDouble()
-        't' -> operands.t.toDouble()
-        'c' -> operands.c.toDouble()
-        'e' -> operands.e.toDouble()
-        else -> error("unreachable")
-    }
-    val modulo = relation.modulo
-    if (modulo != null && modulo != 0L) {
-        actual = actual % modulo.toDouble()
-        if (actual < 0.0) actual = -actual // CLDR operands are non-negative; be defensive.
-    }
-    // CLDR n itself is absolute; all generated operands are non-negative. CLDR
-    // `=` + `a..b` range lists match integer values inside inclusive bounds.
-    val result = relation.ranges.any { range ->
-        actual % 1.0 == 0.0 && actual >= range.start.toDouble() && actual <= range.endInclusive.toDouble()
+    val result = if (relation.operand == 'n' && operands.t != 0L) {
+        false
+    } else {
+        var actual: Long = when (relation.operand) {
+            'n', 'i' -> operands.i
+            'v' -> operands.v.toLong()
+            'w' -> operands.w.toLong()
+            'f' -> operands.f
+            't' -> operands.t
+            'c' -> operands.c.toLong()
+            'e' -> operands.e.toLong()
+            else -> error("unreachable")
+        }
+        val modulo = relation.modulo
+        if (modulo != null && modulo != 0L) {
+            actual %= modulo
+            if (actual < 0L) actual = -actual
+        }
+        relation.ranges.any { range -> actual in range }
     }
     return if (relation.negated) !result else result
 }
 
 private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOperands {
+    require(compactExponent in 0..18) { "compactExponent must be in 0..18: $compactExponent" }
     require(rawQuantity.isNotEmpty()) { "quantity must not be empty" }
     require(PLAIN_NUMBER.matches(rawQuantity)) {
         "quantity is not a plain decimal number: '$rawQuantity'"
@@ -234,23 +232,37 @@ private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOper
     val dot = unsignedRaw.indexOf('.')
     val intRaw = if (dot >= 0) unsignedRaw.substring(0, dot) else unsignedRaw
     val fracRaw = if (dot >= 0) unsignedRaw.substring(dot + 1) else ""
-    val intPart = intRaw.ifEmpty { "0" }
+
+    val shiftedIntRaw = if (compactExponent == 0) {
+        intRaw
+    } else if (compactExponent >= fracRaw.length) {
+        intRaw + fracRaw + "0".repeat(compactExponent - fracRaw.length)
+    } else {
+        intRaw + fracRaw.take(compactExponent)
+    }
+    val shiftedFracRaw = if (compactExponent == 0) {
+        fracRaw
+    } else if (compactExponent >= fracRaw.length) {
+        ""
+    } else {
+        fracRaw.substring(compactExponent)
+    }
+
+    val intPart = shiftedIntRaw.trimStart('0').ifEmpty { "0" }
     // Digits beyond Long range must fail loudly: substituting a sentinel would
     // silently evaluate CLDR rules (`i % 10`, ...) against a meaningless value.
-    val integerValue = intPart.toLongOrNull()
+    val i = intPart.toLongOrNull()
         ?: throw IllegalArgumentException("CLDR plural quantity integer digits exceed the supported range: '$rawQuantity'")
     val scale = pow10Double(compactExponent)
-    val numericValue = (intPart + "." + fracRaw.ifEmpty { "0" }).toDoubleOrNull()
-    require(numericValue != null && numericValue.isFinite()) { "quantity is out of range: '$rawQuantity'" }
-    // CLDR operands for compact formatting are measured after applying `c`.
-    val expandedIntegerDigits = if (compactExponent == 0) integerValue else integerValueSafe(rawQuantity, compactExponent)
-    val i = if (compactExponent == 0) integerValue else expandedIntegerDigits
-    val n = numericValue * scale
-    val v = fracRaw.length
-    val w = fracRaw.trimEnd('0').length
-    val f = fracRaw.ifEmpty { "0" }.toLongOrNull()
+    val baseNumeric = (intRaw.ifEmpty { "0" } + "." + fracRaw.ifEmpty { "0" }).toDoubleOrNull()
+    val n = if (baseNumeric != null) baseNumeric * scale else Double.NaN
+    require(n.isFinite()) { "quantity is out of range: '$rawQuantity'" }
+
+    val v = shiftedFracRaw.length
+    val w = shiftedFracRaw.trimEnd('0').length
+    val f = shiftedFracRaw.ifEmpty { "0" }.toLongOrNull()
         ?: throw IllegalArgumentException("CLDR plural quantity fraction digits exceed the supported range: '$rawQuantity'")
-    val t = fracRaw.trimEnd('0').ifEmpty { "0" }.toLongOrNull()
+    val t = shiftedFracRaw.trimEnd('0').ifEmpty { "0" }.toLongOrNull()
         ?: throw IllegalArgumentException("CLDR plural quantity fraction digits exceed the supported range: '$rawQuantity'")
     return PluralOperands(
         n = kotlin.math.abs(n),
@@ -262,21 +274,6 @@ private fun parseOperands(rawQuantity: String, compactExponent: Int): PluralOper
         c = compactExponent,
         e = compactExponent,
     )
-}
-
-private fun integerValueSafe(rawQuantity: String, compactExponent: Int): Long {
-    // Best-effort integer-digit operand for compact mantissas; uncompacted callers don't reach here.
-    val unsignedRaw = rawQuantity.trimStart('+', '-')
-    val dot = unsignedRaw.indexOf('.')
-    val intRaw = (if (dot >= 0) unsignedRaw.substring(0, dot) else unsignedRaw).ifEmpty { "0" }
-    val fracRaw = if (dot >= 0) unsignedRaw.substring(dot + 1) else ""
-    val shifted = if (compactExponent >= fracRaw.length) {
-        intRaw + fracRaw + "0".repeat(compactExponent - fracRaw.length)
-    } else {
-        intRaw + fracRaw.take(compactExponent)
-    }
-    return shifted.trimStart('0').ifEmpty { "0" }.toLongOrNull()
-        ?: throw IllegalArgumentException("CLDR plural quantity integer digits exceed the supported range: '$rawQuantity'")
 }
 
 private fun pow10Double(p: Int): Double {

@@ -6,6 +6,10 @@ package dev.babananick.birch.resources
  * Source: unicode-org/cldr-json `cldr-core/supplemental/pluralRanges.json`
  * at `49.0.0` (SHA-256 `abe011d90159ccb3da91f21f879afbe7e32d7e057a8df098b15c14c90dbb5fbc`).
  * Missing range keys fall back to [PluralCategory.Other].
+ *
+ * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+ * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+ * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
  */
 internal object GeneratedCldrPluralRanges {
     val rules: Map<String, Map<Pair<PluralCategory, PluralCategory>, PluralCategory>> = mapOf(

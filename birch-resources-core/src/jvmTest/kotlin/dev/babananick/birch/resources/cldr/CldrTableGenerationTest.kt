@@ -3,6 +3,11 @@ package dev.babananick.birch.resources.cldr
 import dev.babananick.birch.resources.GeneratedCldrCardinalPlurals
 import dev.babananick.birch.resources.GeneratedCldrOrdinalPlurals
 import dev.babananick.birch.resources.GeneratedCldrPluralRanges
+import dev.babananick.birch.resources.PluralCategory
+import dev.babananick.birch.resources.ordinalCategory
+import dev.babananick.birch.resources.parseJson
+import dev.babananick.birch.resources.pluralCategory
+import dev.babananick.birch.resources.pluralCategoryCompact
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
@@ -57,6 +62,86 @@ class CldrTableGenerationTest {
             Files.readString(outputDirectory.resolve("GeneratedCldrPluralRanges.kt")),
             renderRanges(tables),
         )
+    }
+
+    @Test
+    fun cldrCardinalAndOrdinalSamplesMatchEvaluator() {
+        verifyCldrSamples(
+            fileName = PinnedCldr.CARDINAL_FILE,
+            rootKey = "plurals-type-cardinal",
+            evaluate = { locale, sample ->
+                val cIdx = sample.indexOf('c')
+                if (cIdx >= 0) {
+                    val mantissa = sample.substring(0, cIdx)
+                    val exp = sample.substring(cIdx + 1).toInt()
+                    pluralCategoryCompact(locale, mantissa, exp)
+                } else {
+                    pluralCategory(locale, sample)
+                }
+            },
+        )
+        verifyCldrSamples(
+            fileName = PinnedCldr.ORDINAL_FILE,
+            rootKey = "plurals-type-ordinal",
+            evaluate = { locale, sample ->
+                val intVal = sample.toIntOrNull()
+                if (intVal != null) ordinalCategory(locale, intVal) else PluralCategory.Other
+            },
+        )
+    }
+
+    private fun verifyCldrSamples(
+        fileName: String,
+        rootKey: String,
+        evaluate: (String, String) -> PluralCategory,
+    ) {
+        val root = parseJson(Files.readString(cldrDirectory.resolve(fileName)))
+        val byLocale = root["supplemental"][rootKey].asObject()
+        for ((locale, rulesValue) in byLocale) {
+            for ((ruleKey, ruleTextValue) in rulesValue.asObject()) {
+                val expected = categoryFromRuleKey(ruleKey)
+                val ruleText = ruleTextValue.asString()
+                for (sample in extractSamples(ruleText)) {
+                    val actual = evaluate(locale, sample)
+                    assertEquals(
+                        expected,
+                        actual,
+                        "CLDR sample mismatch in $fileName for locale='$locale' sample='$sample' (rule='$ruleText')",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun categoryFromRuleKey(ruleKey: String): PluralCategory = when (ruleKey.removePrefix("pluralRule-count-")) {
+        "zero" -> PluralCategory.Zero
+        "one" -> PluralCategory.One
+        "two" -> PluralCategory.Two
+        "few" -> PluralCategory.Few
+        "many" -> PluralCategory.Many
+        "other" -> PluralCategory.Other
+        else -> error("Unknown CLDR rule key: $ruleKey")
+    }
+
+    private fun extractSamples(ruleText: String): List<String> {
+        val atIdx = ruleText.indexOf('@')
+        if (atIdx < 0) return emptyList()
+        val samplesPart = ruleText.substring(atIdx)
+            .replace("@integer", " ")
+            .replace("@decimal", " ")
+        val out = mutableListOf<String>()
+        for (token in samplesPart.split(',', ' ', '\t', '\n')) {
+            val trimmed = token.trim()
+            if (trimmed.isEmpty() || trimmed == "…" || trimmed == "...") continue
+            val tilde = trimmed.indexOf('~')
+            if (tilde >= 0) {
+                out += trimmed.substring(0, tilde).trim()
+                out += trimmed.substring(tilde + 1).trim()
+            } else {
+                out += trimmed
+            }
+        }
+        return out
     }
 
     @Test

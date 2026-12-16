@@ -1,8 +1,12 @@
+@file:OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+
 package dev.babananick.birch.resources.apple
 
 import dev.babananick.birch.resources.asObjectOrNull
 import dev.babananick.birch.resources.asStringOrNull
 import dev.babananick.birch.resources.parseJson
+import dev.babananick.birch.resources.updateCompat
+import kotlin.concurrent.atomics.AtomicReference
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSLog
@@ -42,21 +46,25 @@ public object BirchAppleBundleLocator {
     /** Manifest file the Gradle Apple emitter writes into every bundle root. */
     public const val MANIFEST_NAME: String = "birch-resources.json"
 
+    private val cachedBundles = AtomicReference<Map<String, NSBundle>>(emptyMap())
+
     /** Locates `<bundleName>.bundle`; never returns null. */
     public fun locate(bundleName: String): NSBundle {
         val name = bundleName.removeSuffix(".bundle")
+        cachedBundles.load()[name]?.let { return it }
         val mainBundle = NSBundle.mainBundle
 
-        childNamed(mainBundle, name)?.let { return it }
-        for (bundle in loadedBundles()) {
-            childNamed(bundle, name)?.let { return it }
-        }
-        for (bundle in loadedBundles()) {
-            if (bundle == mainBundle) continue
-            if (hostsManifest(bundle) && manifestBundleName(bundle) == name) return bundle
-        }
-        if (NSProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1") {
-            previewsResourceBundle(name)?.let { return it }
+        val found = childNamed(mainBundle, name)
+            ?: loadedBundles().firstNotNullOfOrNull { childNamed(it, name) }
+            ?: loadedBundles().firstOrNull { manifestBundleName(it) == name }
+            ?: if (NSProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1") {
+                previewsResourceBundle(name)
+            } else {
+                null
+            }
+        if (found != null) {
+            cachedBundles.updateCompat { current -> if (name in current) current else current + (name to found) }
+            return found
         }
         NSLog(
             "Birch resources: bundle '%@' not found in the app, loaded bundles or frameworks; " +
@@ -105,6 +113,7 @@ public object BirchAppleBundleLocator {
      * the app bundle's *parent* directory is searched.
      */
     private fun previewsResourceBundle(name: String): NSBundle? {
+        if (name.isBlank() || name.contains('/') || name.contains('\\') || name.contains("..")) return null
         val container = NSBundle.mainBundle.bundlePath.substringBeforeLast('/')
         if (container.isEmpty() || container == "/") return null
         val url = NSURL.fileURLWithPath("$container/$name.bundle")

@@ -6,6 +6,10 @@ package dev.babananick.birch.resources
  * Source: unicode-org/cldr-json `cldr-core/supplemental/plurals.json`
  * at `49.0.0` (SHA-256 `166cc4c4d7f45a3888c781e4e48974aab40f50bd42e592eacdcc79419f280353`).
  * Empty `other` rules are the evaluator default; `root` has no cardinal rules in CLDR.
+ *
+ * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+ * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+ * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
  */
 internal object GeneratedCldrCardinalPlurals {
     val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(

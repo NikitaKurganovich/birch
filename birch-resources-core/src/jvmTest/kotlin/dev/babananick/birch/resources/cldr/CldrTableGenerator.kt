@@ -1,9 +1,23 @@
 package dev.babananick.birch.resources.cldr
 
+import dev.babananick.birch.resources.JsonValue
 import dev.babananick.birch.resources.PluralCategory
+import dev.babananick.birch.resources.asObjectOrNull
+import dev.babananick.birch.resources.asStringOrNull
+import dev.babananick.birch.resources.parseJson
+
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+
+internal fun JsonValue?.asObject(): Map<String, JsonValue> =
+    asObjectOrNull() ?: error("Expected JSON object")
+
+internal fun JsonValue?.asString(): String =
+    asStringOrNull() ?: error("Expected JSON string")
+
+internal operator fun JsonValue.get(key: String): JsonValue =
+    asObjectOrNull()?.get(key) ?: error("Missing JSON key '$key'")
 
 /**
  * Pinned CLDR provenance. Every value here is also documented in
@@ -159,6 +173,10 @@ internal fun renderCardinal(tables: CldrTables): String = buildString {
          * Source: unicode-org/cldr-json `cldr-core/supplemental/${PinnedCldr.CARDINAL_FILE}`
          * at `${PinnedCldr.RELEASE_TAG}` (SHA-256 `${PinnedCldr.sha256.getValue(PinnedCldr.CARDINAL_FILE)}`).
          * Empty `other` rules are the evaluator default; `root` has no cardinal rules in CLDR.
+         *
+         * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+         * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+         * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
         internal object GeneratedCldrCardinalPlurals {
             val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(
@@ -180,6 +198,10 @@ internal fun renderOrdinal(tables: CldrTables): String = buildString {
          * Source: unicode-org/cldr-json `cldr-core/supplemental/${PinnedCldr.ORDINAL_FILE}`
          * at `${PinnedCldr.RELEASE_TAG}` (SHA-256 `${PinnedCldr.sha256.getValue(PinnedCldr.ORDINAL_FILE)}`).
          * Empty `other` rules are the evaluator default.
+         *
+         * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+         * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+         * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
         internal object GeneratedCldrOrdinalPlurals {
             val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(
@@ -215,6 +237,10 @@ internal fun renderRanges(tables: CldrTables): String = buildString {
          * Source: unicode-org/cldr-json `cldr-core/supplemental/${PinnedCldr.RANGES_FILE}`
          * at `${PinnedCldr.RELEASE_TAG}` (SHA-256 `${PinnedCldr.sha256.getValue(PinnedCldr.RANGES_FILE)}`).
          * Missing range keys fall back to [PluralCategory.Other].
+         *
+         * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+         * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+         * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
         internal object GeneratedCldrPluralRanges {
             val rules: Map<String, Map<Pair<PluralCategory, PluralCategory>, PluralCategory>> = mapOf(

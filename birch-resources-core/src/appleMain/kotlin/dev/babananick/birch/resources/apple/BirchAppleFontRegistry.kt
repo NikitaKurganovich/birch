@@ -4,22 +4,32 @@ package dev.babananick.birch.resources.apple
 
 import dev.babananick.birch.resources.updateCompat
 import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.value
 import kotlin.concurrent.atomics.AtomicReference
 import platform.CoreFoundation.CFArrayGetCount
 import platform.CoreFoundation.CFArrayGetValueAtIndex
+import platform.CoreFoundation.CFErrorGetCode
+import platform.CoreFoundation.CFErrorGetDomain
+import platform.CoreFoundation.CFErrorRefVar
 import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.CFStringCompare
 import platform.CoreFoundation.CFStringGetCString
 import platform.CoreFoundation.CFStringGetLength
 import platform.CoreFoundation.CFStringRef
 import platform.CoreFoundation.CFTypeRef
 import platform.CoreFoundation.CFURLRef
+import platform.CoreFoundation.kCFCompareEqualTo
 import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.CoreText.CTFontDescriptorCopyAttribute
 import platform.CoreText.CTFontManagerCreateFontDescriptorsFromURL
 import platform.CoreText.CTFontManagerRegisterFontsForURL
+import platform.CoreText.kCTFontManagerErrorAlreadyRegistered
+import platform.CoreText.kCTFontManagerErrorDomain
 import platform.CoreText.kCTFontManagerScopeProcess
 import platform.CoreText.kCTFontNameAttribute
 import platform.Foundation.CFBridgingRetain
@@ -52,13 +62,21 @@ public object BirchAppleFontRegistry {
         subdirectory: String = "fonts",
         fontFiles: Map<String, String>,
     ): Map<String, String> {
+        val bundleScope = bundle.bundleIdentifier ?: bundle.bundlePath
+        val result = LinkedHashMap<String, String>(fontFiles.size)
         for ((key, fileName) in fontFiles) {
-            if (key in families.load()) continue
+            val cacheKey = "$bundleScope:$key"
+            val existing = families.load()[cacheKey]
+            if (existing != null) {
+                result[key] = existing
+                continue
+            }
             discoverFamily(bundle, subdirectory, fileName)?.let { family ->
-                families.updateCompat { current -> if (key in current) current else current + (key to family) }
+                families.updateCompat { current -> if (cacheKey in current) current else current + (cacheKey to family) }
+                result[key] = family
             }
         }
-        return families.load() // snapshot; callers must not observe later mutation
+        return result
     }
 
     /** Already-discovered names; first registration wins per key. */
@@ -80,7 +98,25 @@ public object BirchAppleFontRegistry {
         val bridgedUrl = CFBridgingRetain(url) ?: return null
         val fontUrl = bridgedUrl as CFURLRef
         try {
-            CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, null)
+            val registered = memScoped {
+                val errorPtr = alloc<CFErrorRefVar>()
+                val ok = CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, errorPtr.ptr)
+                val err = errorPtr.value
+                if (err != null) {
+                    try {
+                        val domain = CFErrorGetDomain(err)
+                        val alreadyRegistered = domain != null &&
+                            CFStringCompare(domain, kCTFontManagerErrorDomain, 0u) == kCFCompareEqualTo &&
+                            CFErrorGetCode(err) == kCTFontManagerErrorAlreadyRegistered
+                        ok || alreadyRegistered
+                    } finally {
+                        CFRelease(err)
+                    }
+                } else {
+                    ok
+                }
+            }
+            if (!registered) return null
             val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
             try {
                 if (CFArrayGetCount(descriptors) <= 0L) return null

@@ -69,57 +69,72 @@ private class JsonParser(private val text: String) {
         return value
     }
 
+    private var depth: Int = 0
+    private val maxDepth: Int = 128
+
     private fun parseObject(): JsonValue {
-        position++ // consume '{'
-        val members = LinkedHashMap<String, JsonValue>()
-        skipWhitespace()
-        if (!atEnd && text[position] == '}') {
-            position++
-            return JsonObject(members)
-        }
-        while (true) {
+        if (depth >= maxDepth) fail("Maximum JSON nesting depth ($maxDepth) exceeded")
+        depth++
+        try {
+            position++ // consume '{'
+            val members = LinkedHashMap<String, JsonValue>()
             skipWhitespace()
-            if (atEnd || text[position] != '"') fail("Expected object key string")
-            val key = parseString()
-            skipWhitespace()
-            if (atEnd || text[position] != ':') fail("Expected ':' after object key")
-            position++
-            skipWhitespace()
-            members[key] = parseValue()
-            skipWhitespace()
-            if (atEnd) fail("Unterminated object")
-            when (text[position]) {
-                ',' -> position++
-                '}' -> {
-                    position++
-                    return JsonObject(members)
-                }
-                else -> fail("Expected ',' or '}' in object")
+            if (!atEnd && text[position] == '}') {
+                position++
+                return JsonObject(members)
             }
+            while (true) {
+                skipWhitespace()
+                if (atEnd || text[position] != '"') fail("Expected object key string")
+                val key = parseString()
+                skipWhitespace()
+                if (atEnd || text[position] != ':') fail("Expected ':' after object key")
+                position++
+                skipWhitespace()
+                members[key] = parseValue()
+                skipWhitespace()
+                if (atEnd) fail("Unterminated object")
+                when (text[position]) {
+                    ',' -> position++
+                    '}' -> {
+                        position++
+                        return JsonObject(members)
+                    }
+                    else -> fail("Expected ',' or '}' in object")
+                }
+            }
+        } finally {
+            depth--
         }
     }
 
     private fun parseArray(): JsonValue {
-        position++ // consume '['
-        val items = mutableListOf<JsonValue>()
-        skipWhitespace()
-        if (!atEnd && text[position] == ']') {
-            position++
-            return JsonArray(items)
-        }
-        while (true) {
+        if (depth >= maxDepth) fail("Maximum JSON nesting depth ($maxDepth) exceeded")
+        depth++
+        try {
+            position++ // consume '['
+            val items = mutableListOf<JsonValue>()
             skipWhitespace()
-            items += parseValue()
-            skipWhitespace()
-            if (atEnd) fail("Unterminated array")
-            when (text[position]) {
-                ',' -> position++
-                ']' -> {
-                    position++
-                    return JsonArray(items)
-                }
-                else -> fail("Expected ',' or ']' in array")
+            if (!atEnd && text[position] == ']') {
+                position++
+                return JsonArray(items)
             }
+            while (true) {
+                skipWhitespace()
+                items += parseValue()
+                skipWhitespace()
+                if (atEnd) fail("Unterminated array")
+                when (text[position]) {
+                    ',' -> position++
+                    ']' -> {
+                        position++
+                        return JsonArray(items)
+                    }
+                    else -> fail("Expected ',' or ']' in array")
+                }
+            }
+        } finally {
+            depth--
         }
     }
 
@@ -187,7 +202,12 @@ private class JsonParser(private val text: String) {
         val start = position
         if (!atEnd && text[position] == '-') position++
         if (atEnd || text[position] !in '0'..'9') fail("Invalid number")
-        while (!atEnd && text[position] in '0'..'9') position++
+        if (text[position] == '0') {
+            position++
+            if (!atEnd && text[position] in '0'..'9') fail("Invalid leading zero in number")
+        } else {
+            while (!atEnd && text[position] in '0'..'9') position++
+        }
         if (!atEnd && text[position] == '.') {
             position++
             if (atEnd || text[position] !in '0'..'9') fail("Invalid number fraction")
@@ -201,6 +221,7 @@ private class JsonParser(private val text: String) {
         }
         val literal = text.substring(start, position)
         val value = literal.toDoubleOrNull() ?: fail("Invalid number '$literal'")
+        if (!value.isFinite()) fail("Non-finite number '$literal'")
         return JsonNumber(value)
     }
 }

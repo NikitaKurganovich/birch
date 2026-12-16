@@ -80,8 +80,9 @@ public object BirchAsyncResources {
         val fallback = fallbackLocale?.trim()?.takeIf { it.isNotEmpty() }
         localeChunkRegistrations.updateCompat { current ->
             val merged = LinkedHashMap(current)
-            for ((tag, url) in urls) {
-                if (tag.isBlank() || url.isBlank()) continue
+            for ((rawTag, url) in urls) {
+                if (rawTag.isBlank() || url.isBlank()) continue
+                val tag = normalizeLocaleTag(rawTag) ?: rawTag.trim()
                 val existing = merged[tag].orEmpty()
                 if (existing.none { it.moduleAnchor == anchor && it.url == url }) {
                     merged[tag] = existing + ChunkRegistration(anchor, url, fallback)
@@ -131,9 +132,13 @@ public object BirchAsyncResources {
         return "$path\u0000$key"
     }
 
+    private fun canonicalTag(tag: String): String = normalizeLocaleTag(tag) ?: tag.trim()
+
     /** Marks locales whose payloads are compiled into the Kotlin/JS tables. */
     public fun markInlinedLocales(tags: Collection<String>) {
-        inlinedLocaleTags.updateCompat { current -> current + tags.filter { it.isNotBlank() } }
+        inlinedLocaleTags.updateCompat { current ->
+            current + tags.filter { it.isNotBlank() }.map { canonicalTag(it) }
+        }
     }
 
     /**
@@ -145,10 +150,12 @@ public object BirchAsyncResources {
     }
 
     /** Registered chunk URL for [tag] (the first one registered), or `null`. */
-    public fun localeChunkUrl(tag: String): String? = localeChunkRegistrations.load()[tag]?.firstOrNull()?.url
+    public fun localeChunkUrl(tag: String): String? =
+        localeChunkRegistrations.load()[canonicalTag(tag)]?.firstOrNull()?.url
 
     /** Every registered chunk URL for [tag] across modules (empty when unknown). */
-    public fun localeChunkUrls(tag: String): List<String> = localeChunkRegistrations.load()[tag].orEmpty().map { it.url }
+    public fun localeChunkUrls(tag: String): List<String> =
+        localeChunkRegistrations.load()[canonicalTag(tag)].orEmpty().map { it.url }
 
     /** Registered asset URL for a `FileResource` [key], or `null`. */
     public fun fileUrl(key: String): String? = fileUrls.load()[key]
@@ -171,10 +178,10 @@ public object BirchAsyncResources {
     /** Locales whose chunks have been fetched and installed. */
     public fun loadedLocaleTags(): Set<String> = loadedCatalogs.load().keys.toSet()
 
-    public fun isLoaded(tag: String): Boolean = tag in loadedCatalogs.load()
+    public fun isLoaded(tag: String): Boolean = canonicalTag(tag) in loadedCatalogs.load()
 
     /** The installed catalog for [tag], or `null` when not loaded. */
-    public fun loadedCatalog(tag: String): ResourceCatalog? = loadedCatalogs.load()[tag]
+    public fun loadedCatalog(tag: String): ResourceCatalog? = loadedCatalogs.load()[canonicalTag(tag)]
 
     /** Snapshot of every installed chunk catalog (keyed by locale tag). */
     public fun loadedCatalogs(): Map<String, ResourceCatalog> = loadedCatalogs.load()
@@ -188,8 +195,9 @@ public object BirchAsyncResources {
      */
     public suspend fun preloadLocale(tag: String) {
         require(tag.isNotBlank()) { "Locale tag must not be blank" }
+        val normalizedTag = normalizeLocaleTag(tag) ?: tag.trim()
         while (true) {
-            when (val claim = claimLocaleLoad(tag)) {
+            when (val claim = claimLocaleLoad(normalizedTag)) {
                 LocaleLoad.NothingToDo -> return
                 is LocaleLoad.JoinExisting -> {
                     try {
@@ -207,25 +215,24 @@ public object BirchAsyncResources {
                         var merged: ResourceCatalog? = null
                         for (registration in claim.registrations) {
                             val resolvedUrl = resolveResourceUrl(registration.url)
-                            val bytes = fetchOverride?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
+                            val bytes = fetchOverrideRef.load()?.invoke(resolvedUrl) ?: fetchResourceBytes(resolvedUrl)
                             val catalog = parseLocaleChunk(
-                                tag = tag,
+                                tag = normalizedTag,
                                 json = bytes.decodeToString(),
                                 moduleAnchor = registration.moduleAnchor,
                                 fallbackLocale = registration.fallbackLocale,
                             )
                             merged = merged?.let { mergeCatalog(it, catalog) } ?: catalog
                         }
-                        installLoadedCatalog(tag, merged ?: ResourceCatalog.Empty)
-                        markChunkRegistrationsLoaded(tag, claim.registrations)
+                        markChunkRegistrationsLoaded(normalizedTag, claim.registrations)
+                        installLoadedCatalog(normalizedTag, merged ?: ResourceCatalog.Empty)
                         // A resumed joiner may immediately claim a newly registered chunk.
-                        clearClaim(tag, claim.deferred)
+                        clearClaim(normalizedTag, claim.deferred)
                         claim.deferred.complete(Unit)
-                        return
                     } catch (cause: Throwable) {
                         // Remove our claim before waking joiners so they can
                         // immediately start a replacement load.
-                        clearClaim(tag, claim.deferred)
+                        clearClaim(normalizedTag, claim.deferred)
                         if (cause is CancellationException) {
                             // The claiming coroutine was cancelled: cancel (not
                             // fail) the shared deferred so joiners retry instead
@@ -379,6 +386,7 @@ public object BirchAsyncResources {
         loadedCatalogs.store(emptyMap())
         inFlight.store(emptyMap())
         assetBaseUrl.store(null)
+        fetchOverrideRef.store(null)
         revisionCounter.store(0L)
         listeners.store(emptyList())
     }
@@ -386,8 +394,14 @@ public object BirchAsyncResources {
     /** Internal accessor for the per-target URL resolver (see [resolveResourceUrl]). */
     internal fun currentAssetBaseUrl(): String? = assetBaseUrl.load()
 
+    private val fetchOverrideRef = AtomicReference<(suspend (String) -> ByteArray)?>(null)
+
     /** Test hook: overrides the fetch backend (URL → bytes) for deterministic tests. */
-    internal var fetchOverride: (suspend (String) -> ByteArray)? = null
+    internal var fetchOverride: (suspend (String) -> ByteArray)?
+        get() = fetchOverrideRef.load()
+        set(value) {
+            fetchOverrideRef.store(value)
+        }
 
     private fun notifyRevisionChanged() {
         revisionCounter.incrementAndFetch()
@@ -395,7 +409,9 @@ public object BirchAsyncResources {
         for (listener in listeners.load()) {
             try {
                 listener()
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
                 // A broken listener must not break resource loading.
             }
         }
@@ -421,32 +437,48 @@ public object BirchAsyncResources {
             ?: throw IllegalArgumentException("Locale chunk for '$tag' must be a JSON object")
 
         val strings = LinkedHashMap<String, Map<String, String>>()
-        for ((key, value) in members["strings"].asObjectOrNull().orEmpty()) {
-            val template = value.asStringOrNull()
-                ?: throw IllegalArgumentException("Locale chunk '$tag' strings.$key must be a string")
-            strings[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to template)
+        members["strings"]?.let { stringsSection ->
+            val stringsObj = stringsSection.asObjectOrNull()
+                ?: throw IllegalArgumentException("Locale chunk '$tag' strings must be a JSON object")
+            for ((key, value) in stringsObj) {
+                val template = value.asStringOrNull()
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' strings.$key must be a string")
+                strings[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to template)
+            }
         }
 
         val plurals = LinkedHashMap<String, Map<String, Map<PluralCategory, String>>>()
-        for ((key, value) in members["plurals"].asObjectOrNull().orEmpty()) {
-            val categories = LinkedHashMap<PluralCategory, String>()
-            for ((categoryName, templateValue) in value.asObjectOrNull().orEmpty()) {
-                val category = pluralCategoryFromName(categoryName)
-                    ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key has unknown category '$categoryName'")
-                val template = templateValue.asStringOrNull()
-                    ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key.$categoryName must be a string")
-                categories[category] = template
+        members["plurals"]?.let { pluralsSection ->
+            val pluralsObj = pluralsSection.asObjectOrNull()
+                ?: throw IllegalArgumentException("Locale chunk '$tag' plurals must be a JSON object")
+            for ((key, value) in pluralsObj) {
+                val categoryObj = value.asObjectOrNull()
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key must be a JSON object")
+                val categories = LinkedHashMap<PluralCategory, String>()
+                for ((categoryName, templateValue) in categoryObj) {
+                    val category = pluralCategoryFromName(categoryName)
+                        ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key has unknown category '$categoryName'")
+                    val template = templateValue.asStringOrNull()
+                        ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key.$categoryName must be a string")
+                    categories[category] = template
+                }
+                plurals[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to categories)
             }
-            plurals[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to categories)
         }
 
         val stringArrays = LinkedHashMap<String, Map<String, List<String>>>()
-        for ((key, value) in members["stringArrays"].asObjectOrNull().orEmpty()) {
-            val items = value.asArrayOrNull().orEmpty().map { item ->
+        members["stringArrays"]?.let { arraysSection ->
+            val arraysObj = arraysSection.asObjectOrNull()
+                ?: throw IllegalArgumentException("Locale chunk '$tag' stringArrays must be a JSON object")
+            for ((key, value) in arraysObj) {
+                val itemsArr = value.asArrayOrNull()
+                    ?: throw IllegalArgumentException("Locale chunk '$tag' stringArrays.$key must be a JSON array")
+                val items = itemsArr.map { item ->
                 item.asStringOrNull()
                     ?: throw IllegalArgumentException("Locale chunk '$tag' stringArrays.$key must contain only strings")
             }
-            stringArrays[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to items)
+                stringArrays[resourceCatalogKey(moduleAnchor, key)] = mapOf(tag to items)
+            }
         }
 
         val anchor = moduleAnchor.trim()

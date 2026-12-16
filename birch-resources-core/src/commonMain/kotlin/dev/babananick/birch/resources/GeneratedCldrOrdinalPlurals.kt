@@ -6,6 +6,10 @@ package dev.babananick.birch.resources
  * Source: unicode-org/cldr-json `cldr-core/supplemental/ordinals.json`
  * at `49.0.0` (SHA-256 `3d2b2e70009e0d655f459683d1a32a124b13e75438c7ddc084e6597d3b460e6a`).
  * Empty `other` rules are the evaluator default.
+ *
+ * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+ * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+ * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
  */
 internal object GeneratedCldrOrdinalPlurals {
     val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(

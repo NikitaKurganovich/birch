@@ -81,3 +81,9 @@ val cldrGenerate by tasks.registering(JavaExec::class) {
         layout.projectDirectory.dir("src/commonMain/kotlin/dev/babananick/birch/resources").asFile.absolutePath,
     )
 }
+
+tasks.withType<org.gradle.jvm.tasks.Jar>().configureEach {
+    from(rootProject.file("THIRD_PARTY_LICENSES")) {
+        into("META-INF")
+    }
+}
