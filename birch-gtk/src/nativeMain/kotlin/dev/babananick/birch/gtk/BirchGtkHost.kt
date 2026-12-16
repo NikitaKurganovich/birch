@@ -67,7 +67,7 @@ internal object BirchGtkRuntime {
     private val deviceThemeState = mutableStateOf(DeviceTheme.Light)
     private val deviceLocaleState = mutableStateOf(readDesktopDeviceLocale())
     private var themeObserver: GtkDeviceThemeObserver? = null
-    private var localeObserver: GtkDeviceLocaleObserver? = null
+    private var localeObserver: GtkDeviceLocaleLease? = null
     private var localeListener: (() -> Unit)? = null
     private val autoThemeMounts = mutableListOf<Pair<GtkStyleSheetManager, () -> Boolean>>()
 
@@ -399,63 +399,68 @@ internal fun startWindowSession(
     }
     val initialDeviceTheme = fixedDeviceTheme ?: themeObserver!!.state.value
     val localeObserver = GtkDeviceLocaleObserverShared.acquire()
-    styleSheets = GtkStyleSheetManager(
-        display = display,
-        defaultStyles = defaultStyles,
-        initialDeviceTheme = initialDeviceTheme,
-        userCss = userCss,
-        userCssPath = userCssPath,
-        scopedTokens = false,
-    )
+    try {
+        styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = defaultStyles,
+            initialDeviceTheme = initialDeviceTheme,
+            userCss = userCss,
+            userCssPath = userCssPath,
+            scopedTokens = false,
+        )
 
-    var frameClock: GtkFrameClock? = null
-    val hostContext = GtkHostContext(
-        styleSheets = styleSheets,
-        onTreeDirty = { frameClock?.requestUpdate() },
-    )
-    val factory = GtkWidgetFactory(hostContext)
-    if (hostWidget != null && externalClock == null) {
-        frameClock = GtkFrameClock(hostWidget) {
-            hostContext.flushPendingUpdates()
-        }
-    }
-    val clock: MonotonicFrameClock = externalClock ?: frameClock!!
-    val dispatcher = GlibMainDispatcher()
-    val themeState = themeObserver?.state ?: mutableStateOf(initialDeviceTheme)
-
-    val root = BirchComposition(
-        widgetFactory = factory,
-        mainDispatcher = dispatcher,
-        frameClock = clock,
-        onDispose = {
-            frameClock?.stop()
-            themeObserver?.dispose()
-            GtkDeviceLocaleObserverShared.release(localeObserver)
-            onAfterDispose?.invoke()
-            factory.rootNode.disposePeer()
-            styleSheets.dispose()
-        },
-    ) {
-        CompositionLocalProvider(
-            LocalDeviceTheme provides themeState.value,
-            LocalDeviceLocale provides localeObserver.state.value,
-        ) {
-            if (defaultStyles) {
-                ThemeGtkCssSync(styleSheets, content)
-            } else {
-                content()
+        var frameClock: GtkFrameClock? = null
+        val hostContext = GtkHostContext(
+            styleSheets = styleSheets,
+            onTreeDirty = { frameClock?.requestUpdate() },
+        )
+        val factory = GtkWidgetFactory(hostContext)
+        if (hostWidget != null && externalClock == null) {
+            frameClock = GtkFrameClock(hostWidget) {
+                hostContext.flushPendingUpdates()
             }
         }
+        val clock: MonotonicFrameClock = externalClock ?: frameClock!!
+        val dispatcher = GlibMainDispatcher()
+        val themeState = themeObserver?.state ?: mutableStateOf(initialDeviceTheme)
+
+        val root = BirchComposition(
+            widgetFactory = factory,
+            mainDispatcher = dispatcher,
+            frameClock = clock,
+            onDispose = {
+                frameClock?.stop()
+                themeObserver?.dispose()
+                GtkDeviceLocaleObserverShared.release(localeObserver)
+                onAfterDispose?.invoke()
+                factory.rootNode.disposePeer()
+                styleSheets.dispose()
+            },
+        ) {
+            CompositionLocalProvider(
+                LocalDeviceTheme provides themeState.value,
+                LocalDeviceLocale provides localeObserver.state.value,
+            ) {
+                if (defaultStyles) {
+                    ThemeGtkCssSync(styleSheets, content)
+                } else {
+                    content()
+                }
+            }
+        }
+
+        hostContext.flushPendingUpdates()
+
+        return GtkHostSession(
+            birchRoot = root,
+            context = hostContext,
+            factory = factory,
+            styleSheets = styleSheets,
+            frameClock = frameClock,
+            dispatcher = dispatcher,
+        )
+    } catch (t: Throwable) {
+        GtkDeviceLocaleObserverShared.release(localeObserver)
+        throw t
     }
-
-    hostContext.flushPendingUpdates()
-
-    return GtkHostSession(
-        birchRoot = root,
-        context = hostContext,
-        factory = factory,
-        styleSheets = styleSheets,
-        frameClock = frameClock,
-        dispatcher = dispatcher,
-    )
 }

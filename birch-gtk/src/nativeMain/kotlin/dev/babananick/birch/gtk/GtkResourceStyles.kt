@@ -8,6 +8,7 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_load_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_new
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_add_css_provider
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_remove_css_provider
+import dev.babananick.birch.gtk.cinterop.birch_gtk_object_ref
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import kotlinx.cinterop.CPointer
 
@@ -20,9 +21,14 @@ public class BirchGtkResourceStyle internal constructor(
     private val display: CPointer<dev.babananick.birch.gtk.cinterop.GdkDisplay>,
     private val provider: CPointer<GtkCssProvider>,
 ) {
+    private var removed = false
+
     public fun remove() {
+        if (removed) return
+        removed = true
         birch_gtk_display_remove_css_provider(display, provider)
         birch_gtk_object_unref(provider)
+        birch_gtk_object_unref(display)
     }
 }
 
@@ -42,6 +48,7 @@ public fun mountBirchGtkResourceStyles(
         birch_gtk_object_unref(provider)
         return null
     }
-    birch_gtk_display_add_css_provider(display, provider, 601u)
+    birch_gtk_object_ref(display)
+    birch_gtk_display_add_css_provider(display, provider, PRIORITY_THEME_TOKENS)
     return BirchGtkResourceStyle(display, provider)
 }

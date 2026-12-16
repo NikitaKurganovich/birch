@@ -13,6 +13,7 @@ import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toKString
+import platform.posix.LC_ALL
 import platform.posix.getenv
 import platform.posix.setlocale
 
@@ -33,7 +34,6 @@ private val localePollCallback = staticCFunction { ptr: COpaquePointer? ->
 internal class GtkDeviceLocaleObserver {
     private val mutableState = mutableStateOf(readDesktopDeviceLocale())
     private var sourceId: UInt = 0u
-    private var selfRef: StableRef<GtkDeviceLocaleObserver>? = null
     private val listeners = mutableListOf<(DeviceLocale) -> Unit>()
 
     val state: State<DeviceLocale> get() = mutableState
@@ -41,10 +41,8 @@ internal class GtkDeviceLocaleObserver {
 
     init {
         val ref = StableRef.create(this)
-        selfRef = ref
         sourceId = birch_gtk_timeout_add(1000u, localePollCallback, ref.asCPointer(), localeChangeDisposeCallback)
         if (sourceId == 0u) {
-            selfRef = null
             ref.dispose()
         }
     }
@@ -67,8 +65,23 @@ internal class GtkDeviceLocaleObserver {
         val id = sourceId
         if (id == 0u) return
         sourceId = 0u
-        selfRef = null
         birch_gtk_source_remove(id)
+    }
+}
+
+internal class GtkDeviceLocaleLease internal constructor(
+    internal val observer: GtkDeviceLocaleObserver,
+) {
+    private var released = false
+
+    val state: State<DeviceLocale> get() = observer.state
+
+    fun addListener(listener: (DeviceLocale) -> Unit): () -> Unit = observer.addListener(listener)
+
+    internal fun markReleased(): Boolean {
+        if (released) return false
+        released = true
+        return true
     }
 }
 
@@ -81,61 +94,125 @@ internal object GtkDeviceLocaleObserverShared {
     private var observer: GtkDeviceLocaleObserver? = null
     private var refCount = 0
 
-    fun acquire(): GtkDeviceLocaleObserver {
+    fun acquire(): GtkDeviceLocaleLease {
         val existing = observer
         if (existing != null) {
             refCount++
-            return existing
+            return GtkDeviceLocaleLease(existing)
         }
         val created = GtkDeviceLocaleObserver()
         observer = created
         refCount = 1
-        return created
+        return GtkDeviceLocaleLease(created)
     }
 
-    fun release(observer: GtkDeviceLocaleObserver) {
-        if (observer !== this.observer) {
-            observer.dispose()
+    fun release(lease: GtkDeviceLocaleLease) {
+        if (!lease.markReleased()) return
+        val obs = lease.observer
+        if (obs !== this.observer) {
+            obs.dispose()
             return
         }
         refCount--
         if (refCount <= 0) {
             this.observer = null
-            observer.dispose()
+            refCount = 0
+            obs.dispose()
         }
     }
 }
 
-internal fun readDesktopDeviceLocale(): DeviceLocale {
-    val languageList = getenv("LANGUAGE")?.toKString().orEmpty()
+internal fun parsePosixLocaleString(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    if (';' !in trimmed) return trimmed
+    for (entry in trimmed.split(';')) {
+        val idx = entry.indexOf('=')
+        if (idx > 0 && entry.substring(0, idx).trim() == "LC_MESSAGES") {
+            return entry.substring(idx + 1).trim().takeIf { it.isNotEmpty() }
+        }
+    }
+    return null
+}
+
+internal fun readDesktopDeviceLocale(): DeviceLocale = readDesktopDeviceLocale(
+    envLookup = { name -> getenv(name)?.toKString() },
+    localeLookup = { setlocale(LC_ALL, null)?.toKString() },
+)
+
+internal fun readDesktopDeviceLocale(
+    envLookup: (String) -> String?,
+    localeLookup: () -> String?,
+): DeviceLocale {
+    val effectivePosix = sequenceOf(
+        envLookup("LC_ALL"),
+        envLookup("LC_MESSAGES"),
+        envLookup("LANG"),
+        localeLookup()?.let(::parsePosixLocaleString),
+    ).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
+
+    val posixBase = effectivePosix?.substringBefore('.')?.substringBefore('@')
+    if (posixBase == "C" || posixBase == "POSIX") {
+        return DeviceLocale.Default
+    }
+
+    val languageList = envLookup("LANGUAGE").orEmpty()
     val preferred = languageList.split(':').mapNotNull(::normalizeDesktopLocaleTag)
     if (preferred.isNotEmpty()) return DeviceLocale(preferred)
 
-    val current = sequenceOf(
-        getenv("LC_ALL")?.toKString(),
-        getenv("LC_MESSAGES")?.toKString(),
-        getenv("LANG")?.toKString(),
-        setlocale(0, null)?.toKString(), // LC_ALL is zero on supported C libraries.
-    ).mapNotNull { it?.let(::normalizeDesktopLocaleTag) }.firstOrNull()
+    val current = effectivePosix?.let(::normalizeDesktopLocaleTag)
     return current?.let { DeviceLocale(listOf(it)) } ?: DeviceLocale.Default
 }
 
 internal fun normalizeDesktopLocaleTag(raw: String): String? {
-    val locale = raw.trim().substringBefore('.').substringBefore('@')
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return null
+    val atIdx = trimmed.indexOf('@')
+    val modifier = if (atIdx >= 0) trimmed.substring(atIdx + 1).lowercase() else null
+    val withoutModifier = if (atIdx >= 0) trimmed.substring(0, atIdx) else trimmed
+    val locale = withoutModifier.substringBefore('.')
     if (locale.isBlank() || locale == "C" || locale == "POSIX") return null
     val parts = locale.replace('_', '-').split('-').filter { it.isNotBlank() }
     if (parts.isEmpty()) return null
+
+    val modifierScript = when (modifier) {
+        "latin" -> "Latn"
+        "cyrillic" -> "Cyrl"
+        else -> null
+    }
+
     return buildString {
         append(parts.first().lowercase())
+        var inExtension = false
+        var insertedScript = false
         for (part in parts.drop(1)) {
+            if (part.length == 1) {
+                inExtension = true
+                append('-').append(part.lowercase())
+                continue
+            }
+            if (inExtension) {
+                append('-').append(part)
+                continue
+            }
+            if (modifierScript != null && !insertedScript && part.length != 4) {
+                append('-').append(modifierScript)
+                insertedScript = true
+            }
             append('-')
             append(
                 when (part.length) {
                     2 -> part.uppercase()
-                    4 -> part.lowercase().replaceFirstChar(Char::uppercase)
+                    4 -> {
+                        insertedScript = true
+                        part.lowercase().replaceFirstChar(Char::uppercase)
+                    }
                     else -> part
                 },
             )
+        }
+        if (modifierScript != null && !insertedScript) {
+            append('-').append(modifierScript)
         }
     }
 }

@@ -46,7 +46,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.roundToInt
 
 private const val PRIORITY_BASE = 600u       // GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
-private const val PRIORITY_THEME_TOKENS = 601u
+internal const val PRIORITY_THEME_TOKENS = 601u
 private const val PRIORITY_USER_CSS = 602u
 private const val PRIORITY_NODE_INLINE = 603u
 
@@ -140,35 +140,54 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
  * CSS generics), so it resolves to null here.
  */
 internal object GtkFontRegistry {
-    // ByteArray equality/hashCode are reference-based in Kotlin, so this map
-    // keys on payload identity — O(1) per node style application with no
-    // content hashing. Registration is idempotent per payload in the bridge.
-    private val bytesFamilies = mutableMapOf<ByteArray, String?>()
-    private val fileFamilies = mutableMapOf<String, String?>()
+    private data class ByteFontKey(val hash: ULong, val size: Int)
+
+    private val bytesFamilies = mutableMapOf<ByteFontKey, String>()
+    private val fileFamilies = mutableMapOf<String, String>()
+
+    private fun fnv1a64(data: ByteArray): ULong {
+        var hash = 14695981039346656037UL
+        for (b in data) {
+            hash = hash xor (b.toUByte().toULong())
+            hash *= 1099511628211UL
+        }
+        return hash
+    }
 
     fun cssFamily(source: FontSource): String? = when (source) {
         // Generic keywords are emitted unquoted by [buildNodeRuleCss]; quoting
         // them here would request a family literally named "serif".
         is FontSource.System -> null
         is FontSource.Named -> source.familyName.takeIf { it.isNotBlank() }
-        is FontSource.Bytes -> bytesFamilies.getOrPut(source.data) {
-            val registered = if (source.data.isEmpty()) {
-                null
+        is FontSource.Bytes -> {
+            if (source.data.isEmpty()) {
+                source.familyHint
             } else {
-                source.data.usePinned { pinned ->
-                    birch_gtk_font_register_bytes(
-                        pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
-                        source.data.size.toULong(),
-                        source.familyHint,
-                    )
+                val key = ByteFontKey(fnv1a64(source.data), source.data.size)
+                bytesFamilies[key] ?: run {
+                    val registered = source.data.usePinned { pinned ->
+                        birch_gtk_font_register_bytes(
+                            pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
+                            source.data.size.toULong(),
+                            source.familyHint,
+                        )
+                    }
+                    val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
+                        ?: source.familyHint
+                    if (family != null) {
+                        bytesFamilies[key] = family
+                    }
+                    family
                 }
             }
-            registered?.toKString()?.also { birch_gtk_free_string(registered) }
-                ?: source.familyHint
         }
-        is FontSource.FilePath -> fileFamilies.getOrPut(source.path) {
+        is FontSource.FilePath -> fileFamilies[source.path] ?: run {
             val registered = birch_gtk_font_register_file(source.path, null)
-            registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            if (family != null) {
+                fileFamilies[source.path] = family
+            }
+            family
         }
         is FontSource.PlatformHandle -> when (val handle = source.handle) {
             is String -> handle.takeIf { it.isNotBlank() }
@@ -188,7 +207,8 @@ internal fun cssQuotedString(value: String): String = buildString(value.length +
         '\\' -> append("\\\\")
         '\'' -> append("\\'")
         '\n' -> append("\\A ")
-        '\r' -> {}
+        '\u000c' -> append("\\c ")
+        '\r', '\u0000' -> {}
         else -> append(c)
     }
     append('\'')
