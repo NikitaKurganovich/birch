@@ -38,7 +38,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run JVM & Compose Desktop tests
-        run: ./gradlew :birch-core:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest :birch-resources-core:jvmTest :birch-resources:jvmTest :birch-resources-gradle-plugin:test :samples:showcase:views:app:jvmTest :birch-android:testDebugUnitTest :birch-core:compileAndroidMain :birch-compose:compileAndroidMain :birch-resources-core:compileAndroidMain :birch-resources:compileAndroidMain --console=plain
+        run: ./gradlew :birch-core:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest :birch-resources-core:jvmTest :birch-resources:jvmTest :birch-resources-gradle-plugin:test :birch-android:testDebugUnitTest :birch-core:compileAndroidMain :birch-compose:compileAndroidMain :birch-resources-core:compileAndroidMain :birch-resources:compileAndroidMain :samples:showcase:views:app:compileAndroidMain --console=plain
 
       - name: Upload JVM test results
         if: always()

@@ -200,7 +200,9 @@ object BirchResourcesGenerator {
         append("import dev.babananick.birch.resources.ResourceMediaCatalog\n")
         append("import dev.babananick.birch.resources.StringArrayResource\n")
         append("import dev.babananick.birch.resources.StringResource\n")
-        if (scanResult.strings.isNotEmpty() || scanResult.plurals.isNotEmpty() || scanResult.stringArrays.isNotEmpty()) {
+        if (scanResult.strings.isNotEmpty() || scanResult.plurals.isNotEmpty() || scanResult.stringArrays.isNotEmpty() ||
+            (catalogDataObjectName == null && scanResult.colors.isNotEmpty())
+        ) {
             append("import dev.babananick.birch.resources.resourceCatalogKey\n")
         }
         append("import dev.babananick.birch.resources.stringResource\n\n")
@@ -232,15 +234,15 @@ object BirchResourcesGenerator {
             }
             append("    )\n\n")
             append("    ").append(visibility).append(" val mediaCatalog: ResourceMediaCatalog = ")
-            appendCommonMediaCatalog(scanResult, "    ")
+            appendCommonMediaCatalog(scanResult, "    ", packageName)
             append("\n\n")
         }
         appendDescriptors("string", "StringResource", scanResult.strings.keys, visibility, packageName)
         appendDescriptors("plural", "PluralResource", scanResult.plurals.keys, visibility, packageName)
         appendDescriptors("stringArray", "StringArrayResource", scanResult.stringArrays.keys, visibility, packageName)
-        if (scanResult.colors.isNotEmpty()) appendDescriptors("color", "ColorResource", scanResult.colors.keys, visibility)
-        if (scanResult.images.isNotEmpty()) appendDescriptors("image", "DrawableResource", scanResult.images.keys, visibility)
-        if (scanResult.fonts.isNotEmpty()) appendDescriptors("font", "FontResource", scanResult.fonts.keys, visibility)
+        if (scanResult.colors.isNotEmpty()) appendDescriptors("color", "ColorResource", scanResult.colors.keys, visibility, packageName)
+        if (scanResult.images.isNotEmpty()) appendDescriptors("image", "DrawableResource", scanResult.images.keys, visibility, packageName)
+        if (scanResult.fonts.isNotEmpty()) appendDescriptors("font", "FontResource", scanResult.fonts.keys, visibility, packageName)
         if (scanResult.files.isNotEmpty()) {
             // moduleAnchor = package: the JVM file backend resolves classpath
             // entries under `birch-resources/<package path>/files/<key>` and
@@ -329,7 +331,9 @@ object BirchResourcesGenerator {
             append("import dev.babananick.birch.resources.PluralCategory\n")
             append("import dev.babananick.birch.resources.ResourceCatalog\n")
             append("import dev.babananick.birch.resources.ResourceMediaCatalog\n")
-            if (strings.isNotEmpty() || plurals.isNotEmpty() || stringArrays.isNotEmpty()) {
+            if (strings.isNotEmpty() || plurals.isNotEmpty() || stringArrays.isNotEmpty() ||
+                hasColors || usesImageSource || usesFontSource
+            ) {
                 append("import dev.babananick.birch.resources.resourceCatalogKey\n")
             }
             if (androidHasNightDrawables) {
@@ -795,22 +799,26 @@ object BirchResourcesGenerator {
         return "`$candidate`"
     }
 
-    private fun StringBuilder.appendCommonMediaCatalog(scanResult: ScanResult, indent: String) {
+    private fun StringBuilder.appendCommonMediaCatalog(scanResult: ScanResult, indent: String, moduleAnchor: String?) {
         if (scanResult.colors.isEmpty()) {
             append("ResourceMediaCatalog()")
             return
         }
         append("ResourceMediaCatalog(\n")
-        appendColorsMap(scanResult.colors, "$indent    ")
+        appendColorsMap(scanResult.colors, "$indent    ", moduleAnchor)
         append(indent).append(")")
     }
 
-    private fun StringBuilder.appendColorsMap(colors: Map<String, ColorAsset>, indent: String) {
+    private fun StringBuilder.appendColorsMap(
+        colors: Map<String, ColorAsset>,
+        indent: String,
+        moduleAnchor: String?,
+    ) {
         if (colors.isEmpty()) return
         append(indent).append("colors = mapOf(\n")
         for (key in colors.keys.sorted()) {
             val color = colors.getValue(key)
-            append(indent).append("    ").append(kt(key)).append(" to LightDarkResource(light = ")
+            append(indent).append("    ").append(catalogKeyExpr(key, moduleAnchor)).append(" to LightDarkResource(light = ")
                 .append(colorLiteral(color.light))
             if (color.dark != null) {
                 append(", dark = ").append(colorLiteral(color.dark))
@@ -885,7 +893,7 @@ object BirchResourcesGenerator {
     ) {
         if (mediaBackend == MediaBackend.Common) {
             append("    public actual val mediaCatalog: ResourceMediaCatalog = ")
-            appendCommonMediaCatalog(scanResult, "    ")
+            appendCommonMediaCatalog(scanResult, "    ", packageName)
             append("\n")
             return
         }
@@ -900,7 +908,7 @@ object BirchResourcesGenerator {
 
         if (mediaBackend == MediaBackend.Android && !hasAnyAndroidMedia) {
             append("    public actual val mediaCatalog: ResourceMediaCatalog = ")
-            appendCommonMediaCatalog(scanResult, "    ")
+            appendCommonMediaCatalog(scanResult, "    ", packageName)
             append("\n")
             return
         }
@@ -912,13 +920,13 @@ object BirchResourcesGenerator {
             append("        BirchDesktopFileResources.ensureFileBackendRegistered()\n")
         }
         append("        ResourceMediaCatalog(\n")
-        if (hasColors) appendColorsMap(scanResult.colors, "            ")
+        if (hasColors) appendColorsMap(scanResult.colors, "            ", packageName)
 
         when (mediaBackend) {
-            MediaBackend.Web -> appendWebMediaEntries(partitioned, scanResult.fonts)
-            MediaBackend.Desktop -> appendDesktopMediaEntries(partitioned, scanResult.fonts)
-            MediaBackend.Android -> appendAndroidMediaEntries(partitioned, androidFonts)
-            MediaBackend.Ios -> appendIosMediaEntries(partitioned, scanResult.fonts, resObjectName)
+            MediaBackend.Web -> appendWebMediaEntries(partitioned, scanResult.fonts, packageName)
+            MediaBackend.Desktop -> appendDesktopMediaEntries(partitioned, scanResult.fonts, packageName)
+            MediaBackend.Android -> appendAndroidMediaEntries(partitioned, androidFonts, packageName)
+            MediaBackend.Ios -> appendIosMediaEntries(partitioned, scanResult.fonts, resObjectName, packageName)
             MediaBackend.Jvm -> appendJvmMediaEntries(partitioned, scanResult.fonts, packageName)
             MediaBackend.Common -> {}
         }
@@ -935,12 +943,13 @@ object BirchResourcesGenerator {
     private fun StringBuilder.appendWebMediaEntries(
         partitioned: PartitionedImages,
         fonts: Map<String, FontAsset>,
+        moduleAnchor: String?,
     ) {
         if (partitioned.universal.isNotEmpty()) {
             append("            images = mapOf(\n")
             for (entry in partitioned.universal) {
                 val lightUrl = "birch-resources/${BirchWebResourcesEmitter.imageUrl(entry.light)}"
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(light = ImageSource.PlatformHandle(")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ImageSource.PlatformHandle(")
                     .append(kt(lightUrl)).append(")")
                 if (entry.dark != null) {
                     val darkUrl = "birch-resources/${BirchWebResourcesEmitter.imageUrl(entry.dark)}"
@@ -953,7 +962,7 @@ object BirchResourcesGenerator {
         if (partitioned.density.isNotEmpty()) {
             append("            densityImages = mapOf(\n")
             for (entry in partitioned.density) {
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(\n")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
                 append("                    light = mapOf(")
                 append(entry.light.entries.joinToString(", ") { (scale, v) ->
                     "${scale}f to ImageSource.PlatformHandle(${kt("birch-resources/${BirchWebResourcesEmitter.imageUrl(v)}")})"
@@ -974,7 +983,7 @@ object BirchResourcesGenerator {
             append("            fonts = mapOf(\n")
             for (key in fonts.keys.sorted()) {
                 val family = BirchWebResourcesEmitter.fontCssFamily(key)
-                append("                ").append(kt(key)).append(" to FontSource.Named(").append(kt(family)).append("),\n")
+                append("                ").append(catalogKeyExpr(key, moduleAnchor)).append(" to FontSource.Named(").append(kt(family)).append("),\n")
             }
             append("            ),\n")
         }
@@ -983,6 +992,7 @@ object BirchResourcesGenerator {
     private fun StringBuilder.appendDesktopMediaEntries(
         partitioned: PartitionedImages,
         fonts: Map<String, FontAsset>,
+        moduleAnchor: String?,
     ) {
         fun desktopHandleExpr(relPath: String): String =
             "ImageSource.PlatformHandle(BirchDesktopFileResources.resolveAssetPath(${kt(relPath)}) ?: ${kt("birch-resources/$relPath")})"
@@ -991,7 +1001,7 @@ object BirchResourcesGenerator {
             append("            images = mapOf(\n")
             for (entry in partitioned.universal) {
                 val lightRel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, entry.light)
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(light = ")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ")
                     .append(desktopHandleExpr(lightRel))
                 if (entry.dark != null) {
                     val darkRel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, entry.dark)
@@ -1004,7 +1014,7 @@ object BirchResourcesGenerator {
         if (partitioned.density.isNotEmpty()) {
             append("            densityImages = mapOf(\n")
             for (entry in partitioned.density) {
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(\n")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
                 append("                    light = mapOf(")
                 append(entry.light.entries.joinToString(", ") { (scale, v) ->
                     val rel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, v)
@@ -1028,7 +1038,7 @@ object BirchResourcesGenerator {
             for (key in fonts.keys.sorted()) {
                 val font = fonts.getValue(key)
                 val rel = "fonts/${font.relativePath.substringAfterLast('/')}"
-                append("                ").append(kt(key))
+                append("                ").append(catalogKeyExpr(key, moduleAnchor))
                     .append(" to FontSource.FilePath(BirchDesktopFileResources.resolveAssetPath(${kt(rel)}) ?: ${kt("birch-resources/$rel")}),\n")
             }
             append("            ),\n")
@@ -1038,6 +1048,7 @@ object BirchResourcesGenerator {
     private fun StringBuilder.appendAndroidMediaEntries(
         partitioned: PartitionedImages,
         androidFonts: List<FontAsset>,
+        moduleAnchor: String?,
     ) {
         fun androidHandle(key: String, hasNight: Boolean, dark: Boolean): String {
             val rName = "AndroidR.drawable.${key.replace('.', '_')}"
@@ -1052,7 +1063,7 @@ object BirchResourcesGenerator {
             append("            images = mapOf(\n")
             for (entry in partitioned.universal) {
                 val hasNight = entry.dark != null
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(light = ")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ")
                     .append(androidHandle(entry.key, hasNight, dark = false))
                 if (hasNight) {
                     append(", dark = ").append(androidHandle(entry.key, hasNight = true, dark = true))
@@ -1065,7 +1076,7 @@ object BirchResourcesGenerator {
             append("            densityImages = mapOf(\n")
             for (entry in partitioned.density) {
                 val hasNight = entry.dark.isNotEmpty()
-                append("                ").append(kt(entry.key)).append(" to LightDarkResource(\n")
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
                 append("                    light = mapOf(")
                 append(entry.light.keys.joinToString(", ") { scale ->
                     "${scale}f to ${androidHandle(entry.key, hasNight, dark = false)}"
@@ -1085,7 +1096,7 @@ object BirchResourcesGenerator {
         if (androidFonts.isNotEmpty()) {
             append("            fonts = mapOf(\n")
             for (font in androidFonts) {
-                append("                ").append(kt(font.key))
+                append("                ").append(catalogKeyExpr(font.key, moduleAnchor))
                     .append(" to FontSource.PlatformHandle(AndroidR.font.").append(font.key.replace('.', '_')).append("),\n")
             }
             append("            ),\n")
@@ -1096,6 +1107,7 @@ object BirchResourcesGenerator {
         partitioned: PartitionedImages,
         fonts: Map<String, FontAsset>,
         resObjectName: String,
+        moduleAnchor: String?,
     ) {
         if (partitioned.universal.isNotEmpty()) {
             append("            images = buildMap {\n")
@@ -1106,10 +1118,10 @@ object BirchResourcesGenerator {
                 if (entry.dark != null) {
                     append("                    val dark = ").append(resObjectName).append(".image.").append(id)
                         .append(".toUIImage(darkMode = true)?.let { ImageSource.PlatformHandle(it) }\n")
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
                         .append(", LightDarkResource(light = ImageSource.PlatformHandle(light), dark = dark))\n")
                 } else {
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
                         .append(", LightDarkResource(light = ImageSource.PlatformHandle(light)))\n")
                 }
                 append("                }\n")
@@ -1132,10 +1144,10 @@ object BirchResourcesGenerator {
                     append("                    val darkVariants: DensityImageVariants? = darkHandle?.let { d -> mapOf(")
                     append(entry.dark.keys.joinToString(", ") { "${it}f to d" })
                     append(") }\n")
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
                         .append(", LightDarkResource(light = lightVariants, dark = darkVariants))\n")
                 } else {
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
                         .append(", LightDarkResource(light = lightVariants))\n")
                 }
                 append("                }\n")
@@ -1148,7 +1160,7 @@ object BirchResourcesGenerator {
                 val id = kotlinIdentifier(key)
                 append("                ").append(resObjectName).append("Apple.fontFamily(")
                     .append(resObjectName).append(".font.").append(id)
-                    .append(")?.let { put(").append(kt(key)).append(", FontSource.Named(it)) }\n")
+                    .append(")?.let { put(").append(catalogKeyExpr(key, moduleAnchor)).append(", FontSource.Named(it)) }\n")
             }
             append("            },\n")
         }
@@ -1169,10 +1181,10 @@ object BirchResourcesGenerator {
                     val darkCp = "birch-resources/$pkgPath/${entry.dark.relativePath}"
                     append("                    val dark = loadClasspathBytes(").append(kt(darkCp))
                         .append(")?.let { ImageSource.Bytes(it) }\n")
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
                         .append(", LightDarkResource(light = ImageSource.Bytes(light), dark = dark))\n")
                 } else {
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
                         .append(", LightDarkResource(light = ImageSource.Bytes(light)))\n")
                 }
                 append("                }\n")
@@ -1198,12 +1210,12 @@ object BirchResourcesGenerator {
                     }
                     append("                }.takeIf { it.isNotEmpty() }\n")
                     append("                if (lightVariants.isNotEmpty()) {\n")
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
                         .append(", LightDarkResource(light = lightVariants, dark = darkVariants))\n")
                     append("                }\n")
                 } else {
                     append("                if (lightVariants.isNotEmpty()) {\n")
-                    append("                    put(").append(kt(entry.key))
+                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
                         .append(", LightDarkResource(light = lightVariants))\n")
                     append("                }\n")
                 }
@@ -1216,7 +1228,7 @@ object BirchResourcesGenerator {
                 val font = fonts.getValue(key)
                 val cp = "birch-resources/$pkgPath/${font.relativePath}"
                 append("                loadClasspathBytes(").append(kt(cp))
-                    .append(")?.let { put(").append(kt(key))
+                    .append(")?.let { put(").append(catalogKeyExpr(key, packageName))
                     .append(", FontSource.Bytes(it, familyHint = ").append(kt(key)).append(")) }\n")
             }
             append("            },\n")

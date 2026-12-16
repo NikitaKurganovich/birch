@@ -323,6 +323,7 @@ class BirchResourcesGeneratorTest {
             resObjectName = "DemoRes",
         )
         assertTrue(webKt.contains("DemoResWeb.registerRuntimeResources()"), webKt)
+        assertTrue(webKt.contains("resourceCatalogKey(\"com.example.res\", \"hero\")"), webKt)
         assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/hero.webp\")"), webKt)
         assertTrue(webKt.contains("ImageSource.PlatformHandle(\"birch-resources/images/night/badge.png\")"), webKt)
         assertTrue(webKt.contains("densityImages = mapOf("), webKt)

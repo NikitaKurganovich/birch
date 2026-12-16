@@ -93,14 +93,14 @@ class ViewsResourcesDemoTest {
     @Test
     fun mediaCatalogShipsExpectedColorsAndDrawables() {
         val media = ViewsRes.mediaCatalog
-        val accent = media.colors["brand_accent"]
+        val accent = media.colorFor(ViewsRes.color.brand_accent)
         assertNotNull(accent)
         assertEquals(Color(0xFF3D5AFEu), accent.light)
         assertEquals(Color(0xFF82B1FFu), accent.dark)
 
-        val artwork = media.images["sample_artwork"]
+        val artwork = media.imageFor(ViewsRes.image.sample_artwork)
         assertNotNull(artwork)
-        val badge = media.images["theme_badge"]
+        val badge = media.imageFor(ViewsRes.image.theme_badge)
         assertNotNull(badge)
         assertNotNull(badge.dark, "theme_badge must ship distinct light and dark variants")
         assertNotEquals(badge.light, badge.dark)
