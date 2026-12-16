@@ -338,8 +338,8 @@ class BirchResourcesGeneratorTest {
         )
         assertTrue(androidKt.contains("import com.example.android.R as AndroidR"), androidKt)
         assertTrue(androidKt.contains("ImageSource.PlatformHandle(AndroidR.drawable.hero)"), androidKt)
-        assertTrue(androidKt.contains("resolveAndroidDrawableHandle(AndroidR.drawable.badge, false)"), androidKt)
-        assertTrue(androidKt.contains("resolveAndroidDrawableHandle(AndroidR.drawable.badge, true)"), androidKt)
+        assertTrue(androidKt.contains("AndroidDrawableHandle(AndroidR.drawable.badge, darkMode = false)"), androidKt)
+        assertTrue(androidKt.contains("AndroidDrawableHandle(AndroidR.drawable.badge, darkMode = true)"), androidKt)
         assertTrue(androidKt.contains("FontSource.PlatformHandle(AndroidR.font.body)"), androidKt)
 
         val iosKt = BirchResourcesGenerator.generateCatalogData(

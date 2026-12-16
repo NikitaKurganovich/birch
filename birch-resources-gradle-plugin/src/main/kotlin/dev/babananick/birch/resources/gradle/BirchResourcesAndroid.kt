@@ -36,6 +36,9 @@ object BirchResourcesAndroid {
             task.description = "Generate Android assets output (birchResources/files raw payloads) from birchResources."
             task.inputDir.set(inputDir)
             task.outputDir.set(assetsOutputDir)
+            if (generateCatalogTask != null) {
+                task.packageName.set(generateCatalogTask.flatMap { it.packageName })
+            }
         }
 
         val androidComponents = project.extensions.getByName("androidComponents") as AndroidComponentsExtension<*, *, *>
@@ -45,6 +48,9 @@ object BirchResourcesAndroid {
             // Raw file payloads ship as assets (`FileResource.readBytes()` reads
             // them from `assets/birchResources/files/...`).
             variant.sources.assets?.addGeneratedSourceDirectory(generateAssets) { task -> task.outputDir }
+            if (generateCatalogTask != null && !project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
+                variant.sources.kotlin?.addGeneratedSourceDirectory(generateCatalogTask) { task -> task.outputDir }
+            }
             if (!catalogConfigured && generateCatalogTask != null) {
                 catalogConfigured = true
                 val resEnabled = variant.sources.res != null

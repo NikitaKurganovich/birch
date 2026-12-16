@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.Locale
+import java.util.stream.Collectors
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
@@ -18,6 +19,7 @@ import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
@@ -90,7 +92,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     private fun colorsXml(colors: Map<String, String>): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
         for ((key, value) in colors) {
-            append("    <color name=\"").append(key).append("\">").append(value).append("</color>\n")
+            append("    <color name=\"").append(xmlEscape(key)).append("\">").append(value).append("</color>\n")
         }
         append("</resources>\n")
     }
@@ -116,7 +118,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
             for ((key, translations) in scan.plurals) {
                 val categories = translations[locale] ?: continue
                 if (categories.isEmpty()) continue
-                xml.append("    <plurals name=\"").append(key).append("\">\n")
+                xml.append("    <plurals name=\"").append(xmlEscape(key)).append("\">\n")
                 for ((category, template) in categories) {
                     val quantity = category.name.lowercase(Locale.ROOT)
                     xml.append("        <item quantity=\"").append(quantity).append("\">")
@@ -126,7 +128,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
             }
             for ((key, translations) in scan.stringArrays) {
                 val items = translations[locale] ?: continue
-                xml.append("    <string-array name=\"").append(key).append("\">\n")
+                xml.append("    <string-array name=\"").append(xmlEscape(key)).append("\">\n")
                 for (item in items) xml.append("        <item>").append(androidXmlEscape(item)).append("</item>\n")
                 xml.append("    </string-array>\n")
             }
@@ -141,7 +143,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     }
 
     private fun appendString(xml: StringBuilder, key: String, value: String) {
-        xml.append("    <string name=\"").append(key).append("\">")
+        xml.append("    <string name=\"").append(xmlEscape(key)).append("\">")
             .append(androidXmlEscape(androidFormatted(value))).append("</string>\n")
     }
 
@@ -204,7 +206,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     }
 
     companion object {
-        private val ANDROID_RESOURCE_FILE_NAME: Regex = Regex("^[a-z0-9_.]+$")
+        private val ANDROID_RESOURCE_FILE_NAME: Regex = Regex("^[a-z0-9_]+\\.[a-z0-9]+$")
 
         @JvmStatic fun valuesDirectoryName(locale: String): String {
             val parts = locale.split("-")
@@ -229,12 +231,14 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         val drawableDirs = Files.list(input).use { stream ->
             stream.filter { it.isDirectory() }
                 .filter { it.name == "drawable" || it.name.startsWith("drawable-") }
-                .sorted(Comparator.comparing { it.name }).toList()
+                .sorted(Comparator.comparing { it.name }).collect(Collectors.toList())
         }
         for (drawableDir in drawableDirs) {
-            val directoryName = drawableDir.name
+            val directoryName = normalizeDrawableDirectoryName(drawableDir.name)
             val outputDir = outputRoot.resolve(directoryName)
-            val files = Files.list(drawableDir).use { stream -> stream.filter { it.isRegularFile() }.sorted(Comparator.comparing { it.name }).toList() }
+            val files = Files.list(drawableDir).use { stream ->
+                stream.filter { it.isRegularFile() }.sorted(Comparator.comparing { it.name }).collect(Collectors.toList())
+            }
             for (source in files) {
                 val fileName = source.name
                 validateAndroidResourceFileName(fileName, source)
@@ -273,6 +277,11 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
                 val diagnostic = Svg2Vector.parseSvgToXml(source, output)
                 if (diagnostic.isNotEmpty()) logger.warn("Svg2Vector diagnostic for {}: {}", source, diagnostic)
             }
+            val size = Files.size(target)
+            if (size == 0L || !Files.readString(target, StandardCharsets.UTF_8).contains("<vector")) {
+                Files.deleteIfExists(target)
+                throw IOException("Svg2Vector produced empty or invalid vector XML for $source")
+            }
         } catch (e: Exception) {
             Files.deleteIfExists(target)
             throw IOException("Could not convert SVG drawable $source: ${e.message}", e)
@@ -283,7 +292,9 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         val fontDir = input.resolve("font")
         if (!fontDir.isDirectory()) return
         val outputDir = outputRoot.resolve("font")
-        val files = Files.list(fontDir).use { stream -> stream.filter { it.isRegularFile() }.sorted(Comparator.comparing { it.name }).toList() }
+        val files = Files.list(fontDir).use { stream ->
+            stream.filter { it.isRegularFile() }.sorted(Comparator.comparing { it.name }).collect(Collectors.toList())
+        }
         for (source in files) {
             val lower = source.name.lowercase(Locale.ROOT)
             if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
@@ -292,6 +303,23 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
             Files.copy(source, outputDir.resolve(source.name), StandardCopyOption.REPLACE_EXISTING)
         }
     }
+
+    /** Normalizes drawable qualifier order so aapt2 sees night/notnight before density (e.g. drawable-xhdpi-night -> drawable-night-xhdpi). */
+    private fun normalizeDrawableDirectoryName(directoryName: String): String {
+        if (directoryName == "drawable" || !directoryName.startsWith("drawable-")) return directoryName
+        val parts = directoryName.removePrefix("drawable-").split('-').filter { it.isNotEmpty() }
+        val night = parts.filter { it == "night" || it == "notnight" }
+        if (night.isEmpty()) return directoryName
+        val others = parts.filter { it != "night" && it != "notnight" }
+        return "drawable-" + (night + others).joinToString("-")
+    }
+
+    private fun xmlEscape(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&apos;")
 }
 
 /**
@@ -302,8 +330,10 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
  */
 @CacheableTask
 abstract class GenerateBirchResourcesAndroidAssetsTask : DefaultTask() {
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
+
+    @get:Input @get:Optional abstract val packageName: Property<String>
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
@@ -312,14 +342,16 @@ abstract class GenerateBirchResourcesAndroidAssetsTask : DefaultTask() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
         val output = outputDir.asFile.get().toPath()
         if (output.isDirectory()) {
-            val stale = Files.walk(output).use { stream -> stream.sorted(Comparator.reverseOrder()).toList() }
+            val stale = Files.walk(output).use { stream -> stream.sorted(Comparator.reverseOrder()).collect(Collectors.toList()) }
             for (path in stale) if (path != output) Files.deleteIfExists(path)
         }
         val filesRoot = input?.resolve("files") ?: return
         if (!Files.isDirectory(filesRoot)) return
-        val targetRoot = output.resolve("birchResources").resolve("files")
+        val baseDir = output.resolve("birchResources")
+        val anchor = packageName.orNull?.trim()?.takeIf { it.isNotEmpty() }?.replace('.', '/')
+        val targetRoot = (if (anchor != null) baseDir.resolve(anchor) else baseDir).resolve("files")
         Files.walk(filesRoot).use { stream ->
-            for (source in stream.filter { Files.isRegularFile(it) }.sorted().toList()) {
+            for (source in stream.filter { Files.isRegularFile(it) }.sorted().collect(Collectors.toList())) {
                 val relative = filesRoot.relativize(source)
                 val target = targetRoot.resolve(relative.toString())
                 Files.createDirectories(target.parent)

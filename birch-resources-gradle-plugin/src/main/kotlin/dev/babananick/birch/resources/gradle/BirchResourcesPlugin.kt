@@ -22,7 +22,7 @@ import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 class BirchResourcesPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("birchResources", BirchResourcesExtension::class.java)
-        extension.packageName.convention(defaultPackageName(project))
+        extension.packageName.convention(project.provider { defaultPackageName(project) })
         extension.objectName.convention("Res")
         extension.sourceSet.convention("commonMain")
         extension.fallbackLocale.convention("en")
@@ -176,6 +176,11 @@ class BirchResourcesPlugin : Plugin<Project> {
         project.plugins.withId("com.android.library") { registerAndroid() }
         project.plugins.withId("com.android.application") { registerAndroid() }
         project.plugins.withId("com.android.kotlin.multiplatform.library") { registerAndroid() }
+        project.plugins.withId("org.jetbrains.kotlin.jvm") {
+            if (!project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform")) {
+                BirchResourcesJvmWiring.wireJvm(project, generate)
+            }
+        }
     }
 
     /**
@@ -206,6 +211,7 @@ class BirchResourcesPlugin : Plugin<Project> {
             task.packageName.set(extension.packageName)
             task.objectName.set(extension.objectName)
             task.fallbackLocale.set(extension.fallbackLocale)
+            task.visibility.set(extension.visibility)
             task.localizationMode.set(extension.web.localizationMode)
             task.inlineLocales.set(extension.web.inlineLocales)
             task.inlineThresholdKb.set(extension.web.inlineThresholdKb)
@@ -262,6 +268,7 @@ class BirchResourcesPlugin : Plugin<Project> {
             task.packageName.set(extension.packageName)
             task.objectName.set(extension.objectName)
             task.fallbackLocale.set(extension.fallbackLocale)
+            task.visibility.set(extension.visibility)
             task.bundleName.set(extension.apple.bundleName)
             task.emitSwiftFacade.set(extension.apple.emitSwiftFacade)
             task.minDeploymentTarget.set(extension.apple.minDeploymentTarget)
@@ -492,7 +499,8 @@ class BirchResourcesPlugin : Plugin<Project> {
                             if ((binary.buildType == NativeBuildType.RELEASE) == release) {
                                 binary.linkTaskProvider.configure { it.dependsOn(compile) }
                                 val objectCompatible = hostCanCompileObjectFor(target.name)
-                                if (compile.get().compileObject.get() && objectCompatible) {
+                                val embeddedLinked = compile.get().compileObject.get() && objectCompatible
+                                if (embeddedLinked) {
                                     val cName = BirchDesktopResourcesEmitter.sanitize(moduleName) + "_res.o"
                                     binary.linkerOpts(compiled.map { it.file(cName).asFile.absolutePath }.get())
                                     if (gresourceEnabled.get()) {
@@ -505,7 +513,7 @@ class BirchResourcesPlugin : Plugin<Project> {
                                             "The ${binary.name} binary links without embedded resource objects.",
                                     )
                                 }
-                                if (target.name.startsWith("linux") && gresourceEnabled.get()) {
+                                if (target.name.startsWith("linux") && gresourceEnabled.get() && embeddedLinked) {
                                     listOf("fontconfig", "gio-2.0").mapNotNull(::librarySearchPath).distinct().forEach { binary.linkerOpts("-L$it") }
                                     binary.linkerOpts("-lfontconfig", "-lgio-2.0", "-lgobject-2.0", "-lglib-2.0")
                                 }
@@ -593,10 +601,18 @@ class BirchResourcesPlugin : Plugin<Project> {
      */
     private fun hostCanCompileObjectFor(targetName: String): Boolean {
         val osName = System.getProperty("os.name")?.lowercase().orEmpty()
+        val osArch = System.getProperty("os.arch")?.lowercase().orEmpty()
         val hostIsLinux = osName.contains("linux")
         val hostIsWindows = osName.contains("windows")
-        return (targetName.startsWith("linux") && hostIsLinux) ||
-            (targetName.startsWith("mingw") && hostIsWindows)
+        val hostIsX64 = osArch == "amd64" || osArch == "x86_64"
+        val hostIsArm64 = osArch == "aarch64" || osArch == "arm64"
+        val archMatches = when {
+            targetName.endsWith("X64") -> hostIsX64
+            targetName.endsWith("Arm64") -> hostIsArm64
+            else -> false
+        }
+        return archMatches && ((targetName.startsWith("linux") && hostIsLinux) ||
+            (targetName.startsWith("mingw") && hostIsWindows))
     }
 
     private fun registerRuntimeDependencies(
@@ -621,12 +637,15 @@ class BirchResourcesPlugin : Plugin<Project> {
                 val sourceSet = kotlin.sourceSets.findByName(extension.sourceSet.get())
                     ?: kotlin.sourceSets.findByName("commonMain")
                     ?: return@afterEvaluate
+                val isInternal = extension.visibility.get() == "internal"
+                val configName = if (isInternal) sourceSet.implementationConfigurationName else sourceSet.apiConfigurationName
                 for (dependency in dependenciesToAdd) {
-                    project.dependencies.add(sourceSet.apiConfigurationName, dependency)
+                    project.dependencies.add(configName, dependency)
                 }
             } else {
-                val preferApi = project.plugins.hasPlugin("com.android.library") ||
-                    project.plugins.hasPlugin("java-library")
+                val isInternal = extension.visibility.get() == "internal"
+                val preferApi = !isInternal && (project.plugins.hasPlugin("com.android.library") ||
+                    project.plugins.hasPlugin("java-library"))
                 val configName = when {
                     preferApi && project.configurations.findByName("api") != null -> "api"
                     project.configurations.findByName("implementation") != null -> "implementation"
@@ -682,6 +701,19 @@ class BirchResourcesPlugin : Plugin<Project> {
                 part.first().uppercaseChar() + part.drop(1)
             }.ifEmpty { "Birch" }
             return (if (pascal.first().isDigit()) "_$pascal" else pascal) + "Resources"
+        }
+    }
+}
+
+private object BirchResourcesJvmWiring {
+    fun wireJvm(
+        project: Project,
+        generate: org.gradle.api.tasks.TaskProvider<GenerateBirchResourcesTask>,
+    ) {
+        val kotlinJvm = project.extensions.findByName("kotlin")
+            as? org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension ?: return
+        kotlinJvm.sourceSets.named("main").configure { sourceSet ->
+            sourceSet.kotlin.srcDir(generate.map { it.outputDir })
         }
     }
 }

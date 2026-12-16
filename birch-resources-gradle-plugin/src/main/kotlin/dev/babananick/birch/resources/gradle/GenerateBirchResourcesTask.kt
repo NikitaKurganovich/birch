@@ -2,11 +2,13 @@ package dev.babananick.birch.resources.gradle
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.stream.Collectors
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
@@ -17,7 +19,7 @@ import org.gradle.api.tasks.TaskAction
 
 @CacheableTask
 abstract class GenerateBirchResourcesTask : DefaultTask() {
-    @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.RELATIVE)
+    @get:InputFiles @get:Optional @get:IgnoreEmptyDirectories @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val inputDir: DirectoryProperty
 
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
@@ -127,7 +129,7 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
     private fun cleanGeneratedKotlin(directory: java.nio.file.Path) {
         if (!Files.isDirectory(directory)) return
         Files.list(directory).use { stream ->
-            val staleFiles = stream.filter { it.fileName.toString().endsWith(".kt") }.toList()
+            val staleFiles = stream.filter { it.fileName.toString().endsWith(".kt") }.collect(Collectors.toList())
             for (stale in staleFiles) Files.deleteIfExists(stale)
         }
     }

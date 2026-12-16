@@ -20,6 +20,11 @@ internal object XmlResources {
             val root = document.documentElement ?: throw IllegalArgumentException("Missing root")
             require(root.tagName == "resources") { "Expected <resources> root in $path" }
             return root
+        } catch (e: org.xml.sax.SAXParseException) {
+            throw IllegalArgumentException(
+                "Could not parse $path at line ${e.lineNumber}, column ${e.columnNumber}: ${e.message}",
+                e,
+            )
         } catch (e: Exception) {
             throw IllegalArgumentException("Could not parse $path: ${e.message}", e)
         }

@@ -10,6 +10,18 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
 class BirchResourcesFunctionalTest {
+    private fun resolveAndroidSdkDir(): String {
+        val env = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        if (!env.isNullOrBlank()) return env
+        val rootLocalProps = java.nio.file.Paths.get("local.properties")
+        if (java.nio.file.Files.isRegularFile(rootLocalProps)) {
+            val props = java.util.Properties().apply { java.nio.file.Files.newInputStream(rootLocalProps).use(::load) }
+            val sdkDir = props.getProperty("sdk.dir")
+            if (!sdkDir.isNullOrBlank()) return sdkDir
+        }
+        org.junit.Assume.assumeTrue("Android SDK not configured (ANDROID_HOME / ANDROID_SDK_ROOT / local.properties)", false)
+        error("unreachable")
+    }
     @get:Rule val temp = TemporaryFolder()
 
     @Test fun webStage2EmitterProducesCssAssetsChunksAndTypedFacade() {
@@ -421,7 +433,7 @@ class BirchResourcesFunctionalTest {
 
     @Test fun androidClassicLibraryRegistration() {
         val projectDir = temp.newFolder("android-library").toPath()
-        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=${resolveAndroidSdkDir()}")
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-library-resources\"")
         projectDir.resolve("build.gradle.kts").toFile().writeText(
             """
@@ -449,7 +461,7 @@ class BirchResourcesFunctionalTest {
 
     @Test fun androidKotlinMultiplatformLibraryRegistration() {
         val projectDir = temp.newFolder("android-kmp").toPath()
-        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=${resolveAndroidSdkDir()}")
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-kmp-resources\"")
         projectDir.resolve("build.gradle.kts").toFile().writeText(
             """
@@ -482,7 +494,7 @@ class BirchResourcesFunctionalTest {
 
     @Test fun androidGeneratedResRegistrationBuildsApkAndRFields() {
         val projectDir = temp.newFolder("android").toPath()
-        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        projectDir.resolve("local.properties").toFile().writeText("sdk.dir=${resolveAndroidSdkDir()}")
         projectDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-resources-demo\"")
         val manifest = projectDir.resolve("src/main/AndroidManifest.xml")
         manifest.parent.toFile().mkdirs()
@@ -673,7 +685,7 @@ class BirchResourcesFunctionalTest {
 
     @Test fun autoAddsRuntimeDependenciesForAndroidAppAndInRepoModules() {
         val androidDir = temp.newFolder("android-auto-deps").toPath()
-        androidDir.resolve("local.properties").toFile().writeText("sdk.dir=/home/babananick/Android/Sdk")
+        androidDir.resolve("local.properties").toFile().writeText("sdk.dir=${resolveAndroidSdkDir()}")
         androidDir.resolve("settings.gradle.kts").toFile().writeText("rootProject.name = \"android-auto-deps\"")
         androidDir.resolve("build.gradle.kts").toFile().writeText(
             """

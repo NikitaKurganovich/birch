@@ -5,6 +5,7 @@ import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import java.util.stream.Collectors
 import kotlin.io.path.extension
 import kotlin.io.path.name
 import kotlin.io.path.relativeTo
@@ -85,6 +86,11 @@ internal object BirchResourceAssetScan {
             }
             for (element in XmlResources.readResourcesRoot(colorsXml).directChildren("color")) {
                 val key = element.requiredName()
+                val alreadyDefined = if (isDark) key in dark || key in darkReferences else key in light || key in lightReferences
+                if (alreadyDefined) {
+                    diagnostics += "Duplicate <color name=\"$key\"> in $name/colors.xml"
+                    continue
+                }
                 val raw = element.textContentOrNull().trim()
                 if (raw.isEmpty()) {
                     diagnostics += "Empty <color name=\"$key\"> in $name/colors.xml"
@@ -106,25 +112,11 @@ internal object BirchResourceAssetScan {
             }
         }
 
-        // Resolve @color/ references per theme: light aliases resolve from the
-        // light palette, dark aliases from the dark palette (falling back to
-        // the light value when no dark override exists).
-        for ((key, referencedKey) in lightReferences) {
-            val resolved = light[referencedKey] ?: dark[referencedKey]
-            if (resolved == null) {
-                diagnostics += "Unresolved @color/$referencedKey for <color name=\"$key\">"
-                continue
-            }
-            light[key] = resolved
-        }
-        for ((key, referencedKey) in darkReferences) {
-            val resolved = dark[referencedKey] ?: light[referencedKey]
-            if (resolved == null) {
-                diagnostics += "Unresolved @color/$referencedKey for <color name=\"$key\">"
-                continue
-            }
-            dark[key] = resolved
-        }
+        // Resolve @color/ references per theme iteratively with cycle detection:
+        // light aliases resolve from the light palette, dark aliases from the
+        // dark palette (falling back to the light value when no dark override exists).
+        resolveColorAliases(light, dark, lightReferences, diagnostics)
+        resolveColorAliases(dark, light, darkReferences, diagnostics)
 
         val keys = (light.keys + dark.keys).toSortedSet()
         return keys.associateWith { key ->
@@ -213,7 +205,7 @@ internal object BirchResourceAssetScan {
         if (!Files.isDirectory(filesRoot)) return emptyMap()
         val files = LinkedHashMap<String, FileAsset>()
         Files.walk(filesRoot).use { stream ->
-            for (path in stream.filter { Files.isRegularFile(it) }.sorted().toList()) {
+            for (path in stream.filter { Files.isRegularFile(it) }.sorted().collect(Collectors.toList())) {
                 val key = pathWithSlashes(path, filesRoot)
                 if (key in files) {
                     diagnostics += "Duplicate file resource '$key'"
@@ -260,6 +252,48 @@ internal object BirchResourceAssetScan {
         } catch (e: IOException) {
             throw UncheckedIOException(e)
         }
+
+    private fun resolveColorAliases(
+        resolved: MutableMap<String, String>,
+        fallback: Map<String, String>,
+        references: Map<String, String>,
+        diagnostics: MutableList<String>,
+    ) {
+        val visiting = HashSet<String>()
+        val failed = HashSet<String>()
+
+        fun resolve(key: String): String? {
+            resolved[key]?.let { return it }
+            if (key in failed) return null
+            if (!visiting.add(key)) {
+                diagnostics += "Cyclic @color/ reference involving '$key'"
+                failed += key
+                return null
+            }
+            val referencedKey = references[key]
+            val value = if (referencedKey == null) {
+                fallback[key]
+            } else if (referencedKey in references) {
+                resolve(referencedKey)
+            } else {
+                resolved[referencedKey] ?: fallback[referencedKey]
+            }
+            visiting.remove(key)
+            if (value != null) {
+                resolved[key] = value
+                return value
+            }
+            if (referencedKey != null && referencedKey !in failed) {
+                diagnostics += "Unresolved @color/$referencedKey for <color name=\"$key\">"
+            }
+            failed += key
+            return null
+        }
+
+        for (key in references.keys) {
+            resolve(key)
+        }
+    }
 
     private fun unsupportedDrawableQualifier(directoryName: String): String =
         "Unsupported drawable qualifier in '$directoryName' (v1 supports -night/-notnight and density qualifiers only)"
