@@ -19,6 +19,7 @@ import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
@@ -29,15 +30,23 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_load_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_new
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_add_css_provider
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_remove_css_provider
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_family_from_pango_font
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_register_bytes
+import dev.babananick.birch.gtk.cinterop.birch_gtk_font_register_file
+import dev.babananick.birch.gtk.cinterop.birch_gtk_free_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.toKString
+import kotlinx.cinterop.usePinned
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.roundToInt
 
 private const val PRIORITY_BASE = 600u       // GTK_STYLE_PROVIDER_PRIORITY_APPLICATION
-private const val PRIORITY_THEME_TOKENS = 601u
+internal const val PRIORITY_THEME_TOKENS = 601u
 private const val PRIORITY_USER_CSS = 602u
 private const val PRIORITY_NODE_INLINE = 603u
 
@@ -122,6 +131,87 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
         "background-image: none;",
         "background-color: rgba(255, 255, 255, 0.22);",
     )
+}
+
+/**
+ * Registers custom fonts (bytes/files) with Fontconfig once per distinct source and
+ * resolves the CSS `font-family` name for a [FontSource]. [FontSource.System] is
+ * handled by the generic serif/monospace mapping in [buildNodeRuleCss] (unquoted
+ * CSS generics), so it resolves to null here.
+ */
+internal object GtkFontRegistry {
+    private data class ByteFontKey(val hash: ULong, val size: Int)
+
+    private val bytesFamilies = mutableMapOf<ByteFontKey, String>()
+    private val fileFamilies = mutableMapOf<String, String>()
+
+    private fun fnv1a64(data: ByteArray): ULong {
+        var hash = 14695981039346656037UL
+        for (b in data) {
+            hash = hash xor (b.toUByte().toULong())
+            hash *= 1099511628211UL
+        }
+        return hash
+    }
+
+    fun cssFamily(source: FontSource): String? = when (source) {
+        // Generic keywords are emitted unquoted by [buildNodeRuleCss]; quoting
+        // them here would request a family literally named "serif".
+        is FontSource.System -> null
+        is FontSource.Named -> source.familyName.takeIf { it.isNotBlank() }
+        is FontSource.Bytes -> {
+            if (source.data.isEmpty()) {
+                source.familyHint
+            } else {
+                val key = ByteFontKey(fnv1a64(source.data), source.data.size)
+                bytesFamilies[key] ?: run {
+                    val registered = source.data.usePinned { pinned ->
+                        birch_gtk_font_register_bytes(
+                            pinned.addressOf(0).reinterpret<kotlinx.cinterop.UByteVar>(),
+                            source.data.size.toULong(),
+                            source.familyHint,
+                        )
+                    }
+                    val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
+                        ?: source.familyHint
+                    if (family != null) {
+                        bytesFamilies[key] = family
+                    }
+                    family
+                }
+            }
+        }
+        is FontSource.FilePath -> fileFamilies[source.path] ?: run {
+            val registered = birch_gtk_font_register_file(source.path, null)
+            val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            if (family != null) {
+                fileFamilies[source.path] = family
+            }
+            family
+        }
+        is FontSource.PlatformHandle -> when (val handle = source.handle) {
+            is String -> handle.takeIf { it.isNotBlank() }
+            is CPointer<*> -> {
+                val registered = birch_gtk_font_family_from_pango_font(handle)
+                registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            }
+            else -> null
+        }
+    }
+}
+
+/** Escapes a value for a single-quoted CSS string (backslashes first). */
+internal fun cssQuotedString(value: String): String = buildString(value.length + 2) {
+    append('\'')
+    for (c in value) when (c) {
+        '\\' -> append("\\\\")
+        '\'' -> append("\\'")
+        '\n' -> append("\\A ")
+        '\u000c' -> append("\\c ")
+        '\r', '\u0000' -> {}
+        else -> append(c)
+    }
+    append('\'')
 }
 
 internal fun gtkFontWeight(weight: FontWeight): Int = when (weight) {
@@ -392,11 +482,25 @@ internal fun buildNodeRuleCss(
         effectiveText.fontWeight?.let {
             decls.add("font-weight: ${gtkFontWeight(it)};")
         }
-        effectiveText.fontFamily?.let { family ->
-            when (family) {
+        // `FontSource` wins over `fontFamily` whenever it is set; a source that
+        // cannot resolve renders the platform default instead of the overridden
+        // `fontFamily`. Generic system families stay unquoted — `'serif'` is a
+        // *named family* request in CSS, not the generic keyword.
+        when (val fontSource = effectiveText.fontSource) {
+            is FontSource.System -> when (fontSource.family) {
                 FontFamily.Serif -> decls.add("font-family: serif;")
                 FontFamily.Monospace -> decls.add("font-family: monospace;")
                 FontFamily.Default -> Unit
+            }
+            null -> effectiveText.fontFamily?.let { family ->
+                when (family) {
+                    FontFamily.Serif -> decls.add("font-family: serif;")
+                    FontFamily.Monospace -> decls.add("font-family: monospace;")
+                    FontFamily.Default -> Unit
+                }
+            }
+            else -> GtkFontRegistry.cssFamily(fontSource)?.let {
+                decls.add("font-family: ${cssQuotedString(it)};")
             }
         }
         if (style.foreground == null && effectiveText.color != null) {

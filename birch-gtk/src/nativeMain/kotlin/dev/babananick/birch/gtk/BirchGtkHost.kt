@@ -12,6 +12,7 @@ import dev.babananick.birch.core.BirchRoot
 import dev.babananick.birch.core.BirchRuntime
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.gtk.cinterop.GdkDisplay
 import dev.babananick.birch.gtk.cinterop.GtkApplication
@@ -64,13 +65,17 @@ internal object BirchGtkRuntime {
     private val dispatcher = GlibMainDispatcher()
     val clock = SharedGtkFrameClock()
     private val deviceThemeState = mutableStateOf(DeviceTheme.Light)
+    private val deviceLocaleState = mutableStateOf(readDesktopDeviceLocale())
     private var themeObserver: GtkDeviceThemeObserver? = null
+    private var localeObserver: GtkDeviceLocaleLease? = null
+    private var localeListener: (() -> Unit)? = null
     private val autoThemeMounts = mutableListOf<Pair<GtkStyleSheetManager, () -> Boolean>>()
 
     val runtime: BirchRuntime = BirchRuntime(
         mainDispatcher = dispatcher,
         frameClock = clock,
         deviceTheme = deviceThemeState,
+        deviceLocale = deviceLocaleState,
         onStart = { start() },
         onStop = { stop() },
     )
@@ -96,12 +101,20 @@ internal object BirchGtkRuntime {
         }
         themeObserver = observer
         deviceThemeState.value = observer.state.value
+        // One process-wide locale poll; forward changes into the runtime state.
+        localeObserver = GtkDeviceLocaleObserverShared.acquire()
+        localeListener = localeObserver?.addListener { next -> deviceLocaleState.value = next }
+        deviceLocaleState.value = localeObserver?.state?.value ?: deviceLocaleState.value
     }
 
     private fun stop() {
         autoThemeMounts.clear()
         themeObserver?.dispose()
         themeObserver = null
+        localeListener?.invoke()
+        localeListener = null
+        localeObserver?.let { GtkDeviceLocaleObserverShared.release(it) }
+        localeObserver = null
         clock.stop()
     }
 }
@@ -385,59 +398,69 @@ internal fun startWindowSession(
         null
     }
     val initialDeviceTheme = fixedDeviceTheme ?: themeObserver!!.state.value
-    styleSheets = GtkStyleSheetManager(
-        display = display,
-        defaultStyles = defaultStyles,
-        initialDeviceTheme = initialDeviceTheme,
-        userCss = userCss,
-        userCssPath = userCssPath,
-        scopedTokens = false,
-    )
+    val localeObserver = GtkDeviceLocaleObserverShared.acquire()
+    try {
+        styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = defaultStyles,
+            initialDeviceTheme = initialDeviceTheme,
+            userCss = userCss,
+            userCssPath = userCssPath,
+            scopedTokens = false,
+        )
 
-    var frameClock: GtkFrameClock? = null
-    val hostContext = GtkHostContext(
-        styleSheets = styleSheets,
-        onTreeDirty = { frameClock?.requestUpdate() },
-    )
-    val factory = GtkWidgetFactory(hostContext)
-    if (hostWidget != null && externalClock == null) {
-        frameClock = GtkFrameClock(hostWidget) {
-            hostContext.flushPendingUpdates()
-        }
-    }
-    val clock: MonotonicFrameClock = externalClock ?: frameClock!!
-    val dispatcher = GlibMainDispatcher()
-    val themeState = themeObserver?.state ?: mutableStateOf(initialDeviceTheme)
-
-    val root = BirchComposition(
-        widgetFactory = factory,
-        mainDispatcher = dispatcher,
-        frameClock = clock,
-        onDispose = {
-            frameClock?.stop()
-            themeObserver?.dispose()
-            onAfterDispose?.invoke()
-            factory.rootNode.disposePeer()
-            styleSheets.dispose()
-        },
-    ) {
-        CompositionLocalProvider(LocalDeviceTheme provides themeState.value) {
-            if (defaultStyles) {
-                ThemeGtkCssSync(styleSheets, content)
-            } else {
-                content()
+        var frameClock: GtkFrameClock? = null
+        val hostContext = GtkHostContext(
+            styleSheets = styleSheets,
+            onTreeDirty = { frameClock?.requestUpdate() },
+        )
+        val factory = GtkWidgetFactory(hostContext)
+        if (hostWidget != null && externalClock == null) {
+            frameClock = GtkFrameClock(hostWidget) {
+                hostContext.flushPendingUpdates()
             }
         }
+        val clock: MonotonicFrameClock = externalClock ?: frameClock!!
+        val dispatcher = GlibMainDispatcher()
+        val themeState = themeObserver?.state ?: mutableStateOf(initialDeviceTheme)
+
+        val root = BirchComposition(
+            widgetFactory = factory,
+            mainDispatcher = dispatcher,
+            frameClock = clock,
+            onDispose = {
+                frameClock?.stop()
+                themeObserver?.dispose()
+                GtkDeviceLocaleObserverShared.release(localeObserver)
+                onAfterDispose?.invoke()
+                factory.rootNode.disposePeer()
+                styleSheets.dispose()
+            },
+        ) {
+            CompositionLocalProvider(
+                LocalDeviceTheme provides themeState.value,
+                LocalDeviceLocale provides localeObserver.state.value,
+            ) {
+                if (defaultStyles) {
+                    ThemeGtkCssSync(styleSheets, content)
+                } else {
+                    content()
+                }
+            }
+        }
+
+        hostContext.flushPendingUpdates()
+
+        return GtkHostSession(
+            birchRoot = root,
+            context = hostContext,
+            factory = factory,
+            styleSheets = styleSheets,
+            frameClock = frameClock,
+            dispatcher = dispatcher,
+        )
+    } catch (t: Throwable) {
+        GtkDeviceLocaleObserverShared.release(localeObserver)
+        throw t
     }
-
-    hostContext.flushPendingUpdates()
-
-    return GtkHostSession(
-        birchRoot = root,
-        context = hostContext,
-        factory = factory,
-        styleSheets = styleSheets,
-        frameClock = frameClock,
-        dispatcher = dispatcher,
-    )
 }

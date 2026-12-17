@@ -124,7 +124,8 @@ internal class DomPeer(val el: HTMLElement) {
     internal fun applyTextStyle(ts: TextStyle) {
         if (ts.fontSize.isSpecified) set("font-size", "${ts.fontSize.value}px") else clear("font-size")
         ts.fontWeight?.let { set("font-weight", cssFontWeight(it).toString()) } ?: clear("font-weight")
-        ts.fontFamily?.let { set("font-family", cssFontFamily(it)) } ?: clear("font-family")
+        cssFontFamilyForStyle(ts.fontSource, ts.fontFamily)?.let { set("font-family", it) }
+            ?: clear("font-family")
         ts.textAlign?.let { set("text-align", it.name.lowercase()) } ?: clear("text-align")
         if (ts.lineHeight.isSpecified) set("line-height", "${ts.lineHeight.value}px") else clear("line-height")
     }
@@ -955,6 +956,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
     private var lastAppliedEngine: ImageNetworkEngine? = null
     private var sourceLoaded = false
     private var pendingReloadOnReuse = false
+    private var activeBlobUrl: String? = null
 
     init {
         img.style.setProperty("display", "block")
@@ -986,6 +988,12 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         ContentScale.None -> "none"
     }
 
+    private fun releaseActiveBlob() {
+        val old = activeBlobUrl ?: return
+        releaseBlobObjectUrl(old)
+        activeBlobUrl = null
+    }
+
     private fun applySource(force: Boolean) {
         val src = source
         val engine = if (src is ImageSource.Remote) networkEngine else null
@@ -997,6 +1005,10 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         sourceLoaded = false
         pendingReloadOnReuse = false
         val myGen = ++generation
+        val keepBlob = src is ImageSource.PlatformHandle && isBlobHandle(src.handle)
+        if (activeBlobUrl != null && !keepBlob) {
+            releaseActiveBlob()
+        }
         when (src) {
             is ImageSource.LocalFile -> {
                 if (img.getAttribute("src") != src.path) img.setAttribute("src", src.path)
@@ -1028,6 +1040,31 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
                     }
                 }
             }
+            is ImageSource.PlatformHandle -> {
+                val handle = src.handle
+                val url: String? = when {
+                    handle is String -> {
+                        releaseActiveBlob()
+                        handle.takeIf { it.isNotBlank() }
+                    }
+                    isBlobHandle(handle) -> {
+                        releaseActiveBlob()
+                        val newUrl = acquireBlobObjectUrl(handle)
+                        activeBlobUrl = newUrl
+                        newUrl
+                    }
+                    else -> {
+                        releaseActiveBlob()
+                        platformImageSourceUrl(handle)
+                    }
+                }
+                if (url == null) {
+                    img.removeAttribute("src")
+                } else {
+                    if (img.getAttribute("src") != url) img.setAttribute("src", url)
+                    sourceLoaded = true
+                }
+            }
         }
     }
 
@@ -1039,6 +1076,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         generation++
         scope.coroutineContext.cancelChildren()
         pendingReloadOnReuse = !sourceLoaded
+        releaseActiveBlob()
         img.removeAttribute("src")
         super.onDeactivate()
     }
@@ -1056,6 +1094,7 @@ internal class DomImageNode(private val peer: DomPeer) : BirchImageNode(), DomWi
         disposed = true
         generation++
         scope.cancel()
+        releaseActiveBlob()
         img.removeAttribute("src")
     }
 

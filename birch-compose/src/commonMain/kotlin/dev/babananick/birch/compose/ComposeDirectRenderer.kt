@@ -301,15 +301,16 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         val buttonContentColor = LocalButtonContentColor.current
         val defaultTextFg = LocalBirchTheme.current.style(DefaultStyleKeys.Text)?.foreground
         val explicitStyleFg = style.foreground?.takeIf { buttonContentColor == null || it != defaultTextFg }
+        val effectiveTextStyle = style.textStyle?.merge(textStyle) ?: textStyle
         val resolvedColor = explicitStyleFg?.toComposeColor()
-            ?: textStyle.color?.toComposeColor()
+            ?: effectiveTextStyle.color?.toComposeColor()
             ?: buttonContentColor
             ?: style.foreground?.toComposeColor()
             ?: ComposeColor.Unspecified
         Text(
             text = text,
             modifier = birchBoxModifier(modifier, style),
-            style = textStyle.toComposeTextStyle().copy(color = resolvedColor),
+            style = effectiveTextStyle.toComposeTextStyle().copy(color = resolvedColor),
         )
     }
 
@@ -752,17 +753,21 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         networkEngine: ImageNetworkEngine?,
     ) {
-        val painter by produceState<Painter?>(initialValue = null, source, networkEngine) {
-            value = try {
-                resolveImagePainter(source, networkEngine)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                null
+        val resolved: Painter? = if (source is ImageSource.PlatformHandle) {
+            platformHandlePainter(source.handle)
+        } else {
+            val asyncPainter by produceState<Painter?>(initialValue = null, source, networkEngine) {
+                value = try {
+                    resolveImagePainter(source, networkEngine)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
             }
+            asyncPainter
         }
         val boxModifier = birchBoxModifier(modifier, style)
-        val resolved = painter
         if (resolved != null) {
             androidx.compose.foundation.Image(
                 painter = resolved,
@@ -785,6 +790,10 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
  */
 internal expect fun readLocalImageFile(path: String): ByteArray?
 
+/** Resolves a platform-native image handle (Android `@DrawableRes Int`/`Bitmap`/`Drawable`, Skia `Image`, ...) to a [Painter]. */
+@Composable
+internal expect fun platformHandlePainter(handle: Any): Painter?
+
 private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetworkEngine?): Painter? = when (source) {
     is ImageSource.Bytes -> withContext(imageDecodeDispatcher) {
         decodeImageBitmap(source.bytes)?.let { BitmapPainter(it) }
@@ -798,6 +807,8 @@ private suspend fun resolveImagePainter(source: ImageSource, engine: ImageNetwor
             decodeImageBitmap(bytes)?.let { BitmapPainter(it) }
         }
     }
+    // Platform handles are resolved earlier via platformHandlePainter in Image().
+    is ImageSource.PlatformHandle -> null
 }
 
 private fun ContentScale.toComposeContentScale(): androidx.compose.ui.layout.ContentScale = when (this) {

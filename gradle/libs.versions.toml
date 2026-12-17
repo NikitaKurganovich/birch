@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.3.20"
+kotlin = "2.5.0"
 agp = "9.0.1"
 vanniktechPublish = "0.37.0"
 dokka = "2.3.0"
@@ -10,7 +10,8 @@ composeBom = "2026.05.01"
 activityCompose = "1.11.0"
 coroutines = "1.10.2"
 kotlinxBrowser = "0.5.0"
-compileSdk = "36"
+androidxStartup = "1.1.1"
+compileSdk = "37"
 minSdk = "23"
 
 [libraries]
@@ -39,6 +40,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version.ref = "kotlinxBrowser" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+androidx-startup = { module = "androidx.startup:startup-runtime", version.ref = "androidxStartup" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

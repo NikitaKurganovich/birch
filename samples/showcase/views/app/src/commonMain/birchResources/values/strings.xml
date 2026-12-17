@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_resources">Resources</string>
+    <string name="tab_images">Images</string>
+    <string name="tab_lazy">Lazy Lists</string>
+    <string name="tab_grids">Grids</string>
+    <string name="tab_birch_views">Birch Views</string>
+    <string name="tab_overlays">Overlays</string>
+    <string name="tab_flow">Flow</string>
+    <string name="tab_custom_layout">Custom Layout</string>
+
+    <string name="locale_bar_label">Locale:</string>
+    <string name="locale_auto">Auto</string>
+    <string name="theme_label">Theme:</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="resources_title">Birch Resources &amp; Localization</string>
+    <string name="resources_subtitle">Native platform resources, BCP-47 fallback, CLDR plurals &amp; light/dark tokens</string>
+    <string name="resources_env_status">Active: %1$s | Device: %2$s | Mode: %3$s</string>
+    <string name="resources_region_note">Fallback chain: exact tag -&gt; language -&gt; base</string>
+    <string name="resources_section_formatted">Typed Formatted String</string>
+    <string name="resources_welcome_formatted">Welcome, %1$s! Build #%2$d (%3$.1f ms frame)</string>
+    <string name="resources_next_sample_btn">Next Sample</string>
+    <string name="resources_section_plurals">CLDR 49 Plural Rules</string>
+    <string name="resources_plural_category_fmt">Category: %1$s (n = %2$d)</string>
+    <string name="resources_section_array">Localized String Array</string>
+    <string name="resources_section_colors">Light / Dark Color Tokens</string>
+    <string name="resources_color_accent">Accent</string>
+    <string name="resources_color_surface">Surface</string>
+    <string name="resources_color_chip">Chip</string>
+    <string name="resources_section_media">Plugin Drawables &amp; Open Images</string>
+    <string name="resources_open_images_btn">Open Images Demo</string>
+    <string name="resources_section_file">Packaged File Resource</string>
+    <string name="resources_file_loading">Loading packaged file...</string>
+
+    <plurals name="downloaded_files">
+        <item quantity="one">%1$d file packaged</item>
+        <item quantity="other">%1$d files packaged</item>
+    </plurals>
+
+    <string-array name="supported_platforms">
+        <item>Android</item>
+        <item>iOS</item>
+        <item>Web (JS/Wasm)</item>
+        <item>Desktop (GTK4)</item>
+    </string-array>
+
+    <string name="image_demo_title">Images — Birch Resources Plugin, Bytes &amp; Remote</string>
+    <string name="image_section_plugin">Birch Resources Plugin (imageResource)</string>
+    <string name="image_section_theme_drawable">Light / Dark Adaptive Drawable</string>
+    <string name="image_theme_badge_caption_light">Light variant (drawable/theme_badge.png)</string>
+    <string name="image_theme_badge_caption_dark">Dark variant (drawable-night/theme_badge.png)</string>
+    <string name="image_section_bytes">Embedded byte array (ImageSource.Bytes)</string>
+    <string name="image_section_remote">Remote link (ImageSource.Remote)</string>
+    <string name="image_scale_fit">Fit</string>
+    <string name="image_scale_crop">Crop</string>
+    <string name="image_scale_fill">FillBounds</string>
+    <string name="image_desc_hero">Birch resources plugin artwork banner</string>
+    <string name="image_desc_fit">Artwork scaled with Fit</string>
+    <string name="image_desc_crop">Artwork scaled with Crop</string>
+    <string name="image_desc_fill">Artwork stretched with FillBounds</string>
+    <string name="image_desc_theme_badge">Light and dark adaptive badge drawable</string>
+    <string name="image_desc_bytes">Embedded PNG checker byte array</string>
+    <string name="image_desc_remote">Remote WebP image</string>
+</resources>

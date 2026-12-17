@@ -1624,6 +1624,23 @@ def find_linux_gtk_runtime() -> tuple[Path, Path | None, Path | None]:
     return share_root, loaders_dir, loaders_cache
 
 
+def copy_birch_resources(src_bin: Path, *dst_dirs: Path) -> list[Path]:
+    """Copy sibling `birch-resources/` data resources alongside packaged files if present.
+
+    The returned paths are data assets (CSS, images, fonts, GResource bundles),
+    not executables or shared libraries to scan with `ldd` or `objdump`.
+    """
+    src_res = src_bin.parent / "birch-resources"
+    if not src_res.is_dir():
+        return []
+    copied: list[Path] = []
+    for dst_dir in dst_dirs:
+        dst_res = dst_dir / "birch-resources"
+        shutil.copytree(src_res, dst_res, dirs_exist_ok=True)
+        copied.extend(p for p in dst_res.rglob("*") if p.is_file())
+    return sorted(copied)
+
+
 def package_linux_gtk(
     target_id: str,
     workspace: Path,
@@ -1652,6 +1669,7 @@ def package_linux_gtk(
     dst_bin = bin_dir / app_slug
     shutil.copy2(src_bin, dst_bin)
     dst_bin.chmod(0o755)
+    copy_birch_resources(src_bin, bin_dir)
 
     seed_files: list[Path] = [src_bin]
     shared_lib = detect_optional_shared_lib("linux", src_bin, paths.get("sharedLib"))
@@ -1972,12 +1990,14 @@ int main(int argc, char **argv) {{
     }}
 
     char resources_dir[PATH_MAX + 64];
+    char birch_res_dir[PATH_MAX + 128];
     char schemas_dir[PATH_MAX + 128];
     char share_dir[PATH_MAX + 96];
     char tmpl_path[PATH_MAX + 128];
     char target_bin[PATH_MAX + 128];
 
     if (snprintf(resources_dir, sizeof(resources_dir), "%s/Resources", contents_dir) >= (int)sizeof(resources_dir) ||
+        snprintf(birch_res_dir, sizeof(birch_res_dir), "%s/birch-resources", resources_dir) >= (int)sizeof(birch_res_dir) ||
         snprintf(schemas_dir, sizeof(schemas_dir), "%s/share/glib-2.0/schemas", resources_dir) >= (int)sizeof(schemas_dir) ||
         snprintf(share_dir, sizeof(share_dir), "%s/share", resources_dir) >= (int)sizeof(share_dir) ||
         snprintf(tmpl_path, sizeof(tmpl_path), "%s/loaders.cache.in", resources_dir) >= (int)sizeof(tmpl_path) ||
@@ -2006,6 +2026,9 @@ int main(int argc, char **argv) {{
 
     setenv("GSETTINGS_SCHEMA_DIR", schemas_dir, 1);
     setenv("XDG_DATA_DIRS", share_dir, 1);
+    if (access(birch_res_dir, F_OK) == 0) {{
+        setenv("BIRCH_RESOURCES_DIR", birch_res_dir, 0);
+    }}
 
     argv[0] = target_bin;
     execv(target_bin, argv);
@@ -2046,6 +2069,7 @@ def package_macos_gtk(
     real_bin = macos_dir / f"{app_name}-bin"
     shutil.copy2(src_bin, real_bin)
     real_bin.chmod(0o755)
+    copy_birch_resources(src_bin, resources_dir)
 
     info_plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -2279,6 +2303,7 @@ def package_windows_gtk(
 
     dst_exe = bin_dir / f"{app_slug}.exe"
     shutil.copy2(src_bin, dst_exe)
+    copy_birch_resources(src_bin, bin_dir)
 
     seed_files: list[Path] = [dst_exe]
     shared_lib = detect_optional_shared_lib(

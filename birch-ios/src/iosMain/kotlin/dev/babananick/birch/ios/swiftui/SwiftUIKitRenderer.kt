@@ -34,6 +34,8 @@ import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Color
+import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.PaddingElement
@@ -119,11 +121,76 @@ internal fun BirchNode.fillSizeInto(target: SwiftUINode) {
     target.height = h
 }
 
+/**
+ * Base64 font payloads are encoded once per distinct byte payload, not once
+ * per text-node sync. Keyed by content hash + length so we never retain strong
+ * `ByteArray` references indefinitely.
+ */
+private val fontDataBase64Cache = HashMap<String, String>()
+private const val FONT_DATA_BASE64_CACHE_LIMIT = 64
+
+private fun fontPayloadKey(data: ByteArray): String {
+    var hash = -0x340d631b7bdddcdbL
+    for (b in data) {
+        hash = hash xor (b.toLong() and 0xffL)
+        hash *= 0x100000001b3L
+    }
+    return "${hash.toULong()}_${data.size}"
+}
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+private fun fontDataBase64For(source: FontSource.Bytes): String {
+    val key = fontPayloadKey(source.data)
+    fontDataBase64Cache[key]?.let { return it }
+    val encoded = kotlin.io.encoding.Base64.Default.encode(source.data)
+    if (fontDataBase64Cache.size >= FONT_DATA_BASE64_CACHE_LIMIT) fontDataBase64Cache.clear()
+    fontDataBase64Cache[key] = encoded
+    return encoded
+}
+
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 internal fun BirchTextNode.textStyleInto(target: SwiftUINode) {
     val merged = style.textStyle?.merge(textStyle) ?: textStyle
     target.fontSize = (if (merged.fontSize.isSpecified) merged.fontSize.value else 17f).toDouble()
     target.fontWeight = (merged.fontWeight ?: FontWeight.Normal).ordinal
     target.textAlign = (merged.textAlign ?: TextAlign.Start).ordinal
+    target.fontFamilyName = ""
+    target.fontDataBase64 = ""
+    target.fontFilePath = ""
+    target.fontHandle = null
+    fun systemKind(family: FontFamily?): Int = when (family) {
+        FontFamily.Serif -> 1
+        FontFamily.Monospace -> 2
+        else -> 0
+    }
+    target.fontKind = when (val source = merged.fontSource) {
+        null -> systemKind(merged.fontFamily)
+        is FontSource.System -> systemKind(source.family)
+        is FontSource.Named -> {
+            target.fontFamilyName = source.familyName
+            3
+        }
+        is FontSource.Bytes -> {
+            target.fontFamilyName = source.familyHint ?: ""
+            target.fontDataBase64 = fontDataBase64For(source)
+            4
+        }
+        is FontSource.FilePath -> {
+            target.fontFilePath = source.path
+            5
+        }
+        is FontSource.PlatformHandle -> when (val handle = source.handle) {
+            is String -> {
+                target.fontFamilyName = handle
+                3
+            }
+            is platform.UIKit.UIFont -> {
+                target.fontHandle = handle
+                6
+            }
+            else -> systemKind(merged.fontFamily)
+        }
+    }
 }
 
 internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Triple<Int, Double, Int> {
@@ -582,6 +649,7 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
         swift.imagePath = ""
         swift.imageDataBase64 = ""
         swift.imageURL = ""
+        swift.imageHandle = null
         val myGen = ++generation
         when (src) {
             is ImageSource.LocalFile -> {
@@ -603,6 +671,19 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Throwable) { /* leave image empty */ }
+                }
+            }
+            is ImageSource.PlatformHandle -> {
+                when (val handle = src.handle) {
+                    is platform.UIKit.UIImage -> {
+                        swift.imageHandle = handle
+                        sourceLoaded = true
+                    }
+                    is String -> {
+                        swift.imagePath = handle
+                        sourceLoaded = true
+                    }
+                    else -> { /* unrecognized handle: leave image empty */ }
                 }
             }
         }

@@ -189,6 +189,14 @@ jobs:
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-resources:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-resources:publishIosArm64PublicationToGitHubPackagesRepository \
+            :birch-resources:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
+            :birch-resources:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-animation:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-animation:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
@@ -246,6 +254,14 @@ jobs:
             :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
             :birch-core:publishJsPublicationToGitHubPackagesRepository \
             :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishJsPublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishWasmJsPublicationToGitHubPackagesRepository \
+            :birch-resources:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-resources:publishAndroidPublicationToGitHubPackagesRepository \
+            :birch-resources:publishJsPublicationToGitHubPackagesRepository \
+            :birch-resources:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-animation:publishJvmPublicationToGitHubPackagesRepository \
             :birch-animation:publishAndroidPublicationToGitHubPackagesRepository \
             :birch-animation:publishJsPublicationToGitHubPackagesRepository \
@@ -266,6 +282,16 @@ jobs:
             :birch-web:publishWasmJsPublicationToGitHubPackagesRepository \
             :birch-android:publishMavenPublicationToGitHubPackagesRepository \
             :birch-bom:publishMavenPublicationToGitHubPackagesRepository \
+            --console=plain
+
+      - name: Publish Gradle plugin snapshot to GitHub Packages
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew -p birch-resources-gradle-plugin -Pbirch.version="${{ needs.prepare.outputs.version }}" \
+            publishMavenPublicationToGitHubPackagesRepository \
+            publishPluginMarkerPublicationToGitHubPackagesRepository \
             --console=plain
 
   publish-linux:
@@ -300,6 +326,8 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.prepare.outputs.version }}" \
             :birch-core:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-resources-core:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-resources:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-animation:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-interop:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-test:publishLinuxX64PublicationToGitHubPackagesRepository \
@@ -369,6 +397,8 @@ jobs:
         run: |
           .\gradlew.bat "-Pbirch.version=$env:BIRCH_VERSION" `
             :birch-core:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-resources-core:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-resources:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-animation:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-interop:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-test:publishMingwX64PublicationToGitHubPackagesRepository `

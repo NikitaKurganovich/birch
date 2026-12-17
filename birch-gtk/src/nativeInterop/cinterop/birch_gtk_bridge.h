@@ -155,6 +155,13 @@ int birch_gtk_fetch_uri_bytes(
 );
 void birch_gtk_free_bytes(unsigned char *data);
 int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out);
+void birch_gtk_image_set_from_texture(GtkWidget *image, void *texture);
+
+/* Font registration via Fontconfig (weak-linked; no-ops when unavailable) */
+char *birch_gtk_font_register_file(const char *path, const char *family_hint);
+char *birch_gtk_font_register_bytes(const unsigned char *data, size_t len, const char *family_hint);
+char *birch_gtk_font_family_from_pango_font(void *font);
+void birch_gtk_free_string(char *s);
 void birch_gtk_label_set_text(GtkWidget *label, const char *text);
 const char *birch_gtk_label_get_text(GtkWidget *label);
 void birch_gtk_label_set_align(GtkWidget *label, int align);

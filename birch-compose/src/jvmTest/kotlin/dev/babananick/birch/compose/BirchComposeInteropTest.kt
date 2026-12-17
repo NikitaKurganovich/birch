@@ -31,6 +31,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertLeftPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -772,5 +773,51 @@ class BirchComposeInteropTest {
         show = false
         waitForIdle()
         assertTrue(cancelledInEngine)
+    }
+
+    @Test
+    fun birchViewPreservesOuterLocalDeviceLocale() = runComposeUiTest {
+        val customLocale = dev.babananick.birch.core.style.DeviceLocale(listOf("fr-FR"))
+        var observedLocale: dev.babananick.birch.core.style.DeviceLocale? = null
+        setContent {
+            CompositionLocalProvider(dev.babananick.birch.core.style.LocalDeviceLocale provides customLocale) {
+                BirchView {
+                    observedLocale = dev.babananick.birch.core.style.LocalDeviceLocale.current
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(customLocale, observedLocale)
+    }
+
+    @Test
+    fun composeDirectRendererMergesStyleTextStyle() = runComposeUiTest {
+        val smallTheme = dev.babananick.birch.core.style.birchTheme {
+            style(dev.babananick.birch.core.style.DefaultStyleKeys.Text) {
+                textStyle = dev.babananick.birch.core.ui.TextStyle(fontSize = 10.dp)
+            }
+        }
+        val largeTheme = dev.babananick.birch.core.style.birchTheme {
+            style(dev.babananick.birch.core.style.DefaultStyleKeys.Text) {
+                textStyle = dev.babananick.birch.core.ui.TextStyle(fontSize = 40.dp)
+            }
+        }
+        setContent {
+            androidx.compose.foundation.layout.Column {
+                BirchView(theme = smallTheme) {
+                    BirchText(text = "SmallText")
+                }
+                BirchView(theme = largeTheme) {
+                    BirchText(text = "LargeText")
+                }
+            }
+        }
+        waitForIdle()
+        val smallHeight = onNodeWithText("SmallText").getUnclippedBoundsInRoot().run { bottom - top }
+        val largeHeight = onNodeWithText("LargeText").getUnclippedBoundsInRoot().run { bottom - top }
+        assertTrue(
+            largeHeight > smallHeight * 2f,
+            "Expected style.textStyle fontSize=40dp ($largeHeight) to render significantly taller than 10dp ($smallHeight)",
+        )
     }
 }

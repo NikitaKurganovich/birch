@@ -3,6 +3,7 @@ import dev.babananick.birch.convention.gtkLinkerOpts
 plugins {
     id("birch.kmp")
     id("birch.compose")
+    id("dev.babananick.birch.resources")
 }
 
 kotlin {
@@ -20,4 +21,13 @@ kotlin {
             implementation(project(":samples:showcase:views:app"))
         }
     }
+}
+
+birchResources {
+    packageName.set("dev.babananick.birch.showcase.views.gtk.resources")
+    visibility.set("internal")
+}
+
+dependencies {
+    add("birchDesktopResources", project(":samples:showcase:views:app"))
 }

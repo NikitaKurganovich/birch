@@ -1923,6 +1923,26 @@ internal class GtkImageNode(private val ctx: GtkHostContext) : dev.babananick.bi
         sourceLoaded = false
         pendingReloadOnReuse = false
         val myGen = ++generation
+        fun launchRemoteLoad(url: String, headers: Map<String, String>) {
+            scope.launch {
+                try {
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        engine?.fetch(url, headers) ?: fetchGtkUriBytes(url, headers)
+                    }
+                    if (disposed || deactivated || myGen != generation) return@launch
+                    applyBytes(bytes)
+                    sourceLoaded = true
+                    ctx.markDirty()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    if (!disposed && !deactivated && myGen == generation) {
+                        dev.babananick.birch.gtk.cinterop.birch_gtk_image_clear(widget)
+                        ctx.markDirty()
+                    }
+                }
+            }
+        }
         when (src) {
             is ImageSource.LocalFile -> {
                 dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_file(widget, src.path)
@@ -1933,22 +1953,32 @@ internal class GtkImageNode(private val ctx: GtkHostContext) : dev.babananick.bi
                 sourceLoaded = true
             }
             is ImageSource.Remote -> {
-                scope.launch {
-                    try {
-                        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                            engine?.fetch(src.url, src.headers) ?: fetchGtkUriBytes(src.url, src.headers)
-                        }
-                        if (disposed || deactivated || myGen != generation) return@launch
-                        applyBytes(bytes)
-                        sourceLoaded = true
-                        ctx.markDirty()
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (_: Throwable) {
-                        if (!disposed && !deactivated && myGen == generation) {
+                launchRemoteLoad(src.url, src.headers)
+            }
+            is ImageSource.PlatformHandle -> {
+                when (val handle = src.handle) {
+                    is String -> {
+                        if (handle.startsWith("http://") || handle.startsWith("https://")) {
+                            launchRemoteLoad(handle, emptyMap())
+                        } else if (handle.startsWith("resource:///") || handle.startsWith("file://")) {
+                            dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_uri(widget, handle)
+                            sourceLoaded = true
+                        } else if ("://" !in handle) {
+                            dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_file(widget, handle)
+                            sourceLoaded = true
+                        } else {
                             dev.babananick.birch.gtk.cinterop.birch_gtk_image_clear(widget)
-                            ctx.markDirty()
                         }
+                    }
+                    is CPointer<*> -> {
+                        dev.babananick.birch.gtk.cinterop.birch_gtk_image_set_from_texture(
+                            widget,
+                            handle,
+                        )
+                        sourceLoaded = true
+                    }
+                    else -> {
+                        dev.babananick.birch.gtk.cinterop.birch_gtk_image_clear(widget)
                     }
                 }
             }

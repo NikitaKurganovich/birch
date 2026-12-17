@@ -10,6 +10,9 @@ import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.publish.PublishingExtension
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 /**
  * Configures Maven artifact publishing for Birch library modules and `:birch-bom`.
@@ -28,6 +31,15 @@ class BirchPublishPlugin : Plugin<Project> {
 
             pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
                 pluginManager.apply("org.jetbrains.dokka")
+                extensions.configure(KotlinMultiplatformExtension::class.java) {
+                    // JS/Wasm targets require stdlib KLIB ABI matching the compiler, so KMP
+                    // keeps the compiler-aligned stdlib while constraining language/API to 2.2.
+                    compilerOptions {
+                        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+                        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+                        freeCompilerArgs.add("-Xsuppress-version-warnings")
+                    }
+                }
                 configure(
                     KotlinMultiplatform(
                         javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationHtml"),
@@ -39,6 +51,14 @@ class BirchPublishPlugin : Plugin<Project> {
 
             pluginManager.withPlugin("com.android.library") {
                 pluginManager.apply("org.jetbrains.dokka")
+                extensions.configure(KotlinAndroidProjectExtension::class.java) {
+                    coreLibrariesVersion = "2.1.21"
+                    compilerOptions {
+                        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+                        apiVersion.set(KotlinVersion.KOTLIN_2_2)
+                        freeCompilerArgs.add("-Xsuppress-version-warnings")
+                    }
+                }
                 configure(
                     AndroidSingleVariantLibrary(
                         javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationHtml"),

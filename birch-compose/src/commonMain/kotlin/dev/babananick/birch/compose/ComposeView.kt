@@ -8,6 +8,7 @@ import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
@@ -43,6 +44,7 @@ public fun ComposeView(
     val bridgedLocals = arrayOf<ProvidedValue<*>>(
         LocalBirchTheme provides LocalBirchTheme.current,
         LocalDeviceTheme provides LocalDeviceTheme.current,
+        LocalDeviceLocale provides LocalDeviceLocale.current,
         LocalBirchRoot provides LocalBirchRoot.current,
         LocalWidgetFactory provides LocalWidgetFactory.current,
         *locals,

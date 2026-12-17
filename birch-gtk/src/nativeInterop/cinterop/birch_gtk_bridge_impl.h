@@ -3,6 +3,7 @@
 
 #define BIRCH_GTK_HAS_REAL_TYPES 1
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 #include <ctype.h>
 #include <math.h>
 #include <string.h>
@@ -812,6 +813,254 @@ void birch_gtk_image_set_content_fit(GtkWidget *image, int fit) {
 
 void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text) {
     gtk_picture_set_alternative_text(GTK_PICTURE(image), text);
+}
+
+void birch_gtk_image_set_from_texture(GtkWidget *image, void *texture) {
+    if (!image) return;
+    GtkPicture *pic = GTK_PICTURE(image);
+    if (texture && GDK_IS_TEXTURE(texture)) {
+        gtk_picture_set_paintable(pic, GDK_PAINTABLE((GdkTexture *)texture));
+    } else {
+        gtk_picture_set_paintable(pic, NULL);
+    }
+}
+
+/* Fontconfig is weak-linked: GTK4 bundles on some platforms ship without it,
+ * and a missing symbol must degrade to "use the family hint" rather than
+ * failing to link the whole binary.
+ *
+ * The declarations must match <fontconfig/fontconfig.h> exactly — they are
+ * hand-written because the cinterop include paths carry GTK4/Pango headers but
+ * not fontconfig's. Verified against fontconfig 2.x:
+ *   FcBool FcConfigAppFontAddFile (FcConfig *config, const FcChar8 *file);
+ *   FcBool FcConfigBuildFonts    (FcConfig *config);
+ *   FcFontSet *FcConfigGetFonts  (FcConfig *config, FcSetName set);
+ *   FcResult FcPatternGetString  (const FcPattern *p, const char *object, int n, FcChar8 **s);
+ * `FcBool` is `int`, `FcChar8` is `unsigned char`, `FcResultMatch` is 0, and
+ * `FcSetName` is an enum (`FcSetApplication == 1`). `FcFontSet` is a public,
+ * stable struct: { int nfont; int sfont; FcPattern **fonts; } — there are no
+ * exported `FcSetSize`/`FcSetEltGetPattern` symbols, so iteration goes through
+ * the struct members.
+ *
+ * Skipped entirely when the real <fontconfig/fontconfig.h> is already in scope
+ * (its include guard is `_FONTCONFIG_H_`), which would otherwise redeclare
+ * `FcFontSet` with a colliding definition. */
+#ifndef _FONTCONFIG_H_
+typedef struct FcConfig FcConfig;
+typedef struct FcPattern FcPattern;
+typedef struct {
+    int nfont;
+    int sfont;
+    FcPattern **fonts;
+} FcFontSet;
+#endif /* !_FONTCONFIG_H_ */
+
+typedef struct _PangoFontMap PangoFontMap;
+typedef struct _PangoFcFontMap PangoFcFontMap;
+
+typedef FcConfig *(*BirchFcConfigGetCurrentFn)(void);
+typedef int (*BirchFcConfigAppFontAddFileFn)(FcConfig *config, const unsigned char *file);
+typedef int (*BirchFcConfigBuildFontsFn)(FcConfig *config);
+typedef FcFontSet *(*BirchFcConfigGetFontsFn)(FcConfig *config, int set_name);
+typedef int (*BirchFcPatternGetStringFn)(const FcPattern *p, const char *object, int n, unsigned char **s);
+typedef PangoFontMap *(*BirchPangoCairoFontMapGetDefaultFn)(void);
+typedef void (*BirchPangoFcFontMapConfigChangedFn)(PangoFcFontMap *fcfontmap);
+
+typedef struct {
+    int initialized;
+    BirchFcConfigGetCurrentFn fc_config_get_current;
+    BirchFcConfigAppFontAddFileFn fc_config_app_font_add_file;
+    BirchFcConfigBuildFontsFn fc_config_build_fonts;
+    BirchFcConfigGetFontsFn fc_config_get_fonts;
+    BirchFcPatternGetStringFn fc_pattern_get_string;
+    BirchPangoCairoFontMapGetDefaultFn pango_cairo_font_map_get_default;
+    BirchPangoFcFontMapConfigChangedFn pango_fc_font_map_config_changed;
+} BirchFontSymbols;
+
+static BirchFontSymbols birch_font_symbols = {0};
+
+static void birch_gtk_init_font_symbols(void) {
+    if (birch_font_symbols.initialized) return;
+    birch_font_symbols.initialized = 1;
+#ifndef _WIN32
+    void *self = dlopen(NULL, RTLD_LAZY);
+    void *fc_handle = self;
+    if (fc_handle && !dlsym(fc_handle, "FcConfigGetCurrent")) {
+        fc_handle = NULL;
+    }
+    if (!fc_handle) {
+#ifdef __APPLE__
+        fc_handle = dlopen("libfontconfig.1.dylib", RTLD_LAZY | RTLD_LOCAL);
+        if (!fc_handle) fc_handle = dlopen("libfontconfig.dylib", RTLD_LAZY | RTLD_LOCAL);
+#else
+        fc_handle = dlopen("libfontconfig.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (!fc_handle) fc_handle = dlopen("libfontconfig.so", RTLD_LAZY | RTLD_LOCAL);
+#endif
+    }
+    if (fc_handle) {
+        birch_font_symbols.fc_config_get_current =
+            (BirchFcConfigGetCurrentFn)dlsym(fc_handle, "FcConfigGetCurrent");
+        birch_font_symbols.fc_config_app_font_add_file =
+            (BirchFcConfigAppFontAddFileFn)dlsym(fc_handle, "FcConfigAppFontAddFile");
+        birch_font_symbols.fc_config_build_fonts =
+            (BirchFcConfigBuildFontsFn)dlsym(fc_handle, "FcConfigBuildFonts");
+        birch_font_symbols.fc_config_get_fonts =
+            (BirchFcConfigGetFontsFn)dlsym(fc_handle, "FcConfigGetFonts");
+        birch_font_symbols.fc_pattern_get_string =
+            (BirchFcPatternGetStringFn)dlsym(fc_handle, "FcPatternGetString");
+    }
+    if (self) {
+        birch_font_symbols.pango_cairo_font_map_get_default =
+            (BirchPangoCairoFontMapGetDefaultFn)dlsym(self, "pango_cairo_font_map_get_default");
+        birch_font_symbols.pango_fc_font_map_config_changed =
+            (BirchPangoFcFontMapConfigChangedFn)dlsym(self, "pango_fc_font_map_config_changed");
+    }
+#endif
+}
+
+static void birch_gtk_notify_pango_fontconfig_changed(void) {
+    birch_gtk_init_font_symbols();
+    if (!birch_font_symbols.pango_cairo_font_map_get_default ||
+        !birch_font_symbols.pango_fc_font_map_config_changed) {
+        return;
+    }
+    PangoFontMap *font_map = birch_font_symbols.pango_cairo_font_map_get_default();
+    if (!font_map) return;
+    GType fc_type = g_type_from_name("PangoFcFontMap");
+    if (fc_type != 0 && g_type_check_instance_is_a((GTypeInstance *)font_map, fc_type)) {
+        birch_font_symbols.pango_fc_font_map_config_changed((PangoFcFontMap *)font_map);
+    }
+}
+
+static char *birch_gtk_font_discover_family(const char *path) {
+    birch_gtk_init_font_symbols();
+    if (!birch_font_symbols.fc_config_get_current ||
+        !birch_font_symbols.fc_config_get_fonts ||
+        !birch_font_symbols.fc_pattern_get_string) {
+        return NULL;
+    }
+    FcConfig *config = birch_font_symbols.fc_config_get_current();
+    if (!config) return NULL;
+    /* FcSetApplication == 1 */
+    FcFontSet *set = birch_font_symbols.fc_config_get_fonts(config, 1);
+    if (!set || !set->fonts) return NULL;
+    char *canon_path = g_canonicalize_filename(path, NULL);
+    if (!canon_path) return NULL;
+    char *result = NULL;
+    for (int i = 0; i < set->nfont; i++) {
+        FcPattern *pattern = set->fonts[i];
+        if (!pattern) continue;
+        unsigned char *file = NULL;
+        /* FcResultMatch == 0 */
+        if (birch_font_symbols.fc_pattern_get_string(pattern, "file", 0, &file) != 0 || !file) continue;
+        char *canon_file = g_canonicalize_filename((const char *)file, NULL);
+        int matched = (canon_file && strcmp(canon_file, canon_path) == 0);
+        g_free(canon_file);
+        if (!matched) continue;
+        unsigned char *family = NULL;
+        if (birch_font_symbols.fc_pattern_get_string(pattern, "family", 0, &family) == 0 && family) {
+            result = g_strdup((const char *)family);
+        }
+        break;
+    }
+    g_free(canon_path);
+    return result;
+}
+
+char *birch_gtk_font_register_file(const char *path, const char *family_hint) {
+    if (!path || !*path) return family_hint ? g_strdup(family_hint) : NULL;
+    birch_gtk_init_font_symbols();
+    if (birch_font_symbols.fc_config_get_current && birch_font_symbols.fc_config_app_font_add_file) {
+        FcConfig *config = birch_font_symbols.fc_config_get_current();
+        if (!config) return NULL;
+        if (!birch_font_symbols.fc_config_app_font_add_file(config, (const unsigned char *)path)) {
+            return NULL;
+        }
+        if (birch_font_symbols.fc_config_build_fonts) {
+            birch_font_symbols.fc_config_build_fonts(config);
+        }
+        char *family = birch_gtk_font_discover_family(path);
+        birch_gtk_notify_pango_fontconfig_changed();
+        if (family) return family;
+    }
+    return family_hint ? g_strdup(family_hint) : NULL;
+}
+
+static const char *birch_gtk_font_cache_dir(void) {
+    static char *cached_dir = NULL;
+    if (cached_dir) return cached_dir;
+    const char *user_cache = g_get_user_cache_dir();
+    if (user_cache && *user_cache) {
+        char *dir = g_build_filename(user_cache, "birch-fonts", NULL);
+        if (dir && g_mkdir_with_parents(dir, 0700) == 0) {
+            cached_dir = dir;
+            return cached_dir;
+        }
+        g_free(dir);
+    }
+    GError *err = NULL;
+    char *tmp_dir = g_dir_make_tmp("birch-fonts-XXXXXX", &err);
+    if (err) g_error_free(err);
+    if (tmp_dir) {
+        cached_dir = tmp_dir;
+    }
+    return cached_dir;
+}
+
+char *birch_gtk_font_register_bytes(const unsigned char *data, size_t len, const char *family_hint) {
+    if (!data || len == 0 || len > (64u * 1024u * 1024u)) {
+        return family_hint ? g_strdup(family_hint) : NULL;
+    }
+    const char *cache_dir = birch_gtk_font_cache_dir();
+    if (!cache_dir) return family_hint ? g_strdup(family_hint) : NULL;
+
+    /* Content-addressed private cache file: repeated registrations of the same
+     * font reuse one file instead of leaking a random file per call. */
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        hash ^= (uint64_t)data[i];
+        hash *= 1099511628211ULL;
+    }
+    char *filename = g_strdup_printf(
+        "birch-font-%016llx-%llu.ttf",
+        (unsigned long long)hash,
+        (unsigned long long)len
+    );
+    char *path = g_build_filename(cache_dir, filename, NULL);
+    g_free(filename);
+
+    int reuse_existing = 0;
+    if (!g_file_test(path, G_FILE_TEST_IS_SYMLINK) && g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+        GStatBuf st;
+        if (g_stat(path, &st) == 0 && (size_t)st.st_size == len) {
+            reuse_existing = 1;
+        }
+    }
+    if (!reuse_existing) {
+        GError *err = NULL;
+        if (!g_file_set_contents(path, (const gchar *)data, (gssize)len, &err)) {
+            if (err) g_error_free(err);
+            g_free(path);
+            return family_hint ? g_strdup(family_hint) : NULL;
+        }
+    }
+    char *family = birch_gtk_font_register_file(path, family_hint);
+    g_free(path);
+    return family;
+}
+
+char *birch_gtk_font_family_from_pango_font(void *font) {
+    if (!font || !PANGO_IS_FONT(font)) return NULL;
+    PangoFontDescription *desc = pango_font_describe(PANGO_FONT(font));
+    if (!desc) return NULL;
+    const char *family = pango_font_description_get_family(desc);
+    char *result = (family && *family) ? g_strdup(family) : NULL;
+    pango_font_description_free(desc);
+    return result;
+}
+
+void birch_gtk_free_string(char *s) {
+    g_free(s);
 }
 
 void birch_gtk_label_set_text(GtkWidget *label, const char *text) {

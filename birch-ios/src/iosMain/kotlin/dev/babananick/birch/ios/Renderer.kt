@@ -50,6 +50,8 @@ import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
+import dev.babananick.birch.core.ui.FontFamily
+import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.Padding
@@ -62,14 +64,26 @@ import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.elements
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import platform.CoreFoundation.*
+import platform.CoreText.*
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSUUID
+import platform.UIKit.UIFontDescriptorSystemDesignSerif
 import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGAffineTransformMakeTranslation
@@ -78,8 +92,14 @@ import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.CoreText.CTFontManagerRegisterFontsForURL
+import platform.CoreText.kCTFontManagerScopeProcess
+import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
+import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSURL
 import platform.Foundation.dataWithBytes
+import platform.Foundation.writeToFile
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
@@ -100,6 +120,7 @@ import platform.UIKit.UIFontWeightRegular
 import platform.UIKit.UIFontWeightSemibold
 import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
+import platform.Foundation.NSBundle
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageSymbolConfiguration
 import platform.UIKit.UIImageView
@@ -158,11 +179,174 @@ internal fun FontWeight.uiKitWeight(): CGFloat = when (this) {
     FontWeight.Black -> UIFontWeightBlack
 }
 
-internal fun uiFont(style: TextStyle): UIFont =
-    UIFont.systemFontOfSize(
-        if (style.fontSize.isSpecified) style.fontSize.value.toDouble() else 17.0,
-        (style.fontWeight ?: FontWeight.Normal).uiKitWeight(),
-    )
+internal fun uiFont(style: TextStyle): UIFont {
+    val size = if (style.fontSize.isSpecified) style.fontSize.value.toDouble() else 17.0
+    val weight = (style.fontWeight ?: FontWeight.Normal).uiKitWeight()
+    fun systemFont(): UIFont = UIFont.systemFontOfSize(size, weight)
+    fun familyFont(family: FontFamily?): UIFont = when (family) {
+        FontFamily.Serif -> {
+            val descriptor = systemFont().fontDescriptor.fontDescriptorWithDesign(UIFontDescriptorSystemDesignSerif)
+            if (descriptor != null) UIFont.fontWithDescriptor(descriptor, size)
+            else UIFont.fontWithName("Georgia", size) ?: systemFont()
+        }
+        FontFamily.Monospace -> UIFont.monospacedSystemFontOfSize(size, weight)
+        else -> systemFont()
+    }
+
+    return when (val source = style.fontSource) {
+        null -> familyFont(style.fontFamily)
+        is FontSource.System -> familyFont(source.family)
+        is FontSource.Named -> UIFont.fontWithName(source.familyName, size) ?: systemFont()
+        is FontSource.Bytes -> UiFontRegistry.fontForBytes(source.data, source.familyHint, size) ?: systemFont()
+        is FontSource.FilePath -> UiFontRegistry.fontForFile(source.path, size) ?: systemFont()
+        is FontSource.PlatformHandle -> uiFontForHandle(source.handle, size) ?: systemFont()
+    }
+}
+
+private fun uiFontForHandle(handle: Any, size: Double): UIFont? = when (handle) {
+    is UIFont -> handle.fontWithSize(size)
+    is String -> UIFont.fontWithName(handle, size)
+    else -> null
+}
+
+/**
+ * `UIImage.imageNamed(name)` only searches the main bundle; resource-bundle
+ * images (generated Apple packs) live in nested/framework bundles.
+ */
+private fun imageNamedInLoadedBundles(name: String): UIImage? {
+    val bundles = (NSBundle.allBundles + NSBundle.allFrameworks).filterIsInstance<NSBundle>()
+    for (bundle in bundles) {
+        UIImage.imageNamed(name, inBundle = bundle, compatibleWithTraitCollection = null)?.let { return it }
+    }
+    return null
+}
+
+/** Registers custom font files/data with CoreText once per distinct source. */
+private object UiFontRegistry {
+    private val resolvedBytesNames = mutableMapOf<String, String?>()
+    private val registeredFilePaths = mutableSetOf<String>()
+    private val resolvedFileNames = mutableMapOf<String, String?>()
+
+    fun fontForBytes(data: ByteArray, familyHint: String?, size: Double): UIFont? {
+        val name = resolveBytesOnce(data, familyHint)
+        return name?.let { UIFont.fontWithName(it, size) }
+    }
+
+    fun fontForFile(path: String, size: Double): UIFont? {
+        val name = resolveFileOnce(path) { registerFontFile(path) }
+        return name?.let { UIFont.fontWithName(it, size) }
+    }
+
+    private fun contentKey(data: ByteArray): String {
+        var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325UL.toLong()
+        for (b in data) {
+            hash = hash xor (b.toLong() and 0xffL)
+            hash *= 0x100000001b3L
+        }
+        return "${hash.toULong()}_${data.size}"
+    }
+
+    private fun resolveBytesOnce(data: ByteArray, familyHint: String?): String? {
+        val key = contentKey(data)
+        if (key !in resolvedBytesNames) {
+            val discovered = registerFontFile(writeTempFont(data, key))
+            val resolved = familyHint?.takeIf { UIFont.fontWithName(it, 17.0) != null } ?: discovered
+            resolvedBytesNames[key] = resolved
+        }
+        return resolvedBytesNames[key]
+    }
+
+    private fun resolveFileOnce(path: String, register: () -> String?): String? {
+        if (path !in resolvedFileNames) {
+            if (registeredFilePaths.add(path)) {
+                resolvedFileNames[path] = register()
+            }
+        }
+        return resolvedFileNames[path]
+    }
+
+    private fun writeTempFont(data: ByteArray, key: String): String? {
+        val fm = NSFileManager.defaultManager
+        val targetPath = NSTemporaryDirectory() + "birch-font-$key.ttf"
+        if (fm.fileExistsAtPath(targetPath)) return targetPath
+        val tmpPath = "$targetPath.${NSUUID().UUIDString}.tmp"
+        val written = nsDataFromBytes(data)?.writeToFile(tmpPath, true) == true
+        if (!written) return null
+        if (fm.moveItemAtPath(tmpPath, toPath = targetPath, error = null)) {
+            return targetPath
+        }
+        fm.removeItemAtPath(tmpPath, error = null)
+        return if (fm.fileExistsAtPath(targetPath)) targetPath else null
+    }
+
+    private fun registerFontFile(path: String?): String? {
+        if (path.isNullOrEmpty()) return null
+        val url = NSURL.fileURLWithPath(path)
+        val bridgedUrl = CFBridgingRetain(url) ?: return null
+        val fontUrl = bridgedUrl as CFURLRef
+        try {
+            val registered = memScoped {
+                val errorVar = alloc<CFErrorRefVar>()
+                val ok = CTFontManagerRegisterFontsForURL(fontUrl, kCTFontManagerScopeProcess, errorVar.ptr)
+                val err = errorVar.value
+                if (err != null) {
+                    try {
+                        val domain = CFErrorGetDomain(err)
+                        val alreadyRegistered = domain != null &&
+                            CFStringCompare(domain, kCTFontManagerErrorDomain, 0u) == kCFCompareEqualTo &&
+                            CFErrorGetCode(err) == kCTFontManagerErrorAlreadyRegistered
+                        ok || alreadyRegistered
+                    } finally {
+                        CFRelease(err)
+                    }
+                } else {
+                    ok
+                }
+            }
+            if (!registered) return null
+
+            val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
+            try {
+                if (CFArrayGetCount(descriptors) <= 0L) return null
+                val descriptor = CFArrayGetValueAtIndex(descriptors, 0) as? platform.CoreText.CTFontDescriptorRef ?: return null
+                return copyDescriptorStringAttribute(descriptor, kCTFontNameAttribute)
+                    ?: copyDescriptorStringAttribute(descriptor, kCTFontFamilyNameAttribute)
+            } finally {
+                CFRelease(descriptors)
+            }
+        } finally {
+            CFRelease(bridgedUrl)
+        }
+    }
+
+    private fun copyDescriptorStringAttribute(
+        descriptor: platform.CoreText.CTFontDescriptorRef,
+        attribute: CFStringRef?,
+    ): String? {
+        val value = CTFontDescriptorCopyAttribute(descriptor, attribute) ?: return null
+        try {
+            return cfStringToKString(value)
+        } finally {
+            CFRelease(value)
+        }
+    }
+
+    private fun cfStringToKString(reference: CFTypeRef): String? {
+        val cfString = reference as CFStringRef
+        val length = CFStringGetLength(cfString)
+        if (length < 0L) return null
+        if (length == 0L) return ""
+        return memScoped {
+            val bufferSize = length * 4L + 1L
+            val buffer = allocArray<ByteVar>(bufferSize)
+            if (CFStringGetCString(cfString, buffer, bufferSize, kCFStringEncodingUTF8)) {
+                buffer.toKString()
+            } else {
+                null
+            }
+        }
+    }
+}
 
 internal fun TextAlign.uiKitAlignment(): UITextAlignment = when (this) {
     TextAlign.Start -> UITextAlignmentLeft
@@ -1400,6 +1584,16 @@ internal class UIKitImageNode : dev.babananick.birch.core.image.BirchImageNode()
                         if (!lifecycle.isDisposed && !deactivated && myGen == generation) imageView.image = null
                     }
                 }
+            }
+            is ImageSource.PlatformHandle -> {
+                imageView.image = when (val handle = src.handle) {
+                    is UIImage -> handle
+                    is String -> UIImage.imageNamed(handle)
+                        ?: imageNamedInLoadedBundles(handle)
+                        ?: UIImage.imageWithContentsOfFile(handle)
+                    else -> null
+                }
+                sourceLoaded = imageView.image != null
             }
         }
     }

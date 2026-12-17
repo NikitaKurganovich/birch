@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -288,6 +289,8 @@ class TestPackageDesktopHelpers(unittest.TestCase):
         self.assertIn("BirchCore-bin", src)
         self.assertIn("%s/loaders.cache.in", src)
         self.assertNotIn("GTK_PATH", src)
+        self.assertIn("BIRCH_RESOURCES_DIR", src)
+        self.assertIn("%s/birch-resources", src)
         self.assertIn("birch-samples-birch-core-loaders.cache", src)
         self.assertIn("execv(target_bin, argv);", src)
 
@@ -459,6 +462,218 @@ class TestPackageDesktopHelpers(unittest.TestCase):
             )
             self.assertIn("DATA=warm-cache-hit\n", res2.stdout)
             self.assertIn("ARGS=--second\n", res2.stdout)
+
+    def test_package_windows_gtk_stages_birch_resources_without_objdump_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "ws"
+            out_dir = root / "out"
+            stage_root = root / "stage"
+            stage_root.mkdir(parents=True)
+
+            src_bin = (
+                workspace
+                / "samples/showcase/views/gtk/build/bin/mingwX64/releaseExecutable/gtk.exe"
+            )
+            src_bin.parent.mkdir(parents=True)
+            src_bin.write_bytes(b"MZ")
+            src_res = src_bin.parent / "birch-resources"
+            src_res.mkdir()
+            (src_res / "birch-resources-gtk-dark.css").write_text("window {}", encoding="utf-8")
+            (src_res / "birch-resources.gresource").write_bytes(b"GVariant")
+
+            msys = root / "msys"
+            (msys / "bin").mkdir(parents=True)
+            (msys / "bin" / "objdump.exe").write_bytes(b"PE")
+            (msys / "bin" / "libgtk-4-1.dll").write_bytes(b"DLL")
+            (msys / "share" / "glib-2.0" / "schemas").mkdir(parents=True)
+            (msys / "share" / "glib-2.0" / "schemas" / "gschemas.compiled").write_bytes(b"SCH")
+            (msys / "lib" / "gdk-pixbuf-2.0" / "2.10.0").mkdir(parents=True)
+            (msys / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders.cache").write_text("", encoding="utf-8")
+
+            objdump_targets: list[str] = []
+            captured_source_dirs: list[Path] = []
+
+            def fake_run_cmd(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                if Path(args[0]).name == "objdump.exe":
+                    target = str(args[-1])
+                    objdump_targets.append(target)
+                    if "birch-resources" in target:
+                        raise RuntimeError(f"objdump called on resource file: {target}")
+                    if Path(target).name == "birch-views.exe":
+                        return subprocess.CompletedProcess(
+                            args, 0, stdout="DLL Name: libgtk-4-1.dll\nDLL Name: KERNEL32.dll\n", stderr=""
+                        )
+                    return subprocess.CompletedProcess(args, 0, stdout="DLL Name: KERNEL32.dll\n", stderr="")
+                raise AssertionError(f"Unexpected command: {args}")
+
+            def fake_sfx(source_dir: Path, out_exe: Path, **_kwargs: object) -> Path:
+                captured_source_dirs.append(source_dir)
+                out_exe.parent.mkdir(parents=True, exist_ok=True)
+                out_exe.write_bytes(b"SFX")
+                return out_exe
+
+            with (
+                mock.patch.object(package_desktop, "run_cmd", side_effect=fake_run_cmd),
+                mock.patch.object(package_desktop, "compile_and_assemble_windows_sfx", side_effect=fake_sfx),
+            ):
+                result = package_desktop.package_windows_gtk(
+                    "views-gtk", workspace, out_dir, "release", stage_root, msys
+                )
+
+            self.assertEqual(result, out_dir / "birch-views-windows-x64.exe")
+            self.assertTrue(objdump_targets)
+            self.assertFalse(any("birch-resources" in p for p in objdump_targets))
+            self.assertEqual(len(captured_source_dirs), 1)
+            staged_res = captured_source_dirs[0] / "bin" / "birch-resources"
+            self.assertTrue((staged_res / "birch-resources-gtk-dark.css").is_file())
+            self.assertTrue((staged_res / "birch-resources.gresource").is_file())
+
+    def test_package_macos_gtk_places_birch_resources_only_in_bundle_resources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "ws"
+            out_dir = root / "out"
+            stage_root = root / "stage"
+            stage_root.mkdir(parents=True)
+
+            src_bin = (
+                workspace
+                / "samples/showcase/views/gtk/build/bin/macosArm64/releaseExecutable/gtk.kexe"
+            )
+            src_bin.parent.mkdir(parents=True)
+            src_bin.write_bytes(b"MACHO")
+            src_res = src_bin.parent / "birch-resources"
+            src_res.mkdir()
+            (src_res / "birch-resources.gresource").write_bytes(b"GVariant")
+            (src_res / "birch-resources-gtk-dark.css").write_text("window {}", encoding="utf-8")
+
+            mac_share = root / "mac-share"
+            (mac_share / "glib-2.0" / "schemas").mkdir(parents=True)
+            (mac_share / "glib-2.0" / "schemas" / "gschemas.compiled").write_bytes(b"SCH")
+
+            captured_bundles: list[Path] = []
+
+            def fake_run_cmd(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                cmd = Path(args[0]).name
+                if cmd in {"cc", "clang"}:
+                    out_path = Path(args[args.index("-o") + 1])
+                    out_path.write_bytes(b"MACHO_LAUNCHER")
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if cmd == "otool":
+                    return subprocess.CompletedProcess(
+                        args,
+                        0,
+                        stdout="Load command 0\n  cmd LC_LOAD_DYLIB\n  name /usr/lib/libSystem.B.dylib (offset 24)\n",
+                        stderr="",
+                    )
+                if cmd == "codesign":
+                    bundle = Path(args[-1])
+                    if bundle.name.endswith(".app"):
+                        macos_sub = bundle / "Contents" / "MacOS" / "birch-resources"
+                        if macos_sub.exists():
+                            raise RuntimeError(f"Non-Mach-O resources in Contents/MacOS: {macos_sub}")
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if cmd == "install_name_tool":
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                raise AssertionError(f"Unexpected command: {args}")
+
+            def fake_dmg(app_bundle: Path, dest_dmg: Path, _vol: str, _stage: Path) -> Path:
+                captured_bundles.append(app_bundle)
+                dest_dmg.parent.mkdir(parents=True, exist_ok=True)
+                dest_dmg.write_bytes(b"DMG")
+                return dest_dmg
+
+            with (
+                mock.patch.object(
+                    package_desktop, "find_macos_gtk_runtime", return_value=(mac_share, None, None, [])
+                ),
+                mock.patch.object(package_desktop, "run_cmd", side_effect=fake_run_cmd),
+                mock.patch.object(package_desktop, "create_macos_dmg", side_effect=fake_dmg),
+            ):
+                result = package_desktop.package_macos_gtk(
+                    "views-gtk", workspace, out_dir, "release", stage_root
+                )
+
+            self.assertEqual(result, out_dir / "birch-views-macos-arm64.dmg")
+            self.assertEqual(len(captured_bundles), 1)
+            app_dir = captured_bundles[0]
+            self.assertFalse((app_dir / "Contents" / "MacOS" / "birch-resources").exists())
+            res_dir = app_dir / "Contents" / "Resources" / "birch-resources"
+            self.assertTrue((res_dir / "birch-resources.gresource").is_file())
+            self.assertTrue((res_dir / "birch-resources-gtk-dark.css").is_file())
+
+    def test_package_linux_gtk_stages_birch_resources_without_ldd_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = root / "ws"
+            out_dir = root / "out"
+            stage_root = root / "stage"
+            stage_root.mkdir(parents=True)
+
+            src_bin = (
+                workspace
+                / "samples/showcase/views/gtk/build/bin/linuxX64/releaseExecutable/gtk.kexe"
+            )
+            src_bin.parent.mkdir(parents=True)
+            src_bin.write_bytes(b"ELF")
+            src_res = src_bin.parent / "birch-resources"
+            src_res.mkdir()
+            (src_res / "birch-resources-gtk-dark.css").write_text("window {}", encoding="utf-8")
+
+            linux_share = root / "linux-share"
+            (linux_share / "glib-2.0" / "schemas").mkdir(parents=True)
+            (linux_share / "glib-2.0" / "schemas" / "gschemas.compiled").write_bytes(b"SCH")
+            fake_gtk_so = root / "syslib" / "libgtk-4.so.1"
+            fake_gtk_so.parent.mkdir(parents=True)
+            fake_gtk_so.write_bytes(b"SO")
+
+            ldd_targets: list[str] = []
+            captured_source_dirs: list[Path] = []
+
+            def fake_run_cmd(args: list[str], env: dict[str, str] | None = None, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                cmd = Path(args[0]).name
+                if cmd == "ldd":
+                    target = str(args[1])
+                    ldd_targets.append(target)
+                    if "birch-resources" in target:
+                        raise RuntimeError(f"ldd called on resource file: {target}")
+                    if env and "LD_LIBRARY_PATH" in env:
+                        bundled_gtk = Path(env["LD_LIBRARY_PATH"]) / "libgtk-4.so.1"
+                        return subprocess.CompletedProcess(
+                            args, 0, stdout=f"\tlibgtk-4.so.1 => {bundled_gtk} (0x00007f0002000000)\n", stderr=""
+                        )
+                    if Path(target) == src_bin:
+                        return subprocess.CompletedProcess(
+                            args, 0, stdout=f"\tlibgtk-4.so.1 => {fake_gtk_so} (0x00007f0002000000)\n", stderr=""
+                        )
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if cmd == "patchelf":
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                raise AssertionError(f"Unexpected command: {args}")
+
+            def fake_sfx(source_dir: Path, out_exe: Path, **_kwargs: object) -> Path:
+                captured_source_dirs.append(source_dir)
+                out_exe.parent.mkdir(parents=True, exist_ok=True)
+                out_exe.write_bytes(b"SFX")
+                return out_exe
+
+            with (
+                mock.patch.object(
+                    package_desktop, "find_linux_gtk_runtime", return_value=(linux_share, None, None)
+                ),
+                mock.patch.object(package_desktop, "run_cmd", side_effect=fake_run_cmd),
+                mock.patch.object(package_desktop, "compile_and_assemble_linux_sfx", side_effect=fake_sfx),
+            ):
+                result = package_desktop.package_linux_gtk(
+                    "views-gtk", workspace, out_dir, "release", stage_root
+                )
+
+            self.assertEqual(result, out_dir / "birch-views-linux-x64")
+            self.assertTrue(ldd_targets)
+            self.assertFalse(any("birch-resources" in p for p in ldd_targets))
+            self.assertEqual(len(captured_source_dirs), 1)
+            self.assertTrue((captured_source_dirs[0] / "bin" / "birch-resources" / "birch-resources-gtk-dark.css").is_file())
 
 
 class TestPrSamplesPublishAndCleanup(unittest.TestCase):

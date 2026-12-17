@@ -76,6 +76,8 @@ kotlin {
         matching { it.name == "webMain" }.configureEach {
             dependencies {
                 api(project(":birch-web"))
+                implementation(libs.coroutines.core)
+                implementation(libs.kotlinx.browser)
             }
         }
     }

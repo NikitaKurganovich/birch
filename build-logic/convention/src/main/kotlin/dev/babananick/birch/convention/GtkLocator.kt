@@ -101,6 +101,41 @@ private fun Project.rawGtkLibs(): List<String> {
     return splitFlags(runPkgConfig("--libs", "gtk4"))
 }
 
+/**
+ * `pkg-config --libs` for a module other than gtk4. The explicit
+ * `birch.gtk.libs` override is deliberately not consulted: it replaces only
+ * the GTK4 flag set, and these libraries are discovered independently.
+ */
+private fun Project.pkgConfigLibs(module: String): List<String> =
+    splitFlags(runPkgConfig("--libs", module))
+
+/**
+ * Fontconfig and PangoFT2 are required by the birch-gtk font-registration
+ * bridge (`FcConfig*`, `pango_fc_font_map_config_changed`) but are not part of
+ * `pkg-config --libs gtk4`. ELF links tolerate the unresolved references via
+ * `--allow-shlib-undefined`; Mach-O does not, so the macOS target must link
+ * them explicitly.
+ */
+private val BIRCH_FONT_PKG_CONFIG_MODULES = listOf("fontconfig", "pangoft2")
+
+/** Conventional Homebrew libdirs used when pkg-config cannot see them. */
+private val BIRCH_MACOS_FALLBACK_LIB_DIRS = listOf("/opt/homebrew/lib", "/usr/local/lib")
+
+private fun macosFontLibFallback(): List<String> {
+    for (dir in BIRCH_MACOS_FALLBACK_LIB_DIRS) {
+        val flags = mutableListOf<String>()
+        if (File(dir, "libfontconfig.dylib").isFile || File(dir, "libfontconfig.1.dylib").isFile) {
+            flags.add("-L$dir")
+            flags.add("-lfontconfig")
+        }
+        if (File(dir, "libpangoft2-1.0.dylib").isFile) {
+            flags.add("-lpangoft2-1.0")
+        }
+        if (flags.isNotEmpty()) return flags
+    }
+    return emptyList()
+}
+
 private fun Project.gtkIncludeRoot(): String? =
     runPkgConfig("--variable=includedir", "gtk4")?.let(::normalizePath)
 
@@ -239,6 +274,16 @@ public fun Project.gtkLinkerOpts(targetName: String): List<String> = buildList {
                 }
             } else {
                 add("-lgtk-4")
+            }
+
+            val fontLibs = if (targetName.startsWith("macos")) {
+                val discovered = BIRCH_FONT_PKG_CONFIG_MODULES.flatMap { pkgConfigLibs(it) }
+                discovered.ifEmpty(::macosFontLibFallback)
+            } else {
+                BIRCH_FONT_PKG_CONFIG_MODULES.flatMap { pkgConfigLibs(it) }
+            }
+            for (token in fontLibs) {
+                if ((token.startsWith("-L") || token.startsWith("-l")) && token !in this) add(token)
             }
 
             if (!libDir.isNullOrBlank()) {
