@@ -87,4 +87,4 @@ Renderers **never silently invent placements**: unsupported renderers throw `Uns
 - **Unit space** differs per renderer (dp vs px); use fractions / available width, not hardcoded pixels.
 - `BirchPlaceable.place(x, y, width, height)` size override is honored by `FlexLiteLayoutEngine` + web; on Compose-`Layout` rendering a `Placeable`'s measured size is fixed once measured (measure with explicit constraints instead).
 - `BirchMeasurable.node` is `null` on Compose direct rendering (no `BirchNode` tree).
-- On web, own size is applied unless an explicit `Modifier.size`/`width`/`height` is set; child explicit sizes are preserved.
+- On web, explicit `Modifier.size`/`width`/`height` are preferred sizes, capped where parent bounds are known; auto size is clamped to known parent bounds (including siblings/gaps on bounded single-line stack axes). The clamped policy size is published as the element's flex base, so CSS `flex-grow`/`flex-shrink` still allocate `Modifier.grow` children; unbounded axes and scroll content keep the policy size. Child explicit sizes are preserved.

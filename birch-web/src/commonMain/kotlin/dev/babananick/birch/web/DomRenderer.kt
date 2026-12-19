@@ -21,6 +21,7 @@ import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
+import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
@@ -62,6 +63,29 @@ import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.events.Event
 import kotlin.math.roundToInt
 
+private data class PreferredSize(val width: Float?, val height: Float?) {
+    fun axis(vertical: Boolean): Float? = if (vertical) height else width
+}
+
+/** Single source for explicit `.size`/`.width`/`.height` modifier values. */
+private fun preferredSizeOf(modifier: Modifier): PreferredSize {
+    var width: Float? = null
+    var height: Float? = null
+    for (element in modifier.elements()) {
+        if (element is SizeElement) {
+            if (element.width.isSpecified) width = element.width.value
+            if (element.height.isSpecified) height = element.height.value
+        }
+    }
+    return PreferredSize(width, height)
+}
+
+private fun safeDimension(value: Float?): Float? =
+    value?.let { if (it.isFinite() && it >= 0f) it else 0f }
+
+private fun growWeightOf(node: BirchNode): Float =
+    node.growWeight().let { if (it.isFinite() && it > 0f) it else 0f }
+
 /**
  * DOM renderer shared by js(IR) and wasmJs: kotlinx-browser exposes the same
  * `org.w3c.dom` surface on both targets, so the whole renderer is written once.
@@ -80,6 +104,11 @@ internal class DomPeer(val el: HTMLElement) {
     internal fun clear(prop: String) {
         if (applied.remove(prop) == null) return
         el.style.removeProperty(prop)
+    }
+
+    /** Clears the cache entry for a property removed externally (e.g. by [resetChildPlacement]). */
+    internal fun clearApplied(prop: String) {
+        applied.remove(prop)
     }
 
     fun applyStyle(spec: StyleSpec, textStyleOverride: TextStyle? = null) {
@@ -230,16 +259,9 @@ internal class DomPeer(val el: HTMLElement) {
     }
 
     internal fun restoreExplicitSize(modifier: Modifier) {
-        var explicitW: String? = null
-        var explicitH: String? = null
-        for (element in modifier.elements()) {
-            if (element is SizeElement) {
-                if (element.width.isSpecified) explicitW = "${element.width.value}px"
-                if (element.height.isSpecified) explicitH = "${element.height.value}px"
-            }
-        }
-        if (explicitW != null) set("width", explicitW) else clear("width")
-        if (explicitH != null) set("height", explicitH) else clear("height")
+        val size = preferredSizeOf(modifier)
+        if (size.width != null) set("width", "${size.width}px") else clear("width")
+        if (size.height != null) set("height", "${size.height}px") else clear("height")
     }
 }
 
@@ -389,18 +411,29 @@ internal fun DomPeer.applyFlowPlacement(
  * child that moves into a Row/Column/Scroll participates in normal flex flow.
  * Box placement is a single-cell grid now (older builds used absolute insets).
  */
-internal fun resetChildPlacement(el: HTMLElement) {
+private val ResetPlacementProps = listOf("position", "left", "right", "top", "bottom", "transform", "translate", "grid-area", "justify-self", "align-self")
+
+internal fun resetChildPlacement(child: DomWidgetNode) {
+    val el = child.el
     el.classList.remove("birch-unplaced")
-    el.style.removeProperty("position")
-    el.style.removeProperty("left")
-    el.style.removeProperty("right")
-    el.style.removeProperty("top")
-    el.style.removeProperty("bottom")
-    el.style.removeProperty("transform")
-    el.style.removeProperty("translate")
-    el.style.removeProperty("grid-area")
-    el.style.removeProperty("justify-self")
-    el.style.removeProperty("align-self")
+    for (prop in ResetPlacementProps) {
+        el.style.removeProperty(prop)
+        child.domPeer?.clearApplied(prop)
+    }
+    // A custom Layout relies on `position: relative` as the containing block for
+    // its absolutely positioned children; always leave the containing block in
+    // place so the peer cache stays coherent.
+    if (child is DomLayoutNode) {
+        val peer = child.domPeer
+        if (peer != null) peer.set("position", "relative") else el.style.position = "relative"
+    }
+}
+
+/** Adjacent layout children depend on siblings' extents, not only parent/self size. */
+internal fun notifyLayoutSiblingsChanged(parent: BirchNode) {
+    for (child in parent.children) {
+        if (child is DomLayoutNode) child.scheduleRelayout()
+    }
 }
 
 internal fun notifyDomSubtreeAttached(node: BirchNode) {
@@ -442,14 +475,20 @@ internal class DomRootNode(private val peer: DomPeer) : BirchRootNode(), DomWidg
     override fun onChildInserted(index: Int, child: BirchNode) {
         insertChildElement(el, index, (child as DomWidgetNode).el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onChangesApplied() {
         flushDomSubtreePostApply(this, connectedRoot = isElementConnected(el))
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
+
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), DomWidgetNode {
@@ -460,19 +499,26 @@ internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), Dom
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyStackPlacement(vertical = true, arrangement, alignment)
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
+
     override fun onChildInserted(index: Int, child: BirchNode) {
         // A child previously under a Box may carry stale grid/overlay placement.
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidgetNode {
@@ -483,18 +529,24 @@ internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidget
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyStackPlacement(vertical = false, arrangement, alignment)
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 /**
@@ -509,18 +561,24 @@ internal class DomFlowRowNode(private val peer: DomPeer) : BirchFlowRowNode(), D
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyFlowPlacement(vertical = false, arrangement, alignment, crossAxisSpacing)
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 
@@ -543,6 +601,13 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
     private var disconnectResizeSelf: (() -> Unit)? = null
     private var disconnectResizeParent: (() -> Unit)? = null
     private var observedParentEl: HTMLElement? = null
+    private val siblingDisconnects = mutableMapOf<HTMLElement, () -> Unit>()
+
+    private fun siblingElements(parentNode: BirchNode): List<HTMLElement> =
+        parentNode.children.mapNotNull { sibling ->
+            if (sibling === this || sibling is DomOverlayNode) return@mapNotNull null
+            (sibling as? DomWidgetNode)?.el
+        }
 
     private fun attachResizeObservers() {
         if (disposed || deactivated) return
@@ -555,6 +620,21 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
             observedParentEl = parentEl
             disconnectResizeParent = observeElementResize(parentEl) { scheduleRelayout() }
         }
+        // In a bounded single-line stack, main-axis bounds depend on adjacent
+        // siblings' base extents; watch them even when the parent box stays the same.
+        val parentNode = parent
+        val siblings = if (parentNode != null && siblingsAffectBounds(parentNode)) {
+            siblingElements(parentNode)
+        } else {
+            emptyList()
+        }
+        val stale = siblingDisconnects.keys.filter { it !in siblings }
+        for (siblingEl in stale) siblingDisconnects.remove(siblingEl)?.invoke()
+        for (siblingEl in siblings) {
+            if (siblingEl !in siblingDisconnects) {
+                siblingDisconnects[siblingEl] = observeElementResize(siblingEl) { scheduleRelayout() }
+            }
+        }
     }
 
     private fun detachResizeObservers() {
@@ -563,6 +643,8 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
         disconnectResizeParent?.invoke()
         disconnectResizeParent = null
         observedParentEl = null
+        for (disconnect in siblingDisconnects.values) disconnect()
+        siblingDisconnects.clear()
     }
 
     internal fun scheduleRelayout() {
@@ -595,7 +677,7 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         scheduleRelayout()
@@ -653,17 +735,21 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
             if (c !is DomOverlayNode) children += c
         }
 
-        // Clear previously computed size so we measure the true parent-constrained available space.
-        val explicitW = explicitWidthValue()
-        val explicitH = explicitHeightValue()
+        // Clear previously computed auto size so intrinsic/browser allocation is
+        // not biased by an old policy result. Explicit modifiers stay preferred
+        // until parent bounds are resolved below.
+        val preferred = preferredSizeOf(modifier)
+        val explicitW = safeDimension(preferred.width)
+        val explicitH = safeDimension(preferred.height)
         if (explicitW == null) peer.clear("width")
         if (explicitH == null) peer.clear("height")
 
-        // 1. restore natural flow & explicit modifier size to measure intrinsic sizes via offsetWidth/Height
+        // 1. restore natural flow & explicit modifier size to measure intrinsic
+        // sizes via offsetWidth/Height
         for (child in children) {
             val ce = (child as DomWidgetNode).el
             ce.classList.remove("birch-unplaced")
-            resetChildPlacement(ce)
+            resetChildPlacement(child as DomWidgetNode)
             child.domPeer?.restoreExplicitSize(child.modifier)
                 ?: applyChildExplicitSizeFallback(child, ce)
         }
@@ -672,41 +758,34 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
         val padH = pad.left + pad.right
         val padV = pad.top + pad.bottom
 
-        // 2. intrinsic measure (offsetWidth/offsetHeight exclude CSS scale transforms)
+        // 2. resolve bounds before reading child intrinsics, and apply an explicit
+        // preferred size (capped by known parent bounds) first so wrapped children
+        // are measured under the effective width/height rather than stale geometry.
+        val parentNode = parent
+        val parentEl = (parentNode as? DomWidgetNode)?.el
+        val horizontal = resolveAxis(
+            parentNode = parentNode,
+            parentEl = parentEl,
+            vertical = false,
+            scrollContentMainAxis = false,
+            preferredOuter = explicitW,
+            pad = padH,
+        )
+        val vertical = resolveAxis(
+            parentNode = parentNode,
+            parentEl = parentEl,
+            vertical = true,
+            scrollContentMainAxis = parentNode is BirchScrollNode,
+            preferredOuter = explicitH,
+            pad = padV,
+        )
+        horizontal.fixedOuter?.let { peer.set("width", "${it}px") }
+        vertical.fixedOuter?.let { peer.set("height", "${it}px") }
+
+        // 3. intrinsic measure (offsetWidth/offsetHeight exclude CSS scale transforms)
         val intrinsic = children.map { child ->
             val ce = (child as DomWidgetNode).el
             dev.babananick.birch.core.layout.LayoutSize(ce.offsetWidth.toFloat(), ce.offsetHeight.toFloat())
-        }
-
-        // 3. run policy with computed padding subtracted and Infinity on unbounded axes
-        val inVerticalScroll = parent is BirchScrollNode
-        val parentEl = (parent as? DomWidgetNode)?.el
-        val rawAvailableOuterW = when {
-            explicitW != null -> explicitW
-            el.clientWidth > 0 -> el.clientWidth.toFloat()
-            parentEl != null && parentEl.clientWidth > 0 -> {
-                val pPad = getComputedPadding(parentEl)
-                (parentEl.clientWidth.toFloat() - pPad.left - pPad.right).coerceAtLeast(0f)
-            }
-            else -> 0f
-        }
-        val maxContentW = when {
-            explicitW != null -> (explicitW - padH).coerceAtLeast(0f)
-            rawAvailableOuterW > 0f -> (rawAvailableOuterW - padH).coerceAtLeast(0f)
-            else -> Float.POSITIVE_INFINITY
-        }
-
-        val rawAvailableOuterH = when {
-            explicitH != null -> explicitH
-            inVerticalScroll -> 0f
-            el.clientHeight > 0 -> el.clientHeight.toFloat()
-            else -> 0f
-        }
-        val maxContentH = when {
-            explicitH != null -> (explicitH - padV).coerceAtLeast(0f)
-            inVerticalScroll -> Float.POSITIVE_INFINITY
-            rawAvailableOuterH > 0f -> (rawAvailableOuterH - padV).coerceAtLeast(0f)
-            else -> Float.POSITIVE_INFINITY
         }
 
         val placements = mutableListOf<DomPlacement>()
@@ -751,20 +830,27 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
         }
 
         val constraints = dev.babananick.birch.core.layout.LayoutConstraints(
-            minWidth = 0f,
-            maxWidth = maxContentW,
-            minHeight = 0f,
-            maxHeight = maxContentH,
+            maxWidth = horizontal.maxContent,
+            maxHeight = vertical.maxContent,
         )
         val result = layoutPolicy.measure(measurables, constraints)
+        // Placement scope reports the policy's own result; the renderer clamps
+        // the layout box to the resolved bounds via constraints above.
         val scope = dev.babananick.birch.core.layout.BirchPlacementScope()
         scope.width = result.width
         scope.height = result.height
         result.placement.invoke(scope)
 
-        // 4. own size (don't override explicit size modifiers)
-        if (explicitW == null) peer.set("width", "${result.width + padH}px")
-        if (explicitH == null) peer.set("height", "${result.height + padV}px")
+        val resultWidth = finiteConstraintSize(constraints.constrainWidth(result.width))
+        val resultHeight = finiteConstraintSize(constraints.constrainHeight(result.height))
+
+        // 4. own size: effective explicit preferred size, else policy result + padding.
+        // Publish the clamped policy size as the flex base; the browser still applies
+        // flex-grow/shrink on top of it for growing children.
+        val widthOuter = horizontal.fixedOuter ?: (resultWidth + padH)
+        val heightOuter = vertical.fixedOuter ?: (resultHeight + padV)
+        peer.set("width", "${widthOuter}px")
+        peer.set("height", "${heightOuter}px")
 
         // 5. absolutely place placed children; hide unplaced children without touching DomPeer.applied["display"]
         val placedSet = HashSet<BirchNode>(placements.size)
@@ -772,10 +858,11 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
             placedSet.add(placement.child)
             val ce = (placement.child as DomWidgetNode).el
             ce.classList.remove("birch-unplaced")
-            ce.style.position = "absolute"
+            val cpPre = (placement.child as DomWidgetNode).domPeer
+            if (cpPre != null) cpPre.set("position", "absolute") else ce.style.position = "absolute"
             ce.style.left = "${pad.left + placement.x}px"
             ce.style.top = "${pad.top + placement.y}px"
-            val cp = (placement.child as DomWidgetNode).domPeer
+            val cp = cpPre
             if (cp != null) {
                 cp.set("width", "${placement.width}px")
                 cp.set("height", "${placement.height}px")
@@ -793,31 +880,204 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
 
     private fun _childrenView(): List<BirchNode> = children
 
-    private fun explicitWidthValue(): Float? {
-        var w: Float? = null
-        for (el in modifier.elements()) {
-            if (el is SizeElement && el.width.isSpecified) w = el.width.value
+    private fun finiteConstraintSize(value: Float): Float =
+        if (value.isFinite() && value > 0f) value else 0f
+
+    private data class AxisResolution(
+        val maxContent: Float,
+        /** Effective explicit outer size (already capped by parent) for final CSS. */
+        val fixedOuter: Float?,
+    )
+
+    private fun resolveAxis(
+        parentNode: BirchNode?,
+        parentEl: HTMLElement?,
+        vertical: Boolean,
+        scrollContentMainAxis: Boolean,
+        preferredOuter: Float?,
+        pad: Float,
+    ): AxisResolution {
+        if (scrollContentMainAxis) {
+            // A vertical scroll's content main axis is not bounded by the viewport.
+            return if (preferredOuter != null) {
+                AxisResolution((preferredOuter - pad).coerceAtLeast(0f), preferredOuter)
+            } else {
+                AxisResolution(Float.POSITIVE_INFINITY, null)
+            }
         }
-        return w
+        val available = axisAvailableOuter(parentNode, parentEl, vertical)
+        if (preferredOuter != null) {
+            val effective = available?.let { minOf(preferredOuter, it) } ?: preferredOuter
+            return AxisResolution((effective - pad).coerceAtLeast(0f), effective)
+        }
+        val maxContent = available?.let { (it - pad).coerceAtLeast(0f) } ?: Float.POSITIVE_INFINITY
+        return AxisResolution(maxContent, null)
     }
 
-    private fun explicitHeightValue(): Float? {
-        var h: Float? = null
-        for (el in modifier.elements()) {
-            if (el is SizeElement && el.height.isSpecified) h = el.height.value
+    /**
+     * Outer extent available to this layout on [vertical], or null when the
+     * parent does not bound that axis. In a single-line stack, main-axis children
+     * (growing or not) subtract sibling base extents and gaps; Flow uses the
+     * whole-parent cap and growing children still get the browser flex allocation.
+     */
+    private fun axisAvailableOuter(
+        parentNode: BirchNode?,
+        parentEl: HTMLElement?,
+        vertical: Boolean,
+    ): Float? {
+        if (parentNode == null || parentEl == null) return null
+        if (parentNode is BirchScrollNode && vertical) return null
+        if (!isAxisBounded(parentNode, vertical)) return null
+
+        val parentPad = getComputedPadding(parentEl)
+        val contentExtent = (if (vertical) {
+            parentEl.clientHeight.toFloat() - parentPad.top - parentPad.bottom
+        } else {
+            parentEl.clientWidth.toFloat() - parentPad.left - parentPad.right
+        }).coerceAtLeast(0f)
+
+        if (parentNode is BirchBoxNode) return contentExtent
+        val mainVertical = stackMainVertical(parentNode) ?: return null
+        if (vertical != mainVertical) return contentExtent
+        if (parentNode is BirchFlowRowNode || parentNode is BirchFlowColumnNode) return contentExtent
+
+        val siblings = inFlowSiblings(parentNode)
+        val siblingExtent = measureSiblingBaseExtent(siblings, vertical)
+        val gap = ((parentNode as? BirchStackNode)?.arrangement as? Arrangement.SpacedBy)
+            ?.space?.value?.takeIf { it.isFinite() && it > 0f } ?: 0f
+        return (contentExtent - siblingExtent - gap * siblings.size).coerceAtLeast(0f)
+    }
+
+    /** Whether sibling base extents can change this layout's bounded main-axis extent. */
+    private fun siblingsAffectBounds(parentNode: BirchNode): Boolean {
+        if (parentNode is BirchFlowRowNode || parentNode is BirchFlowColumnNode) return false
+        if (parentNode is BirchScrollNode) return false
+        if (parentNode !is DomRootNode && parentNode !is BirchColumnNode && parentNode !is BirchRowNode) {
+            return false
         }
-        return h
+        val mainVertical = stackMainVertical(parentNode) ?: return false
+        return isAxisBounded(parentNode, mainVertical)
+    }
+
+    private fun inFlowSiblings(parentNode: BirchNode): List<HTMLElement> {
+        val result = ArrayList<HTMLElement>()
+        for (sibling in parentNode.children) {
+            if (sibling === this || sibling is DomOverlayNode) continue
+            val siblingEl = (sibling as? DomWidgetNode)?.el ?: continue
+            val cs = kotlinx.browser.window.getComputedStyle(siblingEl)
+            if (cs.display == "none") continue
+            if (cs.position == "absolute" || cs.position == "fixed") continue
+            result += siblingEl
+        }
+        return result
+    }
+
+    /** Sum sibling base extents with CSS flex-grow/shrink temporarily disabled. */
+    private fun measureSiblingBaseExtent(siblings: List<HTMLElement>, vertical: Boolean): Float {
+        if (siblings.isEmpty()) return 0f
+        data class Saved(val el: HTMLElement, val grow: String, val growPrio: String, val shrink: String, val shrinkPrio: String)
+        val saved = siblings.map { el ->
+            val st = el.style
+            Saved(
+                el, st.getPropertyValue("flex-grow"), st.getPropertyPriority("flex-grow"),
+                st.getPropertyValue("flex-shrink"), st.getPropertyPriority("flex-shrink"),
+            )
+        }
+        try {
+            for (s in saved) {
+                s.el.style.setProperty("flex-grow", "0")
+                s.el.style.setProperty("flex-shrink", "0")
+            }
+            var total = 0f
+            for (el in siblings) {
+                val extent = if (vertical) el.offsetHeight.toFloat() else el.offsetWidth.toFloat()
+                if (extent.isFinite() && extent > 0f) total += extent
+            }
+            return total
+        } finally {
+            for (s in saved) {
+                restoreInlineProperty(s.el, "flex-grow", s.grow, s.growPrio)
+                restoreInlineProperty(s.el, "flex-shrink", s.shrink, s.shrinkPrio)
+            }
+        }
+    }
+
+    private fun restoreInlineProperty(el: HTMLElement, name: String, value: String, priority: String) {
+        if (value.isEmpty()) el.style.removeProperty(name) else el.style.setProperty(name, value, priority)
+    }
+
+    /** Main-axis direction for stack-like containers; null for Box/leaf/unknown. */
+    private fun stackMainVertical(node: BirchNode): Boolean? = when (node) {
+        is DomRootNode -> true
+        is BirchFlowRowNode -> false
+        is BirchFlowColumnNode -> true
+        is BirchColumnNode -> true
+        is BirchRowNode -> false
+        is BirchScrollNode -> true
+        else -> null
+    }
+
+    /**
+     * Whether [node]'s own extent on [vertical] is bounded by layout (explicit
+     * preferred size, grow on a bounded stack main axis, or cross-axis stretch
+     * from a Fill-aligned stack/root). Content-driven auto stack axes stay
+     * unbounded; embedded/fill roots need an explicit ancestor height.
+     */
+    private fun isAxisBounded(node: BirchNode, vertical: Boolean): Boolean {
+        val el = (node as? DomWidgetNode)?.el ?: return false
+        if (node is DomRootNode) return rootAxisIsDefinite(el, vertical)
+        if (safeDimension(preferredSizeOf(node.modifier).axis(vertical)) != null) return true
+        val parent = node.parent ?: return false
+        if (parent !is DomWidgetNode) return false
+        if (parent is BirchBoxNode) return isAxisBounded(parent, vertical)
+        val parentMainVertical = stackMainVertical(parent) ?: return false
+        if (vertical == parentMainVertical) {
+            return growWeightOf(node) > 0f && isAxisBounded(parent, vertical)
+        }
+        if (parent is BirchFlowRowNode || parent is BirchFlowColumnNode) return false
+        val stretchedByParent = when (parent) {
+            is DomRootNode -> true
+            is BirchStackNode -> {
+                val effectiveAlignment = (parent.arrangement as? Arrangement.SpacedBy)?.alignment ?: parent.alignment
+                effectiveAlignment == Alignment.Fill
+            }
+            else -> false
+        }
+        return stretchedByParent && isAxisBounded(parent, vertical)
+    }
+
+    private fun rootAxisIsDefinite(el: HTMLElement, vertical: Boolean): Boolean {
+        if (!vertical) return true
+        val inlineHeight = el.style.getPropertyValue("height").trim()
+        if (inlineHeight.isNotEmpty()) return !isIntrinsicCssSize(inlineHeight)
+        val classes = el.classList
+        if (classes.contains("birch-sizing-intrinsic")) return false
+        if (classes.contains("birch-sizing-viewport")) return true
+        if (classes.contains("birch-embedded") || classes.contains("birch-sizing-fill")) {
+            var ancestor = el.parentElement as? HTMLElement
+            while (ancestor != null) {
+                val h = ancestor.style?.getPropertyValue("height")?.trim().orEmpty()
+                if (h.isNotEmpty()) return !isIntrinsicCssSize(h)
+                val tag = ancestor.tagName.lowercase()
+                if (tag == "body" || tag == "html") break
+                ancestor = ancestor.parentElement as? HTMLElement
+            }
+            return false
+        }
+        return hasBirchWebBaseStyles()
+    }
+
+    private fun isIntrinsicCssSize(value: String): Boolean = when (value.trim().lowercase()) {
+        "auto", "fit-content", "min-content", "max-content", "initial", "unset", "revert" -> true
+        else -> false
     }
 
     private fun applyChildExplicitSizeFallback(child: BirchNode, ce: HTMLElement) {
         ce.style.removeProperty("width")
         ce.style.removeProperty("height")
-        for (element in child.modifier.elements()) {
-            if (element is SizeElement) {
-                if (element.width.isSpecified) ce.style.width = "${element.width.value}px"
-                if (element.height.isSpecified) ce.style.height = "${element.height.value}px"
-            }
-        }
+        val size = preferredSizeOf(child.modifier)
+        size.width?.let { ce.style.width = "${it}px" }
+        size.height?.let { ce.style.height = "${it}px" }
     }
 }
 
@@ -838,18 +1098,24 @@ internal class DomFlowColumnNode(private val peer: DomPeer) : BirchFlowColumnNod
         peer.applyStyle(style)
         peer.applyModifier(modifier)
         peer.applyFlowPlacement(vertical = true, arrangement, alignment, crossAxisSpacing)
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), DomWidgetNode {
@@ -862,22 +1128,25 @@ internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), Dom
         peer.applyStackPlacement(vertical = true, arrangement, alignment)
         // The viewport scrolls when content outgrows the node's own height.
         peer.set("overflow-y", "auto")
-        for (child in children) {
-            (child as? DomLayoutNode)?.scheduleRelayout()
-        }
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
+    override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
         // A child previously under a Box may carry stale grid/overlay placement.
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidgetNode {
@@ -924,22 +1193,30 @@ internal class DomBoxNode(private val peer: DomPeer) : BirchBoxNode(), DomWidget
         for (child in children) {
             syncChildPlacement(child)
         }
+        notifyLayoutSiblingsChanged(this)
     }
 
     override fun onInserted() = sync()
     override fun onUpdated() = sync()
     // Child placement (anchor vs grow-stretch) depends on the child's modifier,
     // which is written AFTER the child is inserted — re-sync that child on updates.
-    override fun onChildUpdated(child: BirchNode) = syncChildPlacement(child)
+    override fun onChildUpdated(child: BirchNode) {
+        syncChildPlacement(child)
+        notifyLayoutSiblingsChanged(this)
+    }
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         insertChildElement(el, index, (child as DomWidgetNode).el)
         syncChildPlacement(child)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        notifyLayoutSiblingsChanged(this)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) = removeChildElements(el, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = moveChildElements(el, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) =
+        removeChildElements(el, index, count).also { notifyLayoutSiblingsChanged(this) }
+
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
+        moveChildElements(el, from, to, count).also { notifyLayoutSiblingsChanged(this) }
 }
 
 
@@ -1602,7 +1879,7 @@ internal class DomDialogNode(private val peer: DomPeer) : BirchDialogNode(), Dom
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }
@@ -1730,7 +2007,7 @@ internal class DomBottomSheetNode(private val peer: DomPeer) : BirchBottomSheetN
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }
@@ -1859,7 +2136,7 @@ internal class DomPopupNode(private val peer: DomPeer) : BirchPopupNode(), DomWi
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }
