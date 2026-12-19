@@ -1,0 +1,43 @@
+{
+  "status": "ok",
+  "generatedAt": "2026-12-19 15:10:50 UTC",
+  "count": 2,
+  "previews": [
+    {
+      "prNumber": 53,
+      "slug": "pr-53",
+      "title": "Fix custom layout bounds in the web renderer",
+      "branch": "t3/bd63e15f",
+      "commit": "ee2c0fb",
+      "builtAt": "2026-12-19 15:10:50 UTC",
+      "builtAtEpoch": 1797693050,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-53/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-53"
+    },
+    {
+      "prNumber": 51,
+      "slug": "pr-51",
+      "title": "Implement platform resources baseline",
+      "branch": "t3/platform-resources-baseline",
+      "commit": "da14327",
+      "builtAt": "2026-12-17 11:10:12 UTC",
+      "builtAtEpoch": 1797505812,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-51/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-51"
+    }
+  ]
+}
