@@ -106,6 +106,11 @@ internal class DomPeer(val el: HTMLElement) {
         el.style.removeProperty(prop)
     }
 
+    /** Clears the cache entry for a property removed externally (e.g. by [resetChildPlacement]). */
+    internal fun clearApplied(prop: String) {
+        applied.remove(prop)
+    }
+
     fun applyStyle(spec: StyleSpec, textStyleOverride: TextStyle? = null) {
         when (val bg = spec.background) {
             is Paint.Glass -> {
@@ -406,18 +411,22 @@ internal fun DomPeer.applyFlowPlacement(
  * child that moves into a Row/Column/Scroll participates in normal flex flow.
  * Box placement is a single-cell grid now (older builds used absolute insets).
  */
-internal fun resetChildPlacement(el: HTMLElement) {
+private val ResetPlacementProps = listOf("position", "left", "right", "top", "bottom", "transform", "translate", "grid-area", "justify-self", "align-self")
+
+internal fun resetChildPlacement(child: DomWidgetNode) {
+    val el = child.el
     el.classList.remove("birch-unplaced")
-    el.style.removeProperty("position")
-    el.style.removeProperty("left")
-    el.style.removeProperty("right")
-    el.style.removeProperty("top")
-    el.style.removeProperty("bottom")
-    el.style.removeProperty("transform")
-    el.style.removeProperty("translate")
-    el.style.removeProperty("grid-area")
-    el.style.removeProperty("justify-self")
-    el.style.removeProperty("align-self")
+    for (prop in ResetPlacementProps) {
+        el.style.removeProperty(prop)
+        child.domPeer?.clearApplied(prop)
+    }
+    // A custom Layout relies on `position: relative` as the containing block for
+    // its absolutely positioned children; always leave the containing block in
+    // place so the peer cache stays coherent.
+    if (child is DomLayoutNode) {
+        val peer = child.domPeer
+        if (peer != null) peer.set("position", "relative") else el.style.position = "relative"
+    }
 }
 
 /** Adjacent layout children depend on siblings' extents, not only parent/self size. */
@@ -499,7 +508,7 @@ internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), Dom
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         // A child previously under a Box may carry stale grid/overlay placement.
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         notifyLayoutSiblingsChanged(this)
@@ -527,7 +536,7 @@ internal class DomRowNode(private val peer: DomPeer) : BirchRowNode(), DomWidget
     override fun onUpdated() = sync()
     override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         notifyLayoutSiblingsChanged(this)
@@ -559,7 +568,7 @@ internal class DomFlowRowNode(private val peer: DomPeer) : BirchFlowRowNode(), D
     override fun onUpdated() = sync()
     override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         notifyLayoutSiblingsChanged(this)
@@ -668,7 +677,7 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         scheduleRelayout()
@@ -740,7 +749,7 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
         for (child in children) {
             val ce = (child as DomWidgetNode).el
             ce.classList.remove("birch-unplaced")
-            resetChildPlacement(ce)
+            resetChildPlacement(child as DomWidgetNode)
             child.domPeer?.restoreExplicitSize(child.modifier)
                 ?: applyChildExplicitSizeFallback(child, ce)
         }
@@ -849,10 +858,11 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
             placedSet.add(placement.child)
             val ce = (placement.child as DomWidgetNode).el
             ce.classList.remove("birch-unplaced")
-            ce.style.position = "absolute"
+            val cpPre = (placement.child as DomWidgetNode).domPeer
+            if (cpPre != null) cpPre.set("position", "absolute") else ce.style.position = "absolute"
             ce.style.left = "${pad.left + placement.x}px"
             ce.style.top = "${pad.top + placement.y}px"
-            val cp = (placement.child as DomWidgetNode).domPeer
+            val cp = cpPre
             if (cp != null) {
                 cp.set("width", "${placement.width}px")
                 cp.set("height", "${placement.height}px")
@@ -1095,7 +1105,7 @@ internal class DomFlowColumnNode(private val peer: DomPeer) : BirchFlowColumnNod
     override fun onUpdated() = sync()
     override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         notifyLayoutSiblingsChanged(this)
@@ -1126,7 +1136,7 @@ internal class DomScrollNode(private val peer: DomPeer) : BirchScrollNode(), Dom
     override fun onChildUpdated(child: BirchNode) = notifyLayoutSiblingsChanged(this)
     override fun onChildInserted(index: Int, child: BirchNode) {
         // A child previously under a Box may carry stale grid/overlay placement.
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(el, index, child.el)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         notifyLayoutSiblingsChanged(this)
@@ -1869,7 +1879,7 @@ internal class DomDialogNode(private val peer: DomPeer) : BirchDialogNode(), Dom
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }
@@ -1997,7 +2007,7 @@ internal class DomBottomSheetNode(private val peer: DomPeer) : BirchBottomSheetN
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }
@@ -2126,7 +2136,7 @@ internal class DomPopupNode(private val peer: DomPeer) : BirchPopupNode(), DomWi
     override fun onUpdated() = sync()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        resetChildPlacement((child as DomWidgetNode).el)
+        resetChildPlacement(child as DomWidgetNode)
         insertChildElement(surfaceEl, index, child.el)
         if (isElementConnected(surfaceEl)) notifyDomSubtreeAttached(child)
     }

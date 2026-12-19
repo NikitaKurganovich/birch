@@ -8,6 +8,7 @@ import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
+import dev.babananick.birch.core.ui.height
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.layout.BirchLayoutResult
 import dev.babananick.birch.core.layout.BirchMeasurable
@@ -693,6 +694,239 @@ class DomRendererTest : RendererContractTest() {
             mountContainer.remove()
         }
     }
+
+    @Test
+    fun scrollableLayoutKeepsCellsContainedInScrollViewport() = runTest {
+        ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
+        val mountContainer = (document.createElement("div") as HTMLElement).apply {
+            style.width = "400px"
+            style.height = "300px"
+            document.body?.appendChild(this)
+        }
+        val factory = DomWidgetFactory().apply { host = mountContainer }
+        val harness = StandaloneRendererHarness(factory, onClickButton = {})
+        val policy = dev.babananick.birch.core.layout.LayoutPolicy { measurables, constraints ->
+            val availW = if (constraints.hasBoundedWidth) constraints.maxWidth else 0f
+            val cols = 3
+            val gap = 8f
+            val cellH = 40f
+            val cellW = ((availW - gap * (cols - 1)) / cols).coerceAtLeast(0f)
+            val placeables = measurables.map { m ->
+                m.measure(dev.babananick.birch.core.layout.LayoutConstraints(0f, cellW, 0f, Float.POSITIVE_INFINITY))
+            }
+            val rows = (placeables.size + cols - 1) / cols
+            val totalH = rows * cellH + (rows - 1) * gap
+            dev.babananick.birch.core.layout.layout(availW, totalH) {
+                placeables.forEachIndexed { i, p ->
+                    val r = i / cols
+                    val c = i % cols
+                    p.place(c * (cellW + gap), r * (cellH + gap), cellW, cellH)
+                }
+            }
+        }
+        try {
+            harness.setContent {
+                Column(modifier = Modifier.size(width = 400.dp, height = 300.dp)) {
+                    Spacer(modifier = Modifier.height(100.dp))
+                    dev.babananick.birch.core.widgets.ScrollableLayout(
+                        modifier = Modifier.size(width = 300.dp, height = 200.dp),
+                        measurePolicy = policy,
+                    ) {
+                        repeat(60) { idx -> Text("item-$idx") }
+                    }
+                }
+            }
+            harness.pump()
+
+            val column = harness.root.childAt(0) as DomColumnNode
+            val header = column.childAt(0) as DomWidgetNode
+            val scrollNode = column.childAt(1) as DomScrollNode
+            val layoutNode = scrollNode.childAt(0) as DomLayoutNode
+            layoutNode.flushRelayoutIfPending()
+
+            // The custom layout must keep its relative containing block.
+            val layoutEl = layoutNode.el
+            assertEquals("relative", kotlinx.browser.window.getComputedStyle(layoutEl).position)
+
+            // The viewport must overflow and scroll.
+            val scrollEl = scrollNode.el
+            assertTrue(scrollEl.scrollHeight > scrollEl.clientHeight)
+            assertEquals("auto", kotlinx.browser.window.getComputedStyle(scrollEl).overflowY)
+
+            // Deep cells must be absolutely positioned against the custom layout,
+            // which is the scrollable content, not against an outer/initial containing block.
+            val deepCell = (layoutNode.childAt(59) as DomWidgetNode).el
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(deepCell).position)
+            assertSame(layoutEl, deepCell.offsetParent)
+
+            // First cell must start at the viewport top (within 1px).
+            val viewportRect = scrollEl.getBoundingClientRect()
+            val firstCell = (layoutNode.childAt(0) as DomWidgetNode).el
+            val firstRectBefore = firstCell.getBoundingClientRect()
+            assertTrue(kotlin.math.abs(firstRectBefore.top - viewportRect.top) <= 1.0,
+                "first cell top=${firstRectBefore.top} viewport top=${viewportRect.top}")
+
+            // After scrolling by 150px, the first cell moves up by ~150px and the
+            // containing block stays the custom layout (in-scroll), not the document body.
+            scrollEl.scrollTop = 150.0
+            assertTrue(scrollEl.scrollTop > 0)
+            assertSame(layoutEl, deepCell.offsetParent)
+            val firstRectAfter = firstCell.getBoundingClientRect()
+            val delta = firstRectBefore.top - firstRectAfter.top
+            assertTrue(kotlin.math.abs(delta - 150.0) <= 5.0, "cell moved by $delta after 150px scroll")
+
+            // A point inside the header region (above the viewport) must not land inside the layout.
+            val headerRect = header.el.getBoundingClientRect()
+            val pointX = headerRect.left + 10.0
+            val pointY = headerRect.top + 10.0
+            val hit = document.elementFromPoint(pointX, pointY)
+            assertTrue(hit != null && !layoutEl.contains(hit),
+                "header hit must not be inside layout element (hit=$hit)")
+        } finally {
+            harness.dispose()
+            mountContainer.remove()
+        }
+    }
+
+    @Test
+    fun nestedCustomLayoutKeepsAbsoluteContainingBlock() = runTest {
+        ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
+        val mountContainer = (document.createElement("div") as HTMLElement).apply {
+            style.width = "300px"
+            style.height = "300px"
+            document.body?.appendChild(this)
+        }
+        val factory = DomWidgetFactory().apply { host = mountContainer }
+        val harness = StandaloneRendererHarness(factory, onClickButton = {})
+        val outerPolicy = dev.babananick.birch.core.layout.LayoutPolicy { measurables, constraints ->
+            if (measurables.isEmpty()) {
+                return@LayoutPolicy dev.babananick.birch.core.layout.layout(constraints.maxWidth, 100f) {}
+            }
+            val child = measurables.first()
+            val p = child.measure(dev.babananick.birch.core.layout.LayoutConstraints(0f, constraints.maxWidth, 0f, 100f))
+            dev.babananick.birch.core.layout.layout(constraints.maxWidth, 100f) {
+                p.place(0f, 0f, p.width, 100f)
+            }
+        }
+        val innerPolicy = dev.babananick.birch.core.layout.LayoutPolicy { measurables, constraints ->
+            if (measurables.isEmpty()) {
+                return@LayoutPolicy dev.babananick.birch.core.layout.layout(100f, 40f) {}
+            }
+            val child = measurables.first()
+            val p = child.measure(dev.babananick.birch.core.layout.LayoutConstraints(0f, 100f, 0f, 40f))
+            dev.babananick.birch.core.layout.layout(100f, 40f) {
+                p.place(0f, 0f, 100f, 40f)
+            }
+        }
+        try {
+            harness.setContent {
+                Layout(
+                    measurePolicy = outerPolicy,
+                    modifier = Modifier.size(width = 300.dp, height = 100.dp),
+                ) {
+                    Layout(
+                        measurePolicy = innerPolicy,
+                        modifier = Modifier.size(width = 100.dp, height = 40.dp),
+                    ) {
+                        Text("grandchild")
+                    }
+                }
+            }
+            harness.pump()
+
+            val outer = harness.root.childAt(0) as DomLayoutNode
+            val nested = outer.childAt(0) as DomLayoutNode
+            outer.flushRelayoutIfPending()
+            nested.flushRelayoutIfPending()
+
+            // The nested layout is absolutely placed by the outer layout (intentional).
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+
+            // The nested layout's grandchild must resolve its containing block to the
+            // nested layout element, not to an outer ancestor.
+            val grandchild = (nested.childAt(0) as DomWidgetNode).el
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(grandchild).position)
+            assertSame(nested.el, grandchild.offsetParent)
+        } finally {
+            harness.dispose()
+            mountContainer.remove()
+        }
+    }
+
+    @Test
+    fun nestedLayoutResetClearsStaleAbsoluteThenOuterRelayoutRestoresIt() = runTest {
+        ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
+        val mountContainer = (document.createElement("div") as HTMLElement).apply {
+            style.width = "300px"
+            style.height = "300px"
+            document.body?.appendChild(this)
+        }
+        val factory = DomWidgetFactory().apply { host = mountContainer }
+        val harness = StandaloneRendererHarness(factory, onClickButton = {})
+        val outerPolicy = dev.babananick.birch.core.layout.LayoutPolicy { measurables, constraints ->
+            if (measurables.isEmpty()) {
+                return@LayoutPolicy dev.babananick.birch.core.layout.layout(constraints.maxWidth, 100f) {}
+            }
+            val child = measurables.first()
+            val p = child.measure(dev.babananick.birch.core.layout.LayoutConstraints(0f, constraints.maxWidth, 0f, 100f))
+            dev.babananick.birch.core.layout.layout(constraints.maxWidth, 100f) {
+                p.place(0f, 0f, p.width, 100f)
+            }
+        }
+        val innerPolicy = dev.babananick.birch.core.layout.LayoutPolicy { measurables, constraints ->
+            if (measurables.isEmpty()) {
+                return@LayoutPolicy dev.babananick.birch.core.layout.layout(100f, 40f) {}
+            }
+            val child = measurables.first()
+            val p = child.measure(dev.babananick.birch.core.layout.LayoutConstraints(0f, 100f, 0f, 40f))
+            dev.babananick.birch.core.layout.layout(100f, 40f) {
+                p.place(0f, 0f, 100f, 40f)
+            }
+        }
+        try {
+            harness.setContent {
+                Layout(
+                    measurePolicy = outerPolicy,
+                    modifier = Modifier.size(width = 300.dp, height = 100.dp),
+                ) {
+                    Layout(
+                        measurePolicy = innerPolicy,
+                        modifier = Modifier.size(width = 100.dp, height = 40.dp),
+                    ) {
+                        Text("grandchild")
+                    }
+                }
+            }
+            harness.pump()
+
+            val outer = harness.root.childAt(0) as DomLayoutNode
+            val nested = outer.childAt(0) as DomLayoutNode
+            outer.flushRelayoutIfPending()
+            nested.flushRelayoutIfPending()
+
+            // The nested layout is absolutely placed by the outer layout (intentional).
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+
+            // Resetting placement (e.g. the nested layout moving into a Column) must
+            // clear the stale absolute position AND leave the relative containing block.
+            resetChildPlacement(nested)
+            assertEquals("relative", kotlinx.browser.window.getComputedStyle(nested.el).position)
+
+            // The nested layout's grandchild must still resolve its containing block
+            // to the nested layout element, not to an outer ancestor.
+            val grandchild = (nested.childAt(0) as DomWidgetNode).el
+            assertSame(nested.el, grandchild.offsetParent)
+
+            // A subsequent outer relayout places the nested layout absolute again.
+            outer.onUpdated()
+            outer.flushRelayoutIfPending()
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+        } finally {
+            harness.dispose()
+            mountContainer.remove()
+        }
+    }
+
 }
 
 private class RecordingPolicy(
