@@ -5,14 +5,27 @@ import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.grow
+import dev.babananick.birch.core.ui.size
+import dev.babananick.birch.core.ui.width
 import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.layout.BirchLayoutResult
+import dev.babananick.birch.core.layout.BirchMeasurable
+import dev.babananick.birch.core.layout.LayoutConstraints
+import dev.babananick.birch.core.layout.LayoutPolicy
+import dev.babananick.birch.core.layout.layout
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
+import dev.babananick.birch.core.widgets.FlowRow
+import dev.babananick.birch.core.widgets.Layout
+import dev.babananick.birch.core.widgets.Row
+import dev.babananick.birch.core.widgets.Spacer
 import dev.babananick.birch.core.widgets.Text
 import dev.babananick.birch.interop.BirchScreen
 import dev.babananick.birch.test.RendererContractHarness
 import dev.babananick.birch.test.RendererContractTest
 import dev.babananick.birch.test.StandaloneRendererHarness
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
 import org.w3c.dom.HTMLElement
@@ -234,6 +247,308 @@ class DomRendererTest : RendererContractTest() {
     }
 
     @Test
+    fun domLayoutNodeUsesBoundedParentSiblingsGapsAndPreservesScope() = layoutTest(240, 160) { f ->
+        val policy = f.policy(320f, 210f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 160.dp), arrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.size(40.dp, 30.dp))
+                Layout(measurePolicy = policy) { Spacer(Modifier.size(40.dp, 210.dp)) }
+                Spacer(Modifier.size(40.dp, 20.dp))
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        // 160 - 30 - 20 - 2*10 gap = 90
+        assertEquals(240f, policy.maxWidth)
+        assertEquals(90f, policy.maxHeight)
+        // Placement scope reports the policy's own result, unclamped.
+        assertEquals(320f, policy.scopeWidth)
+        assertEquals(210f, policy.scopeHeight)
+        assertEquals(240, layout.el.offsetWidth)
+        assertEquals(90, layout.el.offsetHeight)
+        assertFalse(layout.el.style.getPropertyValue("overflow") == "hidden")
+    }
+
+    @Test
+    fun domLayoutNodeClampsTrueZeroRemainingSpace() = layoutTest(240, 100) { f ->
+        val policy = f.policy(200f, 210f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 100.dp)) {
+                Spacer(Modifier.size(40.dp, 60.dp))
+                Layout(measurePolicy = policy) {}
+                Spacer(Modifier.size(40.dp, 50.dp))
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals(240f, policy.maxWidth)
+        assertEquals(0f, policy.maxHeight)
+        assertEquals(210f, policy.scopeHeight)
+        assertEquals(0, layout.el.offsetHeight)
+        assertEquals("0px", layout.el.style.height)
+    }
+
+    @Test
+    fun domLayoutNodeKeepsAutoParentAxisUnboundedAndCapsExplicitPreferred() = layoutTest(240, 400) { f ->
+        val autoPolicy = f.policy(200f, 210f)
+        val explicitPolicy = f.policy(300f, 160f)
+        f.harness.setContent {
+            Column {
+                Layout(measurePolicy = autoPolicy) { Spacer(Modifier.size(40.dp, 50.dp)) }
+                Layout(Modifier.size(300.dp, 160.dp), measurePolicy = explicitPolicy) {
+                    Spacer(Modifier.size(40.dp, 50.dp))
+                }
+            }
+        }
+        f.harness.pump()
+        val column = f.harness.root.childAt(0) as DomColumnNode
+        val autoLayout = column.childAt(0) as DomLayoutNode
+        val explicitLayout = column.childAt(1) as DomLayoutNode
+        autoLayout.flushRelayoutIfPending()
+        explicitLayout.flushRelayoutIfPending()
+        assertEquals(240f, autoPolicy.maxWidth)
+        assertEquals(Float.POSITIVE_INFINITY, autoPolicy.maxHeight)
+        assertEquals(210, autoLayout.el.offsetHeight)
+        // Explicit width is preferred (300) but capped by the 240px parent;
+        // the content-driven auto parent keeps explicit height (160).
+        assertEquals(240f, explicitPolicy.maxWidth)
+        assertEquals(160f, explicitPolicy.maxHeight)
+        assertEquals(300f, explicitPolicy.scopeWidth)
+        assertEquals("240px", explicitLayout.el.style.width)
+        assertEquals("160px", explicitLayout.el.style.height)
+        assertEquals(240, explicitLayout.el.offsetWidth)
+        assertEquals(160, explicitLayout.el.offsetHeight)
+    }
+
+    @Test
+    fun domLayoutNodeInvalidatesOnSiblingOnlySizeChange() = layoutTest(240, 160) { f ->
+        val siblingHeight = mutableStateOf(30.dp)
+        val policy = f.policy(100f, 100f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 160.dp)) {
+                Spacer(Modifier.size(40.dp, siblingHeight.value))
+                Layout(measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals(130f, policy.maxHeight)
+        assertEquals(100, layout.el.offsetHeight)
+        // Parent/layout box sizes stay identical; only the previous sibling changes.
+        siblingHeight.value = 80.dp
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        assertEquals(80f, policy.maxHeight)
+        assertEquals(80, layout.el.offsetHeight)
+        assertEquals("80px", layout.el.style.height)
+    }
+
+    @Test
+    fun domLayoutNodeInvalidatesOnSiblingInsertionAndRemoval() = layoutTest(240, 160) { f ->
+        val extra = mutableStateOf(false)
+        val policy = f.policy(100f, 100f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 160.dp), arrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.size(40.dp, 30.dp))
+                if (extra.value) Spacer(Modifier.size(40.dp, 40.dp))
+                Layout(measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val column = f.harness.root.childAt(0) as DomColumnNode
+        val layout = column.children.filterIsInstance<DomLayoutNode>().single()
+        layout.flushRelayoutIfPending()
+        // 160 - 30 - 10 gap = 120
+        assertEquals(120f, policy.maxHeight)
+        extra.value = true
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        // 160 - 30 - 40 - 2*10 gap = 70
+        assertEquals(70f, policy.maxHeight)
+        extra.value = false
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        assertEquals(120f, policy.maxHeight)
+    }
+
+    @Test
+    fun domLayoutNodeIgnoresGrowingSiblingAllocationInBase() = layoutTest(240, 160) { f ->
+        val policy = f.policy(100f, 100f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 160.dp)) {
+                Spacer(Modifier.size(40.dp, 30.dp))
+                Spacer(Modifier.width(40.dp).grow(1f))
+                Layout(measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val column = f.harness.root.childAt(0) as DomColumnNode
+        val header = column.childAt(0) as DomSpacerNode
+        val growSpacer = column.childAt(1) as DomSpacerNode
+        val layout = column.childAt(2) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        // 160 - 30 header - 0 baseline for growing Spacer = 130.
+        assertEquals(130f, policy.maxHeight)
+        assertEquals(30, header.el.offsetHeight)
+        assertEquals(30, growSpacer.el.offsetHeight)
+        assertEquals("1", growSpacer.el.style.getPropertyValue("flex-grow"))
+        assertEquals("", growSpacer.el.style.getPropertyValue("flex-shrink"))
+    }
+
+    @Test
+    fun domLayoutNodeUsesRowAxisAndTracksParentResize() = layoutTest(500, 200) { f ->
+        val rowWidth = mutableStateOf(240.dp)
+        val policy = f.policy(100f, 30f)
+        f.harness.setContent {
+            Row(Modifier.size(rowWidth.value, 80.dp), arrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.size(50.dp, 20.dp))
+                Spacer(Modifier.grow(1f))
+                Layout(measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val row = f.harness.root.childAt(0) as DomRowNode
+        val layout = row.childAt(2) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        // 240 - 50 - 0 grow-Spacer base - 2*10 gaps = 170.
+        assertEquals(170f, policy.maxWidth)
+        assertEquals(80f, policy.maxHeight)
+        assertEquals(30, layout.el.offsetHeight)
+        rowWidth.value = 400.dp
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        assertEquals(330f, policy.maxWidth)
+    }
+
+    @Test
+    fun domLayoutNodeCapsAndRestoresExplicitPreferredOnParentResize() = layoutTest(500, 400) { f ->
+        val parentWidth = mutableStateOf(240.dp)
+        val parentHeight = mutableStateOf(160.dp)
+        val policy = f.policy(320f, 210f)
+        f.harness.setContent {
+            Column(Modifier.size(parentWidth.value, parentHeight.value)) {
+                Layout(Modifier.size(300.dp, 200.dp), measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals(240f, policy.maxWidth)
+        assertEquals(160f, policy.maxHeight)
+        assertEquals(320f, policy.scopeWidth)
+        assertEquals(210f, policy.scopeHeight)
+        assertEquals("240px", layout.el.style.width)
+        assertEquals("160px", layout.el.style.height)
+        parentWidth.value = 400.dp
+        parentHeight.value = 220.dp
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        assertEquals(300f, policy.maxWidth)
+        assertEquals(200f, policy.maxHeight)
+        assertEquals("300px", layout.el.style.width)
+        assertEquals("200px", layout.el.style.height)
+        assertEquals(300, layout.el.offsetWidth)
+        assertEquals(200, layout.el.offsetHeight)
+    }
+
+    @Test
+    fun domLayoutNodeAppliesEffectivePreferredBeforeIntrinsicReads() = layoutTest(200, 400) { f ->
+        val policy = f.policy(100f, 100f)
+        f.harness.setContent {
+            Column(Modifier.size(200.dp, 400.dp)) {
+                Layout(Modifier.size(300.dp, 200.dp), measurePolicy = policy) {
+                    Text("word ".repeat(120))
+                }
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals(200f, policy.maxWidth)
+        // Block text measured under the capped 200px layout, not stale 300px.
+        assertEquals(200f, policy.firstIntrinsicWidth)
+        assertEquals(200, layout.el.offsetWidth)
+    }
+
+    @Test
+    fun domLayoutNodeKeepsPolicySizeForGrowInAutoHeightColumn() = layoutTest(240, 400) { f ->
+        val policy = f.policy(100f, 100f)
+        f.harness.setContent {
+            Column {
+                Layout(Modifier.grow(1f), measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        // An auto-height parent does not bound the main axis, so the policy size
+        // must be published instead of leaving the grow child with no intrinsic box.
+        assertEquals(Float.POSITIVE_INFINITY, policy.maxHeight)
+        assertEquals("100px", layout.el.style.height)
+        assertEquals(100, layout.el.offsetHeight)
+        assertEquals("1", layout.el.style.getPropertyValue("flex-grow"))
+    }
+
+    @Test
+    fun domLayoutNodeRestoresCappedGrowOnParentResize() = layoutTest(500, 500) { f ->
+        val parentHeight = mutableStateOf(160.dp)
+        val policy = f.policy(320f, 210f)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, parentHeight.value)) {
+                Layout(Modifier.size(300.dp, 200.dp).grow(1f), measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        // The explicit 200px preferred height is capped to the 160px parent, and
+        // the bound comes from the parent, not this layout's old used size.
+        assertEquals(240f, policy.maxWidth)
+        assertEquals(160f, policy.maxHeight)
+        assertEquals("160px", layout.el.style.height)
+        assertEquals(160, layout.el.offsetHeight)
+        parentHeight.value = 400.dp
+        f.harness.pump()
+        layout.flushRelayoutIfPending()
+        assertEquals(200f, policy.maxHeight)
+        assertEquals("200px", layout.el.style.height)
+        // CSS flex-grow then takes the published 200px base up to the parent height.
+        assertEquals(400, layout.el.offsetHeight)
+    }
+
+    @Test
+    fun domLayoutNodeKeepsFlowGrowWeightForCss() = layoutTest(240, 200) { f ->
+        val policy = f.policy(100f, 30f)
+        f.harness.setContent {
+            FlowRow(Modifier.size(240.dp, 200.dp)) {
+                Layout(Modifier.grow(1f), measurePolicy = policy) {}
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals("1", layout.el.style.getPropertyValue("flex-grow"))
+        assertTrue(policy.maxWidth > 0f)
+    }
+
+    @Test
+    fun domLayoutNodeLeavesInlineAutoRootHeightUnbounded() = layoutTest(240, 300) { f ->
+        f.container.style.height = "auto"
+        val policy = f.policy(200f, 210f)
+        f.harness.setContent { Layout(measurePolicy = policy) {} }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0) as DomLayoutNode
+        layout.flushRelayoutIfPending()
+        assertEquals(240f, policy.maxWidth)
+        assertEquals(Float.POSITIVE_INFINITY, policy.maxHeight)
+        assertEquals("210px", layout.el.style.height)
+        assertEquals(210, layout.el.offsetHeight)
+    }
+
+    @Test
     fun domImageNodeDeduplicatesStyleUpdatesAndCancelsOnDeactivate() = runTest {
         ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
         val mountContainer = document.createElement("div") as HTMLElement
@@ -377,5 +692,59 @@ class DomRendererTest : RendererContractTest() {
             harness.dispose()
             mountContainer.remove()
         }
+    }
+}
+
+private class RecordingPolicy(
+    private val reportWidth: Float,
+    private val reportHeight: Float,
+) : LayoutPolicy {
+    var maxWidth = -1f
+    var maxHeight = -1f
+    var scopeWidth = -1f
+    var scopeHeight = -1f
+    var firstIntrinsicWidth = -1f
+    override fun measure(measurables: List<BirchMeasurable>, constraints: LayoutConstraints): BirchLayoutResult {
+        maxWidth = constraints.maxWidth
+        maxHeight = constraints.maxHeight
+        firstIntrinsicWidth = measurables.firstOrNull()?.intrinsicWidth ?: -1f
+        val p = measurables.firstOrNull()?.measure(constraints)
+        return layout(reportWidth, reportHeight) {
+            scopeWidth = width
+            scopeHeight = height
+            p?.place(0f, 0f)
+        }
+    }
+}
+
+private class LayoutFixture(width: Int, height: Int) {
+    val container: HTMLElement = (document.createElement("div") as HTMLElement).also {
+        it.style.width = "${width}px"
+        it.style.height = "${height}px"
+        document.body?.appendChild(it)
+    }
+    val harness = StandaloneRendererHarness(
+        factory = DomWidgetFactory().apply { host = container },
+        onClickButton = {},
+    )
+    fun policy(reportWidth: Float = 320f, reportHeight: Float = 210f): RecordingPolicy =
+        RecordingPolicy(reportWidth, reportHeight)
+    fun close() {
+        harness.dispose()
+        container.remove()
+    }
+}
+
+private fun layoutTest(
+    width: Int,
+    height: Int,
+    block: suspend (LayoutFixture) -> Unit,
+) = runTest {
+    ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
+    val fixture = LayoutFixture(width, height)
+    try {
+        block(fixture)
+    } finally {
+        fixture.close()
     }
 }

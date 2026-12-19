@@ -361,6 +361,8 @@ internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
     """.trimIndent()
 }
 
+internal fun hasBirchWebBaseStyles(): Boolean = document.getElementById(BASE_STYLE_ID) != null
+
 /**
  * Ensures Birch's neutral-modern `.birch-*` default stylesheet is installed in `<head>`.
  * When [injectGlobalBodyStyles] is `true` (standalone page hosts), also installs `:root`
