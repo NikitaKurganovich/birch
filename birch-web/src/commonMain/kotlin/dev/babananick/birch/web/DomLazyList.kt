@@ -27,8 +27,9 @@ internal class DomLazySlotNode(
     override fun onSlotContentChanged() = onContentChanged()
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        val childEl = (child as DomWidgetNode).el
-        resetChildPlacement(childEl)
+        val childWidget = child as DomWidgetNode
+        val childEl = childWidget.el
+        resetChildPlacement(childWidget)
         el.insertBefore(childEl, el.children.item(index) as? Node)
         if (isElementConnected(el)) notifyDomSubtreeAttached(child)
         super.onChildInserted(index, child)
