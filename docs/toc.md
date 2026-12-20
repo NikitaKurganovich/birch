@@ -45,7 +45,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 - [Renderers Overview](renderers/overview.md) — Feature support matrix and tradeoffs across Web, Android, Desktop (GTK4), iOS UIKit, and iOS SwiftUI.
 - [Web Renderer (`birch-web`)](renderers/web.md) — Unified `js(IR)` + `wasmJs` DOM renderer, `startBirchWeb`, Flexbox/Grid mapping, and safe areas.
-- [Android Renderer (`birch-android`)](renderers/android.md) — Compose UI mirror renderer, `BirchView`, `setBirchContent`, and edge-to-edge integration.
+- [Android Renderer (`birch-android`)](renderers/android.md) — Thin compatibility facade over `:birch-compose` direct `UiApplier` rendering, `BirchView`, `setBirchContent`, and edge-to-edge integration.
 - [Desktop Renderer (`birch-gtk`)](renderers/desktop-gtk.md) — Native GTK4 desktop renderer, `BirchGtk.runWindow`, hybrid `BirchGtkContainer` + native leaves, and GTK4 CSS overrides.
 - [iOS UIKit Renderer (`birch-ios`)](renderers/ios-uikit.md) — `BirchKit.start`, UIKit view peers, `samples/birch/ios` Xcode build flow, and v1 limitations.
 - [iOS SwiftUI Renderer (`birch-swiftui`)](renderers/ios-swiftui.md) — Phase 2 SwiftUI bridge scaffold, `BirchKit.startSwiftUI`, Xcode integration, and current scaffold limits.
@@ -56,19 +56,19 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Internals (For Contributors)
 
-- [Composition Runtime & Node Tree](internals/composition-and-nodes.md) — Deep dive into `BirchApplier`, `BirchNode`, snapshot-backed `NodeProp<T>`, `FramePulseClock`, and global snapshot notifications.
+- [Composition Runtime & Node Tree](internals/composition-and-nodes.md) — Deep dive into `BirchApplier`, `BirchNode`, plain equality-guarded fields, `FramePulseClock`, and global snapshot notifications.
 - [Writing a Custom Renderer](internals/writing-a-renderer.md) — Implementing `WidgetFactory`, peer-sync vs. mirror architectures, and host lifecycle contracts.
 - [Build System & Project Layout](internals/build-system.md) — `build-logic` convention plugins, `GtkLocator`, cinterop commonization, and the `samples` KMP hierarchy template.
 
 ## Plans & Roadmap
 
-- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through PR #42), locked architectural decisions, Core Hardening Wave 2, and upcoming v1.2/v2 work.
-- [Compose Multiplatform Interop Plan](plans/compose-interop.md) — Shipped (`PR #28`, extended in `PR #33`–`#42`): bidirectional Birch ↔ Compose Multiplatform interop (`birch-compose`) and zero-mirror direct `UiApplier` rendering.
-- [Raylib Removal Plan](plans/raylib-removal.md) — Completed removal record for `birch-raylib` across modules, CI, IDE configs, samples, and docs.
+- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through `PR #53`), locked architectural decisions, prioritized open issues (`#3`–`#29`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Extraction of `FlexLiteLayoutEngine` out of `birch-core` into `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`) so mobile and web targets ship zero dead flex-lite layout code.
-- [Native Interoperability Plan](plans/native-interop.md) — Core shipped (`PR #30`, hardened in `PR #42`): brownfield screen embedding (`birch-interop`), Shadow DOM Web, Android Compose, Direct SwiftUI, and GTK4/desktop C hosts (`@BirchExport` KSP queued).
-- [TextField Widget Plan](plans/text-field.md) — Planned (`P2.5` next active feature): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
-- [Preview Tooling Plan](plans/previews.md) — Planned headless JVM renderer (`birch-preview`), `@BirchPreview` PNG generation, and IntelliJ/Android Studio plugin.
-- [Native-First Resource System Plan](plans/resources.md) — Planned opt-in resource modules (`birch-resources-core`, `birch-resources`) and Gradle plugin (`Image` + `ImageSource` shipped in `PR #37`; `FontSource`, `DeviceLocale`, and resource codegen queued).
-- [Multiplatform Navigation Plan](plans/navigation.md) — Planned opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop (GTK4/desktop), and Web URL history.
-- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — Shipped on Linux (`linuxX64`) using `BirchGtkContainer` + `FlexLiteLayoutEngine`; tracks remaining macOS/Windows bring-up (G3) and accessibility audit (G4).
+- [TextField Widget Plan](plans/text-field.md) — Planned (`P2`): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
+- [Accessibility & Automated Testing Plan](plans/accessibility-and-testing.md) — Planned (`P2`): `Modifier.semantics` carrier, per-renderer accessibility mappings, and `BirchTest` query/assertion API.
+- [Native Interoperability Plan](plans/native-interop.md) — Core shipped (`PR #30`, hardened in `PR #42`): brownfield screen embedding (`birch-interop`), Shadow DOM Web, Android Compose, Direct SwiftUI, and GTK4/desktop C hosts (`defineBirchElement`, SwiftPM, & `@BirchExport` KSP queued).
+- [Remote Image Caching Plan](plans/image-caching.md) — Planned (`P2.8`): Coil-style layered remote image pipeline (`:birch-image-cache`) with Strong+Weak LRU `MemoryCache`, journaled `DiskCache` / Web Cache Storage, singleflight deduplication, RFC 9111 `304` revalidation, and native downsampling.
+- [Preview Tooling Plan](plans/previews.md) — Planned (`P3`): headless JVM renderer (`birch-preview`), `@BirchPreview` PNG golden CI checks, and IntelliJ/Android Studio plugin.
+- [Native-First Resource System Plan](plans/resources.md) — Foundation shipped (`PR #51`, R0–R6 baseline); tracks Phase R7 follow-ups (`resourcePrefix`, `Res.drawable`/`.androidResId`, `Res.plurals.*`, `LocalResourceDensityScale`, multi-module transport, Apple packaging, GTK `c_host` wiring).
+- [Multiplatform Navigation Plan](plans/navigation.md) — Planned (`P3.6`): opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop, and Web URL history.
+- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — G0–G3 shipped across Linux (`linuxX64`), macOS (`macosArm64`), and Windows (`mingwX64`); tracks G4 AT-SPI audit and `#10`/`#26`/`#29`.

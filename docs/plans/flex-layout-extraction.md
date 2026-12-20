@@ -1,6 +1,6 @@
 # Flex-Lite Layout Extraction Plan (`birch-layout-flex`)
 
-> **Status: Planned** (independent of, and sequenced right after, [Raylib Removal](raylib-removal.md)).
+> **Status: Planned** (independent of, and sequenced right after, raylib removal in `PR #45`).
 > **Priority: P1.5 — High (Core Surface Slimming)** | **Complexity: Low–Medium** | **Late-Change Risk: Low** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types out of `:birch-core` into a dedicated Kotlin Multiplatform module `:birch-layout-flex` so Android, Web (`js` / `wasmJs`), iOS (`UIKit` / `SwiftUI`), `:birch-compose`, `:birch-animation`, and `:birch-interop` stop compiling and shipping dead flex-lite layout code.
@@ -95,7 +95,9 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 1. `.github/workflows/ci.yml`:
    - Add `:birch-layout-flex:jvmTest` to `jvm-tests`.
    - Add `:birch-layout-flex:linuxX64Test` to `linux-native-tests`.
-   - *(Deliberately omit `:birch-layout-flex` from `web-tests` and `ios-tests`.)*
+   - Add `:birch-layout-flex:macosArm64Test` to `apple-tests`.
+   - Add `:birch-layout-flex:mingwX64Test` to `windows-native-tests`.
+   - *(Deliberately omit `:birch-layout-flex` from `web-tests` and `iosSimulatorArm64Test`.)*
 2. `.idea/runConfigurations/`:
    - Add `:birch-layout-flex:jvmTest` to `Tests_JVM_and_Compose.xml`.
    - Add `:birch-layout-flex:linuxX64Test` to `Tests_Linux_Native_GTK4.xml`.

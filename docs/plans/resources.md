@@ -1,9 +1,9 @@
 # Native-First Resource System Plan (`birch-resources`)
 
-> **Status: Foundation implemented in `PR #51`** (Phases R0–R6 baseline shipped with remaining follow-ups tracked below: `PlatformHandle` / `@Immutable` hardening, `FontSource` loading in all five renderers, `DeviceLocale` host observation, the pure-KMP resource runtime with Android `androidx.startup` context fallback, pinned CLDR 49 generation + reproducibility checks, BCP-47 matching, placeholder formatting, the Stage 1 Gradle plugin with Android + JVM backends, the `:birch-resources` Compose integration, the Stage 2 Web native export — CSS color contract, static assets, hybrid locale chunks + `preloadLocale()`, and the ESM/TS facade — the Stage 2 Apple native export — `.lproj` strings/stringsdict, `Assets.xcassets`, macOS-host `actool` compilation, the pure-Kotlin bundle locator + CoreText font registry, and the generated `BirchRes.swift` facade — and the Stage 2 Desktop native export — GTK GResource/CSS + Fontconfig, Windows/external-directory packaging, embedded C/object assets, SVG rasterization, and typed C facades).
-> **Priority: P3.5 — After Core Interactive Widgets & CI Previews** | **Complexity: High** | **Late-Change Risk: Medium (SPI in `birch-core`) / Low (opt-in modules)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
+> **Status: Foundation Implemented (`PR #51` — Phases R0–R6 Baseline Shipped; Phase R7 Follow-Ups Remaining)**
+> **Priority: P3.5 — Post-`PR #51` Follow-Ups** | **Complexity: Medium (Remaining Scope)** | **Late-Change Risk: Low** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
-`birch-resources` is Birch's planned multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.
+`birch-resources` is Birch's native-first multiplatform resource system. It combines **Compose Multiplatform Resources' modern Gradle build & KGP 2.0 multi-module transport architecture** with **`moko-resources`-style native platform exports and generated native-language facades** across every target Birch supports — including `linuxX64` and `mingwX64`.
 
 The central design rule is simple: **resources belong to the platform, not inside an opaque framework-private archive.** A shared Birch screen and its host native code (Android XML / Jetpack Compose, SwiftUI / UIKit / AppKit, Angular / TypeScript / CSS, or C / Rust / GTK4) consume the exact same compiled platform assets (`R.*`, `.bundle` + `Assets.car`, CSS variables + static URLs + ESM/TS, `GResource` + C headers, and `.rodata` binary blobs) with **zero Compose UI or Skiko dependency**.
 
@@ -39,27 +39,13 @@ flowchart TD
     ResCore --> Res
 ```
 
-### 1. Minimal Neutral SPI in `:birch-core` (Partially Shipped)
+### 1. Minimal Neutral SPI in `:birch-core` (Shipped in `PR #37` & `PR #51`)
 
 `:birch-core` keeps resource contracts resource-library-agnostic so apps remain free to use raw strings/URLs, external libraries (including Compose Resources via `:birch-compose` or `moko-resources`), or `:birch-resources` interchangeably:
 
-- **`dev.babananick.birch.core.image.ImageSource`** *(shipped in `PR #37`, `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/image/ImageSource.kt`)*:
-  `PR #37` shipped `LocalFile(path)`, `Bytes(bytes)`, and `Remote(url, headers)` with native rendering across all five backends. Phase R0 extends `ImageSource` cleanly with `@Immutable` + cached/keyed `Bytes` equality (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2)) and adds a `PlatformHandle(val handle: Any)` variant so Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, or GTK4 `GdkTexture`/`GResource` URI plug directly into `Image(source = ...)` from `:birch-resources` or `moko-resources`.
-- **`FontSource`** *(queued for Phase R0 in `dev.babananick.birch.core.ui`)*:
-  Extends [`TextStyle`](../core/units-and-typography.md) cleanly while keeping the existing `FontFamily` enum (`Default`, `Serif`, `Monospace`) backward-compatible:
-  ```kotlin
-  @Immutable
-  public sealed interface FontSource {
-      @Immutable public data class System(val family: FontFamily = FontFamily.Default) : FontSource
-      @Immutable public data class Named(val familyName: String) : FontSource
-      @Immutable public data class Bytes(val data: ByteArray, val familyHint: String? = null) : FontSource
-      @Immutable public data class FilePath(val path: String) : FontSource
-      @Immutable public data class PlatformHandle(val handle: Any) : FontSource
-  }
-  ```
-- **`DeviceLocale` & `LocalDeviceLocale`** *(queued for Phase R0 in `dev.babananick.birch.core.style`, mirroring [`DeviceTheme`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/DeviceTheme.kt))*:
-  - `DeviceLocale(val preferredTags: List<String>)` (BCP-47 tags in OS priority order, e.g. `listOf("fr-CA", "en-US")`).
-  - Hosts observe OS locale changes (`LocaleList` / `Configuration` on Android, `NSLocale.preferredLanguages` + `NSCurrentLocaleDidChangeNotification` on Apple, `navigator.languages` + `languagechange` event on Web, GLib/LC_MESSAGES on Desktop) and publish `LocalDeviceLocale` via [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt).
+- **`dev.babananick.birch.core.image.ImageSource`** (`PR #37`, extended in `PR #51`): `@Immutable` sealed interface with `LocalFile(path)`, `Bytes(bytes)` (cached content hash + value equality), `Remote(url, headers)`, and `PlatformHandle(handle: Any)` for Android `@DrawableRes Int`, Apple `UIImage`/`NSImage`, or GTK4 `GdkTexture`/`GResource` URIs.
+- **`FontSource`** (`PR #51`, `dev.babananick.birch.core.ui`): Extends [`TextStyle`](../core/units-and-typography.md) with optional `fontSource: FontSource?` (`System`, `Named`, `Bytes`, `FilePath`, `PlatformHandle`) while keeping `FontFamily` (`Default`, `Serif`, `Monospace`) backward-compatible across all 5 renderers.
+- **`DeviceLocale` & `LocalDeviceLocale`** (`PR #51`, `dev.babananick.birch.core.style`, mirroring [`DeviceTheme`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/DeviceTheme.kt)): Hosts observe OS locale changes and publish `LocalDeviceLocale` via [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt).
 
 ### 2. Pure KMP Runtime: `:birch-resources-core` (Zero Compose Dependency)
 
@@ -316,57 +302,27 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 
 ---
 
-## Phased Implementation Plan
+## Shipped Baseline (`PR #51` — Phases R0–R6)
 
-### Phase R0 — Prerequisites & SPI Contracts (`birch-core`)
-- **Scope:**
-  - Root `LICENSE` file (Apache-2.0) is present in the repository.
-  - Extend shipped `dev.babananick.birch.core.image.ImageSource` (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/image/ImageSource.kt`) with `@Immutable`, cached/keyed `Bytes` equality, and `PlatformHandle`; add `FontSource` (updating `TextStyle` with optional `fontSource: FontSource?` while preserving `FontFamily`) and `DeviceLocale` + `LocalDeviceLocale` in `:birch-core`.
-  - Wire `LocalDeviceLocale` observation into [`BirchRuntime`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt) and host entry points (Android, Apple, Web, GTK4).
-  - Implement custom `FontSource` loading across all five renderers (building on `Image` support already shipped in `PR #37`).
-- **Verification:** `:birch-core:jvmTest :birch-core:linuxX64Test` + `BirchNode` / `TextStyle` unit tests covering `DeviceLocale` & `FontSource`.
+| Phase | Shipped Scope |
+|---|---|
+| **R0 — Core SPI** | `ImageSource` (`@Immutable`, cached `Bytes` hash, `PlatformHandle`), `FontSource` loading across all 5 renderers, and `DeviceLocale` / `LocalDeviceLocale` host observation wired into `BirchRuntime`. |
+| **R1 — `:birch-resources-core`** | Pure-KMP runtime (zero Compose dependency) across `android`, `jvm`, `js(IR)`, `wasmJs`, Apple, `linuxX64`, `mingwX64`; pinned CLDR 49 generation (`:birch-resources-core:cldrGenerate`) with checksum/reproducibility tests; BCP-47 fallback matcher; typed placeholder formatting; Android `androidx.startup.Initializer` context fallback. |
+| **R2 — Gradle Plugin Stage 1** | `birch-resources-gradle-plugin` (`dev.babananick.birch.resources`) with Configuration Cache–safe, `@CacheableTask` XML parser/validator/generator, Android AGP Variant API + `Svg2Vector` + JVM classpath output, and Gradle TestKit functional suite. |
+| **R3 — `:birch-resources`** | Open-target `@Composable` bindings (`stringResource`, `pluralStringResource`, `stringArrayResource`, `colorResource`, `imageResource`, `fontResource`, `fileBytesResource`) and `LocalResourceEnvironment` reacting to locale/theme changes (zero Compose UI / Skiko). |
+| **R4 — Web Native Export** | Stage 2 emitter (`generateBirchResourcesWeb`) producing `birch-resources.css` (`--res-color-*` light/dark vars + document-level `@font-face`), static assets, hybrid `locales/<tag>.json` chunks + `preloadLocale()`, `birch-resources.mjs` + `.d.ts` verified by `tsc --noEmit` in CI (`WebFacadeTypeScriptTest`), and Shadow DOM stylesheet placement (`ResourceStylesTest`). |
+| **R5 — Apple Native Export** | Stage 2 bundler (`generateBirchResourcesApple`) emitting `<BundleName>.bundle` (`.lproj` strings/stringsdict, `Assets.xcassets`, `fonts/`, `files/`, manifest), macOS-host `actool` compilation, pure-Kotlin `BirchAppleBundleLocator` + `BirchAppleFontRegistry` (CoreText), `BirchNativeFileResources`, and generated `BirchRes.swift` facade. |
+| **R6 — Desktop Native Export** | Stage 2 Desktop emitter producing light/dark GTK `@define-color res_*` CSS, GResource manifests/binaries + Fontconfig registration, `rsvg-convert`/`resvg` SVG PNG rasterization, `.rodata` C/object embedding (`Release`) / `birch-resources/` staging (`Debug`), and `<module>_res.h`/`.c` facades. |
 
-### Phase R1 — Pure Runtime & i18n Engine (`:birch-resources-core`)
-- **Status: Shipped in `PR #51`** — `:birch-resources-core` targets `android`, `jvm`, `js(IR)`, `wasmJs`, Apple, `linuxX64`, and `mingwX64` with zero Compose dependency; CLDR 49 tables are regenerated from the pinned `src/cldr` snapshot by `:birch-resources-core:cldrGenerate` and verified by JVM reproducibility/checksum tests; Android ships a process-startup `androidx.startup.Initializer` context holder for non-UI callers.
-- **Scope:**
-  - Create `:birch-resources-core` KMP module (`android`, `jvm`, `js(IR)`, `wasmJs`, `iosArm64`, `iosSimulatorArm64`, `macosArm64`, `linuxX64`, `mingwX64`) with **zero Compose dependency**.
-  - Implement descriptor types, `ResourceEnvironment`, BCP-47 locale fallback matcher, pure-Kotlin CLDR plural rule engine (generating rule tables at build time), and placeholder format engine (`%1$s`, `%1$d`, `%2$.2f`, positional & precision specifiers).
-  - Implement Android `androidx.startup.Initializer` fallback context holder.
-- **Verification:** Cross-target tests (`jvmTest`, `linuxX64Test`, `jsBrowserTest`, `wasmJsBrowserTest`) verifying CLDR plurals across Slavic/Arabic/East-Asian/English locales, BCP-47 script/region fallback, and placeholder formatting parity.
+## Remaining Follow-Ups (Phase R7)
 
-### Phase R2 — Gradle Plugin Stage 1 & Android + JVM Backends (`birch-resources-gradle-plugin`)
-- **Scope:**
-  - Create separate `birch-resources-gradle-plugin` build (`dev.babananick.birch.resources`) with Configuration Cache–safe, `@CacheableTask` Stage 1 parser/validator/generator using relative metadata paths.
-  - Emit Kotlin `Res` descriptors + typed formatter methods (`Res.strings.*`).
-  - Wire **Android** (`com.android.library`, `com.android.application`, and `com.android.kotlin.multiplatform.library` via AGP Variant API + IDE `res` source dir registration + `Svg2Vector`).
-  - Wire **JVM** classpath packaging and multi-module aggregation via **KGP 2.0 `KotlinTargetResourcesPublication`**.
-- **Verification:** Gradle TestKit functional suite covering incremental builds, Gradle Configuration Cache (`--configuration-cache`), remote build-cache relocation (`moko #902`-style test across two checkouts), multi-module transitive resolution, and Android APK `R.*` resource access from both Birch and native Compose UI / XML Views.
-
-### Phase R3 — Birch Compose Integration (`:birch-resources`)
-- **Scope:**
-  - Create `:birch-resources` (`:birch-resources-core` + `:birch-core`, zero Compose UI / Skiko).
-  - Implement open-target `@Composable` helpers (`stringResource`, `pluralStringResource`, `stringArrayResource`, `colorResource`, `imageResource`, `fontResource`, `fileBytesResource`) and `LocalResourceEnvironment` reacting to `LocalDeviceLocale` + `LocalDeviceTheme`.
-  - Wire automatic Android `Context` binding inside `:birch-compose` / `:birch-android`.
-- **Verification:** `:birch-resources:jvmTest` verifying reactive recomposition when `LocalResourceEnvironment` / `LocalDeviceTheme` / `LocalDeviceLocale` swaps, plus open-target interop compilation test inside both Birch and `BirchView` / `ComposeView` (with `:birch-compose` in `jvmTest`).
-
-### Phase R4 — Web Native Export (`js(IR)` + `wasmJs`)
-- **Status: Shipped in `PR #51`** — the Stage 2 Web emitter (`generateBirchResourcesWeb`) produces the `birch-resources/` distribution (`birch-resources.css` with `--res-color-*` light/dark vars + document-level `@font-face`, static `images/`/`fonts/`/`files/` assets, hybrid `locales/<tag>.json` chunks, and `birch-resources.mjs` + `birch-resources.d.ts`), wired into the `js`/`wasmJs` source sets as generated Kotlin (`ResWeb`) + packable resources; `BirchAsyncResources` in `:birch-resources-core` backs `preloadLocale()` over real `fetch` with reactive recomposition in `stringResource(...)`; `birch-web` links the stylesheet at document level via `ensureBirchResourceStyles()` (never inside Shadow DOM).
-- **Scope:**
-  - Implement Stage 2 Web emitter: `birch-resources.css` (`--res-color-*` light/dark vars + document `<head>` `@font-face`), static assets, Hybrid localization (inlined base/small locales + `locales/<tag>.json` async chunks + `preloadLocale()`), and generated **`birch-resources.mjs` + `birch-resources.d.ts`**.
-  - Integrate `@font-face` / stylesheet injection into `birch-web` host bootstrap (document-level `<head>`, never inside Shadow DOM).
-- **Verification:** Headless Chromium (Karma) tests verify 0 ms first-frame rendering for the inlined locale (all inlined payloads are compile-time tables in `Res.catalog` and the ESM `INLINED` map), async `fetch()` locale switch (`WebFetchBackendTest` over data-URL chunks + file assets), dark-mode CSS var output (emitter tests), Shadow DOM document-level stylesheet placement (`ResourceStylesTest`), and TypeScript `tsc --noEmit` + Node runtime check against the generated `.d.ts`/`.mjs` (`WebFacadeTypeScriptTest`, run in CI with typescript@5).
-
-### Phase R5 — Apple Native Export (iOS & macOS)
-- **Status: Shipped in `PR #51`** — the Stage 2 Apple bundler (`generateBirchResourcesApple`) emits `<BundleName>.bundle` (`<locale>.lproj/Localizable.strings` with translated `%@`/`%lld` specifiers, `Localizable.stringsdict` CLDR plural variables, `Assets.xcassets` colorsets/imagesets with `preserves-vector-representation` SVGs, `fonts/`, `files/`, and a root `birch-resources.json` manifest), finalized on macOS hosts by `compileBirchResourcesAppleAssets` (`xcrun actool` → `Assets.car`, gracefully skipped on Linux/Windows cross-compilation so klib builds need no Xcode); `:birch-resources-core` gains the pure-Kotlin `BirchAppleBundleLocator` (manifest + all-loaded-bundles discovery covering app embeds, dynamic frameworks, merged static-framework roots, and Xcode Previews — no cinterop bundle searcher, fixing the `moko #900`/`#396` class of issues) and `BirchAppleFontRegistry` (`CTFontManagerRegisterFontsForURL` + family discovery), plus `BirchNativeFileResources` so `FileResource.readBytes()` resolves through the bundle; generated Kotlin ships `ResApple.kt` (appleMain bundle handles, native `NSBundle` string lookup, asset names, font families, file bytes) with `ResAppleIos.kt` (`toUIImage`/`toUIColor` dark-mode aware) and `ResAppleMacos.kt` (`toNSColor`/`toNSFont`; macOS images go through the Swift facade because `NSBundle.imageForResource:` does not resolve in current Kotlin/Native bindings), and the generated **`BirchRes.swift`** facade exposes typed `Strings` formatters (`NSLocalizedString` + `String(format:)`), SwiftUI `Colors`/`Images` with `UIColor`/`NSColor`/`UIImage`/`NSImage` accessors, CoreText-registered `Fonts`, and `Files` URLs for native hosts.
-- **Scope:**
-  - Implement Stage 2 Apple bundler: `.lproj/*.strings` + `.stringsdict`, `Assets.xcassets` (`colorset` + `imageset` + SVG preservation), link-time `xcrun actool` invocation on macOS (skipping gracefully during cross-compilation klib builds on Linux/Windows), pure-Kotlin `NSObject` anchor class, CoreText `CTFontManagerRegisterFontsForURL` auto-registration, framework / static-framework / XCFramework / SwiftPM bundle copying, and generated **`BirchRes.swift`** (SwiftUI + UIKit/AppKit).
-- **Verification:** Linux CI compilation check confirming Apple klibs build *without* Xcode/`xcrun` (with `kotlin.native.enableKlibsCrossCompilation=true`, `:birch-resources-core:compileKotlinIosArm64` + `compileKotlinMacosArm64` pass locally; the repo default keeps Apple compilation on macOS CI); macOS CI build + `iosSimulatorArm64Test` + `samples/birch/ios` & `samples/showcase/interop/ios` native SwiftUI test resolving shared strings, dark-mode colors, SVG icons, and custom fonts via `BirchRes` (add the generated `BirchRes.swift` from `build/generated/birchResources/<sourceSet>/appleBundle/<BundleName>.bundle/` to the Xcode target alongside `BirchSwiftUI.swift`); JVM emitter coverage lives in `BirchAppleResourcesEmitterTest` + the TestKit functional suite.
-
-### Phase R6 — Desktop Native Export (`birch-gtk`, Windows)
-- **Status: Foundation shipped in `PR #51`** — `birchResources.desktop` selects `Auto`/`Embedded`/`ExternalDir` packaging and controls GResource/C-header emission. The Stage 2 generator emits light/dark GTK `@define-color res_*` stylesheets, GResource manifests and binaries, relative-path static assets, build-time SVG PNG rasterization through the isolated `rsvg-convert`/`resvg` host tool, and typed `<module>_res.h`/`.c` facades (localized formatted strings, ARGB colors, GResource URIs, and byte spans). Debug binaries stage `birch-resources/` beside the executable; release binaries link generated C and GResource objects. Linux registration uses GResource + Fontconfig for both external and embedded fonts, with a portable C fallback when the GLib toolchain is unavailable. `:birch-resources-core` supports external native file reads, while `mountBirchGtkResourceStyles` mounts/switches generated CSS in `birch-gtk`. Wiring the generated C facade directly into `samples/showcase/interop/gtk/c_host/` (currently a hand-written stub) remains a follow-up.
-- **Scope:**
-  - Implement Stage 2 Desktop Native emitter: `.gresource.xml` → `glib-compile-resources` (`.gresource`/`.o` with portable fallback) + GTK `@define-color res_*` CSS + Fontconfig registration for `birch-gtk`; zero-copy `.rodata` C/object embedding (`Release`) and external directory (`Debug`) + build-time SVG PNG rasterization for non-GResource desktop targets; generated `<module>_res.h` C header.
-- **Verification:** `:birch-gtk:linuxX64Test` + `:samples:birch:gtk` + native C host test in `samples/showcase/interop/` importing `<module>_res.h`.
+1. **`resourcePrefix` collision-safety option:** Add opt-in/default module-path prefixing for multi-module Android `R.*` and Apple asset catalogs.
+2. **`Res.drawable` alias & `.androidResId` accessor:** Expose `Res.drawable` alongside `Res.image` and direct `R.drawable.*` / `R.string.*` Android IDs for native Views/XML callers.
+3. **`Res.plurals.*` typed codegen/API:** Emit typed plural helper methods alongside `pluralStringResource(...)`.
+4. **Host `LocalResourceDensityScale` wiring:** Publish actual screen density scale from each platform host (Android, Apple, Web, GTK4) into `LocalResourceEnvironment`.
+5. **Multi-module `KotlinTargetResourcesPublication` transport beyond JVM:** Extend transitive aggregation for Web, Apple, and Desktop targets.
+6. **Apple static framework / XCFramework / SwiftPM packaging:** Finalize bundle copying across static frameworks, XCFrameworks, and SwiftPM targets alongside `BirchRes.swift` delivery.
+7. **Desktop C facade sample wiring:** Consume the generated `<module>_res.h` header directly inside `samples/showcase/interop/gtk/c_host/` (replacing the current hand-written stub).
 
 ---
 
@@ -390,31 +346,17 @@ Aligned with [`birch-gtk`](../renderers/desktop-gtk.md) and its CSS priority lad
 
 ---
 
-### Remaining Follow-Ups (Post-PR #51)
-- `resourcePrefix` collision-safety option for multi-module Android/Apple builds.
-- `Res.drawable` alias alongside `Res.image` and `.androidResId` accessor.
-- `Res.plurals.*` codegen/API.
-- Host `LocalResourceDensityScale` wiring across renderers.
-- KGP multi-module transport beyond JVM for Web/Apple/Desktop.
-- Static framework / XCFramework / SwiftPM Apple packaging.
-- Wiring the real generated C facade into `samples/showcase/interop/gtk/c_host/` (not yet consumed directly there).
+## Open Decisions for Phase R7 Follow-Ups
 
----
-
-## Open Decisions to Finalize Before Phase R0
-
-1. **Birch Repository License:** Confirm Apache-2.0 as the root repository license before publishing `:birch-resources*` or adapting any Apache-2.0 helper code.
-2. **Build-Time SVG Rasterizer for Desktop Fallbacks:** Standardize on build-time JVM rasterization (e.g., isolated Gradle Worker with `batik-transcoder` / Skia) vs. optional `resvg` binary for full SVG filter/gradient fidelity.
-3. **Multi-Module `resourcePrefix` Default:** Auto-prefix generated Android `R.*` / Apple asset names by normalized Gradle module path to guarantee zero collisions across modules, or default to unprefixed names with a build-time duplicate check?
-4. **Swift Facade Delivery (`BirchRes.swift`):** Emit directly into the Xcode/SPM source dir configured via `apple.swiftOutputDir` vs. packaging as a generated local SwiftPM package alongside [`birch-swiftui`](../../birch-swiftui/README.md).
-5. **Windows (`mingwX64`) Asset Embedding:** Use the same `.rodata` C byte-array `.o` embedding (portable across MinGW/Clang) vs. Win32 `.rc` resource scripts.
+1. **Multi-Module `resourcePrefix` Default:** Auto-prefix generated Android `R.*` / Apple asset names by normalized Gradle module path to guarantee zero collisions across modules, or default to unprefixed names with a build-time duplicate check?
+2. **Swift Facade Delivery (`BirchRes.swift`):** Emit directly into the Xcode/SPM source dir configured via `apple.swiftOutputDir` vs. packaging as a generated local SwiftPM package alongside [`birch-swiftui`](../../birch-swiftui/README.md).
 
 ---
 
 ## Key Files & Symbols
 
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap, prioritization, and sequencing
-- [`docs/plans/compose-interop.md`](compose-interop.md) — Implemented `:birch-compose` interop & `@BirchComposable` open-target rules
+- [Compose Multiplatform Interop](../interop/compose-multiplatform.md) — Implemented `:birch-compose` interop & `@BirchComposable` open-target rules
 - [`docs/plans/native-interop.md`](native-interop.md) — Core-implemented `:birch-interop` brownfield host embedding (`@BirchExport` KSP queued)
 - [`docs/plans/gtk-renderer.md`](gtk-renderer.md) & [`docs/renderers/desktop-gtk.md`](../renderers/desktop-gtk.md) — GTK4 renderer & CSS priority ladder (`GtkStyleSheetManager`)
 - [`docs/styling/web-css-contract.md`](../styling/web-css-contract.md) — Web CSS variable contract (`--birch-*`) mirrored by `--res-color-*`
