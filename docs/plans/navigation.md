@@ -8,7 +8,7 @@ Birch's core stays **strictly navigation-agnostic** (honoring brownfield host ow
 1. **`:birch-decompose`** — Pure `compose-runtime` + host-lifecycle adapter over **Decompose Core (`3.6.2`)** & **Essenty (`2.7.1`)**, built *without* `extensions-compose` (which pulls in Compose Multiplatform UI / Skia and lacks `linuxX64`).
 2. **`:birch-navigation3`** — Pure-Birch `BirchNavDisplay`, `BirchSceneStrategy`, `NavigationEvent` host back bridge, and Web URL sync built over **AndroidX Navigation 3 Runtime (`androidx.navigation3:navigation3-runtime:1.2.2`)**, built *without* `navigation3-ui` (which depends on Compose UI / Skia) and covering **100% of Birch targets including `mingwX64`**.
 
-Both libraries were compiled and verified directly on Linux (`linuxX64`), Android, JVM, Web (`js` IR), and WebAssembly (`wasmJs`) with Kotlin `2.3.20` and Compose Runtime `1.11.2`.
+Both libraries were originally prototyped and compiled across Linux (`linuxX64`), Android, JVM, Web (`js` IR), and WebAssembly (`wasmJs`) with Kotlin `2.3.20` and Compose Runtime `1.11.2`; re-verify transitive compatibility against the repo's current toolchain (`kotlin = "2.5.0"`, `agp = "9.0.1"`, `composeRuntime = "1.11.2"` in `gradle/libs.versions.toml`) before starting Phase N1/N2.
 
 ---
 
@@ -418,7 +418,7 @@ Per [`.agents/skills/compose-applier-native-testing/SKILL.md`](../../.agents/ski
 ## Key Files & Symbols
 
 - [`docs/plans/roadmap.md`](roadmap.md) — Overall roadmap, prioritization, and sequencing
-- [`docs/plans/compose-interop.md`](compose-interop.md) — Implemented `:birch-compose` interop & direct `UiApplier` rendering
+- [Compose Multiplatform Interop](../interop/compose-multiplatform.md) — Implemented `:birch-compose` interop & direct `UiApplier` rendering
 - [`docs/plans/native-interop.md`](native-interop.md) — `:birch-interop` brownfield host embedding (`BirchScreen`, `BirchScreenScope`, `BackHandlerRegistry`)
 - [`docs/plans/resources.md`](resources.md) — Sibling opt-in module pattern (`birch-resources`)
 - [`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt`](../../birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchRuntime.kt) — Shared host runtime lifecycle (`deviceTheme` / future `BirchLifecycleOwner`)

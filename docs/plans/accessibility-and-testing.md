@@ -1,4 +1,7 @@
-# Accessibility & Automated Testing — Investigation Plan
+# Accessibility & Automated Testing Plan
+
+> **Status: Planned** (design & scaffolding proposal).
+> **Priority: P2 — Alongside `TextField` & Core Hardening Wave 2** | **Complexity: Medium** | **Late-Change Risk: Medium (`Modifier.Element` / Semantics SPI)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 **Scope:** Answer two questions for Birch (KMP declarative UI, Compose Runtime only, native renderers per platform):
 
@@ -36,9 +39,9 @@
 - **No testTag / semantics-based querying** — tests cannot locate nodes by accessibility label or tag.
 
 Docs confirm the gap:
-- `docs/plans/roadmap.md` (Core Hardening Wave 2): add `Modifier.clickable`, `Modifier.focusable`, and `Modifier.semantics` (`contentDescription`, `role`, `testTag`, `enabled`) on top of unsealing `Modifier.Element`.
-- `docs/plans/gtk-renderer.md` (G4): Accerciser AT-SPI audit queued, after `TextField`.
-- `docs/core/overlays.md`: "✖ Accessibility semantics, ContentDescription, roles, LiveRegion, Traversal, contrast helpers, screen-reader hints."
+- [Roadmap & Design Decisions](roadmap.md#core-hardening-and-base-contracts-wave-2) (Core Hardening Wave 2): add `Modifier.clickable`, `Modifier.focusable`, and `Modifier.semantics` (`contentDescription`, `role`, `testTag`, `enabled`) on top of unsealing `Modifier.Element` (`#5`, `#9`, `#15`).
+- [GTK Desktop Renderer Plan](gtk-renderer.md) (G4): Accerciser AT-SPI audit queued, after `TextField`.
+- [Overlays & App Readiness](../core/overlays.md): "✖ Accessibility semantics, ContentDescription, roles, LiveRegion, Traversal, contrast helpers, screen-reader hints."
 
 ### 1.3 How hard to add (current state)
 
@@ -56,10 +59,9 @@ Required changes (phased):
 Each renderer translates semantics into its native accessibility tree:
 - **Web (`birch-web`):** `aria-label`, `aria-describedby`, `role`, `aria-disabled/aria-checked/aria-selected`, `aria-hidden` on the `HTMLElement`.
 - **GTK4 (`birch-gtk`):** `gtk_accessible_update_property` (`gtk_accessible_set_label`, role via `GtkAccessible`, state via `gtk_accessible_update_state`). Builds on the GTK plan's existing AT-SPI intent (G4).
-- **Android / Compose Direct (`birch-android`, `birch-compose`):** Compose `Modifier.semantics { contentDescription = ...; role = ...; stateDescription = ... }` on the mirror view.
+- **Android / Compose Direct (`birch-android`, `birch-compose`):** Compose `Modifier.semantics { contentDescription = ...; role = ...; stateDescription = ... }` inside `ComposeDirectRenderer` (zero-mirror direct `UiApplier`).
 - **iOS UIKit (`birch-ios`):** `UIAccessibility` protocol: `accessibilityLabel`, `accessibilityHint`, `accessibilityTraits`, `accessibilityValue`, `isAccessibilityElement`.
 - **iOS SwiftUI (`birch-swiftui`):** `.accessibilityLabel(...)`, `.accessibilityRole(...)`, `.accessibilityValue(...)`, `.accessibilityAddTraits(...)`.
-- **raylib (`birch-raylib`):** software-rendered, no native accessibility tree — document as "no-op / stub" unless an offscreen bitmap + OS-level overlay is ever wanted (out of scope for v1).
 
 **Phase C — Tests**
 - `birch-test` contract test asserting `contentDescription` flows from widget → node → renderer mock (extends the existing `imageWidgetMutationAndDisposal` test).
@@ -141,11 +143,11 @@ public fun Modifier.semantics(
 ): Modifier = then(SemanticsElement(contentDescription, role, testTag, enabled))
 ```
 
-Read helper (mirrors `alignOf()`/`growWeight()` in `BirchNode.kt`):
+Read helper (align with Core Hardening Wave 2 — use zero-allocation `Modifier.forEachElement` / cached `ResolvedModifier` and canonical last-wins semantics per `#5`, `#9`, `#15` once landed, rather than `elements().filterIsInstance<...>().firstOrNull()`):
 
 ```kotlin
 public fun BirchNode.semanticsElement(): SemanticsElement? =
-    modifier.elements().filterIsInstance<SemanticsElement>().firstOrNull()
+    modifier.findLast<SemanticsElement>() // Wave 2 zero-allocation helper (no list allocation)
 ```
 
 Wire `contentDescription` through `Image` (already done) and let renderers read `semanticsElement()` on any node.
@@ -156,10 +158,9 @@ Each renderer adds a `syncSemantics(node, peer)` step inside its existing `onIns
 
 - Web: `element.setAttribute("aria-label", ...)`, `role`, `aria-disabled`, etc.
 - GTK: `gtk_accessible_update_property(...)` / `gtk_accessible_set_label(...)`.
-- Android Compose: `Modifier.semantics { ... }` on the mirror.
+- Android / Compose Direct: `Modifier.semantics { ... }` in `ComposeDirectRenderer`.
 - iOS UIKit: `accessibilityLabel`, `accessibilityTraits`, `accessibilityValue`.
 - iOS SwiftUI: `.accessibilityLabel(...)`, `.accessibilityRole(...)`, etc.
-- raylib: no-op stub, documented.
 
 ### Deliverable 3: Test API scaffold (birch-test)
 
