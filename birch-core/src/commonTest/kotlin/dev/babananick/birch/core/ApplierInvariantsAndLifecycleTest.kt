@@ -198,13 +198,16 @@ class ApplierInvariantsAndLifecycleTest {
 
     @Test
     fun buttonAndLazySlotAndDirectRendererCaptureFreshLambdasAfterRecomposition() = runTest {
-        // 1. Standard node-tree Button closure freshness across count = 0 -> 1 -> 2
+        // 1. Standard node-tree Button closure freshness across count = 0 -> 1 -> 2.
+        // The click closure reads the immutable local `current` captured at composition
+        // time, so a stale (never-recomposed) lambda would observe 0 instead of 2.
         val harness = RecompositionBudgetHarness()
         try {
             var count by mutableStateOf(0)
             var observed = -1
             harness.setContent {
-                Button(onClick = { observed = count }) {
+                val current = count
+                Button(onClick = { observed = current }) {
                     Text("Count $count")
                 }
             }
@@ -300,7 +303,10 @@ class ApplierInvariantsAndLifecycleTest {
             var directObserved = -1
             directHarness.setContent {
                 CompositionLocalProvider(LocalBirchDirectRenderer provides directRenderer) {
-                    Button(onClick = { directObserved = directCount }) {
+                    // Immutable local: a stale (never-recomposed) click lambda would
+                    // observe 0 instead of 2.
+                    val directCurrent = directCount
+                    Button(onClick = { directObserved = directCurrent }) {
                         Text("Direct $directCount")
                     }
                 }
@@ -490,8 +496,6 @@ class ApplierInvariantsAndLifecycleTest {
         try {
             assertEquals(1, boxInserted)
             assertEquals(1, textInserted)
-            assertTrue(textUpdated <= 1, "mount textUpdated=$textUpdated")
-            assertTrue(boxChildUpdated <= 1, "mount boxChildUpdated=$boxChildUpdated")
             assertEquals(0, boxUpdated)
             assertEquals(0, textUpdated)
             assertEquals(0, boxChildUpdated)
@@ -504,6 +508,114 @@ class ApplierInvariantsAndLifecycleTest {
             assertEquals(1, boxChildUpdated)
         } finally {
             mount.dispose()
+        }
+    }
+
+    @Test
+    fun onReleaseOfStillAttachedNodeUnparentsThroughContainerHookAndTearsDownOnce() {
+        // Compose's default path detaches nodes before onRelease, but a runtime path may
+        // release a node while it is still attached. The parent must be notified through
+        // onChildrenRemoved (so native peers unparent) instead of a silent list mutation.
+        val backend = RecordingFakeBackend()
+        val parent = RecordingColumnFake(backend)
+        val child = RecordingTextFake(backend)
+        parent.insertChildAt(0, child)
+        parent.insertChildAt(1, RecordingTextFake(backend))
+
+        child.onRelease()
+
+        assertEquals(1, parent.childCount, "released child must leave the parent's list")
+        assertTrue("remove:${parent.tag}@0:1" in backend.ops, "container hook must fire, ops=${backend.ops}")
+        assertTrue(child.isDisposed)
+        assertEquals(1, child.disposeCount)
+
+        // A second release dispatch (Compose dispatches per node; guards must hold).
+        child.onRelease()
+        assertEquals(1, child.disposeCount)
+    }
+
+    @Test
+    fun releaseDispatchTearsDownDeadSubtreeBottomUpExactlyOnce() {
+        // Mirrors the real Compose release flow: the applier detaches the subtree root
+        // from its live parent, then onRelease fires for every node of the dead subtree
+        // bottom-up. Containers inside the dead subtree must still be notified so peers
+        // unparent, and each node must tear down exactly once.
+        val backend = RecordingFakeBackend()
+        val root = RecordingRootFake(backend)
+        val col = RecordingColumnFake(backend)
+        val a = RecordingTextFake(backend)
+        val b = RecordingTextFake(backend)
+        root.insertChildAt(0, col)
+        col.insertChildAt(0, a)
+        col.insertChildAt(1, b)
+
+        // Applier removal: detach only, subtree stays intact for movable-content reuse.
+        root.detachChildrenForComposition(0, 1)
+        assertTrue("remove:${root.tag}@0:1" in backend.ops, "ops=${backend.ops}")
+        assertEquals(2, col.childCount)
+        assertEquals(0, backend.totalDisposals, "detach must not dispose")
+
+        // Bottom-up release dispatch: b, a, then the subtree root.
+        b.onRelease()
+        a.onRelease()
+        col.onRelease()
+
+        assertEquals(listOf(b.tag, a.tag, col.tag), backend.disposalOrder)
+        assertEquals(1, a.disposeCount)
+        assertEquals(1, b.disposeCount)
+        assertEquals(1, col.disposeCount)
+        assertEquals(1, a.removals)
+        assertEquals(1, b.removals)
+        assertEquals(1, col.removals)
+        assertEquals(0, col.childCount)
+        assertTrue(col.isDisposed)
+        // Dead-subtree containers were notified per child (native unparenting contract).
+        assertTrue("remove:${col.tag}@1:1" in backend.ops, "ops=${backend.ops}")
+        assertTrue("remove:${col.tag}@0:1" in backend.ops, "ops=${backend.ops}")
+
+        // Late duplicate dispatches (e.g. a stray second onRelease) change nothing.
+        a.onRelease()
+        col.onRelease()
+        assertEquals(1, a.disposeCount)
+        assertEquals(1, col.disposeCount)
+        assertEquals(3, backend.totalDisposals)
+    }
+
+    @Test
+    fun regularDeletionAndUnmountDisposeEveryNodeExactlyOnce() = runTest {
+        val harness = RecompositionBudgetHarness()
+        try {
+            var showSecond by mutableStateOf(true)
+            harness.setContent {
+                Column {
+                    Text("first")
+                    if (showSecond) {
+                        Text("second")
+                    }
+                }
+            }
+
+            val col = harness.root.childAt(0) as RecordingColumnFake
+            val first = col.childAt(0) as RecordingTextFake
+            val second = col.childAt(1) as RecordingTextFake
+
+            showSecond = false
+            harness.pumpFrames()
+            assertTrue(second.isDisposed)
+            assertEquals(1, second.disposeCount)
+            assertEquals(1, second.removals)
+            assertFalse(first.isDisposed)
+            assertEquals(0, first.disposeCount)
+            assertEquals(1, col.childCount)
+
+            // Unmount the whole harness: every remaining node disposes exactly once.
+            harness.dispose()
+            assertEquals(1, first.disposeCount)
+            assertEquals(1, col.disposeCount)
+            assertEquals(1, harness.root.disposeCount)
+            assertEquals(0, harness.backend.activeNativeHandles)
+        } finally {
+            harness.dispose()
         }
     }
 }

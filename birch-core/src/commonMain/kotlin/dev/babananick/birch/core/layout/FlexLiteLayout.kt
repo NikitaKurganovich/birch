@@ -135,6 +135,12 @@ private data class CustomPlacement(
     val height: Float,
 )
 
+private data class MeasureKey(
+    val node: BirchNode,
+    val budgetWidth: Float,
+    val budgetHeight: Float,
+)
+
 private fun Float.safeNonNegative(): Float = if (isFinite() && this > 0f) this else 0f
 
 private fun Float.safeFinite(): Float = if (isFinite()) this else 0f
@@ -142,6 +148,49 @@ private fun Float.safeFinite(): Float = if (isFinite()) this else 0f
 private fun Float.safePositiveSum(addend: Float): Float {
     val sum = this.safeNonNegative() + addend.safeNonNegative()
     return if (sum.isFinite()) sum else Float.MAX_VALUE
+}
+
+private inline fun forEachFlowLine(
+    children: List<BirchNode>,
+    skipOverlays: Boolean,
+    horizontal: Boolean,
+    maxMain: Float,
+    mainGap: Float,
+    sizeAt: (child: BirchNode, index: Int) -> LayoutSize,
+    onLine: (startIndex: Int, endIndexExclusive: Int, mainSize: Float, crossSize: Float) -> Unit,
+) {
+    val finiteMaxMain = maxMain.isFinite() && maxMain > 0f
+    var lineStart = 0
+    var lineItemCount = 0
+    var lineMain = 0f
+    var lineCross = 0f
+    for (index in children.indices) {
+        val child = children[index]
+        if (skipOverlays && child is BirchOverlayNode) continue
+        val size = sizeAt(child, index)
+        val childMain = (if (horizontal) size.width else size.height).safeNonNegative()
+        val childCross = (if (horizontal) size.height else size.width).safeNonNegative()
+        if (lineItemCount > 0) {
+            val needed = lineMain + mainGap + childMain
+            if (finiteMaxMain && needed > maxMain) {
+                onLine(lineStart, index, lineMain, lineCross)
+                lineStart = index
+                lineItemCount = 0
+                lineMain = 0f
+                lineCross = 0f
+            }
+        }
+        if (lineItemCount == 0) {
+            lineStart = index
+            lineMain = childMain
+            lineCross = childCross
+        } else {
+            lineMain = lineMain.safePositiveSum(mainGap).safePositiveSum(childMain)
+            if (childCross > lineCross) lineCross = childCross
+        }
+        lineItemCount++
+    }
+    if (lineItemCount > 0) onLine(lineStart, children.size, lineMain, lineCross)
 }
 
 /**
@@ -297,7 +346,7 @@ public class FlexLiteLayoutEngine(
     }
 
     private inner class Pass(private val measurer: LayoutMeasurer) {
-        private val measuredSizes = HashMap<BirchNode, LayoutSize>()
+        private val measuredSizes = HashMap<MeasureKey, LayoutSize>()
         val bounds = HashMap<BirchNode, LayoutRect>()
         val scrollContentHeights = HashMap<BirchScrollNode, Float>()
 
@@ -306,10 +355,6 @@ public class FlexLiteLayoutEngine(
             maxWidth: Float = Float.POSITIVE_INFINITY,
             maxHeight: Float = Float.POSITIVE_INFINITY,
         ): LayoutSize {
-            val unconstrained = !maxWidth.isFinite() && !maxHeight.isFinite()
-            if (unconstrained) {
-                measuredSizes[node]?.let { return it }
-            }
             val spec = node.modifier.toLayoutSpec()
             val explicitW = spec.width?.safeNonNegative()
             val explicitH = spec.height?.safeNonNegative()
@@ -317,6 +362,8 @@ public class FlexLiteLayoutEngine(
             val padV = spec.padding.vertical.safeNonNegative()
             val budgetW = explicitW ?: if (maxWidth.isFinite()) maxWidth.safeNonNegative() else Float.POSITIVE_INFINITY
             val budgetH = explicitH ?: if (maxHeight.isFinite()) maxHeight.safeNonNegative() else Float.POSITIVE_INFINITY
+            val key = MeasureKey(node, budgetW, budgetH)
+            measuredSizes[key]?.let { return it }
             val nativeSize = if (budgetW.isFinite() && budgetW > 0f) {
                 measurer.measureNativeOuter(node, budgetW)
             } else {
@@ -336,9 +383,7 @@ public class FlexLiteLayoutEngine(
                     height = explicitH ?: intrinsic.height.safeNonNegative().safePositiveSum(padV),
                 )
             }
-            if (unconstrained) {
-                measuredSizes[node] = resolved
-            }
+            measuredSizes[key] = resolved
             return resolved
         }
 
@@ -438,45 +483,23 @@ public class FlexLiteLayoutEngine(
             var maxLineMain = 0f
             var totalCross = 0f
             var lineCount = 0
-            var currentCount = 0
-            var currentMain = 0f
-            var currentCross = 0f
-
-            for (child in container.children) {
-                if (child is BirchOverlayNode) continue
-                val childSize = if (finiteMaxMain) {
-                    if (horizontal) outerSize(child, maxWidth = maxMain) else outerSize(child, maxHeight = maxMain)
-                } else {
-                    outerSize(child)
-                }
-                val childMain = (if (horizontal) childSize.width else childSize.height).safeNonNegative()
-                val childCross = (if (horizontal) childSize.height else childSize.width).safeNonNegative()
-                val needed = if (currentCount == 0) {
-                    childMain
-                } else {
-                    currentMain.safePositiveSum(mainGap).safePositiveSum(childMain)
-                }
-                if (currentCount > 0 && finiteMaxMain && needed > maxMain) {
-                    if (currentMain > maxLineMain) maxLineMain = currentMain
-                    if (lineCount > 0) totalCross = totalCross.safePositiveSum(lineGap)
-                    totalCross = totalCross.safePositiveSum(currentCross)
-                    lineCount++
-                    currentCount = 0
-                    currentMain = 0f
-                    currentCross = 0f
-                }
-                currentMain = if (currentCount == 0) {
-                    childMain
-                } else {
-                    currentMain.safePositiveSum(mainGap).safePositiveSum(childMain)
-                }
-                if (childCross > currentCross) currentCross = childCross
-                currentCount++
-            }
-            if (currentCount > 0) {
-                if (currentMain > maxLineMain) maxLineMain = currentMain
+            forEachFlowLine(
+                children = container.children,
+                skipOverlays = true,
+                horizontal = horizontal,
+                maxMain = maxMain,
+                mainGap = mainGap,
+                sizeAt = { child, _ ->
+                    if (finiteMaxMain) {
+                        if (horizontal) outerSize(child, maxWidth = maxMain) else outerSize(child, maxHeight = maxMain)
+                    } else {
+                        outerSize(child)
+                    }
+                },
+            ) { _, _, mainSize, crossSize ->
+                if (mainSize > maxLineMain) maxLineMain = mainSize
                 if (lineCount > 0) totalCross = totalCross.safePositiveSum(lineGap)
-                totalCross = totalCross.safePositiveSum(currentCross)
+                totalCross = totalCross.safePositiveSum(crossSize)
                 lineCount++
             }
             val usedMain = if (lineCount > 1 && finiteMaxMain) maxOf(maxLineMain, maxMain) else maxLineMain
@@ -881,31 +904,17 @@ public class FlexLiteLayoutEngine(
             }
 
             // Pack children into lines; a child always keeps at least its own slot.
-            val lines = mutableListOf<MutableList<Int>>()
-            var current = mutableListOf<Int>()
-            var currentMain = 0f
-            for (index in children.indices) {
-                val childMain = (if (horizontal) sizes[index].width else sizes[index].height).safeNonNegative()
-                val needed = if (current.isEmpty()) childMain else currentMain + mainGap + childMain
-                if (current.isNotEmpty() && needed > mainAxis && mainAxis > 0f) {
-                    lines += current
-                    current = mutableListOf()
-                    currentMain = 0f
-                }
-                current += index
-                currentMain = if (current.size == 1) childMain else currentMain + mainGap + childMain
-            }
-            if (current.isNotEmpty()) lines += current
-
             var lineCursor = if (horizontal) inner.y else inner.x
-            for (line in lines) {
-                var lineCross = 0f
-                for (index in line) {
-                    val cross = (if (horizontal) sizes[index].height else sizes[index].width).safeNonNegative()
-                    if (cross > lineCross) lineCross = cross
-                }
+            forEachFlowLine(
+                children = children,
+                skipOverlays = false,
+                horizontal = horizontal,
+                maxMain = mainAxis,
+                mainGap = mainGap,
+                sizeAt = { _, index -> sizes[index] },
+            ) { startIndex, endExclusive, _, lineCross ->
                 var mainCursor = if (horizontal) inner.x else inner.y
-                for (index in line) {
+                for (index in startIndex until endExclusive) {
                     val child = children[index]
                     val main = (if (horizontal) sizes[index].width else sizes[index].height).safeNonNegative()
                     val cross = (if (horizontal) sizes[index].height else sizes[index].width).safeNonNegative()

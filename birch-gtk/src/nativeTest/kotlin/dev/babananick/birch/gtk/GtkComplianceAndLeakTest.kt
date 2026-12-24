@@ -71,7 +71,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class GtkContractHarness(
+internal class GtkContractHarness(
     private val styleSheets: GtkStyleSheetManager,
     private val hostContext: GtkHostContext,
     private val trackingFactory: TrackingGtkWidgetFactory,

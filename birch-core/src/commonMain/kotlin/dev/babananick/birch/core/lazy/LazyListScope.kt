@@ -118,6 +118,11 @@ public interface LazyItemProvider {
     }
 }
 
+internal interface LazyItemKeyLookup {
+    /** Resolves [keys] to their first matching indices in at most one early-stopping scan. */
+    fun indexOfKeys(keys: Collection<Any>): Map<Any, Int>
+}
+
 private object EmptyLazyItemProvider : LazyItemProvider {
     override val itemCount: Int = 0
     override fun key(index: Int): Any = throw IndexOutOfBoundsException("Empty LazyItemProvider has no index $index")
@@ -182,7 +187,7 @@ internal class LazyListScopeImpl : LazyListScope {
 internal class LazyIntervalContent(
     private val intervals: List<LazyInterval>,
     override val itemCount: Int,
-) : LazyItemProvider {
+) : LazyItemProvider, LazyItemKeyLookup {
 
     private fun intervalFor(index: Int): LazyInterval {
         if (index !in 0 until itemCount) {
@@ -238,5 +243,34 @@ internal class LazyIntervalContent(
             }
         }
         return -1
+    }
+
+    override fun indexOfKeys(keys: Collection<Any>): Map<Any, Int> {
+        if (keys.isEmpty() || itemCount == 0) return emptyMap()
+        val resolved = HashMap<Any, Int>()
+        val pending = HashSet<Any>()
+        for (key in keys) {
+            if (key in resolved || key in pending) continue
+            if (key is DefaultLazyKey && key.index in 0 until itemCount) {
+                val interval = intervalFor(key.index)
+                if (interval.key == null) {
+                    resolved[key] = key.index
+                    continue
+                }
+            }
+            pending += key
+        }
+        if (pending.isEmpty()) return resolved
+        for (interval in intervals) {
+            val keyProvider = interval.key ?: continue
+            for (local in 0 until interval.size) {
+                val candidate = keyProvider(local)
+                if (pending.remove(candidate)) {
+                    resolved[candidate] = interval.startIndex + local
+                    if (pending.isEmpty()) return resolved
+                }
+            }
+        }
+        return resolved
     }
 }

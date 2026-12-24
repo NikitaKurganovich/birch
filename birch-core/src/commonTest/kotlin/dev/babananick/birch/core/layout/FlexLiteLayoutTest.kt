@@ -26,6 +26,7 @@ import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class FlexLiteLayoutTest {
 
@@ -259,5 +260,128 @@ class FlexLiteLayoutTest {
         val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeMeasurer)
         assertEquals(LayoutRect(5f, 10f, 30f, 60f), hRes.rectOf(ha))
         assertEquals(LayoutRect(35f, 10f, 50f, 60f), hRes.rectOf(hb))
+    }
+
+    @Test
+    fun nestedColumnsReuseIdenticalTextMeasurementsWithinOnePass() {
+        val root = TestRootNode()
+        var parent: BirchNode = root
+        repeat(5) {
+            val column = TestColumnNode()
+            parent.insertChildAt(0, column)
+            parent = column
+        }
+        repeat(100) { parent.insertChildAt(it, TestTextNode()) }
+        var calls = 0
+        val measurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize = error("unexpected unbounded request")
+            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+                assertEquals(300f, maxWidth)
+                calls++
+                return LayoutSize(10f, 10f)
+            }
+        }
+        val result = engine.layout(root, 300f, 2000f, measurer)
+        assertEquals(990f, result.rectOf(parent.childAt(99)).y)
+        assertEquals(100, calls, "Identical measurement requests per pass")
+    }
+
+    @Test
+    fun measurementsRefreshForDifferentConstraintsWithinOnePass() {
+        val root = TestRootNode()
+        val row = TestRowNode().apply { modifier = Modifier.grow(1f) }
+        val column = TestColumnNode().apply {
+            modifier = Modifier.grow(1f)
+            alignment = Alignment.Start
+        }
+        val label = text("x")
+        attach(column, label)
+        attach(row, column)
+        attach(root, row)
+
+        var unboundedCalls = 0
+        val boundedWidths = mutableListOf<Float>()
+        val measurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize {
+                unboundedCalls++
+                return LayoutSize(200f, 20f)
+            }
+
+            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+                boundedWidths += maxWidth
+                return LayoutSize(minOf(200f, maxWidth), 40f)
+            }
+        }
+        val result = engine.layout(root, 120f, 200f, measurer)
+        assertEquals(40f, result.rectOf(label).height)
+        assertEquals(120f, result.rectOf(label).width)
+        assertEquals(1, unboundedCalls)
+        assertEquals(listOf(120f), boundedWidths)
+    }
+
+    @Test
+    fun nativeOverrideMeasurementsRefreshForDifferentWidthsWithinPass() {
+        val root = TestRootNode()
+        val row = TestRowNode().apply { modifier = Modifier.grow(1f) }
+        val column = TestColumnNode().apply {
+            modifier = Modifier.grow(1f)
+            alignment = Alignment.Start
+        }
+        val label = text("x")
+        attach(column, label)
+        attach(row, column)
+        attach(root, row)
+
+        var unboundedCalls = 0
+        val boundedWidths = mutableListOf<Float>()
+        val nativeMeasurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize = error("native override expected")
+            override fun measureNativeOuter(node: BirchNode): LayoutSize? =
+                if (node is BirchTextNode) {
+                    unboundedCalls++
+                    LayoutSize(200f, 20f)
+                } else null
+
+            override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? =
+                if (node is BirchTextNode) {
+                    boundedWidths += maxWidth
+                    LayoutSize(minOf(200f, maxWidth), 30f)
+                } else null
+        }
+        val result = engine.layout(root, 120f, 200f, nativeMeasurer)
+        assertEquals(120f, result.rectOf(label).width)
+        assertEquals(30f, result.rectOf(label).height)
+        assertEquals(1, unboundedCalls)
+        assertEquals(listOf(120f), boundedWidths)
+    }
+
+    @Test
+    fun measurementsRefreshAfterContentChangesAcrossPasses() {
+        val root = TestRootNode()
+        val column = TestColumnNode().apply { alignment = Alignment.Start }
+        val label = TestTextNode().apply { text = "a" }
+        attach(column, label)
+        attach(root, column)
+
+        var calls = 0
+        val measurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize {
+                calls++
+                return LayoutSize(node.text.length * 10f, 20f)
+            }
+        }
+        assertEquals(10f, engine.layout(root, 300f, 200f, measurer).rectOf(label).width)
+        label.text = "abc"
+        val second = engine.layout(root, 300f, 200f, measurer)
+        assertEquals(30f, second.rectOf(label).width)
+
+        val extra = TestTextNode().apply { text = "zz" }
+        column.insertChildAt(1, extra)
+        val third = engine.layout(root, 300f, 200f, measurer)
+        assertEquals(30f, third.rectOf(label).width)
+        assertEquals(20f, third.rectOf(extra).width)
+        assertEquals(20f, third.rectOf(extra).y)
+        assertEquals(4, calls)
+        assertTrue(third.rectOf(label).height > 0f)
     }
 }

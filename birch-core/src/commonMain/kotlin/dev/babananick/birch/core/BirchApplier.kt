@@ -71,7 +71,11 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
     }
 
     override fun remove(index: Int, count: Int) {
-        current.removeChildrenAt(index, count)
+        if (applyingChanges) {
+            current.detachChildrenForComposition(index, count)
+        } else {
+            current.removeChildrenAt(index, count)
+        }
     }
 
     override fun move(from: Int, to: Int, count: Int) {
@@ -79,6 +83,10 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
     }
 
     override fun onClear() {
-        root.clearChildren()
+        if (applyingChanges) {
+            root.detachChildrenForComposition(0, root.childCount)
+        } else {
+            root.clearChildren()
+        }
     }
 }

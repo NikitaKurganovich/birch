@@ -19,6 +19,7 @@ import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.scrollable
 import dev.babananick.birch.core.ui.size
+import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Layout
 import dev.babananick.birch.core.widgets.ScrollableLayout
 import dev.babananick.birch.core.widgets.Text
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -112,6 +114,95 @@ class CustomLayoutTest {
         } finally {
             harness.dispose()
         }
+    }
+
+    @Test
+    fun scrollToggleKeepsButtonTextStateAndClickHandlerAndCleansUpPeers() = runTest {
+        val harness = RecompositionBudgetHarness()
+        try {
+            var scrollable by mutableStateOf(true)
+            var tokenCreations = 0
+            var clicks = 0
+            harness.setContent {
+                Layout(
+                    modifier = Modifier.size(120.dp, 80.dp).let {
+                        if (scrollable) it.scrollable(Orientation.Vertical) else it
+                    },
+                ) {
+                    val token = remember { ++tokenCreations }
+                    Button(onClick = { clicks++ }) {
+                        Text("label-$token")
+                    }
+                }
+            }
+            harness.pumpFrames()
+
+            fun layoutNode(): BirchNode {
+                val top = harness.root.childAt(0)
+                return if (top is BirchScrollNode) top.childAt(0) else top
+            }
+
+            fun button(): RecordingButtonFake = layoutNode().childAt(0) as RecordingButtonFake
+
+            val scrollWrappers = mutableListOf<RecordingScrollFake>()
+            val initialScroll = assertIs<RecordingScrollFake>(harness.root.childAt(0))
+            scrollWrappers += initialScroll
+            val initialButton = assertIs<RecordingButtonFake>(layoutNode().childAt(0))
+            val initialText = assertIs<RecordingTextFake>(initialButton.childAt(0))
+            assertEquals("label-1", initialText.text)
+            assertEquals(1, tokenCreations)
+
+            for ((step, enabled) in listOf(false, true, false).withIndex()) {
+                scrollable = enabled
+                harness.pumpFrames()
+
+                val top = harness.root.childAt(0)
+                assertEquals(1, harness.root.childCount)
+                if (enabled) {
+                    val scroll = assertIs<RecordingScrollFake>(top)
+                    if (scroll !== scrollWrappers.last()) scrollWrappers += scroll
+                } else {
+                    assertIs<BirchLayoutNode>(top)
+                }
+                assertEquals(1, layoutNode().childCount)
+
+                val currentButton = button()
+                assertFalse(currentButton.isDisposed)
+                assertTrue(currentButton.listenersConnected)
+                assertEquals(1, currentButton.childCount)
+                assertEquals("label-1", (currentButton.childAt(0) as RecordingTextFake).text)
+                assertEquals(1, tokenCreations)
+                assertTrue(currentButton.simulateNativeClick())
+                assertEquals(step + 1, clicks)
+                assertSameButtonNode(initialButton, currentButton)
+                assertEquals(initialText, currentButton.childAt(0))
+            }
+
+            // Final state (off) has disposed only the retired scroll wrappers; button and label stay live.
+            assertEquals(2, scrollWrappers.size)
+            scrollWrappers.forEach { wrapper ->
+                assertTrue(wrapper.isDisposed)
+                assertEquals(1, wrapper.disposeCount)
+            }
+            assertFalse(initialButton.isDisposed)
+            assertFalse(initialText.isDisposed)
+            assertEquals(0, initialButton.disposeCount)
+            assertEquals(0, initialText.disposeCount)
+            assertEquals(3, clicks)
+
+            harness.dispose()
+            assertEquals(1, initialButton.disposeCount)
+            assertEquals(1, initialText.disposeCount)
+            scrollWrappers.forEach { wrapper -> assertEquals(1, wrapper.disposeCount) }
+            assertEquals(1, harness.root.disposeCount)
+            assertEquals(0, harness.backend.activeNativeHandles)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    private fun assertSameButtonNode(expected: RecordingButtonFake, actual: RecordingButtonFake) {
+        assertTrue(expected === actual, "Button node should be preserved across scrollable toggles")
     }
 
     // ---------------- FlexLiteLayoutEngine custom measure + place ----------------
@@ -292,6 +383,20 @@ class CustomLayoutTest {
             val layoutNode = assertIs<BirchLayoutNode>(scroll.childAt(0))
             // 4 placed items in 3 columns = 2 rows * 30 + 8 = 68f (would be 0f if width was Infinity!)
             assertEquals(68f, result.contentHeightOf(scroll))
+            // Root Column alignment fills the cross axis, so the bounded grid width is the 500f root width.
+            assertEquals(500f, result.rectOf(scroll).width, 0.01f)
+            assertEquals(100f, result.rectOf(scroll).height, 0.01f)
+            assertEquals(500f, result.rectOf(layoutNode).width, 0.01f)
+            val cellWidth = (500f - 8f * 2) / 3f
+            for (index in 0 until 4) {
+                val rect = result.rectOf(layoutNode.childAt(index))
+                val row = index / 3
+                val col = index % 3
+                assertEquals(col * (cellWidth + 8f), rect.x, 0.01f, "child $index x")
+                assertEquals(row * (30f + 8f), rect.y, 0.01f, "child $index y")
+                assertEquals(cellWidth, rect.width, 0.01f, "child $index width")
+                assertEquals(30f, rect.height, 0.01f, "child $index height")
+            }
             val fifthChild = layoutNode.childAt(4)
             assertEquals(LayoutRect.Zero, result.rectOf(fifthChild))
         } finally {
@@ -300,7 +405,7 @@ class CustomLayoutTest {
     }
 
     @Test
-    fun layoutConstraintsNormalizeInvalidAndNanBoundsAndDynamicScrollablePreservesState() = runTest {
+    fun layoutConstraintsNormalizeInvalidAndNanBounds() {
         val inverted = LayoutConstraints(minWidth = 50f, maxWidth = 20f, minHeight = Float.NaN, maxHeight = -5f)
         assertEquals(50f, inverted.minWidth)
         assertEquals(50f, inverted.maxWidth)
@@ -308,12 +413,14 @@ class CustomLayoutTest {
         assertEquals(0f, inverted.maxHeight)
         assertEquals(50f, inverted.constrainWidth(10f))
         assertEquals(0f, inverted.constrainHeight(Float.NaN))
+    }
 
+    @Test
+    fun dynamicScrollableTogglePreservesRememberedState() = runTest {
         val harness = RecompositionBudgetHarness()
         try {
             var isScrollable by mutableStateOf(false)
             var counter = 0
-            val tokens = mutableListOf<Int>()
             harness.setContent {
                 Layout(
                     modifier = Modifier.size(120.dp, 80.dp).let {
@@ -321,32 +428,42 @@ class CustomLayoutTest {
                     },
                 ) {
                     val token = remember { ++counter }
-                    tokens += token
                     Text("tok-$token")
                 }
             }
             harness.pumpFrames()
-            assertEquals(listOf(1), tokens)
-            assertIs<BirchLayoutNode>(harness.root.childAt(0))
+            assertEquals(1, counter)
+            val layout = assertIs<BirchLayoutNode>(harness.root.childAt(0))
+            assertEquals("tok-1", (layout.childAt(0) as BirchTextNode).text)
 
             isScrollable = true
             harness.pumpFrames()
-            assertIs<BirchScrollNode>(harness.root.childAt(0))
-            assertEquals(1, tokens.last())
+            val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
+            val wrappedLayout = assertIs<BirchLayoutNode>(scroll.childAt(0))
+            assertEquals(1, counter)
+            assertEquals("tok-1", (wrappedLayout.childAt(0) as BirchTextNode).text)
 
-            // Horizontal scrollable layout must fail fast while unsupported.
-            assertFailsWith<IllegalArgumentException> {
-                val bad = RecompositionBudgetHarness()
-                try {
-                    bad.setContent {
-                        ScrollableLayout(orientation = Orientation.Horizontal) { Text("x") }
-                    }
-                } finally {
-                    bad.dispose()
-                }
-            }
+            isScrollable = false
+            harness.pumpFrames()
+            val restoredLayout = assertIs<BirchLayoutNode>(harness.root.childAt(0))
+            assertEquals(1, counter)
+            assertEquals("tok-1", (restoredLayout.childAt(0) as BirchTextNode).text)
         } finally {
             harness.dispose()
+        }
+    }
+
+    @Test
+    fun horizontalScrollableLayoutFailsFast() = runTest {
+        assertFailsWith<IllegalArgumentException> {
+            val bad = RecompositionBudgetHarness()
+            try {
+                bad.setContent {
+                    ScrollableLayout(orientation = Orientation.Horizontal) { Text("x") }
+                }
+            } finally {
+                bad.dispose()
+            }
         }
     }
 }

@@ -16,9 +16,14 @@ import dev.babananick.birch.core.widgets.OverlayPhase
 import dev.babananick.birch.core.widgets.OverlayState
 import dev.babananick.birch.core.widgets.Popup
 import dev.babananick.birch.core.widgets.Text
+import dev.babananick.birch.core.widgets.rememberBottomSheetState
+import dev.babananick.birch.core.widgets.rememberDialogState
+import dev.babananick.birch.core.widgets.rememberPopupState
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -192,5 +197,148 @@ class OverlayCompositionTest {
         h.pumpFrames()
         assertEquals(OverlayPhase.Hidden, state.phase)
         assertEquals(listOf(2 to true, 2 to false), callbackVersions)
+    }
+
+    // ---------------- Dismiss-policy freshness through remember*State helpers ----------------
+
+    @Test
+    fun rememberPopupStateAppliesLatestVetoKeepsIdentityAndStillForces() {
+        var allow by mutableStateOf(true)
+        var captured: OverlayState? = null
+        h.setContent {
+            val state = rememberPopupState(initiallyVisible = true, confirmDismiss = { allow })
+            captured = state
+            BasicPopup(state = state, animation = OverlayAnimation.None) { Text("popup") }
+        }
+        h.pumpFrames()
+        val original = captured!!
+        assertTrue(original.dismiss(OverlayDismissReason.OutsideClick))
+        assertFalse(original.targetVisible)
+        original.show(OverlayAnimation.None)
+
+        // Policy flips to veto; the remembered controller must consult the latest lambda.
+        allow = false
+        h.pumpFrames()
+        assertSame(original, captured)
+        assertFalse(original.dismiss(OverlayDismissReason.OutsideClick))
+        assertTrue(original.targetVisible)
+        // Forced dismissal bypasses the veto.
+        assertTrue(original.dismiss(OverlayDismissReason.Programmatic, force = true))
+        assertFalse(original.targetVisible)
+    }
+
+    @Test
+    fun rememberDialogStateAppliesLatestVetoKeepsIdentityAndStillForces() {
+        var allow by mutableStateOf(false)
+        var captured: OverlayState? = null
+        h.setContent {
+            val state = rememberDialogState(initiallyVisible = true, confirmDismiss = { allow })
+            captured = state
+            BasicDialog(state = state, animation = OverlayAnimation.None) { Text("dialog") }
+        }
+        h.pumpFrames()
+        val original = captured!!
+        assertFalse(original.dismiss(OverlayDismissReason.EscapeOrBack))
+        assertTrue(original.targetVisible)
+
+        allow = true
+        h.pumpFrames()
+        assertSame(original, captured)
+        assertTrue(original.dismiss(OverlayDismissReason.EscapeOrBack))
+        assertFalse(original.targetVisible)
+    }
+
+    @Test
+    fun rememberBottomSheetStateAppliesLatestVetoKeepsIdentityAndDetentAndStillForces() {
+        var allow by mutableStateOf(false)
+        var captured: BottomSheetState? = null
+        h.setContent {
+            val state = rememberBottomSheetState(
+                initiallyVisible = true,
+                initialDetent = BottomSheetDetent.Half,
+                confirmDismiss = { allow },
+            )
+            captured = state
+            BasicBottomSheet(state = state, animation = OverlayAnimation.None) { Text("sheet") }
+        }
+        h.pumpFrames()
+        val original = captured!!
+        assertEquals(BottomSheetDetent.Half, original.detent)
+        assertFalse(original.dismiss(OverlayDismissReason.OutsideClick))
+        assertTrue(original.targetVisible)
+
+        // Recomposition with a new policy keeps identity, visibility and detent.
+        allow = true
+        h.pumpFrames()
+        assertSame(original, captured)
+        assertEquals(BottomSheetDetent.Half, original.detent)
+        assertTrue(original.targetVisible)
+        assertTrue(original.dismiss(OverlayDismissReason.OutsideClick))
+        assertFalse(original.targetVisible)
+    }
+
+    // ---------------- Slot outputs (node counts alone cannot detect missing slots) ----------------
+
+    private fun textsOf(node: BirchNode): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(n: BirchNode) {
+            if (n is BirchTextNode) out += n.text
+            n.children.forEach(::walk)
+        }
+        walk(node)
+        return out
+    }
+
+    @Test
+    fun alertDialogSlotOutputsContainTitleBodyAndBothButtons() {
+        val state = OverlayState()
+        state.show(OverlayAnimation.None)
+        h.setContent {
+            AlertDialog(
+                state = state,
+                animation = OverlayAnimation.None,
+                title = { Text("Title") },
+                text = { Text("Body") },
+                dismissButton = { Text("Cancel") },
+                confirmButton = { Text("OK") },
+            )
+        }
+        h.pumpFrames()
+        val dialog = findOverlays(h.root).filterIsInstance<BirchDialogNode>().single()
+        assertEquals(listOf("Title", "Body", "Cancel", "OK"), textsOf(dialog))
+    }
+
+    @Test
+    fun slottedBottomSheetSlotOutputsContainHeaderContentAndFooter() {
+        val state = BottomSheetState()
+        state.show(OverlayAnimation.None)
+        h.setContent {
+            BottomSheet(
+                state = state,
+                animation = OverlayAnimation.None,
+                header = { Text("header") },
+                footer = { Text("footer") },
+            ) { Text("content") }
+        }
+        h.pumpFrames()
+        val sheet = findOverlays(h.root).filterIsInstance<BirchBottomSheetNode>().single()
+        assertEquals(listOf("header", "content", "footer"), textsOf(sheet))
+    }
+
+    @Test
+    fun slottedPopupSlotOutputsContainHeaderContentAndFooter() {
+        val state = OverlayState()
+        state.show(OverlayAnimation.None)
+        h.setContent {
+            Popup(
+                state = state,
+                animation = OverlayAnimation.None,
+                header = { Text("header") },
+                footer = { Text("footer") },
+            ) { Text("content") }
+        }
+        h.pumpFrames()
+        val popup = findOverlays(h.root).filterIsInstance<BirchPopupNode>().single()
+        assertEquals(listOf("header", "content", "footer"), textsOf(popup))
     }
 }

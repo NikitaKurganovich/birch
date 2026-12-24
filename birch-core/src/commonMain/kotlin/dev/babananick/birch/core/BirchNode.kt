@@ -25,6 +25,9 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     internal var applier: BirchApplier? = null
     internal var isAttached: Boolean = false
 
+    /** True once [onRemoved] has been delivered for the current departure from the tree. */
+    private var removalDelivered: Boolean = false
+
     internal val _children: ArrayList<BirchNode> = ArrayList()
 
     // Every node carries structural + paint properties — renderers read them
@@ -92,8 +95,6 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     /** Compose lifecycle hook when a node's slot is deactivated into a reuse pool. */
     public override fun onDeactivate() {}
 
-    /** Compose lifecycle hook when a deactivated node is permanently released. */
-    public override fun onRelease() {}
 
     /**
      * Traverses children that count toward live DevTools tree stats. Containers
@@ -128,6 +129,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
             applier = activeApplier
         }
         isAttached = attached
+        removalDelivered = false
         for (child in _children) {
             child.propagateAttachment(activeApplier, attached)
         }
@@ -148,6 +150,21 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     }
 
     internal fun removeChildrenAt(index: Int, count: Int) {
+        removeChildrenAt(index, count, dispose = true)
+    }
+
+    /**
+     * Detaches [count] children for a Compose applier removal. The container is notified
+     * while child peers are still alive so renderers can unparent native widgets, but the
+     * removed subtrees are not torn down: Compose may reinsert movable-content nodes in
+     * `applyLateChanges`. Nodes that are truly deleted receive
+     * [ComposeNodeLifecycleCallback.onRelease] afterwards.
+     */
+    internal fun detachChildrenForComposition(index: Int, count: Int) {
+        removeChildrenAt(index, count, dispose = false)
+    }
+
+    private fun removeChildrenAt(index: Int, count: Int, dispose: Boolean) {
         require(count >= 0) { "Remove count must be >= 0, got $count" }
         if (count == 0) return
         require(index >= 0 && index + count <= _children.size) {
@@ -162,8 +179,22 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
             child.parent = null
         }
         onChildrenRemoved(index, count)
-        for (child in removed) {
-            child.notifySubtreeRemoved()
+        if (dispose) {
+            for (child in removed) {
+                child.notifySubtreeRemoved()
+            }
+        } else {
+            for (child in removed) {
+                child.markDetachedFromComposition()
+            }
+        }
+    }
+
+    private fun markDetachedFromComposition() {
+        isAttached = false
+        applier = null
+        for (child in _children) {
+            child.markDetachedFromComposition()
         }
     }
 
@@ -179,6 +210,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         require(to <= from || to >= from + count) {
             "Move destination $to overlaps source range [$from, ${from + count})"
         }
+        if (to == from) return
         // Compose's Applier.move(from, to, count) passes `to` as a pre-removal
         // index (matching AbstractApplier): convert to the post-removal destination.
         val dest = if (from > to) to else to - count
@@ -194,7 +226,38 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         removeChildrenAt(0, _children.size)
     }
 
+    /**
+     * Compose notifies nodes bottom-up when their slots leave the composition. A node
+     * removed during an apply pass stays intact until this hook fires, so movable content
+     * can be reinserted by the late-apply pass without losing children or peers.
+     *
+     * Compose dispatches [onRelease] once for every node of a permanently removed
+     * subtree, after the apply pass has completed. A subtree root detached by
+     * [BirchApplier] already has no parent by then; if a runtime path releases a node
+     * while it is still attached, it is unparented through the normal container hook
+     * ([onChildrenRemoved]) so native peers stay in sync instead of the backing list
+     * being mutated silently.
+     *
+     * Subclasses that override this hook to dispose native peers must call
+     * `super.onRelease()` so the subtree below is torn down exactly once.
+     */
+    public override fun onRelease() {
+        val currentParent = parent
+        if (currentParent != null) {
+            val index = currentParent._children.indexOf(this)
+            if (index >= 0) {
+                currentParent._children.removeAt(index)
+                // Bottom-up dispatch means the parent's peer is still alive here;
+                // containers unparent the child natively in this hook.
+                currentParent.onChildrenRemoved(index, 1)
+            }
+            parent = null
+        }
+        notifySubtreeRemoved()
+    }
+
     private fun notifySubtreeRemoved() {
+        if (removalDelivered) return
         val descendants = if (_children.isEmpty()) emptyList() else _children.toList()
         _children.clear()
         for (descendant in descendants) {
@@ -203,6 +266,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         }
         isAttached = false
         applier = null
+        removalDelivered = true
         removals++
         onRemoved()
     }
