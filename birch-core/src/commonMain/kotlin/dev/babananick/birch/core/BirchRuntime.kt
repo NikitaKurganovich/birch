@@ -85,6 +85,12 @@ public interface BirchMount {
  * example a LaunchedEffect failing synchronously on an unconfined dispatcher), [mount]
  * detects the dead generation on return, disposes the just-composed content, and
  * throws instead of returning a live-looking handle.
+ *
+ * [mainDispatcher] must be confined to a single owner/main thread (for example a
+ * platform main loop, or a test scheduler dispatcher such as `StandardTestDispatcher`
+ * in tests). [Recomposer], snapshot notifications, and composition teardown are not
+ * thread-safe when unconfined coroutines resume from background dispatchers such as
+ * `Dispatchers.IO`.
  */
 @OptIn(ExperimentalAtomicApi::class)
 public class BirchRuntime(

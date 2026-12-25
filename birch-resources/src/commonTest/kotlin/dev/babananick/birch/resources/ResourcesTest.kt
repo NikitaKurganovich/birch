@@ -23,7 +23,9 @@ import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.FontSource
-import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -96,11 +98,11 @@ class ResourcesTest {
         assertEquals("Hello, Alice! (42 pts)", rendered)
 
         provided.value = ResourceEnvironment(localeTags = listOf("fr-CA"))
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals("42 pts pour Alice, eh", rendered)
 
         provided.value = ResourceEnvironment(localeTags = listOf("fr-FR"))
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals("42 pts pour Alice", rendered)
         mount.dispose()
     }
@@ -135,11 +137,11 @@ class ResourcesTest {
         assertEquals(Color.Black, color)
 
         deviceLocale.value = DeviceLocale(listOf("fr"))
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals("Bonjour", text)
 
         deviceTheme.value = DeviceTheme.Dark
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals(Color.White, color)
         mount.dispose()
     }
@@ -335,13 +337,13 @@ class ResourcesTest {
 
             deviceTheme.value = DeviceTheme.Dark
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-            kotlinx.coroutines.yield()
+            testScheduler.runCurrent()
             assertEquals(1, stringRecompositionCount, "theme change must not recompose stringResource scope")
             assertEquals(2, colorRecompositionCount, "theme change must recompose colorResource scope")
 
             deviceLocale.value = DeviceLocale(listOf("fr"))
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
-            kotlinx.coroutines.yield()
+            testScheduler.runCurrent()
             assertEquals(2, stringRecompositionCount, "locale change must recompose stringResource scope")
             assertEquals(2, colorRecompositionCount, "locale change must not recompose colorResource scope")
         } finally {
@@ -471,7 +473,7 @@ class ResourcesTest {
             }
         }
         tick.value = 1
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals(2, observed.size)
         assertTrue(observed[0] === observed[1], "fileBytesResource must return a stable reference across recompositions")
         mount.dispose()
@@ -490,11 +492,13 @@ private fun IsolatedColorScope(onRecompose: () -> Unit) {
     colorResource(ColorResource("brand"))
 }
 
-private fun testRuntime(
+private fun TestScope.testRuntime(
     deviceLocale: androidx.compose.runtime.MutableState<DeviceLocale> = mutableStateOf(DeviceLocale(listOf("en"))),
     deviceTheme: androidx.compose.runtime.MutableState<DeviceTheme> = mutableStateOf(DeviceTheme.Light),
 ): BirchRuntime = BirchRuntime(
-    mainDispatcher = Dispatchers.Unconfined,
+    // Confine composition and snapshot notifications to TestScope's StandardTestDispatcher
+    // so background Dispatchers.IO reads (e.g. fileBytesResource) cannot resume Recomposer off-thread.
+    mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
     frameClock = NoOpFrameClock,
     deviceLocale = deviceLocale,
     deviceTheme = deviceTheme,

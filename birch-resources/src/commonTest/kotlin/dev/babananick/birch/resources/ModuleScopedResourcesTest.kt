@@ -18,7 +18,8 @@ import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
-import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -80,7 +81,9 @@ class ModuleScopedResourcesTest {
         for (chunks in listOf(listOf(alphaChunk, betaChunk), listOf(betaChunk, alphaChunk))) {
             BirchAsyncResources.reset()
             val runtime = BirchRuntime(
-                mainDispatcher = Dispatchers.Unconfined,
+                // Confine composition and snapshot notifications to TestScope's StandardTestDispatcher
+                // so background Dispatchers.IO reads cannot resume Recomposer off-thread.
+                mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
                 frameClock = ModuleScopeFrameClock,
                 deviceLocale = mutableStateOf(DeviceLocale(listOf("fr"))),
                 deviceTheme = mutableStateOf(DeviceTheme.Light),
@@ -118,14 +121,14 @@ class ModuleScopedResourcesTest {
             )
             for (chunk in chunks) {
                 BirchAsyncResources.installLoadedCatalog("fr", chunk)
-                kotlinx.coroutines.yield()
+                testScheduler.runCurrent()
             }
             assertEquals(
                 "Alpha FR / Beta FR / 2 Alpha objets / 2 Beta objets / Alpha A fr / Beta B fr / Legacy Base",
                 observed,
             )
             environment.value = ResourceEnvironment(localeTags = listOf("es"))
-            kotlinx.coroutines.yield()
+            testScheduler.runCurrent()
             assertEquals(
                 "Alpha Base / Beta Basis / 2 Alpha items / 2 Beta Dinge / Alpha A / Beta B / Legacy Base",
                 observed,

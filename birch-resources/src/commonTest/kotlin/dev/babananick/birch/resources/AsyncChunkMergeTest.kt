@@ -18,7 +18,9 @@ import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
-import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -32,8 +34,10 @@ import kotlin.test.assertTrue
  */
 class AsyncChunkMergeTest {
 
-    private val runtime = BirchRuntime(
-        mainDispatcher = Dispatchers.Unconfined,
+    private fun TestScope.testRuntime(): BirchRuntime = BirchRuntime(
+        // Confine composition and snapshot notifications to TestScope's StandardTestDispatcher
+        // so background Dispatchers.IO reads cannot resume Recomposer off-thread.
+        mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
         frameClock = ChunkMergeNoOpFrameClock,
         deviceLocale = mutableStateOf(DeviceLocale(listOf("en"))),
         deviceTheme = mutableStateOf(dev.babananick.birch.core.style.DeviceTheme.Light),
@@ -46,6 +50,7 @@ class AsyncChunkMergeTest {
 
     @Test
     fun mergedCatalogContainsInlinedAndInstalledChunkLocales() = runTest {
+        val runtime = testRuntime()
         val inlined = ResourceCatalog(
             strings = mapOf(
                 "greeting" to mapOf("en" to "Hello"),
@@ -77,7 +82,7 @@ class AsyncChunkMergeTest {
                 ),
             ),
         )
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals("Bonjour", firstCall)
         assertEquals("Au revoir", secondCall)
         assertEquals("Hello", mergedCatalog?.strings?.get("greeting")?.get("en"))
@@ -87,6 +92,7 @@ class AsyncChunkMergeTest {
 
     @Test
     fun stringResourceRecomposesWhenChunkInstalls() = runTest {
+        val runtime = testRuntime()
         val inlined = ResourceCatalog(strings = mapOf("greeting" to mapOf("en" to "Hello")))
         val localeTags = mutableStateOf(ResourceEnvironment(localeTags = listOf("fr")))
         var rendered = ""
@@ -105,13 +111,14 @@ class AsyncChunkMergeTest {
             "fr",
             ResourceCatalog(strings = mapOf("greeting" to mapOf("fr" to "Bonjour"))),
         )
-        kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
         assertEquals("Bonjour", rendered, "chunk install must re-resolve the composition")
         mount.dispose()
     }
 
     @Test
     fun pluralStringResourceUsesChunkTemplates() = runTest {
+        val runtime = testRuntime()
         val inlined = ResourceCatalog(plurals = mapOf("apples" to mapOf("en" to mapOf(PluralCategory.One to "%1\$d apple", PluralCategory.Other to "%1\$d apples"))))
         BirchAsyncResources.installLoadedCatalog(
             "fr",
