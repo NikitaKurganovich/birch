@@ -118,9 +118,18 @@ public interface LazyItemProvider {
     }
 }
 
-internal interface LazyItemKeyLookup {
-    /** Resolves [keys] to their first matching indices in at most one early-stopping scan. */
-    fun indexOfKeys(keys: Collection<Any>): Map<Any, Int>
+/**
+ * Optional batch reverse lookup for a [LazyItemProvider]. Providers that can resolve
+ * several keys more efficiently than calling [LazyItemProvider.indexOfKey] per key
+ * (or than the viewport's default single scan of `key(index)`) implement this
+ * interface; the viewport calls [indexOfKeys] once per dataset remap.
+ */
+public interface LazyItemKeyLookup {
+    /**
+     * Resolves [keys] to their first matching indices. Keys that are not present must be
+     * omitted from the returned map; indices are validated by the caller.
+     */
+    public fun indexOfKeys(keys: Collection<Any>): Map<Any, Int>
 }
 
 private object EmptyLazyItemProvider : LazyItemProvider {

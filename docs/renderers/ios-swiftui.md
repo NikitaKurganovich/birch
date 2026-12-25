@@ -26,7 +26,7 @@ flowchart LR
 2. `SwiftUIKitWidgetFactory` translates tree mutations and property updates into flat ObjC-visible `SwiftUINode` snapshots and pushes them across `SwiftUIBridge` (`didCreate`, `didAttach`, `didRemoveChildren`, `didMoveChildren`, `didUpdate`).
 3. On the Swift side, `BirchSwiftUIBridge` maintains `BirchNodeModel` (`ObservableObject`) instances with stable UUID identities inside a `UIHostingController`, so SwiftUI only re-renders nodes whose published fields changed.
 
-Note on insertion order: Compose inserts a node before running its `update` block, so `didCreate` allocates the model and `didUpdate` populates its real properties.
+Note on insertion order: Birch inserts nodes bottom-up after their initial properties are populated, so each child's peer is created (`didCreate` with its real properties) before its parent receives `onChildInserted` (`didAttach`). Later property changes are delivered through `didUpdate`.
 
 ## Xcode setup
 

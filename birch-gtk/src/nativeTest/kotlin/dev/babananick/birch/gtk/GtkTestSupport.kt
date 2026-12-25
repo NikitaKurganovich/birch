@@ -1,4 +1,8 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(
+    kotlinx.cinterop.ExperimentalForeignApi::class,
+    kotlin.experimental.ExperimentalNativeApi::class,
+    kotlin.native.runtime.NativeRuntimeApi::class,
+)
 
 package dev.babananick.birch.gtk
 
@@ -33,6 +37,8 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_parent
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.toKString
+import kotlin.native.ref.WeakReference
+import kotlin.native.runtime.GC
 import platform.posix.getenv
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -56,6 +62,18 @@ internal fun drainGtkLoop(maxIterations: Int = 64) {
     while (remaining > 0 && birch_gtk_main_context_iteration(0) != 0) {
         remaining--
     }
+}
+
+internal fun awaitCollectedSinglePass(refs: List<WeakReference<*>>, label: String) {
+    // Drain GLib idle/destroy notifications so GDestroyNotify disposes native StableRefs first.
+    drainGtkLoop()
+    GC.collect()
+    val aliveIndices = refs.mapIndexedNotNull { idx, r -> if (r.get() != null) idx else null }
+    assertEquals(
+        0,
+        aliveIndices.size,
+        "$label: expected all WeakReferences to be collected in single GC pass, alive indices=$aliveIndices",
+    )
 }
 
 internal class GtkTestFrameClock : FramePulseClock() {

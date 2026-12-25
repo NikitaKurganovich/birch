@@ -7,6 +7,8 @@ import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.BirchRootNode
+import dev.babananick.birch.core.CleanupFailureCollector
+import dev.babananick.birch.core.captureCleanup
 import dev.babananick.birch.core.ui.Orientation
 
 /** Root container of a single composed lazy item slot. */
@@ -113,6 +115,17 @@ public class LazySlotManager(
         providerVersion: Int,
         parentContext: CompositionContext,
     ) {
+        host.withSlotOperation {
+            bindWindowInternal(range, provider, providerVersion, parentContext)
+        }
+    }
+
+    private fun bindWindowInternal(
+        range: IntRange,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ) {
         val targetKeys = LinkedHashMap<Any, Int>()
         if (!range.isEmpty()) {
             for (index in range) {
@@ -191,7 +204,7 @@ public class LazySlotManager(
             // detach succeeded; a slot whose detach throws may still be natively attached, so
             // it is disposed and never kept in the pool or prefetch. The original error is
             // rethrown with cleanup failures suppressed.
-            var failure: Throwable = t
+            val failure: Throwable = t
             for (record in pending.asReversed()) {
                 val slot = record.slot
                 slot.active = false
@@ -204,11 +217,7 @@ public class LazySlotManager(
                 }
                 if (record.acquired || !record.attached || detachFailed) {
                     if (!record.acquired) prefetchedSlots.remove(record.key)
-                    try {
-                        disposeSlot(slot)
-                    } catch (cleanup: Throwable) {
-                        failure.addSuppressed(cleanup)
-                    }
+                    failure.captureCleanup { disposeSlot(slot) }
                 }
             }
             throw failure
@@ -217,6 +226,17 @@ public class LazySlotManager(
 
     /** Native-pull acquisition for [index] (used by Android / SwiftUI backends). */
     public fun acquireSlot(
+        index: Int,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ): LazyItemSlot {
+        return host.withSlotOperation {
+            acquireSlotInternal(index, provider, providerVersion, parentContext)
+        }
+    }
+
+    private fun acquireSlotInternal(
         index: Int,
         provider: LazyItemProvider,
         providerVersion: Int,
@@ -243,23 +263,7 @@ public class LazySlotManager(
             try {
                 host.onSlotAttached(prefetched)
             } catch (t: Throwable) {
-                // The attach may have partially mutated the host, so the slot is unsafe to
-                // hand back to the prefetch pool. Best-effort detach it, then dispose it
-                // instead of stranding or reusing it; the original error is rethrown with
-                // cleanup failures suppressed.
-                activeSlots.remove(key)
-                prefetched.active = false
-                try {
-                    host.onSlotDetached(prefetched)
-                } catch (cleanup: Throwable) {
-                    t.addSuppressed(cleanup)
-                }
-                try {
-                    disposeSlot(prefetched)
-                } catch (cleanup: Throwable) {
-                    t.addSuppressed(cleanup)
-                }
-                throw t
+                rollbackFailedAttach(key, prefetched, t)
             }
             return prefetched
         }
@@ -269,23 +273,22 @@ public class LazySlotManager(
         try {
             host.onSlotAttached(slot)
         } catch (t: Throwable) {
-            // The host never completed the attach; best-effort detach it (a partial
-            // mutation may remain), then dispose instead of stranding the slot.
-            activeSlots.remove(key)
-            slot.active = false
-            try {
-                host.onSlotDetached(slot)
-            } catch (cleanup: Throwable) {
-                t.addSuppressed(cleanup)
-            }
-            try {
-                disposeSlot(slot)
-            } catch (cleanup: Throwable) {
-                t.addSuppressed(cleanup)
-            }
-            throw t
+            rollbackFailedAttach(key, slot, t)
         }
         return slot
+    }
+
+    /**
+     * The attach may have partially mutated the host, so the slot is unsafe to hand back
+     * to a pool/map. Best-effort detach it, then dispose it instead of stranding or reusing
+     * it; the original error is rethrown with cleanup failures suppressed.
+     */
+    private fun rollbackFailedAttach(key: Any, slot: LazyItemSlot, failure: Throwable): Nothing {
+        activeSlots.remove(key)
+        slot.active = false
+        failure.captureCleanup { host.onSlotDetached(slot) }
+        failure.captureCleanup { disposeSlot(slot) }
+        throw failure
     }
 
     /** Releases an active or prefetched slot identified by [key] into the pool (or disposes it). */
@@ -303,6 +306,17 @@ public class LazySlotManager(
 
     /** Pre-composes items in [range] that are not yet active or prefetched. */
     public fun prefetchRange(
+        range: IntRange,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ) {
+        host.withSlotOperation {
+            prefetchRangeInternal(range, provider, providerVersion, parentContext)
+        }
+    }
+
+    private fun prefetchRangeInternal(
         range: IntRange,
         provider: LazyItemProvider,
         providerVersion: Int,
@@ -346,26 +360,18 @@ public class LazySlotManager(
      * is still processed, and the first failure is rethrown with the others suppressed.
      */
     public fun deactivateAll() {
-        var failure: Throwable? = null
-        fun attempt(block: () -> Unit) {
-            try {
-                block()
-            } catch (t: Throwable) {
-                val first = failure
-                if (first == null) failure = t else first.addSuppressed(t)
-            }
-        }
+        val failures = CleanupFailureCollector()
         val activeList = activeSlots.values.toList()
         activeSlots.clear()
         for (slot in activeList) {
-            attempt { deactivateAndPoolSlot(slot) }
+            failures.attempt { deactivateAndPoolSlot(slot) }
         }
         val prefetchedList = prefetchedSlots.values.toList()
         prefetchedSlots.clear()
         for (slot in prefetchedList) {
-            attempt { poolOrDisposeDeactivated(slot, alreadyDeactivated = false) }
+            failures.attempt { poolOrDisposeDeactivated(slot, alreadyDeactivated = false) }
         }
-        failure?.let { throw it }
+        failures.throwIfAny()
     }
 
     /**
@@ -374,28 +380,20 @@ public class LazySlotManager(
      * rethrown with the others suppressed.
      */
     public fun disposeAll() {
-        var failure: Throwable? = null
-        fun attempt(block: () -> Unit) {
-            try {
-                block()
-            } catch (t: Throwable) {
-                val first = failure
-                if (first == null) failure = t else first.addSuppressed(t)
-            }
-        }
+        val failures = CleanupFailureCollector()
         val activeList = activeSlots.values.toList()
         activeSlots.clear()
         for (slot in activeList) {
             slot.active = false
-            attempt { host.onSlotDetached(slot) }
-            attempt { disposeSlot(slot) }
+            failures.attempt { host.onSlotDetached(slot) }
+            failures.attempt { disposeSlot(slot) }
         }
 
         val prefetchedList = prefetchedSlots.values.toList()
         prefetchedSlots.clear()
         for (slot in prefetchedList) {
             slot.active = false
-            attempt { disposeSlot(slot) }
+            failures.attempt { disposeSlot(slot) }
         }
 
         val poolLists = recycledPools.values.toList()
@@ -403,10 +401,10 @@ public class LazySlotManager(
         for (queue in poolLists) {
             while (queue.isNotEmpty()) {
                 val slot = queue.removeFirst()
-                attempt { disposeSlot(slot) }
+                failures.attempt { disposeSlot(slot) }
             }
         }
-        failure?.let { throw it }
+        failures.throwIfAny()
     }
 
     private fun updateSlotContent(
@@ -421,7 +419,12 @@ public class LazySlotManager(
         if (needsUpdate) {
             // Only commit metadata (especially boundProviderVersion) once the new content
             // has actually been installed; a throwing item must stay retryable.
-            slot.composition.setContent(slotContent(provider, index))
+            try {
+                slot.composition.setContent(slotContent(provider, index))
+            } catch (t: Throwable) {
+                notifyCompositionFailure(t)
+                throw t
+            }
         }
         slot.index = index
         slot.contentType = contentType
@@ -447,11 +450,8 @@ public class LazySlotManager(
                 pooled.composition.setContentWithReuse(slotContent(provider, index))
             } catch (t: Throwable) {
                 pooled.active = false
-                try {
-                    disposeSlot(pooled)
-                } catch (cleanup: Throwable) {
-                    t.addSuppressed(cleanup)
-                }
+                notifyCompositionFailure(t)
+                t.captureCleanup { disposeSlot(pooled) }
                 throw t
             }
             pooled.index = index
@@ -480,11 +480,8 @@ public class LazySlotManager(
             composition.setContent(slotContent(provider, index))
         } catch (t: Throwable) {
             slot.active = false
-            try {
-                disposeSlot(slot)
-            } catch (cleanup: Throwable) {
-                t.addSuppressed(cleanup)
-            }
+            notifyCompositionFailure(t)
+            t.captureCleanup { disposeSlot(slot) }
             throw t
         }
         return slot
@@ -501,11 +498,7 @@ public class LazySlotManager(
         try {
             host.onSlotDetached(slot)
         } catch (t: Throwable) {
-            try {
-                disposeSlot(slot)
-            } catch (cleanup: Throwable) {
-                t.addSuppressed(cleanup)
-            }
+            t.captureCleanup { disposeSlot(slot) }
             throw t
         }
         poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
@@ -524,15 +517,15 @@ public class LazySlotManager(
             } catch (t: Throwable) {
                 // A composition that failed to deactivate is not safe to hand out again;
                 // dispose it so the slot is not stranded between the maps and the pool.
-                try {
-                    disposeSlot(slot)
-                } catch (cleanup: Throwable) {
-                    t.addSuppressed(cleanup)
-                }
+                t.captureCleanup { disposeSlot(slot) }
                 throw t
             }
         }
         queue.addLast(slot)
+    }
+
+    private fun notifyCompositionFailure(failure: Throwable) {
+        failure.captureCleanup { host.notifySubcompositionFailure(failure) }
     }
 
     /**
@@ -543,20 +536,12 @@ public class LazySlotManager(
      * with any later stage failures suppressed.
      */
     private fun disposeSlot(slot: LazyItemSlot) {
-        var failure: Throwable? = null
-        fun attempt(block: () -> Unit) {
-            try {
-                block()
-            } catch (t: Throwable) {
-                val first = failure
-                if (first == null) failure = t else first.addSuppressed(t)
-            }
-        }
-        attempt { slot.composition.dispose() }
-        attempt { slot.root.clearChildren() }
-        attempt { host.onSlotDisposed(slot) }
+        val failures = CleanupFailureCollector()
+        failures.attempt { slot.composition.dispose() }
+        failures.attempt { slot.root.clearChildren() }
+        failures.attempt { host.onSlotDisposed(slot) }
         disposedSlotsCount++
-        failure?.let { throw it }
+        failures.throwIfAny()
     }
 
     /**

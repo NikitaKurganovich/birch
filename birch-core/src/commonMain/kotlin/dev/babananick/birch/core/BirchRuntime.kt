@@ -8,6 +8,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.ObserverHandle
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.babananick.birch.core.devtools.BirchDevTools
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
@@ -24,6 +25,27 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+
+/**
+ * Generation-scoped coordinator bridging lazy list slot operations and terminal
+ * failures to the owning [BirchRuntime]. Any terminal failure poisons the shared
+ * Recomposer, so the runtime must unpublish its engine generation immediately; mount
+ * and resource teardown are deferred until all nested lazy slot operations have unwound.
+ */
+internal interface LazyCompositionFailureCoordinator {
+    /** Cause of this generation's first terminal failure, or null while healthy. */
+    val retiredFailure: Throwable?
+
+    fun beginOperation()
+    fun endOperation()
+    fun onCompositionFailure(failure: Throwable)
+}
+
+/**
+ * Internal bridge from lazy list nodes to the owning [BirchRuntime], provided per
+ * generation by [BirchRuntime.mount].
+ */
+internal val LocalBirchRuntimeFailureSink = staticCompositionLocalOf<LazyCompositionFailureCoordinator?> { null }
 
 /**
  * Handle to a single mounted root composition owned by a shared [BirchRuntime].
@@ -84,7 +106,9 @@ public class BirchRuntime(
         var closed: Boolean = false
         val mounts: MutableList<MountImpl> = mutableListOf()
         val terminalFailureHandled: AtomicBoolean = AtomicBoolean(false)
+        val failureNotified: AtomicBoolean = AtomicBoolean(false)
         val resourcesDisposed: AtomicBoolean = AtomicBoolean(false)
+        lateinit var failureCoordinator: EngineFailureCoordinator
     }
 
     private var engine: EngineState? = null
@@ -123,6 +147,7 @@ public class BirchRuntime(
                     LocalBirchRoot provides root,
                     LocalDeviceTheme provides deviceTheme.value,
                     LocalDeviceLocale provides deviceLocale.value,
+                    LocalBirchRuntimeFailureSink provides acquired.failureCoordinator,
                 ) {
                     content()
                 }
@@ -133,42 +158,24 @@ public class BirchRuntime(
             // Recomposer before rethrowing. deriveStateLocked then reports State.Inactive
             // instead of waking pending work, so surviving mounts on this generation would
             // freeze and any later composition error would rethrow this stale cause. The
-            // generation is therefore terminated before this mount's hook runs, so a hook
-            // remount lands on a fresh generation instead of joining the poisoned one.
-            // Every cleanup stage below runs even when an earlier one throws, and the
-            // original composition error keeps its identity: cleanup problems (content
-            // disposal, root clearing, generation teardown, the mount's hook) are
-            // suppressed onto it instead of masking it. handleEngineFailure still runs
-            // with synchronous = true, so onError is not notified — the caller rethrows
-            // the original error, and notifying would report the same failure twice.
-            var cleanupFailure: Throwable? = null
-            fun record(cleanup: Throwable) {
-                val first = cleanupFailure
-                if (first == null) cleanupFailure = cleanup else first.addSuppressed(cleanup)
-            }
-            try {
-                composition.dispose()
-            } catch (c: Throwable) {
-                record(c)
-            } finally {
-                try {
-                    root.clearChildren()
-                } catch (c: Throwable) {
-                    record(c)
-                }
-            }
-            try {
-                handleEngineFailure(acquired, t, synchronous = true)
-            } catch (c: Throwable) {
-                record(c)
-            } finally {
-                try {
-                    onDispose?.invoke()
-                } catch (c: Throwable) {
-                    record(c)
-                }
-            }
-            cleanupFailure?.let { t.addSuppressed(it) }
+            // generation is therefore retired/unpublished BEFORE this mount's composition
+            // is disposed: a DisposableEffect cleanup may remount, and that mount must land
+            // on a fresh generation instead of joining the poisoned one. Retirement goes
+            // through the shared generation coordinator so an outer lazy operation keeps
+            // its in-flight slots alive until rollback unwinds; standalone failures
+            // complete teardown after this composition and root are cleaned. Every cleanup
+            // stage below runs even when an earlier one throws, and the original composition
+            // error keeps its identity: cleanup problems (content disposal, root clearing,
+            // surviving mount teardown, engine resources, the mount's hook) are suppressed
+            // onto it instead of masking it. The synchronous path never notifies onError —
+            // the caller rethrows the original error, and notifying would report the same
+            // failure twice.
+            val coordinator = acquired.failureCoordinator
+            coordinator.recordFailure(t)
+            t.captureCleanup { composition.dispose() }
+            t.captureCleanup { root.clearChildren() }
+            coordinator.completeIfUnwound()
+            t.captureCleanup { onDispose?.invoke() }
             throw t
         }
         if (acquired.closed || engine !== acquired) {
@@ -184,28 +191,9 @@ public class BirchRuntime(
             val invalidated = IllegalStateException(
                 "BirchRuntime engine generation was invalidated while composing; the mount was not activated",
             )
-            var cleanupFailure: Throwable? = null
-            fun record(cleanup: Throwable) {
-                val first = cleanupFailure
-                if (first == null) cleanupFailure = cleanup else first.addSuppressed(cleanup)
-            }
-            try {
-                composition.dispose()
-            } catch (c: Throwable) {
-                record(c)
-            } finally {
-                try {
-                    root.clearChildren()
-                } catch (c: Throwable) {
-                    record(c)
-                }
-            }
-            try {
-                onDispose?.invoke()
-            } catch (c: Throwable) {
-                record(c)
-            }
-            cleanupFailure?.let { invalidated.addSuppressed(it) }
+            invalidated.captureCleanup { composition.dispose() }
+            invalidated.captureCleanup { root.clearChildren() }
+            invalidated.captureCleanup { onDispose?.invoke() }
             throw invalidated
         }
         val mount = MountImpl(
@@ -234,7 +222,12 @@ public class BirchRuntime(
                 if (onError == null) throw throwable
                 onError(throwable)
             } else {
-                handleEngineFailure(failed, throwable)
+                // The recomposer loop's own finally block normally retires the generation
+                // before coroutine termination reaches this handler. If it already handled
+                // the failure, onError was already notified; only rethrow when no handler
+                // was installed so unhandled failures retain their pre-existing behavior.
+                val handledHere = handleEngineFailure(failed, throwable)
+                if (!handledHere && onError == null) throw throwable
             }
         }
         val scope = CoroutineScope(
@@ -249,12 +242,43 @@ public class BirchRuntime(
             notifications = notifications,
             devObserver = devObserver,
         )
+        state.failureCoordinator = EngineFailureCoordinator(state)
         state.activeMounts = 1
         created = state
         engine = state
         hostFacilityHolders++
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            recomposer.runRecomposeAndApplyChanges()
+            var loopFailure: Throwable? = null
+            try {
+                recomposer.runRecomposeAndApplyChanges()
+            } catch (t: Throwable) {
+                loopFailure = t
+                throw t
+            } finally {
+                // A recomposition failure thrown as CancellationException (for example an
+                // item composable throwing CancellationException) is swallowed by coroutine
+                // cancellation semantics: the launch ends without invoking the exception
+                // handler and leaves a live generation backed by a dead Recomposer loop.
+                // Normal teardown sets closed before cancelling the loop, so any exit while
+                // the generation is still live is terminal and must retire the generation
+                // exactly once.
+                if (!state.closed) {
+                    val cause = loopFailure
+                        ?: IllegalStateException("BirchRuntime recomposer loop stopped unexpectedly")
+                    handleEngineFailure(state, cause)
+                } else if (loopFailure != null) {
+                    // A failure that escaped through asynchronous recomposition (for example
+                    // from a SideEffect or onCommitted binding the viewport, or a reentrant
+                    // mount failure) already retired the generation and recorded its cause;
+                    // report that cause once instead of misclassifying it as synchronous.
+                    // The escaping throwable may be a stack-trace-recovered copy, so compare
+                    // by cause identity rather than reference identity.
+                    val retiredFailure = state.failureCoordinator.retiredFailure
+                    if (retiredFailure != null && causedBy(loopFailure, retiredFailure)) {
+                        notifyEngineFailure(state, retiredFailure)
+                    }
+                }
+            }
         }
         return state
     }
@@ -287,8 +311,15 @@ public class BirchRuntime(
         }
     }
 
-    private fun handleEngineFailure(failed: EngineState, throwable: Throwable, synchronous: Boolean = false) {
-        if (!failed.terminalFailureHandled.compareAndSet(false, true)) return
+    /**
+     * Atomically retires/unpublishes [failed] and returns its surviving mounts (cleared
+     * from the generation) for teardown, or `null` when the generation was already closed
+     * or its terminal failure was already handled. No composition or hook cleanup runs
+     * here, so callers can retire before disposing content whose cleanup may remount.
+     */
+    private fun retireEngine(failed: EngineState): List<MountImpl>? {
+        if (failed.closed) return null
+        if (!failed.terminalFailureHandled.compareAndSet(false, true)) return null
         failed.closed = true
         if (engine === failed) {
             engine = null
@@ -296,47 +327,117 @@ public class BirchRuntime(
         val mounts = failed.mounts.toList()
         failed.mounts.clear()
         failed.activeMounts = 0
-        var cleanupFailure: Throwable? = null
+        return mounts
+    }
+
+    /** Returns true when this call retired and handled [failed], false when it was already handled. */
+    private fun handleEngineFailure(failed: EngineState, throwable: Throwable): Boolean {
+        val coordinator = failed.failureCoordinator
+        val recorded = coordinator.recordFailure(throwable)
+        coordinator.completeIfUnwound()
+        if (!recorded) return false
+        notifyEngineFailure(failed, throwable)
+        return true
+    }
+
+    private fun disposeRetiredGeneration(
+        failed: EngineState,
+        mounts: List<MountImpl>,
+        failure: Throwable,
+    ) {
         for (mount in mounts) {
-            try {
-                mount.disposeAfterTerminalFailure()
-            } catch (t: Throwable) {
-                if (cleanupFailure == null) cleanupFailure = t else cleanupFailure?.addSuppressed(t)
-            }
+            failure.captureCleanup { mount.disposeAfterTerminalFailure() }
         }
-        try {
-            disposeEngineResources(failed)
-        } catch (t: Throwable) {
-            if (cleanupFailure == null) cleanupFailure = t else cleanupFailure?.addSuppressed(t)
-        }
-        cleanupFailure?.let { throwable.addSuppressed(it) }
-        if (synchronous) {
-            // Initial-composition failure with the caller's stack still live: the caller
-            // rethrows the original error itself; notifying onError here would report the
-            // same failure twice.
-            return
-        }
+        failure.captureCleanup { disposeEngineResources(failed) }
+    }
+
+    private fun notifyEngineFailure(failed: EngineState, throwable: Throwable) {
+        if (!failed.failureNotified.compareAndSet(false, true)) return
         if (onError == null) throw throwable
         onError(throwable)
+    }
+
+    private fun causedBy(failure: Throwable, target: Throwable): Boolean {
+        var current: Throwable? = failure
+        while (current != null) {
+            if (current === target) return true
+            val next = current.cause
+            if (next === current) break
+            current = next
+        }
+        return false
+    }
+
+    /**
+     * Generation-scoped terminal failure coordinator. Retires (unpublishes) the engine
+     * immediately on the first failure, recording its cause for every retirement path,
+     * but defers surviving mount and resource teardown until every nested lazy slot
+     * operation has unwound so rollback can detach promoted/prefetched slots before
+     * runtime disposal.
+     */
+    private inner class EngineFailureCoordinator(
+        private val failed: EngineState,
+    ) : LazyCompositionFailureCoordinator {
+        private var inFlightOperations: Int = 0
+        private var pendingFailure: Throwable? = null
+        private var pendingMounts: List<MountImpl>? = null
+        private var retirementCompleted: Boolean = false
+
+        override val retiredFailure: Throwable?
+            get() = pendingFailure
+
+        override fun beginOperation() {
+            inFlightOperations++
+        }
+
+        override fun endOperation() {
+            inFlightOperations--
+            completeIfUnwound()
+        }
+
+        override fun onCompositionFailure(failure: Throwable) {
+            recordFailure(failure)
+            completeIfUnwound()
+        }
+
+        /** Immediately unpublishes the engine and records [failure]; true when this call did both. */
+        fun recordFailure(failure: Throwable): Boolean {
+            if (pendingFailure != null) return false
+            val mounts = retireEngine(failed) ?: return false
+            pendingFailure = failure
+            pendingMounts = mounts
+            return true
+        }
+
+        /** Runs the deferred mount/resource teardown once no slot operation is in flight. */
+        fun completeIfUnwound() {
+            if (inFlightOperations != 0 || retirementCompleted) return
+            val failure = pendingFailure ?: return
+            retirementCompleted = true
+            val mounts = pendingMounts ?: emptyList()
+            pendingMounts = null
+            disposeRetiredGeneration(failed, mounts, failure)
+        }
+    }
+
+    private fun closeEngineIfUnused(target: EngineState) {
+        if (target.closed || target !== engine || target.activeMounts > 0) return
+        target.closed = true
+        engine = null
+        disposeEngineResources(target)
     }
 
     private fun releaseReservation(reserved: EngineState) {
         if (reserved.closed || reserved !== engine) return
         if (reserved.activeMounts > 0) reserved.activeMounts--
-        if (reserved.activeMounts > 0) return
-        reserved.closed = true
-        engine = null
-        disposeEngineResources(reserved)
+        closeEngineIfUnused(reserved)
     }
 
     private fun releaseMount(mountEngine: EngineState, mount: MountImpl) {
         if (mountEngine.closed || mountEngine !== engine) return
         mountEngine.mounts.remove(mount)
         if (mountEngine.activeMounts > 0) mountEngine.activeMounts--
-        if (mountEngine.activeMounts > 0) return
-        mountEngine.closed = true
-        engine = null
-        disposeEngineResources(mountEngine)
+        closeEngineIfUnused(mountEngine)
     }
 
     private class MountImpl(
@@ -359,14 +460,24 @@ public class BirchRuntime(
             }
         }
 
+        private fun teardownCompositionAndHook() {
+            try {
+                teardownComposition()
+            } finally {
+                onDisposeHook?.invoke()
+            }
+        }
+
         override fun dispose() {
+            // A retired generation must never clear the host or fire the hook here: the
+            // generation-scoped coordinator owns this mount's queued disposal (see
+            // disposeAfterTerminalFailure), which runs exactly once once nested lazy
+            // operations unwind. This covers both the onError reentrancy during the
+            // deferred teardown and a dispose call made during rollback.
+            if (engine.closed) return
             if (disposed.exchange(true)) return
             try {
-                try {
-                    teardownComposition()
-                } finally {
-                    onDisposeHook?.invoke()
-                }
+                teardownCompositionAndHook()
             } finally {
                 runtime.releaseMount(engine, this)
             }
@@ -376,11 +487,7 @@ public class BirchRuntime(
         // is a no-op via [disposed], so there is no releaseMount call on this path.
         fun disposeAfterTerminalFailure() {
             if (disposed.exchange(true)) return
-            try {
-                teardownComposition()
-            } finally {
-                onDisposeHook?.invoke()
-            }
+            teardownCompositionAndHook()
         }
     }
 }

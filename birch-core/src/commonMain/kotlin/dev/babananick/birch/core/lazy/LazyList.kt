@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberCompositionContext
 import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.LocalBirchDirectRenderer
+import dev.babananick.birch.core.LocalBirchRuntimeFailureSink
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.StyleSpec
@@ -117,6 +118,7 @@ internal fun LazyList(
     }
     val factory = LocalWidgetFactory.current
     val parentContext = rememberCompositionContext()
+    val failureCoordinator = LocalBirchRuntimeFailureSink.current
     val nodeRef = remember { arrayOfNulls<BirchLazyListNode>(1) }
 
     ReusableComposeNode<BirchLazyListNode, BirchApplier>(
@@ -132,6 +134,7 @@ internal fun LazyList(
             set(effective) { this.style = it }
             set(state) { this.state = it }
             set(parentContext) { this.parentCompositionContext = it }
+            set(failureCoordinator) { this.compositionFailureCoordinator = it }
             // Update itemProvider after context and state so SideEffect sees a consistent snapshot.
             set(provider) { this.itemProvider = it }
         },

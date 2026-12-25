@@ -64,7 +64,6 @@ import dev.babananick.birch.test.StandaloneRendererHarness
 import kotlinx.cinterop.toKString
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
-import kotlin.native.runtime.GC
 import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,18 +140,6 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
         )
         val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
         return GtkContractHarness(styleSheets, hostContext, trackingFactory)
-    }
-
-    private fun awaitCollectedSinglePass(refs: List<WeakReference<*>>, label: String) {
-        // Drain GLib idle/destroy notifications so GDestroyNotify disposes native StableRefs first.
-        drainGtkLoop()
-        GC.collect()
-        val aliveIndices = refs.mapIndexedNotNull { idx, r -> if (r.get() != null) idx else null }
-        assertEquals(
-            0,
-            aliveIndices.size,
-            "$label: expected all WeakReferences to be collected in single GC pass, alive indices=$aliveIndices",
-        )
     }
 
     @Test

@@ -1,12 +1,18 @@
 package dev.babananick.birch.core
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.babananick.birch.core.devtools.BirchDevTools
+import dev.babananick.birch.core.lazy.BirchLazyListNode
+import dev.babananick.birch.core.lazy.LazyColumn
+import dev.babananick.birch.core.lazy.LazyItemSlot
+import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalDeviceLocale
@@ -541,6 +547,187 @@ class BirchRuntimeTest {
     }
 
     @Test
+    fun lazySubcompositionFailureRetiresBothMountsAndFreshRemountIsResponsive() = runTest {
+        val clock = ManualFrameClock()
+        var starts = 0
+        var stops = 0
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onStart = { starts++ },
+            onStop = { stops++ },
+            onError = { errors += it },
+        )
+        var otherValue by mutableStateOf(1)
+        var otherDisposed = 0
+        val other = runtime.mount(TestWidgetFactory(), onDispose = { otherDisposed++ }) {
+            Text("other:$otherValue")
+        }
+        var fail = true
+        var lazyDisposed = 0
+        val lazyMount = runtime.mount(TestWidgetFactory(), onDispose = { lazyDisposed++ }) {
+            LazyColumn {
+                items(2) { if (fail) error("lazy boom") else Text("ok") }
+            }
+        }
+        assertEquals(2, runtime.activeMountCount)
+        assertEquals(1, starts)
+        assertEquals(0, stops)
+
+        val list = lazyMount.rootNode.childAt(0) as TestLazyListNode
+        // The failing ReusableComposition.setContent poisons the shared Recomposer. The
+        // failure must retire the whole generation before unwinding to the caller.
+        val failure = assertFailsWith<IllegalStateException> { list.bindWindow(0..0) }
+        assertEquals("lazy boom", failure.message)
+        assertTrue(errors.isEmpty(), "synchronous failure must not be duplicated through onError")
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(1, otherDisposed)
+        assertEquals(1, lazyDisposed)
+        assertEquals(0, other.rootNode.childCount)
+        assertEquals(0, lazyMount.rootNode.childCount)
+        assertEquals(1, stops)
+
+        // Stale handles are inert and hooks never run twice.
+        other.dispose()
+        lazyMount.dispose()
+        assertEquals(1, otherDisposed)
+        assertEquals(1, lazyDisposed)
+        assertEquals(0, runtime.activeMountCount)
+
+        // Never retry the dead lazy list: a fresh mount starts a clean generation and
+        // recomposes on the next frame.
+        fail = false
+        var freshValue by mutableStateOf(1)
+        val fresh = runtime.mount(TestWidgetFactory()) {
+            Text("fresh:$freshValue")
+        }
+        assertEquals(1, runtime.activeMountCount)
+        assertEquals(2, starts)
+        assertEquals("fresh:1", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        freshValue = 2
+        clock.sendFrame()
+        assertEquals("fresh:2", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        fresh.dispose()
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(2, stops)
+    }
+
+    @Test
+    fun cancellationExceptionCompositionFailureRetiresGenerationOnceAndAllowsFreshRemount() = runTest {
+        val clock = ManualFrameClock()
+        var starts = 0
+        var stops = 0
+        var disposedA = 0
+        var disposedB = 0
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onStart = { starts++ },
+            onStop = { stops++ },
+            onError = { errors += it },
+        )
+        var fail by mutableStateOf(false)
+        val mountA = runtime.mount(TestWidgetFactory(), onDispose = { disposedA++ }) {
+            if (fail) throw CancellationException("cancel boom") else Text("A")
+        }
+        val mountB = runtime.mount(TestWidgetFactory(), onDispose = { disposedB++ }) {
+            Text("B")
+        }
+        assertEquals(2, runtime.activeMountCount)
+
+        fail = true
+        clock.sendFrame()
+
+        // Coroutine cancellation semantics must not silently kill the recomposer loop while
+        // leaving the generation live: the failure is reported once and every mount retires.
+        assertEquals(1, errors.size)
+        assertTrue(errors.single() is CancellationException)
+        assertEquals("cancel boom", errors.single().message)
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(1, disposedA)
+        assertEquals(1, disposedB)
+        assertEquals(0, mountA.rootNode.childCount)
+        assertEquals(0, mountB.rootNode.childCount)
+        assertEquals(1, stops)
+
+        mountA.dispose()
+        mountB.dispose()
+        assertEquals(1, disposedA)
+        assertEquals(1, disposedB)
+        assertEquals(0, runtime.activeMountCount)
+
+        var freshValue by mutableStateOf(1)
+        val fresh = runtime.mount(TestWidgetFactory()) {
+            Text("fresh:$freshValue")
+        }
+        assertEquals(1, runtime.activeMountCount)
+        assertEquals(2, starts)
+        assertEquals("fresh:1", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        freshValue = 2
+        clock.sendFrame()
+        assertEquals("fresh:2", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        fresh.dispose()
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(2, stops)
+    }
+
+    @Test
+    fun remountInsideDisposeHookDuringInitialFailureKeepsNewGenerationAlive() = runTest {
+        val clock = ManualFrameClock()
+        var starts = 0
+        var stops = 0
+        var failedMountDisposeRuns = 0
+        var freshDisposed = 0
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onStart = { starts++ },
+            onStop = { stops++ },
+            onError = { errors += it },
+        )
+        var fresh: BirchMount? = null
+        var freshValue by mutableStateOf(1)
+        val failure = assertFailsWith<IllegalStateException> {
+            runtime.mount(TestWidgetFactory(), onDispose = { failedMountDisposeRuns++ }) {
+                DisposableEffect(Unit) {
+                    onDispose {
+                        // Dispose runs during the failed mount's unwind. Because the poisoned
+                        // generation is retired first, this mount lands on a fresh generation
+                        // instead of joining the one being torn down.
+                        fresh = runtime.mount(TestWidgetFactory(), onDispose = { freshDisposed++ }) {
+                            Text("fresh:$freshValue")
+                        }
+                    }
+                }
+                SideEffect { error("side effect boom") }
+            }
+        }
+        assertEquals("side effect boom", failure.message)
+        assertTrue(errors.isEmpty(), "initial composition failure stays synchronous-only")
+        assertTrue(fresh != null)
+        assertEquals(1, runtime.activeMountCount)
+        assertEquals(1, failedMountDisposeRuns)
+        assertEquals(1, starts)
+        assertEquals(0, stops)
+
+        val mounted = fresh!!
+        assertEquals("fresh:1", (mounted.rootNode.childAt(0) as TestTextNode).text)
+        freshValue = 2
+        clock.sendFrame()
+        assertEquals("fresh:2", (mounted.rootNode.childAt(0) as TestTextNode).text)
+
+        mounted.dispose()
+        mounted.dispose() // idempotent
+        assertEquals(0, runtime.activeMountCount)
+        assertEquals(1, freshDisposed)
+        assertEquals(1, starts)
+        assertEquals(1, stops)
+    }
+
+    @Test
     fun engineInvalidatedDuringSetContentDoesNotReturnLiveHandle() = runTest {
         // With an Unconfined main dispatcher a LaunchedEffect that fails synchronously
         // runs the terminal failure path reentrantly: the engine generation is closed
@@ -591,5 +778,327 @@ class BirchRuntimeTest {
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, stops)
+    }
+
+    @Test
+    fun lazyRemountDuringSynchronousBindFailureLandsOnFreshGeneration() = runTest {
+        val clock = ManualFrameClock()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { error("synchronous lazy failure must not be reported through onError: $it") },
+        )
+        var fresh: BirchMount? = null
+        val mount = runtime.mount(TestWidgetFactory()) {
+            LazyColumn {
+                items(2) { idx ->
+                    if (idx == 0) {
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                // Rollback of the failed bind disposes the already-composed item;
+                                // its cleanup remounts and must land on a clean generation because
+                                // the poisoned generation was unpublished before cleanup ran.
+                                fresh = runtime.mount(TestWidgetFactory()) { Text("fresh") }
+                            }
+                        }
+                    } else {
+                        error("lazy boom")
+                    }
+                }
+            }
+        }
+        try {
+            val list = mount.rootNode.childAt(0) as TestLazyListNode
+            val failure = assertFailsWith<IllegalStateException> { list.bindWindow(0..1) }
+            assertEquals("lazy boom", failure.message)
+            assertTrue(fresh != null)
+            assertEquals(1, runtime.activeMountCount)
+        } finally {
+            mount.dispose()
+            fresh?.dispose()
+        }
+    }
+
+    @Test
+    fun asyncLazyFailureEscapingRecompositionRetiresGenerationAndReportsOnce() = runTest {
+        val clock = ManualFrameClock()
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        var bind by mutableStateOf(false)
+        val mount = runtime.mount(TestWidgetFactory()) {
+            val root = LocalBirchRoot.current!!
+            LazyColumn { items(2) { error("lazy boom") } }
+            if (bind) {
+                SideEffect {
+                    (root.childAt(0) as TestLazyListNode).bindWindow(0..0)
+                }
+            }
+        }
+        try {
+            bind = true
+            clock.sendFrame()
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(listOf("lazy boom"), errors.map { it.message })
+            assertEquals(1, errors.size)
+        } finally {
+            mount.dispose()
+        }
+    }
+
+    @Test
+    fun nestedLazyCommitFailureDuringOuterPromotionDetachesBeforeRuntimeTeardown() = runTest {
+        val clock = ManualFrameClock()
+        val events = mutableListOf<String>()
+        var lazyListsCreated = 0
+        val factory = object : WidgetFactory by TestWidgetFactory() {
+            override fun lazyList(): BirchLazyListNode =
+                RecordingLazyListNode(events, bindOnCommit = lazyListsCreated++ > 0)
+        }
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        val mount = runtime.mount(factory) {
+            LazyColumn {
+                items(2, key = { "k$it" }) { idx ->
+                    if (idx == 0) {
+                        Text("outer-0")
+                    } else {
+                        LazyColumn {
+                            items(1, key = { "n0" }) { error("nested boom") }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val outer = mount.rootNode.childAt(0) as RecordingLazyListNode
+            // Prefetch only item 0: its slot is later promoted while item 1 is freshly
+            // composed. During item 1's setContent the nested lazy list commits and fails,
+            // notifying the coordinator while the outer bind operation is still in flight.
+            outer.prefetchRange(0..0)
+            val failure = assertFailsWith<IllegalStateException> { outer.bindWindow(0..1) }
+            assertEquals("nested boom", failure.message)
+            assertTrue(errors.isEmpty(), "synchronous bind failure must not notify onError")
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(
+                listOf("attach:k0", "detach:k0", "dispose:k0"),
+                events.filter { it.endsWith(":k0") },
+                "promoted slot must be detached once by outer rollback before runtime teardown disposes it",
+            )
+        } finally {
+            mount.dispose()
+        }
+    }
+
+    @Test
+    fun lazyLaunchedEffectFailureDuringBindRetiresAfterUnwindingSlots() = runTest {
+        val clock = ManualFrameClock()
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        val mount = runtime.mount(TestWidgetFactory()) {
+            LazyColumn {
+                items(2) { index ->
+                    if (index == 1) LaunchedEffect(Unit) { error("failed effect") }
+                    Text("row $index")
+                }
+            }
+        }
+        val list = mount.rootNode.childAt(0) as TestLazyListNode
+        try {
+            val failure = assertFailsWith<IllegalStateException> { list.bindWindow(0..1) }
+            assertEquals("failed effect", failure.message)
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(0, list.slotManager.activeSlotCount)
+            assertEquals(list.slotManager.createdSlotsCount, list.slotManager.disposedSlotsCount)
+            assertEquals(2, list.slotManager.createdSlotsCount)
+            assertEquals(listOf("failed effect"), errors.map { it.message })
+        } finally {
+            mount.dispose()
+            list.slotManager.disposeAll()
+        }
+    }
+
+    @Test
+    fun lazyLaunchedEffectFailureWithDisposeInOnErrorDoesNotClearHostEagerly() = runTest {
+        // Regression: onError calling mount.dispose() while the terminal-failure teardown
+        // is still deferred (nested lazy slot operation in flight) must not clear the host
+        // prematurely. MountImpl.dispose() is inert on the retired generation; the
+        // coordinator's deferred disposal (disposeAfterTerminalFailure) exclusively owns
+        // the queued mount teardown.
+        val clock = ManualFrameClock()
+        val errors = mutableListOf<Throwable>()
+        var hookRuns = 0
+        lateinit var mount: BirchMount
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it; mount.dispose() },
+        )
+        mount = runtime.mount(TestWidgetFactory(), onDispose = { hookRuns++ }) {
+            LazyColumn {
+                items(2) { index ->
+                    if (index == 1) LaunchedEffect(Unit) { error("failed effect") }
+                    Text("row $index")
+                }
+            }
+        }
+        val list = mount.rootNode.childAt(0) as TestLazyListNode
+        try {
+            val failure = assertFailsWith<IllegalStateException> { list.bindWindow(0..1) }
+            assertEquals("failed effect", failure.message)
+            // The host was not cleared eagerly by the onError-driven dispose: no owned slots.
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(0, list.slotManager.activeSlotCount)
+            assertEquals(0, list.slotManager.prefetchedSlotCount)
+            // Every created slot is disposed exactly once; hook and onError fire exactly once.
+            assertEquals(2, list.slotManager.createdSlotsCount)
+            assertEquals(list.slotManager.createdSlotsCount, list.slotManager.disposedSlotsCount)
+            assertEquals(1, hookRuns)
+            assertEquals(listOf("failed effect"), errors.map { it.message })
+        } finally {
+            mount.dispose()
+            list.slotManager.disposeAll()
+        }
+        // Stale handle stays inert: no double hook, no double onError.
+        mount.dispose()
+        assertEquals(1, hookRuns)
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun staleAcquireSlotFailsInsteadOfReturningDisposedSlot() = runTest {
+        val clock = ManualFrameClock()
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        val mount = runtime.mount(TestWidgetFactory()) {
+            LazyColumn {
+                items(1) { index ->
+                    if (index == 0) LaunchedEffect(Unit) { error("failed acquire effect") }
+                    Text("row $index")
+                }
+            }
+        }
+        val list = mount.rootNode.childAt(0) as TestLazyListNode
+        try {
+            val failure = assertFailsWith<IllegalStateException> { list.acquireSlot(0) }
+            assertEquals("failed acquire effect", failure.message)
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(0, list.slotManager.activeSlotCount)
+            assertEquals(1, list.slotManager.createdSlotsCount)
+            assertEquals(1, list.slotManager.disposedSlotsCount)
+            assertEquals(listOf("failed acquire effect"), errors.map { it.message })
+        } finally {
+            mount.dispose()
+            list.slotManager.disposeAll()
+        }
+    }
+
+    @Test
+    fun failingMountDuringRecompositionSideEffectRetiresAndReportsOnce() = runTest {
+        val clock = ManualFrameClock()
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        var trigger by mutableStateOf(false)
+        val mount = runtime.mount(TestWidgetFactory()) {
+            if (trigger) {
+                SideEffect {
+                    runtime.mount(TestWidgetFactory()) { error("mount boom") }
+                }
+            }
+        }
+        try {
+            trigger = true
+            clock.sendFrame()
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(listOf("mount boom"), errors.map { it.message })
+        } finally {
+            mount.dispose()
+        }
+    }
+
+    @Test
+    fun nestedFailingMountDuringPromotionUnwindsBeforeRuntimeTeardown() = runTest {
+        val clock = ManualFrameClock()
+        val events = mutableListOf<String>()
+        val factory = object : WidgetFactory by TestWidgetFactory() {
+            override fun lazyList(): BirchLazyListNode =
+                RecordingLazyListNode(events, bindOnCommit = false)
+        }
+        val errors = mutableListOf<Throwable>()
+        val runtime = BirchRuntime(
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = clock,
+            onError = { errors += it },
+        )
+        val mount = runtime.mount(factory) {
+            LazyColumn {
+                items(2, key = { "k$it" }) { index ->
+                    if (index == 0) {
+                        Text("outer-0")
+                    } else {
+                        SideEffect {
+                            // Fails while the outer bind is still composing k1, after k0
+                            // was already promoted and attached in this same bind pass.
+                            runtime.mount(TestWidgetFactory()) { error("nested mount boom") }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val outer = mount.rootNode.childAt(0) as RecordingLazyListNode
+            outer.prefetchRange(0..0)
+            val failure = assertFailsWith<IllegalStateException> { outer.bindWindow(0..1) }
+            assertEquals("nested mount boom", failure.message)
+            assertTrue(errors.isEmpty(), "synchronous mount failure must not notify onError")
+            assertEquals(0, runtime.activeMountCount)
+            assertEquals(
+                listOf("attach:k0", "detach:k0", "dispose:k0"),
+                events.filter { it.endsWith(":k0") },
+                "promoted slot must be detached by rollback before runtime teardown disposes it",
+            )
+        } finally {
+            mount.dispose()
+        }
+    }
+}
+
+private class RecordingLazyListNode(
+    private val events: MutableList<String>,
+    private val bindOnCommit: Boolean,
+) : BirchLazyListNode() {
+    override fun onSlotAttached(slot: LazyItemSlot) {
+        events += "attach:${slot.key}"
+    }
+
+    override fun onSlotDetached(slot: LazyItemSlot) {
+        events += "detach:${slot.key}"
+    }
+
+    override fun onSlotDisposed(slot: LazyItemSlot) {
+        events += "dispose:${slot.key}"
+    }
+
+    override fun onCommitted() {
+        if (bindOnCommit) bindWindow(0..0)
     }
 }

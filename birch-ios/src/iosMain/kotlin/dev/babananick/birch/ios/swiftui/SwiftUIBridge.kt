@@ -9,16 +9,17 @@ import platform.UIKit.UIView
  * renderer mirrors that tree into observable view models, and SwiftUI renders
  * real native views from them. All bridge calls arrive on the main thread.
  *
- * Insertion order note: Compose inserts a node into its parent BEFORE the node's
- * update block sets its properties, so [didCreate] fires with an empty snapshot —
- * [didUpdate] always follows with the real values. The Swift side therefore
- * treats `didCreate` as "allocate" and `didUpdate` as "fill".
+ * Insertion order note: Birch inserts nodes bottom-up after their initial properties
+ * are populated, and the renderer fills the snapshot before [didCreate], so [didCreate]
+ * fires with real property values and [didUpdate] follows later changes. The Swift side
+ * therefore treats `didCreate` as "allocate with the filled snapshot" and `didUpdate`
+ * as "re-read".
  */
 public interface SwiftUIBridge {
     /** The embeddable UIKit container hosting the SwiftUI tree. */
     public fun rootContainerView(): UIView
 
-    /** A node was created. Its snapshot is not filled yet; [didUpdate] follows. */
+    /** A node was created with its initial snapshot already filled; later changes arrive via [didUpdate]. */
     public fun didCreate(node: SwiftUINode)
 
     /** [child] was attached to [parent] at [index]. */

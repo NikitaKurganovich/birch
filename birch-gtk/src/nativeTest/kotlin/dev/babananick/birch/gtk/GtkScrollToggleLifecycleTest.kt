@@ -26,7 +26,7 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_display_get_default
 import dev.babananick.birch.gtk.cinterop.birch_gtk_label_get_text
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_parent
 import kotlinx.cinterop.toKString
-import kotlin.native.runtime.GC
+import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,7 +43,7 @@ import kotlin.test.assertTrue
  */
 class GtkScrollToggleLifecycleTest {
 
-    private fun createHarness(): GtkContractHarness? {
+    private fun toggleScrollBodyAndDispose(): List<WeakReference<*>>? {
         if (!requireGtkDisplay()) return null
         val display = birch_gtk_display_get_default()
         val styleSheets = GtkStyleSheetManager(
@@ -57,17 +57,9 @@ class GtkScrollToggleLifecycleTest {
             onTreeDirty = {},
         )
         val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
-        return GtkContractHarness(styleSheets, hostContext, trackingFactory)
-    }
-
-    @Test
-    fun scrollableToggleMovesBodyWidgetsKeepingParentLinksAndClicks() {
-        val harness = createHarness()
-        if (harness == null) {
-            requireGtkDisplay()
-            return
-        }
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
         var disposed = false
+        val refs = mutableListOf<WeakReference<*>>()
         try {
             var scrollable by mutableStateOf(true)
             var clicks = 0
@@ -98,12 +90,24 @@ class GtkScrollToggleLifecycleTest {
             val initialButtonWidgetParent = birch_gtk_widget_get_parent(button.widget)
             assertNotNull(initialButtonWidgetParent, "button widget must be parented after mount")
 
-            for (step in 0 until 3) {
-                scrollable = step % 2 == 0
+            var previousTop: BirchNode = initialTop
+            // 6 toggles (> 5 cycles) exercise repeated movable-content detach/release and
+            // confirm retired wrappers are disposed rather than accumulated.
+            for (step in 0 until 6) {
+                scrollable = step % 2 != 0
                 harness.pump()
 
                 val top = harness.root.childAt(0)
                 assertEquals(1, harness.root.childCount)
+                assertTrue(previousTop !== top, "toggle $step must replace the movable wrapper")
+                val retiredWrapper = previousTop as GtkWidgetNode
+                assertTrue(retiredWrapper.isDisposed, "retired wrapper must be disposed after toggle $step")
+                assertNull(
+                    birch_gtk_widget_get_parent(retiredWrapper.widget),
+                    "retired wrapper must be unparented after toggle $step",
+                )
+                refs += WeakReference<Any>(previousTop)
+
                 val container = bodyContainer(top)
                 if (scrollable) {
                     assertTrue(top is BirchScrollNode, "expected a scroll wrapper while enabled")
@@ -128,18 +132,37 @@ class GtkScrollToggleLifecycleTest {
 
                 birch_gtk_button_emit_clicked(button.widget)
                 assertEquals(step + 1, clicks)
+                previousTop = top
             }
 
-            // The retired scroll wrappers are disposed and fully unparented.
+            refs += WeakReference<Any>(harness.root)
+            refs += WeakReference<Any>(previousTop)
+            refs += WeakReference<Any>(button)
+            refs += WeakReference<Any>(label)
+
+            // The final wrapper and movable body are disposed and fully unparented.
             harness.dispose()
             disposed = true
             assertTrue(button.isDisposed)
             assertNull(birch_gtk_widget_get_parent(button.widget))
             harness.afterDisposeVerify()
-            GC.collect()
-        } catch (t: Throwable) {
-            if (!disposed) harness.dispose()
-            throw t
+            return refs
+        } finally {
+            if (!disposed) {
+                runCatching { harness.dispose() }
+            }
+            trackingFactory.releaseGuardsBestEffort()
         }
+    }
+
+    @Test
+    fun scrollableToggleMovesBodyWidgetsKeepingParentLinksAndClicks() {
+        val refs = toggleScrollBodyAndDispose() ?: run {
+            requireGtkDisplay()
+            return
+        }
+        // Strong locals from the scenario have left scope; retired wrappers, the final
+        // wrapper, root, button and label must all be collectable in a single GC pass.
+        awaitCollectedSinglePass(refs, "GTK scrollable toggle movable body")
     }
 }

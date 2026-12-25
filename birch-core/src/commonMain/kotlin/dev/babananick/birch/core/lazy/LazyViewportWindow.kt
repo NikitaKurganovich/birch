@@ -298,11 +298,29 @@ public class LazyViewportWindow(
         itemCount: Int,
     ): Map<Any, Int> {
         if (keys.isEmpty() || itemCount <= 0) return emptyMap()
-        if (provider is LazyItemKeyLookup) return provider.indexOfKeys(keys)
+        // A provider can own the reverse lookup (built-in interval content or a custom
+        // provider implementing LazyItemKeyLookup). Otherwise resolve every tracked key in
+        // one early-stopping forward scan of the provider's keys.
+        if (provider is LazyItemKeyLookup) {
+            val owned = provider.indexOfKeys(keys)
+            val validated = HashMap<Any, Int>(owned.size)
+            for ((key, index) in owned) {
+                if (index in 0 until itemCount) validated[key] = index
+            }
+            return validated
+        }
         val resolved = HashMap<Any, Int>()
+        val pending = HashSet<Any>()
         for (key in keys) {
-            val index = provider.indexOfKey(key)
-            if (index in 0 until itemCount) resolved[key] = index
+            if (key !in resolved) pending += key
+        }
+        if (pending.isEmpty()) return resolved
+        for (index in 0 until itemCount) {
+            val key = provider.key(index)
+            if (pending.remove(key)) {
+                resolved[key] = index
+                if (pending.isEmpty()) break
+            }
         }
         return resolved
     }

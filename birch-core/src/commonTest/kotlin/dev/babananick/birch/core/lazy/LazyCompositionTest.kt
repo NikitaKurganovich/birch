@@ -1,5 +1,6 @@
 package dev.babananick.birch.core.lazy
 
+import dev.babananick.birch.core.LazyCompositionFailureCoordinator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
@@ -798,5 +799,103 @@ class LazyCompositionTest {
         assertEquals(listOf("k0", "k1", "k2"), manager.activeSlotsInOrder().map { it.key })
         manager.disposeAll()
         assertEquals(4, manager.disposedSlotsCount, "the unsafe slot was disposed exactly once")
+    }
+
+    // ---------------- Synchronous subcomposition failure propagation to owning runtime ----------------
+
+    @Test
+    fun freshSetContentFailureNotifiesRuntimeSinkAfterRollbackWithOriginalCause() {
+        val (node, manager) = newManager()
+        val failures = mutableListOf<Throwable>()
+        node.compositionFailureCoordinator = RecordingFailureCoordinator(failures)
+        val provider = CountingProvider(itemCount = 2).apply { failAt = 0 }
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            manager.bindWindow(0..1, provider, 1, recomposer)
+        }
+        assertEquals("compose boom at 0", thrown.message)
+        assertEquals(1, failures.size, "fresh setContent failure must notify the runtime once")
+        assertSame(thrown, failures.single())
+        assertEquals(0, manager.activeSlotCount)
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(0, manager.prefetchedSlotCount)
+        assertEquals(1, manager.disposedSlotsCount, "the fresh slot is disposed by acquisition cleanup before rollback")
+        manager.disposeAll()
+    }
+
+    @Test
+    fun reusedSetContentWithReuseFailureNotifiesRuntimeSinkWithOriginalCause() {
+        val (node, manager) = newManager()
+        val failures = mutableListOf<Throwable>()
+        node.compositionFailureCoordinator = RecordingFailureCoordinator(failures)
+        val provider = CountingProvider(itemCount = 3)
+        manager.bindWindow(0..2, provider, 1, recomposer)
+        // Shrink so item 2's slot enters the reuse pool.
+        manager.bindWindow(0..1, provider, 2, recomposer)
+        assertEquals(1, manager.pooledSlotCount)
+
+        provider.failAt = 2
+        val thrown = assertFailsWith<IllegalStateException> {
+            manager.bindWindow(0..2, provider, 3, recomposer)
+        }
+        assertEquals("compose boom at 2", thrown.message)
+        assertEquals(1, failures.size, "reused setContentWithReuse failure must notify the runtime once")
+        assertSame(thrown, failures.single())
+        // The failed pooled slot is disposed, the prior window stays owned and the sink
+        // ran only after slot ownership was unwound.
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(listOf("k0", "k1"), manager.activeSlotsInOrder().map { it.key })
+        assertEquals(1, manager.disposedSlotsCount, "the failed pooled slot is disposed, not re-pooled")
+        manager.disposeAll()
+    }
+
+    @Test
+    fun activeSetContentFailureNotifiesRuntimeSinkWithOriginalCause() {
+        val (node, manager) = newManager()
+        val failures = mutableListOf<Throwable>()
+        node.compositionFailureCoordinator = RecordingFailureCoordinator(failures)
+        val provider = CountingProvider(itemCount = 2)
+        manager.bindWindow(0..1, provider, 1, recomposer)
+        assertEquals(2, manager.activeSlotCount)
+
+        // Reorder the surviving keys so slot "k1" updates its index (1 -> 0) and its
+        // active composition is recomposed synchronously by updateSlotContent.
+        val reordered = object : LazyItemProvider {
+            override val itemCount: Int = 2
+            override fun key(index: Int): Any = if (index == 0) "k1" else "k0"
+            override fun contentType(index: Int): Any? = null
+            override fun indexOfKey(key: Any): Int = if (key == "k1") 0 else if (key == "k0") 1 else -1
+
+            @Composable
+            @BirchComposable
+            override fun ItemContent(index: Int) {
+                error("active compose boom at $index")
+            }
+        }
+        val thrown = assertFailsWith<IllegalStateException> {
+            manager.bindWindow(0..1, reordered, 2, recomposer)
+        }
+        assertEquals("active compose boom at 0", thrown.message)
+        assertEquals(1, failures.size, "active setContent failure must notify the runtime once")
+        assertSame(thrown, failures.single())
+        assertEquals(2, manager.activeSlotCount)
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(0, manager.disposedSlotsCount)
+        manager.disposeAll()
+    }
+}
+
+private class RecordingFailureCoordinator(
+    private val failures: MutableList<Throwable>,
+) : LazyCompositionFailureCoordinator {
+    override val retiredFailure: Throwable?
+        get() = failures.lastOrNull()
+
+    override fun beginOperation() {}
+
+    override fun endOperation() {}
+
+    override fun onCompositionFailure(failure: Throwable) {
+        failures += failure
     }
 }

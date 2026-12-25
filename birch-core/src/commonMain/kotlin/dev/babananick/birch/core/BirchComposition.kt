@@ -26,43 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-// Cleanup is intentionally nested try/finally; runCatching would swallow cancellation and change exception precedence.
-private fun disposeStandaloneComposition(
-    notifications: ObserverHandle,
-    devObserver: ObserverHandle?,
-    composition: Composition,
-    recomposer: Recomposer,
-    scope: CoroutineScope,
-    rootNode: BirchRootNode,
-    onDispose: (() -> Unit)?,
-) {
-    try {
-        notifications.dispose()
-    } finally {
-        try {
-            devObserver?.dispose()
-        } finally {
-            try {
-                try {
-                    composition.dispose()
-                } finally {
-                    recomposer.cancel()
-                }
-            } finally {
-                try {
-                    scope.cancel()
-                } finally {
-                    try {
-                        rootNode.clearChildren()
-                    } finally {
-                        onDispose?.invoke()
-                    }
-                }
-            }
-        }
-    }
-}
-
 /** Maps recomposition failures to [onError], rethrowing when no handler is installed. */
 internal fun birchCoroutineExceptionHandler(onError: ((Throwable) -> Unit)?): CoroutineExceptionHandler =
     CoroutineExceptionHandler { _, throwable ->
@@ -99,33 +62,10 @@ public fun startGlobalSnapshotNotifications(scope: CoroutineScope): ObserverHand
  * instead and therefore does not use this class.
  */
 // Nested finally intentionally attempts every cleanup step. runCatching would swallow cancellation and change exception precedence.
-public class BirchRoot private constructor(
+public class BirchRoot internal constructor(
     public val rootNode: BirchRootNode,
     private val disposeBlock: () -> Unit,
 ) {
-    internal constructor(
-        rootNode: BirchRootNode,
-        composition: Composition,
-        recomposer: Recomposer,
-        scope: CoroutineScope,
-        notifications: ObserverHandle,
-        devObserver: ObserverHandle?,
-        onDisposeHook: (() -> Unit)? = null,
-    ) : this(
-        rootNode = rootNode,
-        disposeBlock = {
-            disposeStandaloneComposition(
-                notifications = notifications,
-                devObserver = devObserver,
-                composition = composition,
-                recomposer = recomposer,
-                scope = scope,
-                rootNode = rootNode,
-                onDispose = onDisposeHook,
-            )
-        },
-    )
-
     internal constructor(mount: BirchMount) : this(
         rootNode = mount.rootNode,
         disposeBlock = { mount.dispose() },
@@ -220,6 +160,36 @@ public fun BirchComposition(
         recomposer.runRecomposeAndApplyChanges()
     }
     val composition = Composition(BirchApplier(root), recomposer)
+    // Single owner of all standalone disposal resources, reused by the initial-failure
+    // unwind and by BirchRoot.dispose(). Cleanup is intentionally nested try/finally;
+    // runCatching would swallow cancellation and change exception precedence.
+    val disposeResources: () -> Unit = {
+        try {
+            notifications.dispose()
+        } finally {
+            try {
+                devObserver.dispose()
+            } finally {
+                try {
+                    try {
+                        composition.dispose()
+                    } finally {
+                        recomposer.cancel()
+                    }
+                } finally {
+                    try {
+                        scope.cancel()
+                    } finally {
+                        try {
+                            root.clearChildren()
+                        } finally {
+                            onDispose?.invoke()
+                        }
+                    }
+                }
+            }
+        }
+    }
     try {
         composition.setContent {
             CompositionLocalProvider(
@@ -230,18 +200,10 @@ public fun BirchComposition(
             }
         }
     } catch (t: Throwable) {
-        disposeStandaloneComposition(
-            notifications = notifications,
-            devObserver = devObserver,
-            composition = composition,
-            recomposer = recomposer,
-            scope = scope,
-            rootNode = root,
-            onDispose = onDispose,
-        )
+        disposeResources()
         throw t
     }
-    return BirchRoot(root, composition, recomposer, scope, notifications, devObserver, onDispose)
+    return BirchRoot(root, disposeResources)
 }
 
 /**
