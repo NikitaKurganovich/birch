@@ -71,3 +71,7 @@ public val Alignment2D.verticalRank: Int
         Alignment2D.CenterStart, Alignment2D.Center, Alignment2D.CenterEnd -> 1
         Alignment2D.BottomStart, Alignment2D.BottomCenter, Alignment2D.BottomEnd -> 2
     }
+
+/** Resolves cross-axis alignment using [Arrangement.SpacedBy.alignment] when present, or [fallback]. */
+public fun Arrangement.effectiveAlignment(fallback: Alignment): Alignment =
+    (this as? Arrangement.SpacedBy)?.alignment ?: fallback

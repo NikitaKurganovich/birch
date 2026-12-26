@@ -39,6 +39,7 @@ How each renderer achieves this:
 - On **Android**, `visualLayer()` places `Modifier.graphicsLayer { scaleX = ...; scaleY = ...; alpha = ... }` **outermost** in the modifier chain — before `paintModifier()` — so backgrounds and borders scale and fade alongside child content.
 - On **Desktop (GTK4)**, `BirchGtkContainer` allocates children using a center-pivoted `GskTransform` inside `gtk_widget_allocate` so scaled bounds and hit-testing match visual presentation.
 - On **iOS UIKit**, `applyScale` builds a center-pivoted `CGAffineTransform` (`T(c) · S · T(-c)`).
+- On **iOS SwiftUI**, `BirchNodeView` applies `.scaleEffect(x:y:anchor: .center)` via `.birchScale(...)` outermost after `.birchPaint(...)`.
 
 ## 4. Documented renderer nuances & approximations
 
@@ -46,15 +47,18 @@ How each renderer achieves this:
 |---|---|
 | **Android `Row` + `Alignment.Fill`** | When a `Row` has `Alignment.Fill`, no explicit height, no grow weight, and at least one child without explicit height, `RowMirror` adds `Modifier.height(IntrinsicSize.Min)` so `fillMaxHeight()` children don't expand the `Row` to fill the screen. |
 | **iOS UIKit `Arrangement`** | `UIStackView` has no native `SpaceAround` or `SpaceEvenly`; both degrade to `UIStackViewDistributionEqualSpacing`. `Start`/`End`/`Center` packing on an unstretched stack is a no-op (`.fill` + spacing 0). |
-| **Web `safeArea` + `padding`** | Both `PaddingElement` and `SafeAreaElement` write the CSS `padding` property in `DomPeer.applyModifier`; whichever element appears last wins on the same node. Put `safeArea()` on an outer container if you also need custom `padding`. |
-| **Multiple `SizeElement`s** | On all renderers, chaining `.width(w).height(h)` merges into one width/height; later elements win per axis. |
+| **Web `padding` / `safeArea`** | Pure logical `padding(start, top, end, bottom)` emits CSS logical `padding-inline-start` / `padding-inline-end` (plus `padding-top` / `padding-bottom`). Pure physical `absolutePadding` emits CSS `padding`. Mixed logical + physical padding or `safeArea` uses `data-birch-pad` CSS custom properties with `:dir(rtl)` so sides update when the HTML `dir` attribute changes on the element or an ancestor. Use `dir="rtl"` on the host for RTL. CSS `direction` alone does not affect `:dir()`. |
+| **Canonical `ResolvedModifier`** | All renderers read the cached `BirchNode.resolvedModifier` for canonical precedence: additive logical/physical padding, union `||` safe-area edges, and last-wins `size`/`width`/`height` (per axis), `grow`, `align`, `scale`, and `scrollable`. |
+| **SwiftUI `padding` & `scale`** | `birch-swiftui` preserves logical and physical padding components separately, resolving them against `@Environment(\.layoutDirection)` into 4-edge `EdgeInsets`, and maps `Modifier.scale` via `.scaleEffect`. |
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode.alignOf`, `BirchNode.growWeight`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode.resolvedModifier`, `BirchNode.alignOf`, `BirchNode.growWeight`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/ResolvedModifier.kt` — `ResolvedModifier`
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` (`layoutLinear`, `layoutScroll`, `layoutOverlay`)
 - `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomPeer.applyModifier`, `DomPeer.applyStackPlacement`, `DomBoxNode`
 - `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — `ColumnMirror`, `RowMirror`, `BoxMirror`, `ScrollColumnMirror`
-- `birch-android/src/main/kotlin/dev/babananick/birch/android/Mapping.kt` — `visualLayer`, `toAndroidxModifier`
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/Mapping.kt` — `visualLayer`, `birchBoxModifier`, `toComposeSizeModifier`, `toComposeInsetModifier`
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/BirchLayout.kt` — Compose Direct layout & container mapping
 - `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkHostContext`, `BirchGtkContainer` layout & transform allocation
 - `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — `applyArrangement`, `applyStackAlignment`, `UIKitBoxNode`, `applyScale`

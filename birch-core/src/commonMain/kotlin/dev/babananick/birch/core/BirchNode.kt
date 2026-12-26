@@ -2,11 +2,10 @@ package dev.babananick.birch.core
 
 import androidx.compose.runtime.ComposeNodeLifecycleCallback
 import dev.babananick.birch.core.style.StyleSpec
-import dev.babananick.birch.core.ui.AlignElement
 import dev.babananick.birch.core.ui.Alignment2D
-import dev.babananick.birch.core.ui.GrowElement
 import dev.babananick.birch.core.ui.Modifier
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.ResolvedModifier
+import dev.babananick.birch.core.ui.resolve
 
 /**
  * Base class of the Birch node tree — the tree the [BirchApplier] mutates and every
@@ -35,11 +34,15 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     // without type dispatch. Widget nodes declare only their extras (text,
     // arrangement, ...).
 
+    private var _resolvedModifier: ResolvedModifier = ResolvedModifier.Empty
+    public val resolvedModifier: ResolvedModifier get() = _resolvedModifier
+
     /** Structural layout instructions; see [dev.babananick.birch.core.ui.Modifier]. */
     public open var modifier: Modifier = Modifier
         set(value) {
             if (field != value) {
                 field = value
+                _resolvedModifier = value.resolve()
                 notifyPropertyChanged()
             }
         }
@@ -276,10 +279,9 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
 
     private fun notifySubtreeRemoved() {
         if (removalDelivered) return
-        val descendants = if (_children.isEmpty()) emptyList() else _children.toList()
-        _children.clear()
         val failures = CleanupFailureCollector()
-        for (descendant in descendants) {
+        while (_children.isNotEmpty()) {
+            val descendant = _children.removeAt(_children.lastIndex)
             descendant.parent = null
             failures.attempt { descendant.notifySubtreeRemoved() }
         }
@@ -333,9 +335,7 @@ public open class BirchRootNode : BirchContainerNode() {
 public abstract class BirchContainerNode : BirchNode()
 
 /** Per-child overlay anchor ([dev.babananick.birch.core.widgets.BoxScope.align]); null = use the Box's default. */
-public fun BirchNode.alignOf(): Alignment2D? =
-    modifier.elements().filterIsInstance<AlignElement>().firstOrNull()?.alignment
+public fun BirchNode.alignOf(): Alignment2D? = resolvedModifier.alignment
 
 /** Main-axis grow weight from [dev.babananick.birch.core.ui.GrowElement]; 0 = fixed-size child. */
-public fun BirchNode.growWeight(): Float =
-    modifier.elements().filterIsInstance<GrowElement>().firstOrNull()?.weight ?: 0f
+public fun BirchNode.growWeight(): Float = resolvedModifier.growWeight

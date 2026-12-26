@@ -9,10 +9,7 @@ import dev.babananick.birch.core.lazy.LazyScrollDriver
 import dev.babananick.birch.core.lazy.LazyViewportWindow
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
-import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
-import dev.babananick.birch.core.ui.PaddingElement
-import dev.babananick.birch.core.ui.elements
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
@@ -193,7 +190,7 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
 
     private fun syncContainerStyles() {
         peer.applyStyle(style)
-        peer.applyModifier(modifier)
+        peer.applyModifier(resolvedModifier)
         if (orientation == Orientation.Vertical) {
             peer.set("overflow-y", "auto")
             peer.set("overflow-x", "hidden")
@@ -250,7 +247,7 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
 
     private fun positionSlotsAndCanvas(active: List<LazyItemSlot>) {
         val isVertical = orientation == Orientation.Vertical
-        val effAlign = (arrangement as? Arrangement.SpacedBy)?.alignment ?: alignment
+        val effAlign = effectiveAlignment
         val alignCss = when (effAlign) {
             Alignment.Fill -> "stretch"
             Alignment.Start -> "flex-start"
@@ -377,17 +374,14 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
     private fun domViewportSize(): Float {
         val raw = (if (orientation == Orientation.Vertical) el.clientHeight else el.clientWidth).toFloat()
         if (raw <= 0f) return 0f
-        val pad = paddingAlongAxis(modifier, orientation)
+        // clientWidth/Height include padding. Read the applied edges so CSS safe-area
+        // insets and host styles use the same geometry as the scroll container.
+        val computed = getComputedPadding(el)
+        val pad = if (orientation == Orientation.Vertical) {
+            computed.top + computed.bottom
+        } else {
+            computed.left + computed.right
+        }
         return (raw - pad).coerceAtLeast(0f)
     }
-}
-
-private fun paddingAlongAxis(modifier: Modifier, orientation: Orientation): Float {
-    var sum = 0f
-    for (el in modifier.elements()) {
-        if (el is PaddingElement) {
-            sum += if (orientation == Orientation.Vertical) el.padding.vertical.value else el.padding.horizontal.value
-        }
-    }
-    return sum
 }

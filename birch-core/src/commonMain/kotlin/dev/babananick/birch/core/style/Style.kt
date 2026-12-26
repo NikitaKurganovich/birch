@@ -17,7 +17,26 @@ public sealed interface Paint {
     @Immutable
     public data class Solid(public val color: Color) : Paint
     @Immutable
-    public data class Gradient(public val colors: List<Color>, public val angleDegrees: Float = 0f) : Paint
+    public data class Gradient(public val colors: List<Color>, public val angleDegrees: Float = 0f) : Paint {
+        /**
+         * Single solid fallback color for renderers that approximate gradients with a flat fill
+         * (blended midpoint of first and last stop, or `null` when [colors] is empty).
+         */
+        public fun fallbackColor(): Color? = when (colors.size) {
+            0 -> null
+            1 -> colors[0]
+            else -> {
+                val first = colors.first()
+                val last = colors.last()
+                Color(
+                    alpha = (first.alpha + last.alpha) / 2f,
+                    red = (first.red + last.red) / 2f,
+                    green = (first.green + last.green) / 2f,
+                    blue = (first.blue + last.blue) / 2f,
+                )
+            }
+        }
+    }
     @Immutable
     public data object Glass : Paint
 }
@@ -86,3 +105,10 @@ public class StyleBuilder internal constructor() {
 
 /** Builds an inline [StyleSpec]: `style { background(Color.Red); cornerRadius(12.dp) }`. */
 public fun style(block: StyleBuilder.() -> Unit): StyleSpec = StyleBuilder().apply(block).build()
+
+/**
+ * Resolves effective text color with canonical precedence:
+ * explicit [textStyle].color > [style].foreground > [style].textStyle?.color.
+ */
+public fun resolveTextColor(textStyle: TextStyle?, style: StyleSpec): Color? =
+    textStyle?.color ?: style.foreground ?: style.textStyle?.color

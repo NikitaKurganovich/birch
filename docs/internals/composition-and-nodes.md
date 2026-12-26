@@ -28,7 +28,7 @@ by `applyLateChanges`; Compose then delivers `onRelease` bottom-up for every nod
 
 Every `BirchNode` stores:
 - `_children: SnapshotStateList<BirchNode>` (exposed as read-only `children: List<BirchNode>`).
-- `modifier` and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode`, `BirchBoxNode`, `BirchLazyListNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`).
+- `modifier` (with cached `resolvedModifier` recomputed on change) and `style` directly on `BirchNode`, plus widget-specific properties on subclasses (`BirchStackNode` with shared `effectiveAlignment`, `BirchBoxNode`, `BirchLazyListNode`, `BirchTextNode`, `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode`, `BirchSpacerNode`, `BirchHostNode`).
 - Four plain `Int` DevTools counters (`propertyUpdates`, `insertions`, `removals`, `childMoves`).
 
 ### How `NodeProp<T>` unifies peer-sync and mirror renderers
@@ -55,7 +55,7 @@ Why `onChildUpdated(child)` matters: Birch defers attachment to `insertBottomUp`
 
 1. **Insert (`insertBottomUp`):** `child.parent = this` → propagate attachment → `_children.add(index, child)` → `child.insertions++` → `child.onInserted()` → `parent.onChildInserted(index, child)`.
 2. **Composition detach (during apply):** snapshot copy of removed range → bulk `_children.subList(index, index + count).clear()` → clear `parent` → `parent.onChildrenRemoved(index, count)` while child peers are still alive → mark each removed subtree detached (`isAttached = false`, `applier = null`) without incrementing `removals` or calling `onRemoved`. Compose later invokes `onRelease` bottom-up for permanently removed nodes; `onRelease` either unparents via `parent.onChildrenRemoved` if still attached or tears down the already-detached subtree, then `notifySubtreeRemoved()` recursively clears children and fires `onRemoved()` once per node.
-3. **Immediate remove (`removeChildrenAt` / `clearChildren`):** snapshot copy → bulk clear → clear `parent` → `parent.onChildrenRemoved(index, count)` → `notifySubtreeRemoved()` bottom-up (`removals++` + `onRemoved()` for each node).
+3. **Immediate remove (`removeChildrenAt` / `clearChildren`):** snapshot copy → bulk clear → clear `parent` → `parent.onChildrenRemoved(index, count)` → `notifySubtreeRemoved()` bottom-up using allocation-free tail-popping (`removals++` + `onRemoved()` for each node).
 4. **Move:** remove slice → re-insert at post-removal `to` → `child.childMoves++` → `parent.onChildrenMoved(from, to, count)`.
 
 ## 3. Standalone host plumbing (`BirchComposition`)

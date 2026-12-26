@@ -4,6 +4,7 @@ import dev.babananick.birch.core.layout.LayoutPolicy
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.TextStyle
 
@@ -36,6 +37,8 @@ public abstract class BirchBoxNode : BirchContainerNode() {
  * differ only in the axis semantics their renderer assigns to them.
  */
 public abstract class BirchStackNode : BirchContainerNode() {
+    public val effectiveAlignment: Alignment get() = arrangement.effectiveAlignment(alignment)
+
     /** Main-axis placement of children. [dev.babananick.birch.core.ui.Arrangement.SpacedBy] carries the gap. */
     public open var arrangement: Arrangement = Arrangement.spacedBy(Dp.Zero)
         set(value) {

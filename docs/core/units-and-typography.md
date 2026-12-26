@@ -34,18 +34,21 @@ val floats = Color(alpha = 1f, red = 0.24f, green = 0.35f, blue = 1f)
 
 - Built-in constants: `Color.Transparent`, `Color.Black`, `Color.White`.
 - Channel properties: `alpha`, `red`, `green`, `blue` (all `Float` in `0f..1f`).
+- `Color(alpha, red, green, blue)` converts channels with `.roundToInt()` and coerces `NaN` safely to `0`, preventing rounding drift across repeated `.copy()` calls.
 
-## `Padding`
+## `Padding` & `AbsolutePadding`
 
-Structural inset data class backing `Modifier.padding(...)`:
+Structural inset data class backing `Modifier.padding(...)` using logical (RTL-aware) edges:
 
 ```kotlin
-val p = Padding(left = 12.dp, top = 8.dp, right = 12.dp, bottom = 8.dp)
-val totalH: Dp = p.horizontal // left + right
+val p = Padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)
+val totalH: Dp = p.horizontal // start + end
 val totalV: Dp = p.vertical   // top + bottom
 ```
 
 Constant: `Padding.Zero`. Most call sites use `Modifier.padding(...)` rather than constructing `Padding` directly.
+
+For physical, non-RTL-mirrored insets (backing `Modifier.absolutePadding(...)`), use `AbsolutePadding(left, top, right, bottom)`.
 
 ## Typography (`TextStyle`)
 
@@ -70,10 +73,10 @@ Text(
 | `fontSize` | `Dp` | `Dp.Unspecified` | Renderer fallback: browser default (web), Material3 (Android), GTK theme default (GTK4), `17pt` (iOS) |
 | `fontWeight` | `FontWeight?` | `null` | `Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, `Black` |
 | `fontFamily` | `FontFamily?` | `null` | `Default`, `Serif`, `Monospace` (GTK4 maps `Serif`/`Monospace` via GTK CSS; SwiftUI scaffold uses system font) |
-| `color` | `Color?` | `null` | Overridden if `StyleSpec.foreground` is also set |
+| `color` | `Color?` | `null` | Precedence on `Text(...)`: explicit `textStyle.color` > inline `style.foreground` > inline `style.textStyle.color` > inherited container foreground (`Button`, overlays, or explicit inline container `style.foreground`) > inherited container `textStyle.color` > theme `DefaultStyleKeys.Text` foreground > theme `DefaultStyleKeys.Text` textStyle color > platform default. Directly on `BirchTextNode`: `resolveTextColor(node.textStyle, node.style)` (`node.textStyle.color` > `style.foreground` > `style.textStyle.color`) |
 | `textAlign` | `TextAlign?` | `null` | `Start`, `Center`, `End` |
 | `lineHeight` | `Dp` | `Dp.Unspecified` | Applied on web, Android, and GTK4; currently ignored on iOS |
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — `Dp`, `Int.dp`, `Float.dp`, `Color`, `Padding`, `TextStyle`, `FontWeight`, `FontFamily`, `TextAlign`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — `Dp`, `Int.dp`, `Float.dp`, `Color`, `Padding`, `AbsolutePadding`, `TextStyle`, `FontWeight`, `FontFamily`, `TextAlign`

@@ -103,6 +103,16 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var checked = false
     @Published public var selected = false
     @Published public var padding: CGFloat = 0
+    @Published public var paddingStart: CGFloat = 0
+    @Published public var paddingTop: CGFloat = 0
+    @Published public var paddingEnd: CGFloat = 0
+    @Published public var paddingBottom: CGFloat = 0
+    @Published public var absolutePaddingLeft: CGFloat = 0
+    @Published public var absolutePaddingTop: CGFloat = 0
+    @Published public var absolutePaddingRight: CGFloat = 0
+    @Published public var absolutePaddingBottom: CGFloat = 0
+    @Published public var scaleX: CGFloat = 1
+    @Published public var scaleY: CGFloat = 1
     @Published public var width: CGFloat = -1
     @Published public var height: CGFloat = -1
     @Published public var orientation = BirchOrientation.vertical
@@ -207,6 +217,26 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if selected != node.selected { selected = node.selected }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
+        let nextPaddingStart = CGFloat(node.paddingStart)
+        if paddingStart != nextPaddingStart { paddingStart = nextPaddingStart }
+        let nextPaddingTop = CGFloat(node.paddingTop)
+        if paddingTop != nextPaddingTop { paddingTop = nextPaddingTop }
+        let nextPaddingEnd = CGFloat(node.paddingEnd)
+        if paddingEnd != nextPaddingEnd { paddingEnd = nextPaddingEnd }
+        let nextPaddingBottom = CGFloat(node.paddingBottom)
+        if paddingBottom != nextPaddingBottom { paddingBottom = nextPaddingBottom }
+        let nextAbsolutePaddingLeft = CGFloat(node.absolutePaddingLeft)
+        if absolutePaddingLeft != nextAbsolutePaddingLeft { absolutePaddingLeft = nextAbsolutePaddingLeft }
+        let nextAbsolutePaddingTop = CGFloat(node.absolutePaddingTop)
+        if absolutePaddingTop != nextAbsolutePaddingTop { absolutePaddingTop = nextAbsolutePaddingTop }
+        let nextAbsolutePaddingRight = CGFloat(node.absolutePaddingRight)
+        if absolutePaddingRight != nextAbsolutePaddingRight { absolutePaddingRight = nextAbsolutePaddingRight }
+        let nextAbsolutePaddingBottom = CGFloat(node.absolutePaddingBottom)
+        if absolutePaddingBottom != nextAbsolutePaddingBottom { absolutePaddingBottom = nextAbsolutePaddingBottom }
+        let nextScaleX = CGFloat(node.scaleX)
+        if scaleX != nextScaleX { scaleX = nextScaleX }
+        let nextScaleY = CGFloat(node.scaleY)
+        if scaleY != nextScaleY { scaleY = nextScaleY }
         let nextWidth = CGFloat(node.width)
         if width != nextWidth { width = nextWidth }
         let nextHeight = CGFloat(node.height)
@@ -427,6 +457,7 @@ public struct BirchNodeView: View {
                     .birchPadding(model)
                     .birchSize(model)
                     .birchPaint(model)
+                    .birchScale(model)
                 if let bridge = model.bridge {
                     BirchRootOverlayLayer(bridge: bridge)
                 }
@@ -436,6 +467,7 @@ public struct BirchNodeView: View {
                 .birchPadding(model)
                 .birchSize(model)
                 .birchPaint(model)
+                .birchScale(model)
         }
     }
 
@@ -1063,9 +1095,8 @@ extension View {
         }
     }
 
-    @ViewBuilder
     func birchPadding(_ model: BirchNodeModel) -> some View {
-        if model.padding > 0 { self.padding(model.padding) } else { self }
+        self.modifier(BirchPaddingModifier(model: model))
     }
 
     @ViewBuilder
@@ -1096,6 +1127,34 @@ extension View {
         } else {
             painted.opacity(model.opacity)
         }
+    }
+
+    @ViewBuilder
+    func birchScale(_ model: BirchNodeModel) -> some View {
+        if model.scaleX != 1 || model.scaleY != 1 {
+            self.scaleEffect(x: model.scaleX, y: model.scaleY, anchor: .center)
+        } else {
+            self
+        }
+    }
+}
+
+private struct BirchPaddingModifier: ViewModifier {
+    @Environment(\.layoutDirection) private var layoutDirection
+    @ObservedObject var model: BirchNodeModel
+
+    private func edge(_ logical: CGFloat, _ physical: CGFloat) -> CGFloat {
+        min(logical + physical, CGFloat(Float.greatestFiniteMagnitude))
+    }
+
+    func body(content: Content) -> some View {
+        let rtl = layoutDirection == .rightToLeft
+        return content.padding(EdgeInsets(
+            top: edge(model.paddingTop, model.absolutePaddingTop),
+            leading: edge(model.paddingStart, rtl ? model.absolutePaddingRight : model.absolutePaddingLeft),
+            bottom: edge(model.paddingBottom, model.absolutePaddingBottom),
+            trailing: edge(model.paddingEnd, rtl ? model.absolutePaddingLeft : model.absolutePaddingRight)
+        ))
     }
 }
 
@@ -1329,6 +1388,7 @@ private struct BirchRootOverlayItemView: View {
         .birchPadding(overlay)
         .birchSize(overlay)
         .birchPaint(overlay)
+        .birchScale(overlay)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: BirchOverlayHeightKey.self, value: proxy.size.height)

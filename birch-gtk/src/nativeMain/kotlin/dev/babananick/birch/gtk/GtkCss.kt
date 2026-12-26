@@ -7,7 +7,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.layout.toLayoutSpec
 import dev.babananick.birch.core.style.BirchPresetThemes
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DefaultStyleKeys
@@ -16,12 +15,13 @@ import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalBirchThemeSync
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
-import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.ResolvedModifier
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.gtk.cinterop.GdkDisplay
 import dev.babananick.birch.gtk.cinterop.GtkCssProvider
@@ -442,6 +442,26 @@ internal fun buildScopedThemeTokensCss(
     """.trimIndent()
 }
 
+private fun appendModifierPaddingCss(
+    nodeId: Long,
+    resolved: ResolvedModifier,
+    decls: MutableList<String>,
+    extraRules: MutableList<String>,
+) {
+    val top = resolved.resolvedTop
+    val bottom = resolved.resolvedBottom
+    val ltrLeft = resolved.resolvedLeft(isRtl = false)
+    val ltrRight = resolved.resolvedRight(isRtl = false)
+    val rtlLeft = resolved.resolvedLeft(isRtl = true)
+    val rtlRight = resolved.resolvedRight(isRtl = true)
+    if (top != 0f || ltrRight != 0f || bottom != 0f || ltrLeft != 0f || rtlRight != 0f || rtlLeft != 0f) {
+        decls.add("padding: ${top}px ${ltrRight}px ${bottom}px ${ltrLeft}px;")
+        if (rtlLeft != ltrLeft || rtlRight != ltrRight) {
+            extraRules += "#birch-n$nodeId:dir(rtl) { padding-left: ${rtlLeft}px; padding-right: ${rtlRight}px; }"
+        }
+    }
+}
+
 /**
  * Generates an inline CSS rule `#birch-n<nodeId> { ... }` for a single node, or
  * `null` when the node has no CSS declarations (letting base/user CSS apply).
@@ -453,13 +473,14 @@ internal fun buildNodeRuleCss(
     nodeId: Long,
     style: StyleSpec,
     nodeTextStyle: TextStyle? = null,
-    modifier: Modifier = Modifier,
+    resolvedModifier: ResolvedModifier = ResolvedModifier.Empty,
     emitModifierPadding: Boolean = false,
 ): String? {
     val decls = mutableListOf<String>()
+    val extraRules = mutableListOf<String>()
 
     style.background?.let { decls.addAll(gtkPaintCss(it)) }
-    style.foreground?.let { decls.add("color: ${gtkColor(it)};") }
+    resolveTextColor(nodeTextStyle, style)?.let { decls.add("color: ${gtkColor(it)};") }
     style.cornerRadius?.takeIf { it.isSpecified }?.let {
         decls.add("border-radius: ${it.value}px;")
     }
@@ -503,23 +524,21 @@ internal fun buildNodeRuleCss(
                 decls.add("font-family: ${cssQuotedString(it)};")
             }
         }
-        if (style.foreground == null && effectiveText.color != null) {
-            decls.add("color: ${gtkColor(effectiveText.color!!)};")
-        }
         if (effectiveText.lineHeight.isSpecified) {
             decls.add("line-height: ${effectiveText.lineHeight.value}px;")
         }
     }
 
     if (emitModifierPadding) {
-        val pad = modifier.toLayoutSpec().padding
-        if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
-            decls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
-        }
+        appendModifierPaddingCss(nodeId, resolvedModifier, decls, extraRules)
     }
 
-    if (decls.isEmpty()) return null
-    return "#birch-n$nodeId { ${decls.joinToString(" ")} }"
+    val rules = mutableListOf<String>()
+    if (decls.isNotEmpty()) {
+        rules += "#birch-n$nodeId { ${decls.joinToString(" ")} }"
+    }
+    rules.addAll(extraRules)
+    return if (rules.isEmpty()) null else rules.joinToString("\n")
 }
 
 /**
@@ -530,11 +549,12 @@ internal fun buildNodeRuleCss(
 internal fun buildSelectionControlRuleCss(
     nodeId: Long,
     style: StyleSpec,
-    modifier: Modifier,
+    resolvedModifier: ResolvedModifier,
     indicatorSelector: String?,
 ): String? {
     val rules = mutableListOf<String>()
     val baseDecls = mutableListOf<String>()
+    val extraRules = mutableListOf<String>()
     style.background?.let { baseDecls.addAll(gtkPaintCss(it)) }
     style.cornerRadius?.takeIf { it.isSpecified }?.let {
         baseDecls.add("border-radius: ${it.value}px;")
@@ -545,13 +565,11 @@ internal fun buildSelectionControlRuleCss(
         baseDecls.add("border-width: ${width.value}px;")
         baseDecls.add("border-color: ${gtkColor(borderColor)};")
     }
-    val pad = modifier.toLayoutSpec().padding
-    if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
-        baseDecls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
-    }
+    appendModifierPaddingCss(nodeId, resolvedModifier, baseDecls, extraRules)
     if (baseDecls.isNotEmpty()) {
         rules += "#birch-n$nodeId { ${baseDecls.joinToString(" ")} }"
     }
+    rules.addAll(extraRules)
     style.foreground?.let { fg ->
         val colorCss = gtkColor(fg)
         if (indicatorSelector == null) {

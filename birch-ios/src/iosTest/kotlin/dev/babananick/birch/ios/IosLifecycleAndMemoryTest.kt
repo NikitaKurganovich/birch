@@ -37,6 +37,7 @@ import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.size
@@ -59,10 +60,14 @@ import dev.babananick.birch.test.RendererContractTest
 import dev.babananick.birch.test.StandaloneRendererHarness
 import kotlinx.cinterop.autoreleasepool
 import kotlinx.cinterop.cValue
+import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRect
+import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIScrollView
+import platform.UIKit.UISemanticContentAttributeForceRightToLeft
 import platform.UIKit.UIStackView
 import platform.UIKit.UIView
+import platform.UIKit.UIWindow
 import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
@@ -195,6 +200,40 @@ class UIKitRendererContractTest : RendererContractTest() {
             onDisposeRoot = ::iosDisposeRoot,
             afterDisposeHook = { factory.verifyAllDisposed() },
         )
+    }
+
+    @Test
+    fun subtreeInsertedIntoMountedRtlStackKeepsPhysicalPaddingOnTheLeft() {
+        val harness = createHarness()
+        val root = (harness.root as UIKitRootNode).view
+        val window = UIWindow(frame = CGRectMake(0.0, 0.0, 320.0, 480.0))
+        try {
+            root.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft
+            root.setFrame(window.bounds)
+            window.addSubview(root)
+            root.layoutIfNeeded()
+
+            harness.setContent {
+                Column {
+                    Column(modifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp)) {}
+                }
+            }
+            val inner = harness.root.childAt(0).childAt(0) as UIKitColumnNode
+            assertEquals(window, inner.view.window)
+            inner.view.layoutMargins.useContents {
+                assertEquals(5.0, left)
+                assertEquals(12.0, right)
+            }
+            root.layoutIfNeeded()
+            inner.view.layoutMargins.useContents {
+                assertEquals(5.0, left)
+                assertEquals(12.0, right)
+            }
+        } finally {
+            root.removeFromSuperview()
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
     }
 
     @Test
