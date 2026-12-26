@@ -26,8 +26,6 @@ import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.alignOf
-import dev.babananick.birch.core.growWeight
 import dev.babananick.birch.core.image.ContentScale
 import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
@@ -49,19 +47,13 @@ import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Color
-import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Orientation
-import dev.babananick.birch.core.ui.Padding
-import dev.babananick.birch.core.ui.PaddingElement
-import dev.babananick.birch.core.ui.SafeAreaElement
-import dev.babananick.birch.core.ui.ScaleElement
-import dev.babananick.birch.core.ui.SizeElement
 import dev.babananick.birch.core.ui.TextAlign
 import dev.babananick.birch.core.ui.TextStyle
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
 import kotlinx.cinterop.ByteVar
@@ -100,6 +92,7 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithBytes
 import platform.Foundation.writeToFile
+import platform.UIKit.NSDirectionalEdgeInsetsMake
 import platform.UIKit.NSLayoutAttributeHeight
 import platform.UIKit.NSLayoutAttributeWidth
 import platform.UIKit.NSLayoutConstraint
@@ -146,6 +139,7 @@ import platform.UIKit.UITextAlignmentCenter
 import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
 import platform.UIKit.UIUserInterfaceStyle
+import platform.UIKit.UIUserInterfaceLayoutDirection.UIUserInterfaceLayoutDirectionRightToLeft
 import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
 import platform.UIKit.accessibilityLabel
@@ -354,57 +348,6 @@ internal fun TextAlign.uiKitAlignment(): UITextAlignment = when (this) {
     TextAlign.End -> UITextAlignmentRight
 }
 
-// Structural lookups
-
-internal fun BirchNode.paddingOf(): Padding? {
-    var left = 0f
-    var top = 0f
-    var right = 0f
-    var bottom = 0f
-    var found = false
-    for (el in modifier.elements()) {
-        if (el is PaddingElement) {
-            left += el.padding.left.value
-            top += el.padding.top.value
-            right += el.padding.right.value
-            bottom += el.padding.bottom.value
-            found = true
-        }
-    }
-    return if (found) Padding(Dp(left), Dp(top), Dp(right), Dp(bottom)) else null
-}
-
-internal fun BirchNode.sizeOf(): SizeElement? {
-    var width = Dp.Unspecified
-    var height = Dp.Unspecified
-    var found = false
-    for (el in modifier.elements()) {
-        if (el is SizeElement) {
-            if (el.width.isSpecified) {
-                width = el.width
-                found = true
-            }
-            if (el.height.isSpecified) {
-                height = el.height
-                found = true
-            }
-        }
-    }
-    return if (found) SizeElement(width, height) else null
-}
-
-private fun flattenGradient(colors: List<Color>): Color {
-    if (colors.size <= 1) return colors.firstOrNull() ?: Color.White
-    val first = colors.first()
-    val last = colors.last()
-    return Color(
-        alpha = (first.alpha + last.alpha) / 2f,
-        red = (first.red + last.red) / 2f,
-        green = (first.green + last.green) / 2f,
-        blue = (first.blue + last.blue) / 2f,
-    )
-}
-
 private fun Float.safeNonNegativeDouble(): Double =
     if (isFinite() && this > 0f) toDouble() else 0.0
 
@@ -415,7 +358,7 @@ private fun Float.safeOpacityDouble(): Double =
 internal fun applyStyle(view: UIView, spec: StyleSpec) {
     when (val paint = spec.background) {
         is Paint.Solid -> view.backgroundColor = paint.color.toUIColor()
-        is Paint.Gradient -> view.backgroundColor = flattenGradient(paint.colors).toUIColor()
+        is Paint.Gradient -> view.backgroundColor = paint.fallbackColor()?.toUIColor() ?: UIColor.clearColor
         is Paint.Glass -> view.backgroundColor = Color.White.copy(alpha = 0.35f).toUIColor()
         null -> view.backgroundColor = UIColor.clearColor
     }
@@ -453,41 +396,46 @@ internal fun BirchNode.applySizeConstraintsTo(targetView: UIView) {
             c.active = false
         }
     }
-    val size = sizeOf() ?: return
+    val resolved = resolvedModifier
+    if (!resolved.hasExplicitWidth && !resolved.hasExplicitHeight) return
     targetView.translatesAutoresizingMaskIntoConstraints = false
-    size.width.takeIf { it.isSpecified }?.let {
+    resolved.width.takeIf { it.isSpecified }?.let {
         targetView.widthAnchor.constraintEqualToConstant(it.value.safeNonNegativeDouble()).active = true
     }
-    size.height.takeIf { it.isSpecified }?.let {
+    resolved.height.takeIf { it.isSpecified }?.let {
         targetView.heightAnchor.constraintEqualToConstant(it.value.safeNonNegativeDouble()).active = true
     }
 }
 
-/**
- * Syncs `layoutMargins` and `insetsLayoutMarginsFromSafeArea` from [PaddingElement]
- * and [SafeAreaElement], resetting margins to zero when neither is present.
- */
+/** Applies padding and selected safe-area insets to the view's margins. */
 internal fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
-    val pad = paddingOf()
-    val safeElements = modifier.elements().filterIsInstance<SafeAreaElement>()
-    val hasSafe = safeElements.isNotEmpty()
-    val safeTop = safeElements.any { it.top }
-    val safeBottom = safeElements.any { it.bottom }
-    val safeLeft = safeElements.any { it.start }
-    val safeRight = safeElements.any { it.end }
+    val resolved = resolvedModifier
+    val safe = resolved.safeArea
+    if (!resolved.hasAbsolutePadding && !safe.isAny) {
+        view.insetsLayoutMarginsFromSafeArea = false
+        view.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(
+            top = resolved.padding.top.value.safeNonNegativeDouble(),
+            leading = resolved.padding.start.value.safeNonNegativeDouble(),
+            bottom = resolved.padding.bottom.value.safeNonNegativeDouble(),
+            trailing = resolved.padding.end.value.safeNonNegativeDouble(),
+        )
+        return
+    }
 
-    view.insetsLayoutMarginsFromSafeArea = hasSafe
-    val padT = (pad?.top?.value ?: 0f).safeNonNegativeDouble()
-    val padL = (pad?.left?.value ?: 0f).safeNonNegativeDouble()
-    val padB = (pad?.bottom?.value ?: 0f).safeNonNegativeDouble()
-    val padR = (pad?.right?.value ?: 0f).safeNonNegativeDouble()
-
-    if (hasSafe) {
+    val isRtl = view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+    val padT = resolved.resolvedTop.safeNonNegativeDouble()
+    val padL = resolved.resolvedLeft(isRtl).safeNonNegativeDouble()
+    val padB = resolved.resolvedBottom.safeNonNegativeDouble()
+    val padR = resolved.resolvedRight(isRtl).safeNonNegativeDouble()
+    val safeLeft = if (isRtl) safe.end else safe.start
+    val safeRight = if (isRtl) safe.start else safe.end
+    view.insetsLayoutMarginsFromSafeArea = safe.isAny
+    if (safe.isAny) {
         view.safeAreaInsets.useContents {
             view.layoutMargins = UIEdgeInsetsMake(
-                top = padT + if (safeTop) top else 0.0,
+                top = padT + if (safe.top) top else 0.0,
                 left = padL + if (safeLeft) left else 0.0,
-                bottom = padB + if (safeBottom) bottom else 0.0,
+                bottom = padB + if (safe.bottom) bottom else 0.0,
                 right = padR + if (safeRight) right else 0.0,
             )
         }
@@ -497,9 +445,9 @@ internal fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
 }
 
 internal fun applyScale(view: UIView, node: BirchNode) {
-    val scale = node.modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
-    val sx = scale?.scaleX?.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: 1.0
-    val sy = scale?.scaleY?.takeIf { it.isFinite() && it > 0f }?.toDouble() ?: 1.0
+    val scale = node.resolvedModifier.scale
+    val sx = scale?.scaleX?.toDouble() ?: 1.0
+    val sy = scale?.scaleY?.toDouble() ?: 1.0
     // UIView.transform already pivots around layer.anchorPoint = (0.5, 0.5) (view center).
     view.transform = CGAffineTransformMakeScale(sx, sy)
 }
@@ -538,7 +486,7 @@ private fun syncStackChild(child: BirchNode) {
     applyScale(childView, child)
     // Grow = fill free space via low content hugging (v1 approximation); restore
     // default low hugging priority when grow is removed.
-    val priority = if (child.growWeight() > 0f) 1f else UILayoutPriorityDefaultLow
+    val priority = if (child.resolvedModifier.growWeight > 0f) 1f else UILayoutPriorityDefaultLow
     childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisHorizontal)
     childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisVertical)
 }
@@ -623,7 +571,7 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
 
     private fun resyncSafeAreas(node: BirchNode) {
-        if (node is UIKitPeer && node.modifier.elements().any { it is SafeAreaElement }) {
+        if (node is UIKitPeer && node.resolvedModifier.safeArea.isAny) {
             node.applyMarginsAndSafeArea(node.view)
         }
         for (child in node.children) {
@@ -713,7 +661,7 @@ private fun BirchNode.stackSync(stack: UIStackView) {
 private fun applyStackAlignment(node: BirchNode, stack: UIStackView) {
     val stackNode = node as? BirchStackNode ?: return
     val vertical = node is BirchColumnNode || node is BirchScrollNode
-    val alignment = (stackNode.arrangement as? Arrangement.SpacedBy)?.alignment ?: stackNode.alignment
+    val alignment = stackNode.effectiveAlignment
     stack.alignment = if (vertical) {
         when (alignment) {
             Alignment.Fill -> UIStackViewAlignmentFill
@@ -1060,12 +1008,13 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         applyStyle(scrollView, style)
         applySizeConstraints()
         applyScale(scrollView, this)
-        val pad = paddingOf()
+        val resolved = resolvedModifier
+        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
         scrollView.contentInset = UIEdgeInsetsMake(
-            top = (pad?.top?.value ?: 0f).safeNonNegativeDouble(),
-            left = (pad?.left?.value ?: 0f).safeNonNegativeDouble(),
-            bottom = (pad?.bottom?.value ?: 0f).safeNonNegativeDouble(),
-            right = (pad?.right?.value ?: 0f).safeNonNegativeDouble(),
+            top = resolved.resolvedTop.safeNonNegativeDouble(),
+            left = resolved.resolvedLeft(isRtl).safeNonNegativeDouble(),
+            bottom = resolved.resolvedBottom.safeNonNegativeDouble(),
+            right = resolved.resolvedRight(isRtl).safeNonNegativeDouble(),
         )
         scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
         scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
@@ -1090,11 +1039,12 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
 
     private fun configureViewport() {
         val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
-        val pad = paddingOf()
+        val resolved = resolvedModifier
+        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
         val padMain = if (orientation == Orientation.Vertical) {
-            (pad?.top?.value ?: 0f) + (pad?.bottom?.value ?: 0f)
+            resolved.resolvedTop + resolved.resolvedBottom
         } else {
-            (pad?.left?.value ?: 0f) + (pad?.right?.value ?: 0f)
+            resolved.resolvedLeft(isRtl) + resolved.resolvedRight(isRtl)
         }
         val vpMain = ((if (orientation == Orientation.Vertical) vh else vw) - padMain).coerceAtLeast(0f)
         val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
@@ -1135,14 +1085,15 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         if (disposed) return
         val isVertical = orientation == Orientation.Vertical
         val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
-        val pad = paddingOf()
+        val resolved = resolvedModifier
+        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
         val padCross = if (isVertical) {
-            (pad?.left?.value ?: 0f) + (pad?.right?.value ?: 0f)
+            resolved.resolvedLeft(isRtl) + resolved.resolvedRight(isRtl)
         } else {
-            (pad?.top?.value ?: 0f) + (pad?.bottom?.value ?: 0f)
+            resolved.resolvedTop + resolved.resolvedBottom
         }
         val crossVp = ((if (isVertical) vw else vh) - padCross).coerceAtLeast(1f)
-        val effAlign = (arrangement as? Arrangement.SpacedBy)?.alignment ?: alignment
+        val effAlign = arrangement.effectiveAlignment(alignment)
 
         val range1 = viewport.computeActiveRange()
         bindWindow(range1)
@@ -1262,7 +1213,7 @@ internal class UIKitRowNode : BirchRowNode(), UIKitPeer {
 /**
  * Box is a real overlay container: children are anchored with autolayout
  * constraints per [BirchBoxNode.alignment]; a child with a positive
- * [GrowElement] fills both axes. Container padding and safe area inset `layoutMarginsGuide`.
+ * `Modifier.grow` fills both axes. Container padding and safe area inset `layoutMarginsGuide`.
  * Declaration order is the z-order (subview order).
  */
 internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
@@ -1287,9 +1238,10 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
         child.applySizeConstraints()
         val v = child.peerView()
         v.translatesAutoresizingMaskIntoConstraints = false
-        val fills = child.growWeight() > 0f
+        val resolved = child.resolvedModifier
+        val fills = resolved.growWeight > 0f
         // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
-        val childAnchor = child.alignOf() ?: alignment
+        val childAnchor = resolved.alignment ?: alignment
         val guide = view.layoutMarginsGuide
         val cons = mutableListOf<NSLayoutConstraint>()
         if (fills) {

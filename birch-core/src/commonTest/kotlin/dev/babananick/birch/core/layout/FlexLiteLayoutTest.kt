@@ -21,6 +21,7 @@ import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.height
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
@@ -191,8 +192,18 @@ class FlexLiteLayoutTest {
     }
 
     @Test
+    fun absolutePaddingAddsPhysicalInsetsToLogicalPadding() {
+        val modifier = Modifier.padding(start = 2.dp, end = 5.dp)
+            .absolutePadding(left = 7.dp, top = 4.dp, right = 11.dp, bottom = 3.dp)
+        val label = text("Hello", modifier)
+
+        assertEquals(LayoutInsets(9f, 4f, 16f, 3f), modifier.toLayoutSpec().padding)
+        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeMeasurer))
+    }
+
+    @Test
     fun paddingAndSizeModifiersComposeWithNativeOuterOverride() {
-        val label = text("Hello", Modifier.padding(left = 4.dp, top = 6.dp, right = 4.dp, bottom = 6.dp))
+        val label = text("Hello", Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 6.dp))
         val explicitLabel = text("Hello", Modifier.width(120.dp).height(44.dp))
         val button = TestButtonNode().apply {
             insertChildAt(0, text("Go"))

@@ -2,6 +2,7 @@ package dev.babananick.birch.core.ui
 
 import androidx.compose.runtime.Immutable
 import kotlin.jvm.JvmInline
+import kotlin.math.roundToInt
 
 /**
  * Density-independent length unit. Deliberately Birch-owned (not `androidx.compose.ui.unit.Dp`)
@@ -46,12 +47,15 @@ public value class Color(public val argb: UInt) {
 }
 
 public fun Color(alpha: Float, red: Float, green: Float, blue: Float): Color {
-    val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-    val r = (red.coerceIn(0f, 1f) * 255f).toInt()
-    val g = (green.coerceIn(0f, 1f) * 255f).toInt()
-    val b = (blue.coerceIn(0f, 1f) * 255f).toInt()
+    val a = alpha.toChannelByte()
+    val r = red.toChannelByte()
+    val g = green.toChannelByte()
+    val b = blue.toChannelByte()
     return Color(((a shl 24) or (r shl 16) or (g shl 8) or b).toUInt())
 }
+
+private fun Float.toChannelByte(): Int =
+    if (isNaN()) 0 else (coerceIn(0f, 1f) * 255f).roundToInt()
 
 public fun Color(red: Int, green: Int, blue: Int, alpha: Float = 1f): Color =
     Color(alpha, red / 255f, green / 255f, blue / 255f)
@@ -64,7 +68,15 @@ public enum class FontFamily { Default, Serif, Monospace }
 
 public enum class TextAlign { Start, Center, End }
 
-/** Text appearance. Color is resolved through [dev.babananick.birch.core.style.StyleSpec] unless set here. */
+/**
+ * Text appearance. On [dev.babananick.birch.core.widgets.Text], color precedence is inline
+ * `style.foreground`, `textStyle.color`, inline `style.textStyle.color`, inherited container
+ * foreground or text style color, theme `DefaultStyleKeys.Text` foreground or text style
+ * color, then the platform default.
+ *
+ * On [dev.babananick.birch.core.BirchTextNode] directly, `style.foreground` wins over the
+ * color from merging `node.textStyle` onto `style.textStyle`.
+ */
 @Immutable
 public data class TextStyle(
     public val fontSize: Dp = Dp.Unspecified,
@@ -92,9 +104,25 @@ public data class TextStyle(
     )
 }
 
-/** Structural insets — layout, not paint; the strict counterpart of [dev.babananick.birch.core.ui.Modifier.padding]. */
+/** Logical structural insets backing [Modifier.padding]. */
 @Immutable
 public data class Padding(
+    public val start: Dp = Dp.Zero,
+    public val top: Dp = Dp.Zero,
+    public val end: Dp = Dp.Zero,
+    public val bottom: Dp = Dp.Zero,
+) {
+    public val horizontal: Dp get() = start + end
+    public val vertical: Dp get() = top + bottom
+
+    public companion object {
+        public val Zero: Padding = Padding()
+    }
+}
+
+/** Physical (non-RTL-mirrored) structural insets backing [Modifier.absolutePadding]. */
+@Immutable
+public data class AbsolutePadding(
     public val left: Dp = Dp.Zero,
     public val top: Dp = Dp.Zero,
     public val right: Dp = Dp.Zero,
@@ -104,6 +132,6 @@ public data class Padding(
     public val vertical: Dp get() = top + bottom
 
     public companion object {
-        public val Zero: Padding = Padding()
+        public val Zero: AbsolutePadding = AbsolutePadding()
     }
 }

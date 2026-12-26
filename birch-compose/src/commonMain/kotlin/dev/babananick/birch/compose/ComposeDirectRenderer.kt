@@ -76,9 +76,8 @@ import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.Orientation
-import dev.babananick.birch.core.ui.ScrollableElement
 import dev.babananick.birch.core.ui.TextStyle
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.BottomSheetProperties
 import dev.babananick.birch.core.widgets.BoxScope
@@ -217,9 +216,9 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
-        val scrollable = modifier.elements().filterIsInstance<ScrollableElement>().firstOrNull()
+        val scrollable = modifier.resolve().scrollable
         if (scrollable != null) {
-            require(scrollable.orientation == Orientation.Vertical) {
+            require(scrollable == Orientation.Vertical) {
                 "ScrollableLayout currently supports Orientation.Vertical only"
             }
         }

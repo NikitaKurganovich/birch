@@ -103,6 +103,12 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var checked = false
     @Published public var selected = false
     @Published public var padding: CGFloat = 0
+    @Published public var paddingStart: CGFloat = 0
+    @Published public var paddingTop: CGFloat = 0
+    @Published public var paddingEnd: CGFloat = 0
+    @Published public var paddingBottom: CGFloat = 0
+    @Published public var scaleX: CGFloat = 1
+    @Published public var scaleY: CGFloat = 1
     @Published public var width: CGFloat = -1
     @Published public var height: CGFloat = -1
     @Published public var orientation = BirchOrientation.vertical
@@ -207,6 +213,18 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if selected != node.selected { selected = node.selected }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
+        let nextPaddingStart = CGFloat(node.paddingStart)
+        if paddingStart != nextPaddingStart { paddingStart = nextPaddingStart }
+        let nextPaddingTop = CGFloat(node.paddingTop)
+        if paddingTop != nextPaddingTop { paddingTop = nextPaddingTop }
+        let nextPaddingEnd = CGFloat(node.paddingEnd)
+        if paddingEnd != nextPaddingEnd { paddingEnd = nextPaddingEnd }
+        let nextPaddingBottom = CGFloat(node.paddingBottom)
+        if paddingBottom != nextPaddingBottom { paddingBottom = nextPaddingBottom }
+        let nextScaleX = CGFloat(node.scaleX)
+        if scaleX != nextScaleX { scaleX = nextScaleX }
+        let nextScaleY = CGFloat(node.scaleY)
+        if scaleY != nextScaleY { scaleY = nextScaleY }
         let nextWidth = CGFloat(node.width)
         if width != nextWidth { width = nextWidth }
         let nextHeight = CGFloat(node.height)
@@ -427,6 +445,7 @@ public struct BirchNodeView: View {
                     .birchPadding(model)
                     .birchSize(model)
                     .birchPaint(model)
+                    .birchScale(model)
                 if let bridge = model.bridge {
                     BirchRootOverlayLayer(bridge: bridge)
                 }
@@ -436,6 +455,7 @@ public struct BirchNodeView: View {
                 .birchPadding(model)
                 .birchSize(model)
                 .birchPaint(model)
+                .birchScale(model)
         }
     }
 
@@ -1065,7 +1085,16 @@ extension View {
 
     @ViewBuilder
     func birchPadding(_ model: BirchNodeModel) -> some View {
-        if model.padding > 0 { self.padding(model.padding) } else { self }
+        if model.paddingStart > 0 || model.paddingTop > 0 || model.paddingEnd > 0 || model.paddingBottom > 0 {
+            self.padding(EdgeInsets(
+                top: model.paddingTop,
+                leading: model.paddingStart,
+                bottom: model.paddingBottom,
+                trailing: model.paddingEnd
+            ))
+        } else {
+            self
+        }
     }
 
     @ViewBuilder
@@ -1095,6 +1124,15 @@ extension View {
             .opacity(model.opacity)
         } else {
             painted.opacity(model.opacity)
+        }
+    }
+
+    @ViewBuilder
+    func birchScale(_ model: BirchNodeModel) -> some View {
+        if model.scaleX != 1 || model.scaleY != 1 {
+            self.scaleEffect(x: model.scaleX, y: model.scaleY, anchor: .center)
+        } else {
+            self
         }
     }
 }
@@ -1329,6 +1367,7 @@ private struct BirchRootOverlayItemView: View {
         .birchPadding(overlay)
         .birchSize(overlay)
         .birchPaint(overlay)
+        .birchScale(overlay)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: BirchOverlayHeightKey.self, value: proxy.size.height)

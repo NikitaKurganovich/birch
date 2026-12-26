@@ -12,8 +12,6 @@ import platform.UIKit.UIViewController
  *
  * Colors are `0xAARRGGBB` in the low 32 bits; `-1` means "not set".
  *
- * Scaffold limitations (documented, additive later): `Modifier.size`,
- * `Modifier.scale`, per-side padding (only a uniform inset is mapped), and
  * `BoxScope.align` child overrides are not represented yet.
  */
 public class SwiftUINode public constructor(public val kind: Int) {
@@ -87,7 +85,13 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var enabled: Boolean = true
     public var checked: Boolean = false
     public var selected: Boolean = false
-    public var padding: Double = 0.0            // uniform inset (scaffold approximation)
+    public var padding: Double = 0.0 // Four-edge average for existing bridge consumers.
+    public var paddingStart: Double = 0.0
+    public var paddingTop: Double = 0.0
+    public var paddingEnd: Double = 0.0
+    public var paddingBottom: Double = 0.0
+    public var scaleX: Double = 1.0
+    public var scaleY: Double = 1.0
     public var width: Double = -1.0             // explicit width (< 0 means unspecified)
     public var height: Double = -1.0            // explicit height (< 0 means unspecified)
 

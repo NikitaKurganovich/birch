@@ -26,11 +26,11 @@ val cardStyle = style {
 | Property | Type | Meaning |
 |---|---|---|
 | `background` | `Paint?` | Surface fill (`Paint.Solid`, `Paint.Gradient`, or `Paint.Glass`) |
-| `foreground` | `Color?` | Primary content/text color (takes precedence over `TextStyle.color`) |
+| `foreground` | `Color?` | Primary content/text color. On `Text(...)`: inline `style.foreground` > `textStyle.color` > inline `style.textStyle.color` > inherited container foreground/textStyle color > theme `DefaultStyleKeys.Text` foreground/textStyle color > platform default. Directly on `BirchTextNode`: `style.foreground` > `(style.textStyle merge node.textStyle).color` |
 | `cornerRadius` | `Dp?` | Rounded corner radius |
 | `borderWidth` | `Dp?` | Outline stroke thickness (`> 0.dp` to render) |
 | `borderColor` | `Color?` | Outline color (defaults to `Color.Transparent` if omitted) |
-| `textStyle` | `TextStyle?` | Typography defaults applied to text inside the styled element |
+| `textStyle` | `TextStyle?` | Typography defaults applied to text inside the styled element; propagates through `Button` and containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, overlays) via `LocalContentTextStyle` across all 5 renderers |
 | `opacity` | `Float?` | Subtree opacity multiplier (`0f..1f`), used by `Crossfade` and `AnimatedVisibility` |
 
 `StyleBuilder` also provides a convenience method `background(color: Color)` equivalent to `background = SolidColor(color)`.
@@ -60,7 +60,7 @@ sealed interface Paint {
 }
 ```
 
-Helper function: `SolidColor(color)` returns `Paint.Solid(color)`.
+Helper functions: `SolidColor(color)` returns `Paint.Solid(color)`, and `Paint.Gradient.fallbackColor()` computes the shared flat-fill approximation used by renderers without native gradient fills (such as UIKit and SwiftUI).
 
 ### Cross-renderer `Paint` mapping
 
@@ -78,4 +78,4 @@ Each renderer translates `Paint` using its native graphics capabilities:
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Style.kt` — `Paint`, `Paint.Solid`, `Paint.Gradient`, `Paint.Glass`, `SolidColor`, `StyleSpec`, `StyleSpec.merge`, `StyleBuilder`, `BirchStyleDsl`, `style`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Style.kt` — `Paint`, `Paint.Solid`, `Paint.Gradient`, `Paint.Gradient.fallbackColor`, `Paint.Glass`, `SolidColor`, `StyleSpec`, `StyleSpec.merge`, `StyleBuilder`, `BirchStyleDsl`, `style`

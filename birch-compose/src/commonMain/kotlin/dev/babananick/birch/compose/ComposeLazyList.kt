@@ -30,6 +30,7 @@ import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.effectiveAlignment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -116,7 +117,7 @@ internal fun ComposeDirectLazyList(
     style: StyleSpec,
     itemProvider: LazyItemProvider,
 ) {
-    val effectiveAlign = effectiveAlignment(arrangement, alignment)
+    val effectiveAlign = arrangement.effectiveAlignment(alignment)
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
 

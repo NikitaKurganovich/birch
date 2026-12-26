@@ -4,7 +4,7 @@
 
 ## Chaining modifiers
 
-`Modifier` is an interface whose companion object (`Modifier.None`) is the empty modifier. Chain calls with dot notation, just like Jetpack Compose:
+`Modifier` and `Modifier.Element` are open (unsealed) interfaces so third-party modules can define custom modifier elements. The companion object (`Modifier.None`) is the empty modifier. Chain calls with dot notation, just like Jetpack Compose:
 
 ```kotlin
 Column(
@@ -15,15 +15,24 @@ Column(
 ) { /* ... */ }
 ```
 
-Internally, `Modifier.then(...)` builds an ordered list of immutable `Modifier.Element` data classes inspected by each renderer via `modifier.elements()`.
+Internally, `Modifier.then(...)` builds a persistent `CombinedModifier` tree (replacing the old internal list copy). Prefer zero-allocation traversal via `modifier.forEachElement { ... }`, `modifier.findLast<E>()`, and `modifier.isEmpty` (and renderers read the cached `BirchNode.resolvedModifier`) instead of allocating a list with `modifier.elements()`.
+
+## Resolution rules
+
+`ResolvedModifier` applies one canonical, non-throwing resolution contract across all renderers:
+- **Additive padding:** logical `padding(start, top, end, bottom)` and physical `absolutePadding(left, top, right, bottom)` accumulate additively across chained calls.
+- **Last-wins scalars/flags:** `size` / `width` / `height` (per axis), `grow`, `align`, `scale`, and `scrollable` use last-wins semantics. Chaining `.scale(2f).scale(1f)` resets the effective scale back to `(1f, 1f)`, while `Modifier.scale(1f).isEmpty` remains `true`.
+- **Union safe area:** `safeArea(...)` combines requested edges with logical `||`.
+- **Input sanitization:** negative and non-finite (`NaN`, `Infinity`) values are sanitized without throwing, and additive sums saturate safely at `Float.MAX_VALUE`.
 
 ## Built-in modifiers
 
 | Modifier | Element | What it does |
 |---|---|---|
-| `padding(all)` | `PaddingElement` | Uniform inset on all four sides |
-| `padding(horizontal, vertical)` | `PaddingElement` | Symmetric horizontal/vertical insets (defaults `Dp.Zero`) |
-| `padding(left, top, right, bottom)` | `PaddingElement` | Explicit per-side insets |
+| `padding(all)` | `PaddingElement` | Uniform logical inset on all four sides |
+| `padding(horizontal, vertical)` | `PaddingElement` | Symmetric horizontal/vertical logical insets (defaults `Dp.Zero`) |
+| `padding(start, top, end, bottom)` | `PaddingElement` | Explicit per-side logical insets (defaults `Dp.Zero`; mirrors in RTL) |
+| `absolutePadding(left, top, right, bottom)` | `AbsolutePaddingElement` | Physical non-RTL-mirrored per-side insets (defaults `Dp.Zero`) |
 | `size(width, height)` | `SizeElement` | Explicit width and height |
 | `width(width)` | `SizeElement` | Explicit width (`height = Dp.Unspecified`) |
 | `height(height)` | `SizeElement` | Explicit height (`width = Dp.Unspecified`) |
@@ -31,7 +40,7 @@ Internally, `Modifier.then(...)` builds an ordered list of immutable `Modifier.E
 | `grow(weight = 1f)` | `GrowElement` | Share remaining main-axis space in `Column`/`Row`, or fill both axes in `Box`; weights `<= 0f` are ignored |
 | `safeArea()` | `SafeAreaElement` | Inset content away from status bars, notches, and navigation bars on all sides |
 | `safeArea(top, bottom, start, end)` | `SafeAreaElement` | Opt into specific safe-area sides |
-| `scale(scaleX, scaleY = scaleX)` | `ScaleElement` | Visual-only center-pivot scale; layout bounds stay unchanged. Values `<= 0f` or `(1f, 1f)` emit no element |
+| `scale(scaleX, scaleY = scaleX)` | `ScaleElement` | Visual-only center-pivot scale; layout bounds stay unchanged. Values `<= 0f` or non-finite are sanitized; `.scale(2f).scale(1f)` resets scale while `Modifier.scale(1f).isEmpty` stays `true` |
 | `BoxScope.align(alignment)` | `AlignElement` | Per-child anchor inside a `Box`, overriding the `Box`'s default `alignment` |
 
 ## Common pitfalls to keep in mind
@@ -46,5 +55,6 @@ For exact grow/shrink weight math, intrinsic sizing, and per-renderer quirks, se
 
 ## Key files & symbols
 
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Modifier.kt` — `Modifier`, `Modifier.Element`, `Modifier.elements`, `PaddingElement`, `SizeElement`, `GrowElement`, `AlignElement`, `SafeAreaElement`, `ScaleElement`, `padding`, `size`, `width`, `height`, `grow`, `safeArea`, `scale`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Modifier.kt` — `Modifier`, `Modifier.Element`, `CombinedModifier`, `Modifier.forEachElement`, `Modifier.findLast`, `Modifier.isEmpty`, `Modifier.elements`, `PaddingElement`, `AbsolutePaddingElement`, `SizeElement`, `GrowElement`, `AlignElement`, `SafeAreaElement`, `ScaleElement`, `padding`, `absolutePadding`, `size`, `width`, `height`, `grow`, `safeArea`, `scale`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/ResolvedModifier.kt` — `ResolvedModifier`, canonical additive/last-wins/union resolution & sanitization
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/BoxScope.kt` — `BoxScope.align`

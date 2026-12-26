@@ -14,6 +14,7 @@ import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.padding
 import kotlin.test.Test
@@ -28,7 +29,7 @@ class GtkCssTest {
     @Test
     fun formatsColorsAndPaints() {
         assertEquals("rgba(61, 90, 254, 1.0)", gtkColor(Color(0xFF3D5AFEu)))
-        assertEquals("rgba(255, 255, 255, 0.498)", gtkColor(Color.White.copy(alpha = 0.5f)))
+        assertEquals("rgba(255, 255, 255, 0.502)", gtkColor(Color.White.copy(alpha = 0.5f)))
 
         assertEquals(
             listOf("background-image: none;", "background-color: rgba(255, 0, 0, 1.0);"),
@@ -118,7 +119,7 @@ class GtkCssTest {
                 color = Color(0xFFFF0000u),
                 lineHeight = 26.dp,
             ),
-            modifier = Modifier.padding(left = 4.dp, top = 8.dp, right = 4.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
             emitModifierPadding = true,
         )
         requireNotNull(textRule)
@@ -136,6 +137,20 @@ class GtkCssTest {
         assertContains(textRule, "line-height: 26.0px;")
         assertContains(textRule, "padding: 8.0px 4.0px 8.0px 4.0px;")
         assertFalse(textRule.contains("opacity"))
+    }
+
+    @Test
+    fun modifierPaddingCombinesLogicalAndAbsoluteEdges() {
+        val rule = buildNodeRuleCss(
+            nodeId = 12L,
+            style = style {},
+            nodeTextStyle = null,
+            modifier = Modifier
+                .padding(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 8.dp)
+                .absolutePadding(left = 2.dp, top = 4.dp, right = 6.dp, bottom = 8.dp),
+            emitModifierPadding = true,
+        )
+        assertContains(requireNotNull(rule), "padding: 12.0px 10.0px 16.0px 6.0px;")
     }
 
     @Test

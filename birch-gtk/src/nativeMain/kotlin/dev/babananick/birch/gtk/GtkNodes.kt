@@ -48,7 +48,6 @@ import dev.babananick.birch.core.layout.LayoutRect
 import dev.babananick.birch.core.layout.LayoutResult
 import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.layout.scaleElement
-import dev.babananick.birch.core.layout.toLayoutSpec
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.lazy.LazyItemSlot
@@ -59,7 +58,9 @@ import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.ResolvedModifier
 import dev.babananick.birch.core.ui.TextAlign
+import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
 import dev.babananick.birch.gtk.cinterop.GtkWidget
@@ -148,6 +149,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
+
+private val ResolvedModifier.horizontalPadding: Float get() = resolvedLeft() + resolvedRight()
+private val ResolvedModifier.verticalPadding: Float get() = resolvedTop + resolvedBottom
 
 private val globalGtkNodeId = AtomicLong(1L)
 
@@ -355,27 +359,27 @@ internal class GtkHostContext(
 
         override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node) {
             is GtkTextNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkButtonNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkSwitchNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkCheckboxNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkRadioButtonNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkImageNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
             }
             is GtkHostNode -> node.measureNativeOuter()
@@ -384,7 +388,7 @@ internal class GtkHostContext(
 
         override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? = when (node) {
             is GtkTextNode -> {
-                val explicitW = node.modifier.toLayoutSpec().width?.roundToInt()
+                val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 if (explicitW != null || !maxWidth.isFinite() || maxWidth <= 0f) {
                     measureGtkWidget(node.widget, explicitW ?: -1)
                 } else {
@@ -1008,13 +1012,13 @@ internal class GtkScrollNode(private val ctx: GtkHostContext) : BirchScrollNode(
                 ctx.layoutResult.bounds[this@GtkScrollNode]?.width
                     ?: ctx.layoutEngine.measureOuterSize(this@GtkScrollNode, ctx.measurer).width
             }
-            val pad = modifier.toLayoutSpec().padding
+            val resolved = resolvedModifier
             val sub = ctx.layoutEngine.layoutSubtree(
                 this@GtkScrollNode,
                 LayoutRect(0f, 0f, vpWidth.coerceAtLeast(0f), 0f),
                 ctx.measurer,
             )
-            val totalH = ceil(sub.contentHeightOf(this@GtkScrollNode) + pad.vertical).toInt().coerceAtLeast(0)
+            val totalH = ceil(sub.contentHeightOf(this@GtkScrollNode) + resolved.verticalPadding).toInt().coerceAtLeast(0)
             if (minOut != null) minOut.pointed.value = totalH
             if (natOut != null) natOut.pointed.value = totalH
         }
@@ -1216,11 +1220,11 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
             minOut: CPointer<IntVar>?,
             natOut: CPointer<IntVar>?,
         ) {
-            val pad = modifier.toLayoutSpec().padding
+            val resolved = resolvedModifier
             val isVertical = this@GtkLazyListNode.orientation == Orientation.Vertical
             val measuringMainAxis = (orientation == 1 && isVertical) || (orientation == 0 && !isVertical)
             if (measuringMainAxis) {
-                val mainPad = if (isVertical) pad.vertical else pad.horizontal
+                val mainPad = if (isVertical) resolved.verticalPadding else resolved.horizontalPadding
                 val totalMain = ceil(viewport.totalContentSize() + mainPad)
                     .toInt()
                     .coerceIn(0, MAX_GTK_CANVAS_EXTENT)
@@ -1248,10 +1252,10 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 if (height > 0) lastViewportHeight = height.toFloat()
             }
 
-            val pad = modifier.toLayoutSpec().padding
+            val resolved = resolvedModifier
             val vpOuter = resolveViewportOuterSize()
-            val innerWidth = (vpOuter.width - pad.horizontal).coerceAtLeast(0f)
-            val innerHeight = (vpOuter.height - pad.vertical).coerceAtLeast(0f)
+            val innerWidth = (vpOuter.width - resolved.horizontalPadding).coerceAtLeast(0f)
+            val innerHeight = (vpOuter.height - resolved.verticalPadding).coerceAtLeast(0f)
             val innerMain = if (isVertical) innerHeight else innerWidth
             val innerCross = if (isVertical) innerWidth else innerHeight
 
@@ -1267,7 +1271,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 ctx.markDirty()
             }
 
-            val alignment = (arrangement as? Arrangement.SpacedBy)?.alignment ?: this@GtkLazyListNode.alignment
+            val alignment = arrangement.effectiveAlignment(this@GtkLazyListNode.alignment)
             for (slot in activeSlotsInOrder()) {
                 val slotNode = slot.root as? GtkLazySlotNode ?: continue
                 if (slotNode.isDisposed) continue
@@ -1286,8 +1290,8 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 if (isVertical) {
                     birch_gtk_widget_allocate_child(
                         slotNode.widget,
-                        pad.left + crossOffset,
-                        pad.top + mainOffset,
+                        resolved.resolvedLeft() + crossOffset,
+                        resolved.resolvedTop + mainOffset,
                         crossSize,
                         mainSize,
                         scale?.scaleX ?: 1f,
@@ -1296,8 +1300,8 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 } else {
                     birch_gtk_widget_allocate_child(
                         slotNode.widget,
-                        pad.left + mainOffset,
-                        pad.top + crossOffset,
+                        resolved.resolvedLeft() + mainOffset,
+                        resolved.resolvedTop + crossOffset,
                         mainSize,
                         crossSize,
                         scale?.scaleX ?: 1f,
@@ -1336,7 +1340,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
     }
 
     private fun resolveViewportOuterSize(): LayoutSize {
-        val spec = modifier.toLayoutSpec()
+        val resolved = resolvedModifier
         val laid = ctx.layoutResult.bounds[this]
         val swW = birch_gtk_widget_get_width(widget).toFloat()
         val swH = birch_gtk_widget_get_height(widget).toFloat()
@@ -1344,14 +1348,14 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
             swW > 0f -> swW
             laid != null && laid.width > 0f -> laid.width
             lastViewportWidth > 0f -> lastViewportWidth
-            spec.width != null -> spec.width!!
+            resolved.width.isSpecified -> resolved.width.value
             else -> viewport.fallbackViewportSize
         }
         val h = when {
             swH > 0f -> swH
             laid != null && laid.height > 0f -> laid.height
             lastViewportHeight > 0f -> lastViewportHeight
-            spec.height != null -> spec.height!!
+            resolved.height.isSpecified -> resolved.height.value
             else -> viewport.fallbackViewportSize
         }
         return LayoutSize(w, h)
@@ -1439,13 +1443,13 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
         isSyncingSlots = true
         try {
             syncOrientationClassesAndPolicy()
-            val pad = modifier.toLayoutSpec().padding
+            val resolved = resolvedModifier
             val isVertical = orientation == Orientation.Vertical
             val vpOuter = resolveViewportOuterSize()
             val innerMain = if (isVertical) {
-                (vpOuter.height - pad.vertical).coerceAtLeast(0f)
+                (vpOuter.height - resolved.verticalPadding).coerceAtLeast(0f)
             } else {
-                (vpOuter.width - pad.horizontal).coerceAtLeast(0f)
+                (vpOuter.width - resolved.horizontalPadding).coerceAtLeast(0f)
             }
             val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
             val estimate = if (estimatedItemSize.isSpecified && estimatedItemSize.value > 0f) {
@@ -2152,11 +2156,11 @@ internal class GtkSwitchNode(private val ctx: GtkHostContext) : BirchSwitchNode(
 
     private fun sync() {
         if (disposed) return
-        val layoutSpec = modifier.toLayoutSpec()
+        val resolved = resolvedModifier
         birch_gtk_widget_set_align(
             widget,
-            halign = if (layoutSpec.width != null) 0 else 2,
-            valign = if (layoutSpec.height != null) 0 else 2,
+            halign = if (resolved.width.isSpecified) 0 else 2,
+            valign = if (resolved.height.isSpecified) 0 else 2,
         )
         birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
         birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
@@ -2232,11 +2236,11 @@ internal class GtkCheckboxNode(private val ctx: GtkHostContext) : BirchCheckboxN
 
     private fun sync() {
         if (disposed) return
-        val layoutSpec = modifier.toLayoutSpec()
+        val resolved = resolvedModifier
         birch_gtk_widget_set_align(
             widget,
-            halign = if (layoutSpec.width != null) 0 else 2,
-            valign = if (layoutSpec.height != null) 0 else 2,
+            halign = if (resolved.width.isSpecified) 0 else 2,
+            valign = if (resolved.height.isSpecified) 0 else 2,
         )
         birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
         birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
@@ -2320,11 +2324,11 @@ internal class GtkRadioButtonNode(private val ctx: GtkHostContext) : BirchRadioB
 
     private fun sync() {
         if (disposed) return
-        val layoutSpec = modifier.toLayoutSpec()
+        val resolved = resolvedModifier
         birch_gtk_widget_set_align(
             widget,
-            halign = if (layoutSpec.width != null) 0 else 2,
-            valign = if (layoutSpec.height != null) 0 else 2,
+            halign = if (resolved.width.isSpecified) 0 else 2,
+            valign = if (resolved.height.isSpecified) 0 else 2,
         )
         birch_gtk_widget_set_sensitive(widget, if (enabled) 1 else 0)
         birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
@@ -2384,12 +2388,12 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
             minOut: CPointer<IntVar>?,
             natOut: CPointer<IntVar>?,
         ) {
-            val layoutSpec = modifier.toLayoutSpec()
-            val pad = layoutSpec.padding
+            val resolved = resolvedModifier
             val child = hostedChild
             if (child == null) {
-                val explicit = if (orientation == 0) layoutSpec.width else layoutSpec.height
-                val padDim = if (orientation == 0) pad.horizontal else pad.vertical
+                val size = if (orientation == 0) resolved.width else resolved.height
+                val explicit = size.takeIf { it.isSpecified }?.value
+                val padDim = if (orientation == 0) resolved.horizontalPadding else resolved.verticalPadding
                 val dim = ceil(explicit ?: padDim).toInt().coerceAtLeast(0)
                 if (minOut != null) minOut.pointed.value = dim
                 if (natOut != null) natOut.pointed.value = dim
@@ -2400,14 +2404,14 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
                 val natV = alloc<IntVar>()
                 if (orientation == 0) {
                     val forH = if (forSize >= 0) {
-                        (forSize.toFloat() - pad.vertical).roundToInt().coerceAtLeast(0)
+                        (forSize.toFloat() - resolved.verticalPadding).roundToInt().coerceAtLeast(0)
                     } else {
                         -1
                     }
                     birch_gtk_widget_measure(child, 0, forH, minV.ptr, natV.ptr)
-                    val explicitW = layoutSpec.width
-                    val outMin = ceil(explicitW ?: (minV.value.toFloat() + pad.horizontal)).toInt().coerceAtLeast(0)
-                    val outNat = ceil(explicitW ?: (natV.value.toFloat() + pad.horizontal)).toInt().coerceAtLeast(outMin)
+                    val explicitW = resolved.width.takeIf { it.isSpecified }?.value
+                    val outMin = ceil(explicitW ?: (minV.value.toFloat() + resolved.horizontalPadding)).toInt().coerceAtLeast(0)
+                    val outNat = ceil(explicitW ?: (natV.value.toFloat() + resolved.horizontalPadding)).toInt().coerceAtLeast(outMin)
                     if (minOut != null) minOut.pointed.value = outMin
                     if (natOut != null) natOut.pointed.value = outNat
                 } else {
@@ -2415,15 +2419,15 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
                     val natW = alloc<IntVar>()
                     birch_gtk_widget_measure(child, 0, -1, minW.ptr, natW.ptr)
                     val rawForW = when {
-                        forSize >= 0 -> (forSize.toFloat() - pad.horizontal).roundToInt().coerceAtLeast(0)
-                        layoutSpec.width != null -> (layoutSpec.width!! - pad.horizontal).roundToInt().coerceAtLeast(0)
+                        forSize >= 0 -> (forSize.toFloat() - resolved.horizontalPadding).roundToInt().coerceAtLeast(0)
+                        resolved.width.isSpecified -> (resolved.width.value - resolved.horizontalPadding).roundToInt().coerceAtLeast(0)
                         else -> natW.value
                     }
                     val safeForW = maxOf(rawForW, minW.value)
                     birch_gtk_widget_measure(child, 1, safeForW, minV.ptr, natV.ptr)
-                    val explicitH = layoutSpec.height
-                    val outMin = ceil(explicitH ?: (minV.value.toFloat() + pad.vertical)).toInt().coerceAtLeast(0)
-                    val outNat = ceil(explicitH ?: (natV.value.toFloat() + pad.vertical)).toInt().coerceAtLeast(outMin)
+                    val explicitH = resolved.height.takeIf { it.isSpecified }?.value
+                    val outMin = ceil(explicitH ?: (minV.value.toFloat() + resolved.verticalPadding)).toInt().coerceAtLeast(0)
+                    val outNat = ceil(explicitH ?: (natV.value.toFloat() + resolved.verticalPadding)).toInt().coerceAtLeast(outMin)
                     if (minOut != null) minOut.pointed.value = outMin
                     if (natOut != null) natOut.pointed.value = outNat
                 }
@@ -2432,13 +2436,13 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
 
         override fun onAllocate(width: Int, height: Int) {
             val child = hostedChild ?: return
-            val pad = modifier.toLayoutSpec().padding
-            val innerW = (width.toFloat() - pad.horizontal).coerceAtLeast(0f)
-            val innerH = (height.toFloat() - pad.vertical).coerceAtLeast(0f)
+            val resolved = resolvedModifier
+            val innerW = (width.toFloat() - resolved.horizontalPadding).coerceAtLeast(0f)
+            val innerH = (height.toFloat() - resolved.verticalPadding).coerceAtLeast(0f)
             birch_gtk_widget_allocate_child(
                 child,
-                pad.left,
-                pad.top,
+                resolved.resolvedLeft(),
+                resolved.resolvedTop,
                 innerW,
                 innerH,
                 1f,
@@ -2456,14 +2460,14 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
 
     internal fun measureNativeOuter(): LayoutSize? {
         val child = hostedChild ?: return null
-        val layoutSpec = modifier.toLayoutSpec()
-        val explicitInnerW = layoutSpec.width?.let {
-            (it - layoutSpec.padding.horizontal).roundToInt().coerceAtLeast(0)
+        val resolved = resolvedModifier
+        val explicitInnerW = resolved.width.takeIf { it.isSpecified }?.value?.let {
+            (it - resolved.horizontalPadding).roundToInt().coerceAtLeast(0)
         } ?: -1
         val inner = ctx.measureGtkWidget(child, explicitInnerW)
         return LayoutSize(
-            width = inner.width + layoutSpec.padding.horizontal,
-            height = inner.height + layoutSpec.padding.vertical,
+            width = inner.width + resolved.horizontalPadding,
+            height = inner.height + resolved.verticalPadding,
         )
     }
 

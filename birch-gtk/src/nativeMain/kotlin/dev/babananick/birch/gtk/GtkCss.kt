@@ -7,7 +7,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.layout.toLayoutSpec
 import dev.babananick.birch.core.style.BirchPresetThemes
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DefaultStyleKeys
@@ -23,6 +22,7 @@ import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.gtk.cinterop.GdkDisplay
 import dev.babananick.birch.gtk.cinterop.GtkCssProvider
 import dev.babananick.birch.gtk.cinterop.birch_gtk_css_provider_load_path
@@ -512,9 +512,9 @@ internal fun buildNodeRuleCss(
     }
 
     if (emitModifierPadding) {
-        val pad = modifier.toLayoutSpec().padding
-        if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
-            decls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
+        val resolved = modifier.resolve()
+        if (resolved.resolvedTop != 0f || resolved.resolvedRight() != 0f || resolved.resolvedBottom != 0f || resolved.resolvedLeft() != 0f) {
+            decls.add("padding: ${resolved.resolvedTop}px ${resolved.resolvedRight()}px ${resolved.resolvedBottom}px ${resolved.resolvedLeft()}px;")
         }
     }
 
@@ -545,9 +545,9 @@ internal fun buildSelectionControlRuleCss(
         baseDecls.add("border-width: ${width.value}px;")
         baseDecls.add("border-color: ${gtkColor(borderColor)};")
     }
-    val pad = modifier.toLayoutSpec().padding
-    if (pad.top != 0f || pad.right != 0f || pad.bottom != 0f || pad.left != 0f) {
-        baseDecls.add("padding: ${pad.top}px ${pad.right}px ${pad.bottom}px ${pad.left}px;")
+    val resolved = modifier.resolve()
+    if (resolved.resolvedTop != 0f || resolved.resolvedRight() != 0f || resolved.resolvedBottom != 0f || resolved.resolvedLeft() != 0f) {
+        baseDecls.add("padding: ${resolved.resolvedTop}px ${resolved.resolvedRight()}px ${resolved.resolvedBottom}px ${resolved.resolvedLeft()}px;")
     }
     if (baseDecls.isNotEmpty()) {
         rules += "#birch-n$nodeId { ${baseDecls.joinToString(" ")} }"

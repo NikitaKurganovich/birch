@@ -151,7 +151,9 @@ Text(
 )
 ```
 
-Text color precedence: `style.foreground` > `textStyle.color` > inherited/renderer default.
+Text color precedence: inline `style.foreground` > `textStyle.color` > inline `style.textStyle.color` > inherited container foreground/textStyle color > theme `DefaultStyleKeys.Text` foreground/textStyle color > platform default. Directly on `BirchTextNode`, `style.foreground` > `(style.textStyle merge node.textStyle).color`.
+
+`StyleSpec.textStyle` set on `Button` and containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, overlays) propagates to descendant `Text` widgets via `LocalContentTextStyle` across all five renderers.
 
 ### `Button`
 

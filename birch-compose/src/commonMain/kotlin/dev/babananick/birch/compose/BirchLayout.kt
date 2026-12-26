@@ -20,14 +20,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp as ComposeDp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import dev.babananick.birch.core.ui.AlignElement
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
-import dev.babananick.birch.core.ui.GrowElement
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
-import dev.babananick.birch.core.ui.SizeElement
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.effectiveAlignment
+import dev.babananick.birch.core.ui.resolve
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -46,26 +44,12 @@ internal data class BirchChildLayoutData(
 )
 
 internal fun BirchModifier.toChildLayoutData(isForeignHost: Boolean = false): BirchChildLayoutData {
-    var growWeight = 0f
-    var boxAlign: Alignment2D? = null
-    var hasW = false
-    var hasH = false
-    for (el in elements()) {
-        when (el) {
-            is GrowElement -> if (growWeight == 0f) growWeight = el.weight
-            is AlignElement -> if (boxAlign == null) boxAlign = el.alignment
-            is SizeElement -> {
-                if (el.width.isSpecified) hasW = true
-                if (el.height.isSpecified) hasH = true
-            }
-            else -> Unit
-        }
-    }
+    val resolved = resolve()
     return BirchChildLayoutData(
-        growWeight = growWeight,
-        boxAlign = boxAlign,
-        hasExplicitWidth = hasW,
-        hasExplicitHeight = hasH,
+        growWeight = resolved.growWeight,
+        boxAlign = resolved.alignment,
+        hasExplicitWidth = resolved.hasExplicitWidth,
+        hasExplicitHeight = resolved.hasExplicitHeight,
         isForeignHost = isForeignHost,
     )
 }
@@ -249,7 +233,7 @@ internal fun BirchLinearLayout(
                     return layout(w, h) {}
                 }
 
-                val effAlign = effectiveAlignment(arrangement, alignment)
+                val effAlign = arrangement.effectiveAlignment(alignment)
                 val fillCross = effAlign == Alignment.Fill
                 val gapPx = gapPx(arrangement)
                 val totalGap = saturatingGapTotal(gapPx, measurables.size)

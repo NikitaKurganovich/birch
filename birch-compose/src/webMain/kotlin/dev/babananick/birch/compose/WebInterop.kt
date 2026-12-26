@@ -20,9 +20,6 @@ import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
-import dev.babananick.birch.core.ui.GrowElement
-import dev.babananick.birch.core.ui.SizeElement
-import dev.babananick.birch.core.ui.elements
 import dev.babananick.birch.web.DomHostDelegate
 import dev.babananick.birch.web.DomHostSpec
 import dev.babananick.birch.web.ThemeCssSync
@@ -207,22 +204,9 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         contentState.value = spec.content
         localsState.value = spec.bridgedLocals
 
-        var hasWidth = false
-        var hasHeight = false
-        var hasGrow = false
-        for (el in node.modifier.elements()) {
-            when (el) {
-                is SizeElement -> {
-                    if (el.width.isSpecified) hasWidth = true
-                    if (el.height.isSpecified) hasHeight = true
-                }
-                is GrowElement -> hasGrow = true
-                else -> Unit
-            }
-        }
-
-        val wrapW = !hasWidth && !hasGrow
-        val wrapH = !hasHeight && !hasGrow
+        val resolved = node.resolvedModifier
+        val wrapW = !resolved.hasExplicitWidth && resolved.growWeight <= 0f
+        val wrapH = !resolved.hasExplicitHeight && resolved.growWeight <= 0f
         wrapWidthState.value = wrapW
         wrapHeightState.value = wrapH
 
