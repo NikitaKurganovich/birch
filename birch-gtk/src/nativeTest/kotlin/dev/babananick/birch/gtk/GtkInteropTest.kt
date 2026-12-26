@@ -206,4 +206,40 @@ class GtkInteropTest {
             drainGlib()
         }
     }
+
+    @Test
+    fun terminalMountRetirementMakesLateSetSlotInert() {
+        if (!requireGtkDisplay()) return
+        val nativeLabel = birch_gtk_label_new("retired")!!
+        birch_gtk_object_ref_sink(nativeLabel)
+        val screen = BirchScreen<GtkInteropProps, GtkInteropEvents>("retired-slot") { _, _ -> }
+        val events = object : GtkInteropEvents { override fun onAction() {} }
+        val host = BirchGtk.mountWidget(
+            screen = screen,
+            initialProps = GtkInteropProps("x", confirmOpen = false),
+            events = events,
+            display = birch_gtk_display_get_default(),
+        )
+        val refCountBefore = birch_gtk_object_ref_count(nativeLabel)
+
+        try {
+            val failingScreen = BirchScreen<GtkInteropProps, GtkInteropEvents>("failure") { _, _ ->
+                error("terminal mount failure")
+            }
+            kotlin.test.assertFailsWith<IllegalStateException> {
+                BirchGtk.mountWidget(failingScreen, GtkInteropProps("x", confirmOpen = false), events)
+            }
+            host.setSlot("native-widget", nativeLabel)
+            drainGlib()
+
+            assertEquals(refCountBefore, birch_gtk_object_ref_count(nativeLabel))
+            assertNull(birch_gtk_widget_get_parent(nativeLabel))
+            assertFalse(host.dispatchBack())
+            assertFalse(host.flushPendingUpdates())
+        } finally {
+            host.dispose()
+            birch_gtk_object_unref(nativeLabel)
+            drainGlib()
+        }
+    }
 }

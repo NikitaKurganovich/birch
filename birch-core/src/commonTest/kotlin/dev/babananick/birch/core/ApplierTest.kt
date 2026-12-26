@@ -1,9 +1,16 @@
 package dev.babananick.birch.core
 
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.ReusableComposeNode
 import dev.babananick.birch.core.ui.dp
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ApplierTest {
@@ -13,6 +20,69 @@ class ApplierTest {
         fun setCurrent(node: BirchNode) {
             current = node
         }
+    }
+
+    @Test
+    fun clearOutsideApplyReleasesSubtreeAfterDisposeEffectThrows() {
+        val root = BirchRootNode()
+        val applier = BirchApplier(root)
+        val recomposer = Recomposer(EmptyCoroutineContext)
+        val composition = Composition(applier, recomposer)
+        val branch = object : BirchContainerNode() {}
+        val leaf = TestTextNode()
+        val failure = IllegalStateException("effect cleanup failed")
+        try {
+            composition.setContent {
+                ReusableComposeNode<BirchNode, BirchApplier>(factory = { branch }, update = {}) {
+                    ReusableComposeNode<BirchNode, BirchApplier>(factory = { leaf }, update = {})
+                }
+                DisposableEffect(Unit) { onDispose { throw failure } }
+            }
+            assertSame(failure, assertFailsWith<IllegalStateException> { composition.dispose() })
+            assertEquals(0, root.childCount)
+            assertEquals(0, branch.removals)
+            assertEquals(0, leaf.removals)
+
+            // LinkedBirchComposition clears its applier in the dispose finally block.
+            applier.clear()
+            applier.clear()
+            assertEquals(1, branch.removals)
+            assertEquals(1, leaf.removals)
+        } finally {
+            applier.clear()
+            recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun releaseUnlinksLastChildAndCleansSubtreeWhenRemovalHookThrows() {
+        val unlinkFailure = IllegalStateException("parent removal failed")
+        val leafFailure = IllegalStateException("leaf cleanup failed")
+        val parent = object : BirchContainerNode() {
+            override fun onChildrenRemoved(index: Int, count: Int) {
+                assertEquals(1, index)
+                assertEquals(1, count)
+                throw unlinkFailure
+            }
+        }
+        val sibling = TestTextNode()
+        val branch = object : BirchContainerNode() {}
+        val leaf = object : BirchNode() {
+            override fun onRemoved() = throw leafFailure
+        }
+        parent.insertChildAt(0, sibling)
+        parent.insertChildAt(1, branch)
+        branch.insertChildAt(0, leaf)
+
+        assertSame(unlinkFailure, assertFailsWith<IllegalStateException> { branch.onRelease() })
+        assertEquals(listOf(leafFailure), unlinkFailure.suppressedExceptions)
+        assertSame(sibling, parent.childAt(0))
+        assertEquals(1, parent.childCount)
+        assertNull(branch.parent)
+        assertNull(leaf.parent)
+        branch.onRelease()
+        assertEquals(1, branch.removals)
+        assertEquals(1, leaf.removals)
     }
 
     @Test
@@ -206,6 +276,43 @@ class ApplierTest {
         assertEquals(0, a.childMoves)
         assertEquals(0, b.childMoves)
         assertTrue(root.log.none { it.startsWith("move@") })
+
+        // Single-item same-index move (from == to) must be a validated no-op.
+        root.log.clear()
+        root.moveChildren(from = 1, to = 1, count = 1)
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
+        assertEquals(0, a.childMoves)
+        assertEquals(0, b.childMoves)
+        assertEquals(0, c.childMoves)
+        assertTrue(root.log.none { it.startsWith("move@") }, "unexpected log: ${root.log}")
+
+        // Range move with from == to must also be a validated no-op.
+        root.moveChildren(from = 0, to = 0, count = 2)
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
+        assertEquals(0, a.childMoves)
+        assertEquals(0, b.childMoves)
+        assertEquals(0, c.childMoves)
+        assertTrue(root.log.none { it.startsWith("move@") }, "unexpected log: ${root.log}")
+
+        // Move range immediately after itself (to == from + count, dest == from) stays a no-op.
+        root.moveChildren(from = 1, to = 2, count = 1)
+        root.moveChildren(from = 0, to = 2, count = 2)
+        assertEquals(listOf<BirchNode>(a, b, c), root.children.toList())
+        assertEquals(0, a.childMoves)
+        assertEquals(0, b.childMoves)
+        assertEquals(0, c.childMoves)
+        assertTrue(root.log.none { it.startsWith("move@") }, "unexpected log: ${root.log}")
+
+        // Applier.move also treats matching pre-removal from/to as a no-op.
+        val appliedRoot = TestRootNode()
+        val applier = TestableApplier(appliedRoot)
+        val na = TestTextNode()
+        val nb = TestTextNode()
+        applier.insertBottomUp(0, na)
+        applier.insertBottomUp(1, nb)
+        applier.move(0, 0, 1)
+        applier.move(1, 1, 1)
+        assertEquals(listOf<BirchNode>(na, nb), appliedRoot.children.toList())
 
         // Overlapping move (from=0, to=1, count=2) must fail fast without corrupting children.
         kotlin.test.assertFailsWith<IllegalArgumentException> {

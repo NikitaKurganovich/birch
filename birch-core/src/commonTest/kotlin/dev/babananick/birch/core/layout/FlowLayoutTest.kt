@@ -9,6 +9,7 @@ import dev.babananick.birch.core.TestRootNode
 import dev.babananick.birch.core.TestRowNode
 import dev.babananick.birch.core.TestScrollNode
 import dev.babananick.birch.core.TestSpacerNode
+import dev.babananick.birch.core.TestTextNode
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Modifier
@@ -130,8 +131,83 @@ class FlowLayoutTest {
         val result = engine.layout(root, 100f, 100f, fakeMeasurer)
 
         // flow is clamped to available width (100) and wraps, not overflowing at 180.
-        assertTrue(result.rectOf(flow).width <= 100f + 0.01f, "flow width ${result.rectOf(flow).width} exceeds 100")
         assertEquals(100f, result.rectOf(flow).width)
+    }
+
+    @Test
+    fun flowRowInGrownRowWrapsAtAllocatedWidthWithinPass() {
+        val root = TestRootNode()
+        val row = TestRowNode()
+        val flow = TestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val a = spacer(60f, 20f)
+        val b = spacer(60f, 20f)
+        val c = spacer(60f, 20f)
+        attach(flow, a, b, c)
+        attach(row, flow)
+        attach(root, row)
+
+        val result = engine.layout(root, 100f, 200f, fakeMeasurer)
+
+        assertEquals(100f, result.rectOf(flow).width)
+        assertEquals(0f, result.rectOf(a).y)
+        assertEquals(20f, result.rectOf(b).y)
+        assertEquals(40f, result.rectOf(c).y)
+    }
+
+    @Test
+    fun flowRowTextChildrenRemeasureAtAllocatedWidthWithinPass() {
+        val root = TestRootNode()
+        val row = TestRowNode()
+        val flow = TestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val a = TestTextNode().apply { text = "aaaa" }
+        val b = TestTextNode().apply { text = "bbbb" }
+        val c = TestTextNode().apply { text = "cccc" }
+        attach(flow, a, b, c)
+        attach(row, flow)
+        attach(root, row)
+
+        var unboundedCalls = 0
+        val boundedWidths = mutableListOf<Float>()
+        val measurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize {
+                unboundedCalls++
+                return LayoutSize(100f, 20f)
+            }
+
+            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+                boundedWidths += maxWidth
+                return LayoutSize(50f, 20f)
+            }
+        }
+        val result = engine.layout(root, 120f, 200f, measurer)
+
+        assertEquals(3, unboundedCalls)
+        assertEquals(List(3) { 120f }, boundedWidths)
+        assertEquals(0f, result.rectOf(a).y)
+        assertEquals(0f, result.rectOf(b).y)
+        assertEquals(20f, result.rectOf(c).y)
+    }
+
+    @Test
+    fun flowRowOverflowingAtFloatMaxMainWrapsForMeasurementAndPlacement() {
+        val flow = TestFlowRowNode()
+        val a = spacer(2e38f, 20f)
+        val b = spacer(2e38f, 20f)
+        attach(flow, a, b)
+
+        val measured = engine.measureOuterSize(
+            flow,
+            fakeMeasurer,
+            maxWidth = Float.MAX_VALUE,
+            maxHeight = Float.MAX_VALUE,
+        )
+        assertEquals(Float.MAX_VALUE, measured.width)
+        assertEquals(40f, measured.height)
+
+        val result = engine.layout(flow, Float.MAX_VALUE, 200f, fakeMeasurer)
+        assertEquals(0f, result.rectOf(a).y)
+        assertEquals(20f, result.rectOf(b).y)
+        assertEquals(measured.height, result.rectOf(b).y + result.rectOf(b).height)
     }
 
     // ---- FlowColumn ----

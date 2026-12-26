@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.widgets.BasicDialog
+import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.OverlayAnimation
 import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.OverlayState
@@ -83,8 +84,50 @@ class OverlayNodeLifecycleTest {
         h.pumpFrames()
         val dialog = firstDialog()
         assertEquals(1, dialog.children.size)
+        val leaf = dialog.childAt(0) as RecordingTextFake
         on = false
         h.pumpFrames()
-        assertTrue(dialog.children.isEmpty() || dialog !in h.root.children)
+
+        // Root detachment and descendant cleanup asserted independently.
+        assertTrue(dialog !in h.root.children, "dialog must be detached from the root")
+        assertEquals(0, dialog.childCount, "dialog's children must be cleared")
+        assertEquals(1, dialog.removals)
+
+        // The former child is fully unlinked: no parent, removed exactly once, disposed.
+        assertEquals(null, leaf.parent)
+        assertEquals(1, leaf.removals)
+        assertEquals(1, leaf.disposeCount)
+    }
+
+    @Test
+    fun buttonInsideOverlayKeepsFreshClickHandlerAcrossRecompositions() {
+        val state = OverlayState()
+        state.show(OverlayAnimation.None)
+        var version by mutableStateOf(0)
+        val seen = mutableListOf<Int>()
+        h.setContent {
+            val v = version
+            BasicDialog(state = state, animation = OverlayAnimation.None) {
+                Button(onClick = { seen += v }) {
+                    Text("action-$v")
+                }
+            }
+        }
+        h.pumpFrames()
+        fun findButton(node: BirchNode): RecordingButtonFake? {
+            if (node is RecordingButtonFake) return node
+            for (child in node.children) findButton(child)?.let { return it }
+            return null
+        }
+        val button = findButton(firstDialog())!!
+        assertEquals("action-0", (button.childAt(0) as RecordingTextFake).text)
+
+        version = 1
+        h.pumpFrames()
+        version = 2
+        h.pumpFrames()
+        assertEquals("action-2", (button.childAt(0) as RecordingTextFake).text)
+        assertTrue(button.simulateNativeClick())
+        assertEquals(listOf(2), seen)
     }
 }

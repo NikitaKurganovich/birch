@@ -7,6 +7,8 @@ import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.BirchRootNode
+import dev.babananick.birch.core.CleanupFailureCollector
+import dev.babananick.birch.core.captureCleanup
 import dev.babananick.birch.core.ui.Orientation
 
 /** Root container of a single composed lazy item slot. */
@@ -65,6 +67,10 @@ public class LazySlotManager(
 ) {
     private val activeSlots = LinkedHashMap<Any, LazyItemSlot>()
     private val prefetchedSlots = LinkedHashMap<Any, LazyItemSlot>()
+    // Keys remain protected through composition, host callbacks, and rollback.
+    private val protectedKeys = mutableSetOf<Any>()
+    private var bindingOrAcquiring = false
+    private var prefetching = false
     private val recycledPools = mutableMapOf<Any?, ArrayDeque<LazyItemSlot>>()
 
     public var createdSlotsCount: Int = 0
@@ -113,6 +119,19 @@ public class LazySlotManager(
         providerVersion: Int,
         parentContext: CompositionContext,
     ) {
+        host.withSlotOperation {
+            withBindingOrAcquisition {
+                bindWindowInternal(range, provider, providerVersion, parentContext)
+            }
+        }
+    }
+
+    private fun bindWindowInternal(
+        range: IntRange,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ) {
         val targetKeys = LinkedHashMap<Any, Int>()
         if (!range.isEmpty()) {
             for (index in range) {
@@ -125,62 +144,95 @@ public class LazySlotManager(
             }
         }
 
-        // Phase 1: deactivate outgoing active slots FIRST so they can be reused by incoming items.
-        val outgoing = activeSlots.keys.filter { it !in targetKeys }
-        for (key in outgoing) {
-            val slot = activeSlots.remove(key) ?: continue
-            deactivateAndPoolSlot(slot)
-        }
-
-        // Also drop stale prefetched slots outside targetKeys to free pool capacity.
-        val stalePrefetched = prefetchedSlots.keys.filter { it !in targetKeys }
-        for (key in stalePrefetched) {
-            val slot = prefetchedSlots.remove(key) ?: continue
-            poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
-        }
-
-        // Phase 2: attach/reuse/create incoming slots in exact range order.
-        val orderedActive = LinkedHashMap<Any, LazyItemSlot>(targetKeys.size)
-        for ((key, index) in targetKeys) {
-            val contentType = provider.contentType(index)
-            val existing = activeSlots.remove(key)
-            if (existing != null) {
-                val needsUpdate = existing.boundProviderVersion != providerVersion || existing.index != index
-                existing.index = index
-                existing.contentType = contentType
-                existing.active = true
-                existing.root.orientation = host.orientation
-                if (needsUpdate) {
-                    existing.boundProviderVersion = providerVersion
-                    existing.composition.setContent(slotContent(provider, index))
-                }
-                orderedActive[key] = existing
-                continue
+        protectedKeys.addAll(targetKeys.keys)
+        try {
+            // Phase 1: deactivate outgoing active slots FIRST so they can be reused by incoming items.
+            val outgoing = activeSlots.keys.filter { it !in targetKeys }
+            for (key in outgoing) {
+                val slot = activeSlots.remove(key) ?: continue
+                deactivateAndPoolSlot(slot)
             }
 
-            val prefetched = prefetchedSlots.remove(key)
-            if (prefetched != null) {
-                val needsUpdate = prefetched.boundProviderVersion != providerVersion || prefetched.index != index
-                prefetched.index = index
-                prefetched.contentType = contentType
-                prefetched.active = true
-                prefetched.root.orientation = host.orientation
-                if (needsUpdate) {
-                    prefetched.boundProviderVersion = providerVersion
-                    prefetched.composition.setContent(slotContent(provider, index))
-                }
-                orderedActive[key] = prefetched
-                host.onSlotAttached(prefetched)
-                continue
+            // Also drop stale prefetched slots outside targetKeys to free pool capacity.
+            val stalePrefetched = prefetchedSlots.keys.filter { it !in targetKeys }
+            for (key in stalePrefetched) {
+                val slot = prefetchedSlots.remove(key) ?: continue
+                poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
             }
 
-            val slot = acquireFromPoolOrCreate(index, key, contentType, provider, providerVersion, parentContext)
-            orderedActive[key] = slot
-            host.onSlotAttached(slot)
-        }
+            // Phase 2: attach/reuse/create incoming slots in exact range order. The slot maps
+            // are only peeked while composing — ownership transfers at the single commit point
+            // below — so a failed bind leaves every previously owned slot owned, and slots this
+            // pass attached are unwound in reverse order. No map snapshots are needed.
+            val orderedActive = LinkedHashMap<Any, LazyItemSlot>(targetKeys.size)
+            val pending = mutableListOf<PendingSlotBind>()
+            try {
+                for ((key, index) in targetKeys) {
+                    val contentType = provider.contentType(index)
+                    val existing = activeSlots[key]
+                    if (existing != null) {
+                        updateSlotContent(existing, index, contentType, provider, providerVersion)
+                        existing.active = true
+                        orderedActive[key] = existing
+                        continue
+                    }
 
-        activeSlots.clear()
-        activeSlots.putAll(orderedActive)
+                    val prefetched = prefetchedSlots[key]
+                    if (prefetched != null) {
+                        updateSlotContent(prefetched, index, contentType, provider, providerVersion)
+                        prefetched.active = true
+                        orderedActive[key] = prefetched
+                        val record = PendingSlotBind(key, prefetched, acquired = false)
+                        pending += record
+                        host.onSlotAttached(prefetched)
+                        record.attached = true
+                        continue
+                    }
+
+                    val slot = acquireFromPoolOrCreate(index, key, contentType, provider, providerVersion, parentContext)
+                    orderedActive[key] = slot
+                    val record = PendingSlotBind(key, slot, acquired = true)
+                    pending += record
+                    host.onSlotAttached(slot)
+                    record.attached = true
+                }
+
+                // Commit point: every slot composition succeeded and no throwing calls follow.
+                activeSlots.clear()
+                activeSlots.putAll(orderedActive)
+                for (record in pending) {
+                    if (!record.acquired) prefetchedSlots.remove(record.key)
+                }
+            } catch (t: Throwable) {
+                // Roll back the partial Phase-2 work in reverse acquisition order: dispose slots
+                // this pass acquired, best-effort detach every slot that reached the host — even
+                // one whose onSlotAttached itself threw, which may hold a partial native
+                // attachment — and leave previously owned slots owned. A promoted prefetched slot
+                // returns to the prefetch pool only when its attach completed and the rollback
+                // detach succeeded; a slot whose detach throws may still be natively attached, so
+                // it is disposed and never kept in the pool or prefetch. The original error is
+                // rethrown with cleanup failures suppressed.
+                val failure: Throwable = t
+                for (record in pending.asReversed()) {
+                    val slot = record.slot
+                    slot.active = false
+                    var detachFailed = false
+                    try {
+                        host.onSlotDetached(slot)
+                    } catch (cleanup: Throwable) {
+                        detachFailed = true
+                        failure.addSuppressed(cleanup)
+                    }
+                    if (record.acquired || !record.attached || detachFailed) {
+                        if (!record.acquired) prefetchedSlots.remove(record.key)
+                        failure.captureCleanup { disposeSlot(slot) }
+                    }
+                }
+                throw failure
+            }
+        } finally {
+            protectedKeys.removeAll(targetKeys.keys)
+        }
     }
 
     /** Native-pull acquisition for [index] (used by Android / SwiftUI backends). */
@@ -190,58 +242,123 @@ public class LazySlotManager(
         providerVersion: Int,
         parentContext: CompositionContext,
     ): LazyItemSlot {
-        val key = provider.key(index)
+        return host.withSlotOperation {
+            withBindingOrAcquisition {
+                val key = provider.key(index)
+                protectedKeys.add(key)
+                try {
+                    acquireSlotInternal(index, key, provider, providerVersion, parentContext)
+                } finally {
+                    protectedKeys.remove(key)
+                }
+            }
+        }
+    }
+
+    // These operations can replace map entries still owned by the outer operation.
+    private inline fun <T> withBindingOrAcquisition(block: () -> T): T {
+        check(!bindingOrAcquiring && !prefetching) {
+            "Cannot bind or acquire lazy slots during another bind, acquisition, or prefetch"
+        }
+        bindingOrAcquiring = true
+        try {
+            return block()
+        } finally {
+            bindingOrAcquiring = false
+        }
+    }
+
+    private fun acquireSlotInternal(
+        index: Int,
+        key: Any,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ): LazyItemSlot {
         val contentType = provider.contentType(index)
 
         activeSlots[key]?.let { existing ->
-            val needsUpdate = existing.boundProviderVersion != providerVersion || existing.index != index
-            existing.index = index
-            existing.contentType = contentType
+            updateSlotContent(existing, index, contentType, provider, providerVersion)
             existing.active = true
-            existing.root.orientation = host.orientation
-            if (needsUpdate) {
-                existing.boundProviderVersion = providerVersion
-                existing.composition.setContent(slotContent(provider, index))
-            }
             return existing
         }
 
         prefetchedSlots.remove(key)?.let { prefetched ->
-            val needsUpdate = prefetched.boundProviderVersion != providerVersion || prefetched.index != index
-            prefetched.index = index
-            prefetched.contentType = contentType
-            prefetched.active = true
-            prefetched.root.orientation = host.orientation
-            if (needsUpdate) {
-                prefetched.boundProviderVersion = providerVersion
-                prefetched.composition.setContent(slotContent(provider, index))
+            try {
+                updateSlotContent(prefetched, index, contentType, provider, providerVersion)
+            } catch (t: Throwable) {
+                prefetchedSlots[key] = prefetched
+                throw t
             }
+            prefetched.active = true
             activeSlots[key] = prefetched
-            host.onSlotAttached(prefetched)
+            try {
+                host.onSlotAttached(prefetched)
+            } catch (t: Throwable) {
+                rollbackFailedAttach(key, prefetched, t)
+            }
             return prefetched
         }
 
         val slot = acquireFromPoolOrCreate(index, key, contentType, provider, providerVersion, parentContext)
         activeSlots[key] = slot
-        host.onSlotAttached(slot)
+        try {
+            host.onSlotAttached(slot)
+        } catch (t: Throwable) {
+            rollbackFailedAttach(key, slot, t)
+        }
         return slot
+    }
+
+    /**
+     * The attach may have partially mutated the host, so the slot is unsafe to hand back
+     * to a pool/map. Best-effort detach it, then dispose it instead of stranding or reusing
+     * it; the original error is rethrown with cleanup failures suppressed.
+     */
+    private fun rollbackFailedAttach(key: Any, slot: LazyItemSlot, failure: Throwable): Nothing {
+        activeSlots.remove(key)
+        slot.active = false
+        failure.captureCleanup { host.onSlotDetached(slot) }
+        failure.captureCleanup { disposeSlot(slot) }
+        throw failure
     }
 
     /** Releases an active or prefetched slot identified by [key] into the pool (or disposes it). */
     public fun releaseSlot(key: Any) {
-        val active = activeSlots.remove(key)
-        if (active != null) {
-            deactivateAndPoolSlot(active)
-            return
-        }
-        val prefetched = prefetchedSlots.remove(key)
-        if (prefetched != null) {
-            poolOrDisposeDeactivated(prefetched, alreadyDeactivated = false)
+        host.withSlotOperation {
+            if (key in protectedKeys) return@withSlotOperation
+            val active = activeSlots.remove(key)
+            if (active != null) {
+                deactivateAndPoolSlot(active)
+                return@withSlotOperation
+            }
+            val prefetched = prefetchedSlots.remove(key)
+            if (prefetched != null) {
+                poolOrDisposeDeactivated(prefetched, alreadyDeactivated = false)
+            }
         }
     }
 
     /** Pre-composes items in [range] that are not yet active or prefetched. */
     public fun prefetchRange(
+        range: IntRange,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+        parentContext: CompositionContext,
+    ) {
+        host.withSlotOperation {
+            // An in-flight prefetch owns its pending changes to the prefetch map.
+            if (prefetching) return@withSlotOperation
+            prefetching = true
+            try {
+                prefetchRangeInternal(range, provider, providerVersion, parentContext)
+            } finally {
+                prefetching = false
+            }
+        }
+    }
+
+    private fun prefetchRangeInternal(
         range: IntRange,
         provider: LazyItemProvider,
         providerVersion: Int,
@@ -257,69 +374,105 @@ public class LazySlotManager(
             }
         }
 
-        val stale = prefetchedSlots.keys.filter { it !in wantedKeys }
+        val stale = prefetchedSlots.keys.filter { it !in wantedKeys && it !in protectedKeys }
         for (key in stale) {
             val slot = prefetchedSlots.remove(key) ?: continue
             poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
         }
 
         for ((key, index) in wantedKeys) {
-            if (key in activeSlots) continue
-            val existing = prefetchedSlots[key]
-            if (existing != null) {
-                if (existing.boundProviderVersion != providerVersion || existing.index != index) {
-                    existing.index = index
-                    existing.contentType = provider.contentType(index)
-                    existing.boundProviderVersion = providerVersion
-                    existing.composition.setContent(slotContent(provider, index))
+            if (key in activeSlots || !protectedKeys.add(key)) continue
+            try {
+                val contentType = provider.contentType(index)
+                val existing = prefetchedSlots[key]
+                if (existing != null) {
+                    updateSlotContent(existing, index, contentType, provider, providerVersion)
+                } else {
+                    val slot = acquireFromPoolOrCreate(index, key, contentType, provider, providerVersion, parentContext)
+                    slot.active = false
+                    prefetchedSlots[key] = slot
                 }
-                continue
+            } finally {
+                protectedKeys.remove(key)
             }
-            val contentType = provider.contentType(index)
-            val slot = acquireFromPoolOrCreate(index, key, contentType, provider, providerVersion, parentContext)
-            slot.active = false
-            prefetchedSlots[key] = slot
         }
     }
 
-    /** Deactivates all currently active and prefetched slots (e.g., when a nested list is deactivated). */
+    /**
+     * Deactivates all currently active and prefetched slots (e.g., when a nested list is
+     * deactivated). A failing slot never strands the remaining outgoing slots: every slot
+     * is still processed, and the first failure is rethrown with the others suppressed.
+     */
     public fun deactivateAll() {
+        val failures = CleanupFailureCollector()
         val activeList = activeSlots.values.toList()
         activeSlots.clear()
         for (slot in activeList) {
-            deactivateAndPoolSlot(slot)
+            failures.attempt { deactivateAndPoolSlot(slot) }
         }
         val prefetchedList = prefetchedSlots.values.toList()
         prefetchedSlots.clear()
         for (slot in prefetchedList) {
-            poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
+            failures.attempt { poolOrDisposeDeactivated(slot, alreadyDeactivated = false) }
         }
+        failures.throwIfAny()
     }
 
-    /** Permanently disposes all active, prefetched, and pooled slots. */
+    /**
+     * Permanently disposes all active, prefetched, and pooled slots. A failing slot never
+     * strands the remaining ones: every slot is still disposed, and the first failure is
+     * rethrown with the others suppressed.
+     */
     public fun disposeAll() {
+        val failures = CleanupFailureCollector()
         val activeList = activeSlots.values.toList()
         activeSlots.clear()
         for (slot in activeList) {
             slot.active = false
-            host.onSlotDetached(slot)
-            disposeSlot(slot)
+            failures.attempt { host.onSlotDetached(slot) }
+            failures.attempt { disposeSlot(slot) }
         }
 
         val prefetchedList = prefetchedSlots.values.toList()
         prefetchedSlots.clear()
         for (slot in prefetchedList) {
             slot.active = false
-            disposeSlot(slot)
+            failures.attempt { disposeSlot(slot) }
         }
 
         val poolLists = recycledPools.values.toList()
         recycledPools.clear()
         for (queue in poolLists) {
             while (queue.isNotEmpty()) {
-                disposeSlot(queue.removeFirst())
+                val slot = queue.removeFirst()
+                failures.attempt { disposeSlot(slot) }
             }
         }
+        failures.throwIfAny()
+    }
+
+    private fun updateSlotContent(
+        slot: LazyItemSlot,
+        index: Int,
+        contentType: Any?,
+        provider: LazyItemProvider,
+        providerVersion: Int,
+    ) {
+        slot.root.orientation = host.orientation
+        val needsUpdate = slot.boundProviderVersion != providerVersion || slot.index != index
+        if (needsUpdate) {
+            // Only commit metadata (especially boundProviderVersion) once the new content
+            // has actually been installed; a throwing item must stay retryable.
+            try {
+                slot.composition.setContent(slotContent(provider, index))
+            } catch (t: Throwable) {
+                notifyCompositionFailure(t)
+                throw t
+            }
+        }
+        slot.index = index
+        slot.contentType = contentType
+        slot.boundProviderVersion = providerVersion
     }
 
     private fun acquireFromPoolOrCreate(
@@ -336,14 +489,21 @@ public class LazySlotManager(
             recycledPools.remove(contentType)
         }
         if (pooled != null) {
+            pooled.root.orientation = host.orientation
+            try {
+                pooled.composition.setContentWithReuse(slotContent(provider, index))
+            } catch (t: Throwable) {
+                pooled.active = false
+                notifyCompositionFailure(t)
+                t.captureCleanup { disposeSlot(pooled) }
+                throw t
+            }
             pooled.index = index
             pooled.key = key
             pooled.contentType = contentType
             pooled.active = true
-            pooled.root.orientation = host.orientation
             pooled.boundProviderVersion = providerVersion
             reusedSlotsCount++
-            pooled.composition.setContentWithReuse(slotContent(provider, index))
             return pooled
         }
 
@@ -360,33 +520,94 @@ public class LazySlotManager(
             boundProviderVersion = providerVersion,
         )
         createdSlotsCount++
-        composition.setContent(slotContent(provider, index))
+        try {
+            composition.setContent(slotContent(provider, index))
+        } catch (t: Throwable) {
+            slot.active = false
+            notifyCompositionFailure(t)
+            t.captureCleanup { disposeSlot(slot) }
+            throw t
+        }
         return slot
     }
 
+    /**
+     * Detaches [slot] from the host and pools it. A throwing [BirchLazyListNode.onSlotDetached]
+     * leaves the host's native attachment state unknown — the slot may still be attached — so
+     * it must never re-enter the reuse pool. Dispose it instead, allowing the host to
+     * release its peer, and rethrow the original error with any disposal failure suppressed.
+     */
     private fun deactivateAndPoolSlot(slot: LazyItemSlot) {
         slot.active = false
-        host.onSlotDetached(slot)
+        try {
+            host.onSlotDetached(slot)
+        } catch (t: Throwable) {
+            t.captureCleanup { disposeSlot(slot) }
+            throw t
+        }
         poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
     }
 
     private fun poolOrDisposeDeactivated(slot: LazyItemSlot, alreadyDeactivated: Boolean) {
         slot.active = false
         val queue = recycledPools.getOrPut(slot.contentType) { ArrayDeque() }
-        if (queue.size < maxPoolSizePerType) {
-            if (!alreadyDeactivated) {
-                slot.composition.deactivate()
-            }
-            queue.addLast(slot)
-        } else {
+        if (queue.size >= maxPoolSizePerType) {
             disposeSlot(slot)
+            return
+        }
+        if (!alreadyDeactivated) {
+            try {
+                slot.composition.deactivate()
+            } catch (t: Throwable) {
+                // A composition that failed to deactivate is not safe to hand out again;
+                // dispose it so the slot is not stranded between the maps and the pool.
+                t.captureCleanup { disposeSlot(slot) }
+                throw t
+            }
+        }
+        if (host.compositionFailureCoordinator?.retiredFailure != null) {
+            disposeSlot(slot)
+        } else {
+            queue.addLast(slot)
         }
     }
 
+    private fun notifyCompositionFailure(failure: Throwable) {
+        failure.captureCleanup { host.notifySubcompositionFailure(failure) }
+    }
+
+    /**
+     * Permanently disposes [slot]. Every peer cleanup stage (composition disposal,
+     * native child clearing, host disposal hook) is attempted even when an earlier
+     * stage throws (e.g. a `DisposableEffect` cleanup failing during
+     * `composition.dispose()`), so no stage is skipped; the first failure is rethrown
+     * with any later stage failures suppressed.
+     */
     private fun disposeSlot(slot: LazyItemSlot) {
-        slot.composition.dispose()
-        slot.root.clearChildren()
-        host.onSlotDisposed(slot)
+        val failures = CleanupFailureCollector()
+        failures.attempt { slot.composition.dispose() }
+        failures.attempt { slot.root.clearChildrenAndDetached() }
+        failures.attempt { host.onSlotDisposed(slot) }
         disposedSlotsCount++
+        failures.throwIfAny()
+    }
+
+    /**
+     * A slot attached to [host] during an in-flight [bindWindow]. [attached] records a
+     * completed host callback: a promoted prefetched slot returns to the prefetch pool on
+     * rollback only when its attach completed and its best-effort rollback detach
+     * succeeded. [acquired] marks slots this pass owns outright (fresh or taken from the
+     * pool), which must be disposed on rollback instead of returned to a map. A record
+     * with [attached] unset is one whose `onSlotAttached` threw — the host may hold a
+     * partial attachment, so rollback disposes it instead of returning it to the prefetch
+     * pool. Any slot whose rollback detach throws may still be natively attached and is
+     * likewise disposed, never kept in the pool or prefetch.
+     */
+    private class PendingSlotBind(
+        val key: Any,
+        val slot: LazyItemSlot,
+        val acquired: Boolean,
+    ) {
+        var attached: Boolean = false
     }
 }

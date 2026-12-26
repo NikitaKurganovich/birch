@@ -29,6 +29,9 @@ import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
+import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.interop.BirchScreenHandle
 import dev.babananick.birch.core.image.BirchImageNode
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
@@ -69,6 +72,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+class IosHostRetirementTest {
+    @Test
+    fun retiredHostDoesNotRetainLateSlot() {
+        var retired = false
+        val registry = UIKitSlotRegistry()
+        val handle = object : BirchScreenHandle<Unit> {
+            override fun update(props: Unit) = Unit
+            override fun setTheme(theme: BirchTheme?) = Unit
+            override fun setDeviceTheme(theme: DeviceTheme?) = Unit
+            override fun dispatchBack() = false
+            override fun dispose() { retired = true; registry.clear() }
+        }
+        val host = BirchIosHost(UIView(frame = cValue<CGRect> {}), handle, registry) { retired }
+        host.setSlot("slot", UIView(frame = cValue<CGRect> {}))
+        assertTrue(registry.resolveView("slot") != null)
+        host.dispose()
+        host.setSlot("slot", UIView(frame = cValue<CGRect> {}))
+        assertNull(registry.resolveView("slot"))
+    }
+}
 
 private class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})

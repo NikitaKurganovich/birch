@@ -58,7 +58,7 @@ Before considering a new renderer complete, verify each contract:
 
 - **Lifecycle & disposal:** Always call `root.dispose()` before tearing down the window/view/surface, and stop your frame clock so timers/display links never fire into a dead composition.
 - **Monotonic clock timestamps:** Pass **monotonic nanoseconds** (not frame deltas) to `FramePulseClock.pulse(frameNanos)`. Record per-frame durations via `FrameMonitor.recordFrame(durationNanos)` so `DevOverlay` reports accurate FPS/p50/p95.
-- **Insertion vs. update ordering:** Remember `onChildInserted` runs *before* the child's `update` block sets its `modifier`/`style`. Re-sync container-level child placement in `onChildUpdated(child)` (critical for `Box` anchors and `grow`).
+- **Insertion vs. update ordering:** Birch defers attachment to `insertBottomUp()`, so children are inserted only after their initial properties are populated; `onChildInserted` therefore sees initialized modifiers/styles. Later property changes arrive through `onChildUpdated(child)` during `onEndChanges` batching — re-sync container-level child placement there (critical for `Box` anchors and `grow`).
 - **Clear removed properties:** When a `StyleSpec` field becomes `null` or a `Modifier.Element` disappears (e.g., `ScaleElement` removed when scale returns to `1f`), reset the peer back to its default.
 - **Style & layout semantics:**
   - `Arrangement.SpacedBy.alignment` overrides the container's `alignment` when non-null.

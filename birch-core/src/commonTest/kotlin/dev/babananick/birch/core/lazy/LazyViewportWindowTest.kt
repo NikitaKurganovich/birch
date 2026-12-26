@@ -1,8 +1,10 @@
 package dev.babananick.birch.core.lazy
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.ReusableComposition
 import dev.babananick.birch.core.BirchApplier
+import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.ManualFrameClock
 import dev.babananick.birch.core.ui.Orientation
 import kotlinx.coroutines.CoroutineScope
@@ -123,6 +125,39 @@ class LazyViewportWindowTest {
         assertEquals(Orientation.Horizontal, snap.layoutInfo.orientation)
     }
 
+    private fun track(view: LazyViewportWindow, entries: List<Pair<Int, Any>>) {
+        val clock = ManualFrameClock()
+        val scope = CoroutineScope(Dispatchers.Unconfined + clock)
+        val recomposer = Recomposer(scope.coroutineContext)
+        val slotRoot = BirchLazySlotNode()
+        val comp = ReusableComposition(BirchApplier(slotRoot), recomposer)
+        try {
+            view.updateTrackedKeys(
+                entries.map { (index, key) -> LazyItemSlot(slotRoot, comp, index, key, null, 1) },
+            )
+        } finally {
+            comp.dispose()
+            recomposer.cancel()
+            scope.cancel()
+        }
+    }
+
+    private fun providerOfKeys(keys: List<Any>, calls: IntArray? = null): LazyItemProvider =
+        LazyListScopeImpl().apply {
+            items(keys.size, key = { idx ->
+                calls?.let { it[0]++ }
+                keys[idx]
+            }) {}
+        }.build()
+
+    private fun countingProvider(count: Int, calls: IntArray? = null, prefix: String = "k"): LazyItemProvider =
+        LazyListScopeImpl().apply {
+            items(count, key = { idx ->
+                calls?.let { it[0]++ }
+                "$prefix-$idx"
+            }) {}
+        }.build()
+
     @Test
     fun datasetResizePreservesKnownMeasurementsForSurvivingKeys() {
         val clock = ManualFrameClock()
@@ -134,21 +169,297 @@ class LazyViewportWindowTest {
             val p1 = providerOf(10, keyPrefix = "item")
             val viewport = LazyViewportWindow()
             viewport.configure(10, 0f, 1, 50f, Orientation.Vertical, 200f, p1)
+            val slot4 = LazyItemSlot(slotRoot, comp, 4, "item-4", null, 1)
             val slot5 = LazyItemSlot(slotRoot, comp, 5, "item-5", null, 1)
+            viewport.recordMeasurementAndAnchor(4, 70f)
             viewport.recordMeasurementAndAnchor(5, 120f)
-            viewport.updateTrackedKeys(listOf(slot5))
+            viewport.updateTrackedKeys(listOf(slot4, slot5))
 
-            // Insert 2 items at front -> "item-5" moves to index 7
+            // Insert 2 items at front -> "item-4" moves to 6, "item-5" moves to 7.
+            // The preserved measurements average 95dp, distinct from both extents and the 50dp estimate.
             val p2 = LazyListScopeImpl().apply {
                 items(2, key = { "new-$it" }) {}
                 items(10, key = { "item-$it" }) {}
             }.build()
             viewport.configure(12, 0f, 1, 50f, Orientation.Vertical, 200f, p2)
+            assertEquals(70f, viewport.sizeOf(6))
             assertEquals(120f, viewport.sizeOf(7))
+            assertEquals(95f, viewport.sizeOf(0))
         } finally {
             comp.dispose()
             recomposer.cancel()
             scope.cancel()
         }
+    }
+
+    @Test
+    fun appendRemapsMeasuredTrackedKeysWithinTrackedWindowBudget() {
+        val initialCount = 100_000
+        val tracked = 99_980..99_999
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            initialCount, 0f, 2, 40f, Orientation.Vertical, 640f,
+            countingProvider(initialCount),
+        )
+        track(viewport, tracked.map { it to "k-$it" })
+        for (index in tracked) {
+            viewport.recordMeasurementAndAnchor(index, if (index == tracked.first) 80f else 40f)
+        }
+
+        val calls = intArrayOf(0)
+        viewport.configure(
+            initialCount + 1, 0f, 2, 40f, Orientation.Vertical, 640f,
+            countingProvider(initialCount + 1, calls),
+        )
+        assertTrue(
+            calls[0] <= tracked.count(),
+            "Append key calls=${calls[0]} exceeded tracked window ${tracked.count()}",
+        )
+        assertEquals(80f, viewport.sizeOf(tracked.first))
+        for (index in tracked.drop(1)) {
+            assertEquals(40f, viewport.sizeOf(index))
+        }
+        // Preserved average is 42dp, distinct from every recorded extent and the configured 40dp estimate.
+        assertEquals(42f, viewport.sizeOf(initialCount))
+        assertEquals(42f, viewport.sizeOf(0))
+    }
+
+    @Test
+    fun shiftedMeasuredKeysResolveInOneEarlyStoppingScan() {
+        val oldIndices = listOf(100, 400, 700, 999)
+        val extents = mapOf(100 to 31f, 400 to 67f, 700 to 89f, 999 to 43f)
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            1000, 0f, 2, 48f, Orientation.Vertical, 640f,
+            countingProvider(1000, prefix = "k"),
+        )
+        track(viewport, oldIndices.map { it to "k-$it" })
+        for (index in oldIndices) viewport.recordMeasurementAndAnchor(index, extents.getValue(index))
+
+        val calls = intArrayOf(0)
+        val newKeys = buildList<Any> {
+            add("inserted")
+            for (index in 0 until 1000) add("k-$index")
+        }
+        viewport.configure(
+            1001, 0f, 2, 48f, Orientation.Vertical, 640f,
+            providerOfKeys(newKeys, calls),
+        )
+        // 4 old-index checks plus one forward scan through new index 1000, then early stop.
+        val budget = oldIndices.size + 1001
+        assertTrue(calls[0] <= budget, "Shifted key calls=${calls[0]} exceeded one-scan budget $budget")
+        for (index in oldIndices) {
+            assertEquals(extents.getValue(index), viewport.sizeOf(index + 1))
+        }
+        assertEquals(57.5f, viewport.sizeOf(0))
+    }
+
+    @Test
+    fun missingTrackedKeyIsDroppedWithinOneScanBudget() {
+        val oldIndices = listOf(10, 500, 800)
+        val extents = mapOf(10 to 35f, 500 to 81f, 800 to 57f)
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            1000, 0f, 2, 48f, Orientation.Vertical, 640f,
+            countingProvider(1000, prefix = "k"),
+        )
+        track(viewport, oldIndices.map { it to "k-$it" })
+        for (index in oldIndices) viewport.recordMeasurementAndAnchor(index, extents.getValue(index))
+
+        val calls = intArrayOf(0)
+        val newKeys = (0 until 1000).filter { it != 500 }.map { "k-$it" as Any }
+        viewport.configure(
+            999, 0f, 2, 48f, Orientation.Vertical, 640f,
+            providerOfKeys(newKeys, calls),
+        )
+        // 3 old-index checks plus at most one full scan of the 999 surviving keys.
+        val budget = oldIndices.size + newKeys.size
+        assertTrue(calls[0] <= budget, "Missing key calls=${calls[0]} exceeded one-scan budget $budget")
+        assertEquals(35f, viewport.sizeOf(10))
+        assertEquals(57f, viewport.sizeOf(799))
+        // The deleted key is not preserved; preserved average is (35 + 57) / 2 = 46dp.
+        assertEquals(46f, viewport.sizeOf(500))
+        assertEquals(46f, viewport.sizeOf(0))
+    }
+
+    @Test
+    fun distinctExtentsFollowSurvivorsThroughInsertionReorderAndDeletion() {
+        val estimate = 48f
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            6, 0f, 2, estimate, Orientation.Vertical, 400f,
+            providerOfKeys(listOf("a", "b", "c", "d", "e", "f")),
+        )
+        viewport.recordMeasurementAndAnchor(1, 70f)
+        viewport.recordMeasurementAndAnchor(3, 110f)
+        viewport.recordMeasurementAndAnchor(5, 60f)
+        track(viewport, listOf(1 to "b", 3 to "d", 5 to "f"))
+
+        // Insert two items at the front: b -> 3, d -> 5, f -> 7.
+        viewport.configure(
+            8, 0f, 2, estimate, Orientation.Vertical, 400f,
+            providerOfKeys(listOf("x", "y", "a", "b", "c", "d", "e", "f")),
+        )
+        assertEquals(70f, viewport.sizeOf(3))
+        assertEquals(110f, viewport.sizeOf(5))
+        assertEquals(60f, viewport.sizeOf(7))
+        assertEquals(80f, viewport.sizeOf(0)) // average of 70, 110, 60
+        track(viewport, listOf(3 to "b", 5 to "d", 7 to "f"))
+
+        // Reorder: b -> 0, d -> 6, f -> 5.
+        viewport.configure(
+            8, 0f, 2, estimate, Orientation.Vertical, 400f,
+            providerOfKeys(listOf("b", "x", "y", "a", "c", "f", "d", "e")),
+        )
+        assertEquals(70f, viewport.sizeOf(0))
+        assertEquals(110f, viewport.sizeOf(6))
+        assertEquals(60f, viewport.sizeOf(5))
+        assertEquals(80f, viewport.sizeOf(3))
+        track(viewport, listOf(0 to "b", 6 to "d", 5 to "f"))
+
+        // Delete d: b stays at 0, f stays at 5; remaining preserved average is (70 + 60) / 2 = 65dp.
+        viewport.configure(
+            7, 0f, 2, estimate, Orientation.Vertical, 400f,
+            providerOfKeys(listOf("b", "x", "y", "a", "c", "f", "e")),
+        )
+        assertEquals(70f, viewport.sizeOf(0))
+        assertEquals(60f, viewport.sizeOf(5))
+        assertEquals(65f, viewport.sizeOf(1))
+        assertEquals(65f, viewport.sizeOf(6))
+    }
+
+    @Test
+    fun customProviderRemapResolvesShiftedKeysInOneForwardScan() {
+        val oldIndices = listOf(2, 5, 8)
+        val newKeys = buildList<Any> {
+            add("inserted-0")
+            add("inserted-1")
+            for (i in 0 until 10) add("k-$i")
+        }
+        var keyCalls = 0
+        var indexOfKeyCalls = 0
+        fun provider(keys: List<Any>, count: Boolean): LazyItemProvider = object : LazyItemProvider {
+            override val itemCount: Int get() = keys.size
+            override fun key(index: Int): Any {
+                if (count) keyCalls++
+                return keys[index]
+            }
+
+            override fun contentType(index: Int): Any? = null
+
+            @Composable
+            @BirchComposable
+            override fun ItemContent(index: Int) = Unit
+
+            override fun indexOfKey(key: Any): Int {
+                indexOfKeyCalls++
+                return keys.indexOf(key)
+            }
+        }
+
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            10, 0f, 1, 50f, Orientation.Vertical, 200f,
+            provider((0 until 10).map { "k-$it" }, count = false),
+        )
+        for ((offset, index) in oldIndices.withIndex()) {
+            viewport.recordMeasurementAndAnchor(index, 30f + offset * 20f)
+        }
+        track(viewport, oldIndices.map { it to "k-$it" })
+
+        viewport.configure(
+            newKeys.size, 0f, 1, 50f, Orientation.Vertical, 200f,
+            provider(newKeys, count = true),
+        )
+        // The tracked old indices are checked locally; the indexed reverse lookup owns
+        // both successful and missing-key answers, so no full provider scan is needed.
+        val budget = oldIndices.size * 2
+        assertTrue(keyCalls <= budget, "Custom provider key calls=$keyCalls exceeded budget $budget")
+        assertEquals(oldIndices.size, indexOfKeyCalls, "legacy indexed providers should resolve each tracked key")
+        assertEquals(30f, viewport.sizeOf(4))
+        assertEquals(50f, viewport.sizeOf(7))
+        assertEquals(70f, viewport.sizeOf(10))
+    }
+
+    @Test
+    fun missingIndexedKeyDoesNotScanLargeProvider() {
+        var keyCalls = 0
+        val old = object : LazyItemProvider {
+            override val itemCount = 2
+            override fun key(index: Int): Any = "old-$index"
+            override fun contentType(index: Int): Any? = null
+            @Composable @BirchComposable override fun ItemContent(index: Int) = Unit
+            override fun indexOfKey(key: Any): Int = if (key == "old-1") 1 else -1
+        }
+        val next = object : LazyItemProvider {
+            override val itemCount = 100_000
+            override fun key(index: Int): Any { keyCalls++; return "new-$index" }
+            override fun contentType(index: Int): Any? = null
+            @Composable @BirchComposable override fun ItemContent(index: Int) = Unit
+            override fun indexOfKey(key: Any): Int = -1
+        }
+        val viewport = LazyViewportWindow()
+        viewport.configure(2, 0f, 1, 50f, Orientation.Vertical, 100f, old)
+        viewport.recordMeasurementAndAnchor(1, 91f)
+        track(viewport, listOf(1 to "old-1"))
+        viewport.configure(100_000, 0f, 1, 50f, Orientation.Vertical, 100f, next)
+        assertTrue(keyCalls < 10, "missing indexed key triggered $keyCalls provider key calls")
+    }
+
+    @Test
+    fun customProviderBatchLookupOwnsReverseLookup() {
+        val oldIndices = listOf(1, 3, 6)
+        val newKeys = listOf("k-3", "x", "k-6", "y", "k-1")
+        var builtInKeyLookupCalls = 0
+        var batchLookupCalls = 0
+        var batchLookupInput: Set<Any> = emptySet()
+        fun provider(providerKeys: List<Any>, count: Boolean): LazyItemProvider =
+            object : LazyItemProvider, LazyItemKeyLookup {
+                override val itemCount: Int get() = providerKeys.size
+                override fun key(index: Int): Any {
+                    if (count) builtInKeyLookupCalls++
+                    return providerKeys[index]
+                }
+
+                override fun contentType(index: Int): Any? = null
+
+                @Composable
+                @BirchComposable
+                override fun ItemContent(index: Int) = Unit
+
+                override fun indexOfKey(key: Any): Int = providerKeys.indexOf(key)
+
+                override fun indexOfKeys(keys: Collection<Any>): Map<Any, Int> {
+                    batchLookupCalls++
+                    batchLookupInput = keys.toSet()
+                    return keys.mapNotNull { key ->
+                        val index = providerKeys.indexOf(key)
+                        if (index >= 0) key to index else null
+                    }.toMap()
+                }
+            }
+
+        val viewport = LazyViewportWindow()
+        viewport.configure(
+            10, 0f, 1, 50f, Orientation.Vertical, 200f,
+            provider((0 until 10).map { "k-$it" }, count = false),
+        )
+        for ((offset, index) in oldIndices.withIndex()) {
+            viewport.recordMeasurementAndAnchor(index, 40f + offset * 15f)
+        }
+        track(viewport, oldIndices.map { it to "k-$it" })
+
+        viewport.configure(
+            newKeys.size, 0f, 1, 50f, Orientation.Vertical, 200f,
+            provider(newKeys, count = true),
+        )
+        assertEquals(1, batchLookupCalls, "provider-owned batch lookup must be called once")
+        assertEquals(setOf<Any>("k-1", "k-3", "k-6"), batchLookupInput)
+        // Old indices 1 and 3 are in range of the new dataset and checked inline; index 6
+        // is out of range, so it is sent straight to the provider-owned batch lookup.
+        assertEquals(2, builtInKeyLookupCalls, "batch lookup must avoid a forward scan through every item key")
+        assertEquals(55f, viewport.sizeOf(0))
+        assertEquals(70f, viewport.sizeOf(2))
+        assertEquals(40f, viewport.sizeOf(4))
     }
 }

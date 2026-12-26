@@ -131,11 +131,12 @@ public class BirchGtkHost<Props : Any> internal constructor(
     private val context: GtkHostContext,
     private val styleSheets: GtkStyleSheetManager,
     private val setDeviceThemeOverrideFlag: (DeviceTheme?) -> Unit,
+    internal val retirement: GtkHostRetirement,
 ) : BirchScreenHandle<Props> by handle {
 
     internal val sessionId: Long get() = styleSheets.sessionId
 
-    private var disposed = false
+    private val disposed: Boolean get() = retirement.isRetired
 
     /** Dynamically mounts or replaces a native `GtkWidget*` in Birch `NativeSlot(name)`. */
     public fun setSlot(name: String, widget: CPointer<GtkWidget>?) {
@@ -167,7 +168,7 @@ public class BirchGtkHost<Props : Any> internal constructor(
 
     override fun dispose() {
         if (disposed) return
-        disposed = true
+        retirement.retire()
         try {
             handle.dispose()
         } finally {
@@ -177,6 +178,14 @@ public class BirchGtkHost<Props : Any> internal constructor(
 
     /** Flushes pending CSS and layout updates synchronously (useful for tests/C-ABI callers). */
     public fun flushPendingUpdates(): Boolean = !disposed && context.flushPendingUpdates()
+}
+
+/** Shared by the public host and its runtime mount so terminal teardown retires both. */
+internal class GtkHostRetirement {
+    var isRetired: Boolean = false
+        private set
+
+    fun retire() { isRetired = true }
 }
 
 /**
@@ -294,6 +303,7 @@ public object BirchGtk {
             scopedTokens = true,
         )
         val slotRegistry = GtkSlotRegistry(slots)
+        val retirement = GtkHostRetirement()
         var clockEntry: SharedGtkFrameClock.WidgetEntry? = null
         val hostContext = GtkHostContext(
             styleSheets = styleSheets,
@@ -324,6 +334,7 @@ public object BirchGtk {
                 initialTheme = theme,
                 initialDeviceTheme = deviceTheme,
                 onDispose = {
+                    retirement.retire()
                     unregisterThemeListener()
                     clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
                     clockEntry = null
@@ -357,6 +368,7 @@ public object BirchGtk {
             context = hostContext,
             styleSheets = styleSheets,
             setDeviceThemeOverrideFlag = { explicitDeviceTheme = it },
+            retirement = retirement,
         )
     }
 }

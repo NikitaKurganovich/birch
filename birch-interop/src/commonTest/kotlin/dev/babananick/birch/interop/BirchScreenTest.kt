@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -307,6 +308,34 @@ private interface SampleEvents {
 }
 
 class BirchScreenTest {
+
+    @Test
+    fun siblingFailureRetiresHandleBeforeDisposeCallback() = runTest {
+        val runtime = BirchRuntime(Dispatchers.Unconfined, InteropManualFrameClock())
+        var comparisons = 0
+        class Props {
+            override fun equals(other: Any?): Boolean { comparisons++; return false }
+            override fun hashCode(): Int = 0
+        }
+        lateinit var handle: BirchScreenHandle<Props>
+        var disposed = 0
+        val screen = BirchScreen<Props, Unit>("survivor") { _, _ -> Text("alive") }
+        handle = runtime.mountScreen(screen, InteropTestWidgetFactory(), Props(), Unit, onDispose = {
+            disposed++
+            handle.update(Props())
+            assertFalse(handle.dispatchBack())
+        }).handle
+
+        assertFailsWith<IllegalStateException> {
+            runtime.mount(InteropTestWidgetFactory()) { error("sibling failed") }
+        }
+        handle.update(Props())
+        handle.setTheme(BirchPresetThemes.Dark)
+        handle.setDeviceTheme(DeviceTheme.Dark)
+        handle.dispose()
+        assertEquals(1, disposed)
+        assertEquals(0, comparisons)
+    }
 
     @Test
     fun propUpdatesPreserveRememberStateAndEmitNativeSlot() = runTest {

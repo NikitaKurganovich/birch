@@ -33,7 +33,8 @@ import dev.babananick.birch.resources.resolveStringArray
 import dev.babananick.birch.resources.stringArrayTranslations
 import dev.babananick.birch.resources.stringTranslations
 import dev.babananick.birch.showcase.views.resources.ViewsRes
-import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,7 +113,9 @@ class ViewsResourcesDemoTest {
         val deviceTheme = androidx.compose.runtime.mutableStateOf(DeviceTheme.Light)
         val clock = TestPulseClock()
         val runtime = BirchRuntime(
-            mainDispatcher = Dispatchers.Unconfined,
+            // Confine composition and snapshot notifications to TestScope's StandardTestDispatcher
+            // so background Dispatchers.IO reads (e.g. fileBytesResource) cannot resume Recomposer off-thread.
+            mainDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
             frameClock = clock,
             deviceLocale = deviceLocale,
             deviceTheme = deviceTheme,
@@ -124,7 +127,11 @@ class ViewsResourcesDemoTest {
         val root = factory.rootNode
         fun pump() {
             Snapshot.sendApplyNotifications()
-            clock.pumpFrames(maxFrames = 16)
+            testScheduler.runCurrent()
+            clock.pumpFrames(maxFrames = 16) {
+                Snapshot.sendApplyNotifications()
+                testScheduler.runCurrent()
+            }
         }
         pump()
 
@@ -223,7 +230,7 @@ private fun collectImages(node: BirchNode): List<BirchImageNode> = buildList {
 private class TestPulseClock : FramePulseClock() {
     private var nowNanos: Long = 0L
 
-    fun pumpFrames(maxFrames: Int = 16, stepNanos: Long = 16_000_000L): Int {
+    fun pumpFrames(maxFrames: Int = 16, stepNanos: Long = 16_000_000L, drain: () -> Unit = {}): Int {
         var count = 0
         while (hasWaiters) {
             if (count >= maxFrames) {
@@ -231,6 +238,7 @@ private class TestPulseClock : FramePulseClock() {
             }
             nowNanos += stepNanos
             pulse(nowNanos)
+            drain()
             count++
         }
         return count

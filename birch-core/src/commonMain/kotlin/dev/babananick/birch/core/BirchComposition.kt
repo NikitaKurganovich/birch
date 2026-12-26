@@ -61,50 +61,10 @@ public fun startGlobalSnapshotNotifications(scope: CoroutineScope): ObserverHand
  * Android's mirror host composes through its own [androidx.compose.runtime.CompositionContext]
  * instead and therefore does not use this class.
  */
-// Nested finally intentionally attempts every cleanup step. runCatching would swallow cancellation and change exception precedence.
-public class BirchRoot private constructor(
+public class BirchRoot internal constructor(
     public val rootNode: BirchRootNode,
     private val disposeBlock: () -> Unit,
 ) {
-    internal constructor(
-        rootNode: BirchRootNode,
-        composition: Composition,
-        recomposer: Recomposer,
-        scope: CoroutineScope,
-        notifications: ObserverHandle,
-        devObserver: ObserverHandle?,
-        onDisposeHook: (() -> Unit)? = null,
-    ) : this(
-        rootNode = rootNode,
-        disposeBlock = {
-            try {
-                notifications.dispose()
-            } finally {
-                try {
-                    devObserver?.dispose()
-                } finally {
-                    try {
-                        try {
-                            composition.dispose()
-                        } finally {
-                            recomposer.cancel()
-                        }
-                    } finally {
-                        try {
-                            scope.cancel()
-                        } finally {
-                            try {
-                                rootNode.clearChildren()
-                            } finally {
-                                onDisposeHook?.invoke()
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    )
-
     internal constructor(mount: BirchMount) : this(
         rootNode = mount.rootNode,
         disposeBlock = { mount.dispose() },
@@ -199,6 +159,20 @@ public fun BirchComposition(
         recomposer.runRecomposeAndApplyChanges()
     }
     val composition = Composition(BirchApplier(root), recomposer)
+    // Single owner of all standalone disposal resources, reused by the initial-failure
+    // unwind and by BirchRoot.dispose(). Every cleanup stage runs, with later failures
+    // suppressed onto the first instead of masking it.
+    val disposeResources: () -> Unit = {
+        val failures = CleanupFailureCollector()
+        failures.attempt { notifications.dispose() }
+        failures.attempt { devObserver.dispose() }
+        failures.attempt { composition.dispose() }
+        failures.attempt { recomposer.cancel() }
+        failures.attempt { scope.cancel() }
+        failures.attempt { root.clearChildrenAndDetached() }
+        failures.attempt { onDispose?.invoke() }
+        failures.throwIfAny()
+    }
     try {
         composition.setContent {
             CompositionLocalProvider(
@@ -209,34 +183,10 @@ public fun BirchComposition(
             }
         }
     } catch (t: Throwable) {
-        try {
-            notifications.dispose()
-        } finally {
-            try {
-                devObserver.dispose()
-            } finally {
-                try {
-                    try {
-                        composition.dispose()
-                    } finally {
-                        recomposer.cancel()
-                    }
-                } finally {
-                    try {
-                        scope.cancel()
-                    } finally {
-                        try {
-                            root.clearChildren()
-                        } finally {
-                            onDispose?.invoke()
-                        }
-                    }
-                }
-            }
-        }
+        t.captureCleanup { disposeResources() }
         throw t
     }
-    return BirchRoot(root, composition, recomposer, scope, notifications, devObserver, onDispose)
+    return BirchRoot(root, disposeResources)
 }
 
 /**

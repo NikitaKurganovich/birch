@@ -438,15 +438,24 @@ public class RecordingWidgetFactory(
 /**
  * Harness managing a standalone composition over [RecordingWidgetFactory] with
  * deterministic frame pumping and a strict recomposition frame cap.
+ *
+ * @param clock frame clock used for recomposition scheduling.
+ * @param customFactory factory backing the composition; defaults to a
+ *   [RecordingWidgetFactory] over [backend].
+ * @param provideLocals when `true` (default) [setContent] provides
+ *   [LocalWidgetFactory] and [LocalBirchRoot]; set to `false` for direct-renderer
+ *   style tests that must compose without any root/factory providers.
  */
 public class RecompositionBudgetHarness(
     public val backend: RecordingFakeBackend = RecordingFakeBackend(),
+    public val clock: BudgetFrameClock = BudgetFrameClock(),
+    customFactory: RecordingWidgetFactory? = null,
+    public val provideLocals: Boolean = true,
 ) {
-    public val clock: BudgetFrameClock = BudgetFrameClock()
-    public val factory: RecordingWidgetFactory = RecordingWidgetFactory(backend)
+    public val factory: RecordingWidgetFactory = customFactory ?: RecordingWidgetFactory(backend)
+    public val root: RecordingRootFake = factory.root() as RecordingRootFake
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    public val root: RecordingRootFake = factory.root() as RecordingRootFake
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
     private var disposed = false
@@ -459,10 +468,14 @@ public class RecompositionBudgetHarness(
 
     public fun setContent(content: @Composable @BirchComposable () -> Unit) {
         composition.setContent {
-            CompositionLocalProvider(
-                LocalWidgetFactory provides factory,
-                LocalBirchRoot provides root,
-            ) {
+            if (provideLocals) {
+                CompositionLocalProvider(
+                    LocalWidgetFactory provides factory,
+                    LocalBirchRoot provides root,
+                ) {
+                    content()
+                }
+            } else {
                 content()
             }
         }

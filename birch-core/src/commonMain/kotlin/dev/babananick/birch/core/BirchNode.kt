@@ -24,6 +24,10 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         internal set
     internal var applier: BirchApplier? = null
     internal var isAttached: Boolean = false
+    private var detachedOwner: BirchRootNode? = null
+
+    /** True once [onRemoved] has been delivered for the current departure from the tree. */
+    private var removalDelivered: Boolean = false
 
     internal val _children: ArrayList<BirchNode> = ArrayList()
 
@@ -92,8 +96,6 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     /** Compose lifecycle hook when a node's slot is deactivated into a reuse pool. */
     public override fun onDeactivate() {}
 
-    /** Compose lifecycle hook when a deactivated node is permanently released. */
-    public override fun onRelease() {}
 
     /**
      * Traverses children that count toward live DevTools tree stats. Containers
@@ -128,6 +130,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
             applier = activeApplier
         }
         isAttached = attached
+        removalDelivered = false
         for (child in _children) {
             child.propagateAttachment(activeApplier, attached)
         }
@@ -140,6 +143,8 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
             "Insert index $index out of bounds for size ${_children.size}"
         }
         child.parent = this
+        child.detachedOwner?.forgetDetached(child)
+        child.detachedOwner = null
         child.propagateAttachment(applier, isAttached)
         _children.add(index, child)
         child.insertions++
@@ -148,6 +153,21 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     }
 
     internal fun removeChildrenAt(index: Int, count: Int) {
+        removeChildrenAt(index, count, dispose = true)
+    }
+
+    /**
+     * Detaches [count] children for a Compose applier removal. The container is notified
+     * while child peers are still alive so renderers can unparent native widgets, but the
+     * removed subtrees are not torn down: Compose may reinsert movable-content nodes in
+     * `applyLateChanges`. Nodes that are truly deleted receive
+     * [ComposeNodeLifecycleCallback.onRelease] afterwards.
+     */
+    internal fun detachChildrenForComposition(index: Int, count: Int) {
+        removeChildrenAt(index, count, dispose = false)
+    }
+
+    private fun removeChildrenAt(index: Int, count: Int, dispose: Boolean) {
         require(count >= 0) { "Remove count must be >= 0, got $count" }
         if (count == 0) return
         require(index >= 0 && index + count <= _children.size) {
@@ -160,10 +180,28 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         _children.subList(index, index + count).clear()
         for (child in removed) {
             child.parent = null
+            if (!dispose) {
+                child.markDetachedFromComposition()
+                val owner = applier?.root as? BirchRootNode
+                child.detachedOwner = owner
+                owner?.retainDetached(child)
+            }
         }
-        onChildrenRemoved(index, count)
-        for (child in removed) {
-            child.notifySubtreeRemoved()
+        val failures = CleanupFailureCollector()
+        failures.attempt { onChildrenRemoved(index, count) }
+        if (dispose) {
+            for (child in removed) {
+                failures.attempt { child.notifySubtreeRemoved() }
+            }
+        }
+        failures.throwIfAny()
+    }
+
+    private fun markDetachedFromComposition() {
+        isAttached = false
+        applier = null
+        for (child in _children) {
+            child.markDetachedFromComposition()
         }
     }
 
@@ -179,6 +217,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         require(to <= from || to >= from + count) {
             "Move destination $to overlaps source range [$from, ${from + count})"
         }
+        if (to == from) return
         // Compose's Applier.move(from, to, count) passes `to` as a pre-removal
         // index (matching AbstractApplier): convert to the post-removal destination.
         val dest = if (from > to) to else to - count
@@ -194,17 +233,62 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         removeChildrenAt(0, _children.size)
     }
 
+    /**
+     * Compose notifies nodes bottom-up when their slots leave the composition. A node
+     * removed during an apply pass stays intact until this hook fires, so movable content
+     * can be reinserted by the late-apply pass without losing children or peers.
+     *
+     * Compose dispatches [onRelease] once for every node of a permanently removed
+     * subtree, after the apply pass has completed. A subtree root detached by
+     * [BirchApplier] already has no parent by then; if a runtime path releases a node
+     * while it is still attached, it is unparented through the normal container hook
+     * ([onChildrenRemoved]) so native peers stay in sync instead of the backing list
+     * being mutated silently.
+     *
+     * Subclasses that override this hook to dispose native peers must call
+     * `super.onRelease()` so the subtree below is torn down exactly once.
+     */
+    public override fun onRelease() {
+        // The applier root is owned by its host, not by a Compose slot. A composable
+        // may remember a reference to it; forgetting that reference must not dispose it.
+        if (this is BirchRootNode && parent == null && applier?.root === this) return
+        val currentParent = parent
+        detachedOwner?.forgetDetached(this)
+        detachedOwner = null
+        val failures = CleanupFailureCollector()
+        if (currentParent != null) {
+            val siblings = currentParent._children
+            val index = if (siblings.lastOrNull() === this) {
+                siblings.lastIndex
+            } else {
+                siblings.indexOfFirst { it === this }
+            }
+            parent = null
+            if (index >= 0) {
+                siblings.removeAt(index)
+                // Bottom-up dispatch means the parent's peer is still alive here.
+                failures.attempt { currentParent.onChildrenRemoved(index, 1) }
+            }
+        }
+        failures.attempt { notifySubtreeRemoved() }
+        failures.throwIfAny()
+    }
+
     private fun notifySubtreeRemoved() {
+        if (removalDelivered) return
         val descendants = if (_children.isEmpty()) emptyList() else _children.toList()
         _children.clear()
+        val failures = CleanupFailureCollector()
         for (descendant in descendants) {
             descendant.parent = null
-            descendant.notifySubtreeRemoved()
+            failures.attempt { descendant.notifySubtreeRemoved() }
         }
         isAttached = false
         applier = null
+        removalDelivered = true
         removals++
-        onRemoved()
+        failures.attempt { onRemoved() }
+        failures.throwIfAny()
     }
 }
 
@@ -217,12 +301,32 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
  * reference in the slot table). Host teardown uses [onRemoved] or explicit `dispose*()`.
  */
 public open class BirchRootNode : BirchContainerNode() {
+    private val detachedSubtrees = LinkedHashSet<BirchNode>()
+
+    internal fun retainDetached(node: BirchNode) { detachedSubtrees += node }
+    internal fun forgetDetached(node: BirchNode) { detachedSubtrees -= node }
+
     init {
         isAttached = true
     }
 
     /** Hook fired at the end of an apply pass ([BirchApplier.onEndChanges]). */
     public open fun onChangesApplied() {}
+
+    internal fun drainDetachedSubtrees() {
+        val failures = CleanupFailureCollector()
+        val snapshot = detachedSubtrees.toList()
+        detachedSubtrees.clear()
+        for (node in snapshot) failures.attempt { node.onRelease() }
+        failures.throwIfAny()
+    }
+
+    internal fun clearChildrenAndDetached() {
+        val failures = CleanupFailureCollector()
+        failures.attempt { clearChildren() }
+        failures.attempt { drainDetachedSubtrees() }
+        failures.throwIfAny()
+    }
 }
 
 /** Base for nodes that hold children (Column, Row, Box, Button, ...). */

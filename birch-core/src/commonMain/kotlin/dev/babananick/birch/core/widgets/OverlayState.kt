@@ -316,8 +316,18 @@ public data class PopupProperties(
 @Stable
 public open class OverlayState(
     initiallyVisible: Boolean = false,
-    public val confirmDismiss: (OverlayDismissReason) -> Boolean = { true },
+    confirmDismiss: (OverlayDismissReason) -> Boolean = { true },
 ) {
+    private var currentConfirmDismiss: (OverlayDismissReason) -> Boolean = confirmDismiss
+
+    /** Dismiss policy consulted by [dismiss]; the latest lambda passed to `remember*State` is used. */
+    public val confirmDismiss: (OverlayDismissReason) -> Boolean
+        get() = currentConfirmDismiss
+
+    internal fun updateConfirmDismiss(confirmDismiss: (OverlayDismissReason) -> Boolean) {
+        currentConfirmDismiss = confirmDismiss
+    }
+
     public var phase: OverlayPhase by mutableStateOf(
         if (initiallyVisible) OverlayPhase.Visible else OverlayPhase.Hidden,
     )
@@ -566,8 +576,13 @@ public class BottomSheetState(
 public fun rememberOverlayState(
     initiallyVisible: Boolean = false,
     confirmDismiss: (OverlayDismissReason) -> Boolean = { true },
-): OverlayState = remember {
-    OverlayState(initiallyVisible = initiallyVisible, confirmDismiss = confirmDismiss)
+): OverlayState {
+    val state = remember {
+        OverlayState(initiallyVisible = initiallyVisible, confirmDismiss = confirmDismiss)
+    }
+    val latestConfirmDismiss = rememberUpdatedState(confirmDismiss)
+    state.updateConfirmDismiss { reason -> latestConfirmDismiss.value(reason) }
+    return state
 }
 
 @Composable
@@ -587,12 +602,17 @@ public fun rememberBottomSheetState(
     initiallyVisible: Boolean = false,
     initialDetent: BottomSheetDetent = BottomSheetDetent.FitContent,
     confirmDismiss: (OverlayDismissReason) -> Boolean = { true },
-): BottomSheetState = remember {
-    BottomSheetState(
-        initiallyVisible = initiallyVisible,
-        initialDetent = initialDetent,
-        confirmDismiss = confirmDismiss,
-    )
+): BottomSheetState {
+    val state = remember {
+        BottomSheetState(
+            initiallyVisible = initiallyVisible,
+            initialDetent = initialDetent,
+            confirmDismiss = confirmDismiss,
+        )
+    }
+    val latestConfirmDismiss = rememberUpdatedState(confirmDismiss)
+    state.updateConfirmDismiss { reason -> latestConfirmDismiss.value(reason) }
+    return state
 }
 
 /**

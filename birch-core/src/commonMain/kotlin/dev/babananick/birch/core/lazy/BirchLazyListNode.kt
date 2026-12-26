@@ -3,6 +3,7 @@ package dev.babananick.birch.core.lazy
 import androidx.compose.runtime.CompositionContext
 import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.BirchStackNode
+import dev.babananick.birch.core.LazyCompositionFailureCoordinator
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.dp
@@ -71,6 +72,39 @@ public abstract class BirchLazyListNode : BirchStackNode() {
         internal set
 
     internal var parentCompositionContext: CompositionContext? = null
+
+    /**
+     * Optional generation-scoped runtime coordinator notified as soon as a lazy item's
+     * synchronous `setContent` / `setContentWithReuse` fails. The coordinator immediately
+     * unpublishes the engine generation and defers mount/resource teardown until the
+     * outermost lazy operation has unwound; it also brackets slot operations so any other
+     * terminal runtime failure made reentrantly leaves the operation stale. Kept separate
+     * from provider/attach failures so those never retire the owning runtime.
+     */
+    internal var compositionFailureCoordinator: LazyCompositionFailureCoordinator? = null
+
+    /**
+     * Brackets a slot operation with the coordinator captured at entry so begin/end always
+     * balance even if node disposal clears [compositionFailureCoordinator] reentrantly.
+     * A failed generation makes the in-flight operation stale: successful work must not
+     * return a live-looking slot or report success, so the recorded failure is thrown.
+     */
+    internal inline fun <T> withSlotOperation(block: () -> T): T {
+        val coordinator = compositionFailureCoordinator
+        coordinator?.beginOperation()
+        try {
+            val result = block()
+            val failure = coordinator?.retiredFailure
+            if (failure != null) throw failure
+            return result
+        } finally {
+            coordinator?.endOperation()
+        }
+    }
+
+    internal fun notifySubcompositionFailure(failure: Throwable) {
+        compositionFailureCoordinator?.onCompositionFailure(failure)
+    }
 
     /** Slot manager handling subcomposition lifecycle and `contentType`-keyed pooling. */
     public val slotManager: LazySlotManager = LazySlotManager(this)
@@ -168,6 +202,7 @@ public abstract class BirchLazyListNode : BirchStackNode() {
             onStateUnbound(prev)
         }
         parentCompositionContext = null
+        compositionFailureCoordinator = null
         itemProvider = LazyItemProvider.Empty
     }
 

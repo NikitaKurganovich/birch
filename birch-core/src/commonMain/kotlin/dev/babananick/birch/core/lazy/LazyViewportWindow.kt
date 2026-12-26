@@ -239,21 +239,31 @@ public class LazyViewportWindow(
         val nextEstimate = estimatedItemSize.safeEstimate()
         val nextViewport = viewportSize.safeFiniteNonNegative()
 
+        val canRemap = nextCount > 0 && this.itemCount > 0
         val needResize = nextCount != this.itemCount || hasTrackedKeyMismatch(nextCount, provider)
         if (needResize) {
-            val preserved = if (nextCount > 0 && this.itemCount > 0) {
-                buildMap<Int, Float> {
-                    for ((oldIdx, key) in lastTrackedKeys) {
-                        if (extentStore.isMeasured(oldIdx)) {
-                            val newIdx = provider.indexOfKey(key)
-                            if (newIdx in 0 until nextCount) {
-                                put(newIdx, extentStore.sizeOf(oldIdx))
-                            }
+            val preserved = if (canRemap) HashMap<Int, Float>() else null
+            val unresolved = if (canRemap) mutableListOf<Pair<Any, Float>>() else null
+            if (preserved != null && unresolved != null) {
+                for ((oldIdx, oldKey) in lastTrackedKeys) {
+                    if (!extentStore.isMeasured(oldIdx)) continue
+                    val size = extentStore.sizeOf(oldIdx)
+                    val atSameIndex = oldIdx in 0 until nextCount && provider.key(oldIdx) == oldKey
+                    if (atSameIndex) {
+                        preserved[oldIdx] = size
+                    } else {
+                        unresolved += oldKey to size
+                    }
+                }
+                if (unresolved.isNotEmpty()) {
+                    val resolved = resolveTrackedKeys(provider, unresolved.map { it.first }, nextCount)
+                    for ((key, size) in unresolved) {
+                        val newIdx = resolved[key] ?: continue
+                        if (newIdx in 0 until nextCount) {
+                            preserved[newIdx] = size
                         }
                     }
                 }
-            } else {
-                null
             }
             extentStore.gap = nextGap
             extentStore.defaultEstimate = nextEstimate
@@ -280,6 +290,30 @@ public class LazyViewportWindow(
             }
         }
         return false
+    }
+
+    private fun resolveTrackedKeys(
+        provider: LazyItemProvider,
+        keys: Collection<Any>,
+        itemCount: Int,
+    ): Map<Any, Int> {
+        if (keys.isEmpty() || itemCount <= 0) return emptyMap()
+        if (provider is LazyItemKeyLookup) {
+            val owned = provider.indexOfKeys(keys)
+            val validated = HashMap<Any, Int>(owned.size)
+            for ((key, index) in owned) {
+                if (index in 0 until itemCount) validated[key] = index
+            }
+            return validated
+        }
+        // Providers without batch lookup resolve each key through indexOfKey.
+        // An absent key needs no additional scan.
+        val indexed = HashMap<Any, Int>()
+        for (key in keys) {
+            val index = provider.indexOfKey(key)
+            if (index in 0 until itemCount) indexed[key] = index
+        }
+        return indexed
     }
 
     /** Clamps [offset] to valid scroll bounds and refreshes [anchorIndex]. */

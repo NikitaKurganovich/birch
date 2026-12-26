@@ -3,6 +3,7 @@ package dev.babananick.birch.core.image
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -68,6 +69,27 @@ class ImageResolutionTest {
         assertEquals(mapOf("A" to "B"), seenHeaders)
         assertTrue(r is EncodedImage.Bytes)
         assertTrue(byteArrayOf(7, 8, 9).contentEquals((r as EncodedImage.Bytes).bytes))
+    }
+
+    @Test
+    fun fetchRemoteImageBytesPropagatesEngineFailure() = runTest {
+        val failure = IllegalStateException("network down")
+        var seenUrl: String? = null
+        var seenHeaders: Map<String, String> = emptyMap()
+        val engine = ImageNetworkEngine { url, headers ->
+            seenUrl = url
+            seenHeaders = headers
+            throw failure
+        }
+        val error = assertFailsWith<IllegalStateException> {
+            fetchRemoteImageBytes(
+                ImageSource.Remote("https://x/fail.png", mapOf("Authorization" to "token")),
+                engine,
+            )
+        }
+        assertEquals(failure, error)
+        assertEquals("https://x/fail.png", seenUrl)
+        assertEquals(mapOf("Authorization" to "token"), seenHeaders)
     }
 
     @Test

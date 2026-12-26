@@ -233,7 +233,20 @@ class DirectRendererAndHostTest {
         assertFailsWith<UnsupportedOperationException> {
             factory.host()
         }
-        assertNull(LocalBirchRoot.currentValueOrNull())
+    }
+
+    @Test
+    fun localBirchRootDefaultsToNullWithoutRootProvider() {
+        val harness = RecompositionBudgetHarness(provideLocals = false)
+        try {
+            var observed: Any? = "unset"
+            harness.setContent {
+                observed = LocalBirchRoot.current
+            }
+            assertNull(observed, "LocalBirchRoot must default to null outside a root provider")
+        } finally {
+            harness.dispose()
+        }
     }
 
     @Test
@@ -277,51 +290,54 @@ class DirectRendererAndHostTest {
     @Test
     fun directRendererInterceptsEveryWidgetWithoutWidgetFactory() {
         val direct = RecordingDirectRenderer()
-        // Intentionally do NOT provide LocalWidgetFactory or LocalBirchRoot:
-        // proves zero BirchNode allocation or factory lookup occurs in direct mode.
-        composition.setContent {
-            CompositionLocalProvider(LocalBirchDirectRenderer provides direct) {
-                Column {
-                    Row {
-                        Box {
-                            Text("in-box")
+        // The harness is created with provideLocals = false, so LocalWidgetFactory and
+        // LocalBirchRoot are intentionally NOT provided: proves zero BirchNode allocation
+        // or factory lookup occurs in direct mode.
+        val harness = RecompositionBudgetHarness(provideLocals = false)
+        try {
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchDirectRenderer provides direct) {
+                    Column {
+                        Row {
+                            Box {
+                                Text("in-box")
+                            }
+                            Spacer(Modifier.size(8.dp, 8.dp))
                         }
-                        Spacer(Modifier.size(8.dp, 8.dp))
-                    }
-                    ScrollableColumn {
-                        Button(onClick = {}) {
-                            Text("click")
+                        ScrollableColumn {
+                            Button(onClick = {}) {
+                                Text("click")
+                            }
                         }
+                        LazyColumn {
+                            items(2) { idx -> Text("v-$idx") }
+                        }
+                        LazyRow {
+                            items(1) { idx -> Text("h-$idx") }
+                        }
+                        Host(spec = "native-island")
+                        DevOverlay(visible = true)
                     }
-                    LazyColumn {
-                        items(2) { idx -> Text("v-$idx") }
-                    }
-                    LazyRow {
-                        items(1) { idx -> Text("h-$idx") }
-                    }
-                    Host(spec = "native-island")
-                    DevOverlay(visible = true)
                 }
             }
-        }
 
-        assertEquals(0, root.childCount)
-        assertTrue("Column" in direct.calls)
-        assertTrue("Row" in direct.calls)
-        assertTrue("Box" in direct.calls)
-        assertTrue("Spacer" in direct.calls)
-        assertTrue("ScrollableColumn" in direct.calls)
-        assertTrue("Button" in direct.calls)
-        assertTrue("LazyList:Vertical:2" in direct.calls)
-        assertTrue("LazyList:Horizontal:1" in direct.calls)
-        assertTrue("Host" in direct.calls)
-        assertEquals(listOf<Any?>("native-island"), direct.hostSpecs)
-        assertTrue("in-box" in direct.renderedTexts)
-        assertTrue("v-1" in direct.renderedTexts)
-        assertTrue("h-0" in direct.renderedTexts)
-        assertTrue("Birch DevTools" in direct.renderedTexts)
+            assertEquals(0, harness.root.childCount)
+            assertTrue("Column" in direct.calls)
+            assertTrue("Row" in direct.calls)
+            assertTrue("Box" in direct.calls)
+            assertTrue("Spacer" in direct.calls)
+            assertTrue("ScrollableColumn" in direct.calls)
+            assertTrue("Button" in direct.calls)
+            assertTrue("LazyList:Vertical:2" in direct.calls)
+            assertTrue("LazyList:Horizontal:1" in direct.calls)
+            assertTrue("Host" in direct.calls)
+            assertEquals(listOf<Any?>("native-island"), direct.hostSpecs)
+            assertTrue("in-box" in direct.renderedTexts)
+            assertTrue("v-1" in direct.renderedTexts)
+            assertTrue("h-0" in direct.renderedTexts)
+            assertTrue("Birch DevTools" in direct.renderedTexts)
+        } finally {
+            harness.dispose()
+        }
     }
 }
-
-private fun androidx.compose.runtime.ProvidableCompositionLocal<BirchRootNode?>.currentValueOrNull(): BirchRootNode? =
-    null

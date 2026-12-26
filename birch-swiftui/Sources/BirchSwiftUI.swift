@@ -1201,9 +1201,10 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         guard let p = models[ObjectIdentifier(parent)] else { return }
         let lo = max(0, min(Int(index), p.children.count))
         let hi = max(lo, min(Int(index) + Int(count), p.children.count))
-        let removed = Array(p.children[lo..<hi])
         p.children.removeSubrange(lo..<hi)
-        removed.forEach(purge)
+        // Compose may detach a subtree temporarily for movable content and attach the
+        // same Swift model instances again during late apply. Permanent disposal arrives
+        // through didDispose; only that callback purges the model registry.
         syncOverlays()
     }
 

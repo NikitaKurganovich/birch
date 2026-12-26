@@ -33,11 +33,38 @@ import org.w3c.dom.HTMLElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DomRendererTest : RendererContractTest() {
+
+    @Test
+    fun siblingFailureRetiresWebSlotAndTokenOperations() {
+        for (isolation in listOf(BirchStyleIsolation.ScopedLightDom, BirchStyleIsolation.ShadowDom)) {
+            val container = document.createElement("div") as HTMLElement
+            document.body?.appendChild(container)
+            val screen = BirchScreen<Unit, Unit>("web-survivor") { _, _ -> Text("alive") }
+            val handle = screen.mountWeb(container, Unit, Unit, BirchWebMountOptions(styleIsolation = isolation))
+            try {
+                val factory = DomWidgetFactory(embedded = true).apply {
+                    host = document.createElement("div") as HTMLElement
+                }
+                assertFailsWith<IllegalStateException> {
+                    BirchWebRuntime.runtime.mount(factory) { error("sibling failed") }
+                }
+                val lateSlot = document.createElement("div") as HTMLElement
+                handle.setSlot("late", lateSlot)
+                handle.setThemeToken("late", "red")
+                assertFalse(container.contains(lateSlot))
+                assertEquals("", handle.rootElement.style.getPropertyValue("--birch-late"))
+            } finally {
+                handle.dispose()
+                container.remove()
+            }
+        }
+    }
 
     override fun createHarness(): RendererContractHarness {
         val container = (document.createElement("div") as HTMLElement).also {
@@ -144,6 +171,11 @@ class DomRendererTest : RendererContractTest() {
                 handle.dispose()
                 handle.dispose()
                 assertFalse(mountContainer.contains(handle.rootElement))
+                val lateSlot = document.createElement("div") as HTMLElement
+                handle.setSlot("late", lateSlot)
+                handle.setThemeToken("late", "red")
+                assertFalse(mountContainer.contains(lateSlot))
+                assertEquals("", handle.rootElement.style.getPropertyValue("--birch-late"))
             } finally {
                 handle.dispose()
                 mountContainer.remove()
