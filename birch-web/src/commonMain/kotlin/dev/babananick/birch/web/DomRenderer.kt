@@ -29,6 +29,7 @@ import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -36,12 +37,10 @@ import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontWeight
-import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.ResolvedModifier
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.ui.horizontalRank
-import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.core.ui.verticalRank
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.OverlayDefaults
@@ -66,6 +65,7 @@ internal class DomPeer(val el: HTMLElement) {
 
     /** Inline properties this peer last wrote; lets syncs clear what the current state no longer declares, and skip no-op writes. */
     private val applied = mutableMapOf<String, String>()
+    private var hasDirectionalPadding = false
 
     internal fun set(prop: String, value: String) {
         if (applied[prop] == value) return
@@ -111,7 +111,7 @@ internal class DomPeer(val el: HTMLElement) {
             textStyleOverride != null -> textStyleOverride
             else -> specTextStyle
         }
-        val fg = spec.foreground ?: effectiveTextStyle?.color
+        val fg = resolveTextColor(textStyleOverride, spec)
         if (fg != null) set("color", cssColor(fg)) else clear("color")
 
         if (effectiveTextStyle != null) {
@@ -130,8 +130,6 @@ internal class DomPeer(val el: HTMLElement) {
         ts.textAlign?.let { set("text-align", it.name.lowercase()) } ?: clear("text-align")
         if (ts.lineHeight.isSpecified) set("line-height", "${ts.lineHeight.value}px") else clear("line-height")
     }
-
-    fun applyModifier(modifier: Modifier) = applyModifier(modifier.resolve())
 
     fun applyModifier(resolved: ResolvedModifier) {
         restoreExplicitSize(resolved)
@@ -156,33 +154,55 @@ internal class DomPeer(val el: HTMLElement) {
             set("flex-shrink", "0")
         }
 
-        clear("padding-left")
-        clear("padding-right")
         if (resolved.hasPadding && !resolved.hasAbsolutePadding && !safe.isAny) {
+            clearDirectionalPadding()
             clear("padding")
             set("padding-top", "${resolved.padding.top.value}px")
             set("padding-bottom", "${resolved.padding.bottom.value}px")
             set("padding-inline-start", "${resolved.padding.start.value}px")
             set("padding-inline-end", "${resolved.padding.end.value}px")
-        } else {
-            clear("padding-top")
-            clear("padding-bottom")
-            clear("padding-inline-start")
-            clear("padding-inline-end")
-            if (resolved.hasAbsolutePadding || safe.isAny) {
-                val padTop = resolved.resolvedTop
-                val padRight = resolved.resolvedRight()
-                val padBottom = resolved.resolvedBottom
-                val padLeft = resolved.resolvedLeft()
+            return
+        }
+        clear("padding-top")
+        clear("padding-bottom")
+        clear("padding-inline-start")
+        clear("padding-inline-end")
+        if (!safe.isAny && !resolved.hasPadding) {
+            clearDirectionalPadding()
+            if (resolved.hasAbsolutePadding) {
                 set(
                     "padding",
-                    "${sideCss("top", padTop, safe.top)} ${sideCss("right", padRight, safe.end)} " +
-                        "${sideCss("bottom", padBottom, safe.bottom)} ${sideCss("left", padLeft, safe.start)}",
+                    "${resolved.resolvedTop}px ${resolved.resolvedRight()}px " +
+                        "${resolved.resolvedBottom}px ${resolved.resolvedLeft()}px",
                 )
             } else {
                 clear("padding")
             }
+            return
         }
+
+        // Resolve both directions once. The browser selects the pair when HTML dir changes.
+        if (!hasDirectionalPadding) {
+            el.setAttribute("data-birch-pad", "")
+            hasDirectionalPadding = true
+        }
+        set("--_birch-ltr-left", sideCss("left", resolved.resolvedLeft(false), safe.start))
+        set("--_birch-ltr-right", sideCss("right", resolved.resolvedRight(false), safe.end))
+        set("--_birch-rtl-left", sideCss("left", resolved.resolvedLeft(true), safe.end))
+        set("--_birch-rtl-right", sideCss("right", resolved.resolvedRight(true), safe.start))
+        val top = sideCss("top", resolved.resolvedTop, safe.top)
+        val bottom = sideCss("bottom", resolved.resolvedBottom, safe.bottom)
+        set("padding", "$top var(--_birch-pad-right) $bottom var(--_birch-pad-left)")
+    }
+
+    private fun clearDirectionalPadding() {
+        if (!hasDirectionalPadding) return
+        el.removeAttribute("data-birch-pad")
+        hasDirectionalPadding = false
+        clear("--_birch-ltr-left")
+        clear("--_birch-ltr-right")
+        clear("--_birch-rtl-left")
+        clear("--_birch-rtl-right")
     }
 
     private fun sideCss(side: String, pad: Float, safe: Boolean): String = when {
@@ -2116,6 +2136,7 @@ internal class DomWidgetFactory(
     internal lateinit var host: HTMLElement
 
     override fun root(): BirchRootNode {
+        ensureDirectionalPaddingStyles(host)
         host.classList.add("birch-root")
         if (embedded) {
             host.classList.add("birch-embedded")

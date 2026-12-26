@@ -24,9 +24,6 @@ import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
-import dev.babananick.birch.core.ui.GrowElement
-import dev.babananick.birch.core.ui.SizeElement
-import dev.babananick.birch.core.ui.elements
 import dev.babananick.birch.ios.BirchHostContainerView
 import dev.babananick.birch.ios.UIKitHostDelegate
 import dev.babananick.birch.ios.UIKitHostSpec
@@ -193,20 +190,8 @@ private class ComposeIosHostDelegate : UIKitHostDelegate {
         contentState.value = spec.content
         localsState.value = spec.bridgedLocals
 
-        var hasWidth = false
-        var hasHeight = false
-        var hasGrow = false
-        for (el in node.modifier.elements()) {
-            when (el) {
-                is SizeElement -> {
-                    if (el.width.isSpecified) hasWidth = true
-                    if (el.height.isSpecified) hasHeight = true
-                }
-                is GrowElement -> hasGrow = true
-                else -> Unit
-            }
-        }
-        wrapWidthState.value = !hasWidth && !hasGrow
-        wrapHeightState.value = !hasHeight && !hasGrow
+        val resolved = node.resolvedModifier
+        wrapWidthState.value = !resolved.hasExplicitWidth && resolved.growWeight <= 0f
+        wrapHeightState.value = !resolved.hasExplicitHeight && resolved.growWeight <= 0f
     }
 }

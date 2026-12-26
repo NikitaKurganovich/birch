@@ -47,9 +47,9 @@ How each renderer achieves this:
 |---|---|
 | **Android `Row` + `Alignment.Fill`** | When a `Row` has `Alignment.Fill`, no explicit height, no grow weight, and at least one child without explicit height, `RowMirror` adds `Modifier.height(IntrinsicSize.Min)` so `fillMaxHeight()` children don't expand the `Row` to fill the screen. |
 | **iOS UIKit `Arrangement`** | `UIStackView` has no native `SpaceAround` or `SpaceEvenly`; both degrade to `UIStackViewDistributionEqualSpacing`. `Start`/`End`/`Center` packing on an unstretched stack is a no-op (`.fill` + spacing 0). |
-| **Web `padding` / `safeArea`** | When only logical `padding(start, top, end, bottom)` is used, `DomPeer` emits CSS logical `padding-inline-start` / `padding-inline-end` (plus `padding-top` / `padding-bottom`). When physical `absolutePadding` or `safeArea` is present, it falls back to physical CSS `padding`. Put `safeArea()` on an outer container if you also need custom `padding`. |
+| **Web `padding` / `safeArea`** | Pure logical `padding(start, top, end, bottom)` emits CSS logical `padding-inline-start` / `padding-inline-end` (plus `padding-top` / `padding-bottom`). Pure physical `absolutePadding` emits CSS `padding`. Mixed logical + physical padding or `safeArea` uses `data-birch-pad` CSS custom properties with `:dir(rtl)` so sides update when the HTML `dir` attribute changes on the element or an ancestor. Use `dir="rtl"` on the host for RTL. CSS `direction` alone does not affect `:dir()`. |
 | **Canonical `ResolvedModifier`** | All renderers read the cached `BirchNode.resolvedModifier` for canonical precedence: additive logical/physical padding, union `||` safe-area edges, and last-wins `size`/`width`/`height` (per axis), `grow`, `align`, `scale`, and `scrollable`. |
-| **SwiftUI `padding` & `scale`** | `birch-swiftui` applies all 4 summed `EdgeInsets` padding edges and maps `Modifier.scale` via `.scaleEffect`. |
+| **SwiftUI `padding` & `scale`** | `birch-swiftui` preserves logical and physical padding components separately, resolving them against `@Environment(\.layoutDirection)` into 4-edge `EdgeInsets`, and maps `Modifier.scale` via `.scaleEffect`. |
 
 ## Key files & symbols
 

@@ -26,11 +26,11 @@ val cardStyle = style {
 | Property | Type | Meaning |
 |---|---|---|
 | `background` | `Paint?` | Surface fill (`Paint.Solid`, `Paint.Gradient`, or `Paint.Glass`) |
-| `foreground` | `Color?` | Primary content/text color. On `Text(...)`: inline `style.foreground` > `textStyle.color` > inline `style.textStyle.color` > inherited container foreground/textStyle color > theme `DefaultStyleKeys.Text` foreground/textStyle color > platform default. Directly on `BirchTextNode`: `style.foreground` > `(style.textStyle merge node.textStyle).color` |
+| `foreground` | `Color?` | Primary content/text color. On `Text(...)`: explicit `textStyle.color` > inline `style.foreground` > inline `style.textStyle.color` > inherited container foreground (`Button`, overlays, or explicit inline container `style.foreground`) > inherited container `textStyle.color` > theme `DefaultStyleKeys.Text` foreground > theme `DefaultStyleKeys.Text` textStyle color > platform default. Directly on `BirchTextNode`: `resolveTextColor(node.textStyle, node.style)` (`node.textStyle.color` > `style.foreground` > `style.textStyle.color`) |
 | `cornerRadius` | `Dp?` | Rounded corner radius |
 | `borderWidth` | `Dp?` | Outline stroke thickness (`> 0.dp` to render) |
 | `borderColor` | `Color?` | Outline color (defaults to `Color.Transparent` if omitted) |
-| `textStyle` | `TextStyle?` | Typography defaults applied to text inside the styled element; propagates through `Button` and containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, overlays) via `LocalContentTextStyle` across all 5 renderers |
+| `textStyle` | `TextStyle?` | Typography defaults applied to text inside the styled element; propagates through `Button` and containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, overlays) via `LocalContentTextStyle` across all 5 renderers (including lazy subcompositions) |
 | `opacity` | `Float?` | Subtree opacity multiplier (`0f..1f`), used by `Crossfade` and `AnimatedVisibility` |
 
 `StyleBuilder` also provides a convenience method `background(color: Color)` equivalent to `background = SolidColor(color)`.

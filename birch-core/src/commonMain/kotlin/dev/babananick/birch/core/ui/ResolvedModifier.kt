@@ -69,29 +69,35 @@ private fun Dp.isValidSize(): Boolean = isSpecified && value.isFinite() && value
 /** Resolves cumulative insets and the last valid override of each structural property. */
 public fun Modifier.resolve(): ResolvedModifier {
     if (this === Modifier) return ResolvedModifier.Empty
+    return foldIn(ModifierResolver()) { resolver, element ->
+        resolver.apply(element)
+        resolver
+    }.build()
+}
 
-    var start = 0f
-    var top = 0f
-    var end = 0f
-    var bottom = 0f
-    var hasPadding = false
-    var left = 0f
-    var absoluteTop = 0f
-    var right = 0f
-    var absoluteBottom = 0f
-    var hasAbsolutePadding = false
-    var width = Dp.Unspecified
-    var height = Dp.Unspecified
-    var growWeight = 0f
-    var alignment: Alignment2D? = null
-    var scale: ScaleElement? = null
-    var safeTop = false
-    var safeBottom = false
-    var safeStart = false
-    var safeEnd = false
-    var scrollable: Orientation? = null
+private class ModifierResolver {
+    private var start = 0f
+    private var top = 0f
+    private var end = 0f
+    private var bottom = 0f
+    private var hasPadding = false
+    private var left = 0f
+    private var absoluteTop = 0f
+    private var right = 0f
+    private var absoluteBottom = 0f
+    private var hasAbsolutePadding = false
+    private var width = Dp.Unspecified
+    private var height = Dp.Unspecified
+    private var growWeight = 0f
+    private var alignment: Alignment2D? = null
+    private var scale: ScaleElement? = null
+    private var safeTop = false
+    private var safeBottom = false
+    private var safeStart = false
+    private var safeEnd = false
+    private var scrollable: Orientation? = null
 
-    forEachElement { element ->
+    fun apply(element: Modifier.Element) {
         when (element) {
             is PaddingElement -> {
                 val padding = element.padding
@@ -132,7 +138,7 @@ public fun Modifier.resolve(): ResolvedModifier {
         }
     }
 
-    return ResolvedModifier(
+    fun build(): ResolvedModifier = ResolvedModifier(
         padding = if (hasPadding) Padding(start.dp, top.dp, end.dp, bottom.dp) else Padding.Zero,
         hasPadding = hasPadding,
         absolutePadding = if (hasAbsolutePadding) {

@@ -30,6 +30,7 @@ import dev.babananick.birch.core.lazy.LazyItemSlot
 import dev.babananick.birch.core.lazy.LazyListState
 import dev.babananick.birch.core.lazy.LazyScrollDriver
 import dev.babananick.birch.core.style.Paint
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Color
@@ -77,11 +78,20 @@ internal fun BirchNode.fillStyleInto(target: SwiftUINode) {
 
 internal fun BirchNode.fillModifierInto(target: SwiftUINode) {
     val resolved = resolvedModifier
-    target.paddingStart = resolved.resolvedLeft(isRtl = false).toDouble()
-    target.paddingTop = resolved.resolvedTop.toDouble()
-    target.paddingEnd = resolved.resolvedRight(isRtl = false).toDouble()
-    target.paddingBottom = resolved.resolvedBottom.toDouble()
-    target.padding = (target.paddingStart + target.paddingTop + target.paddingEnd + target.paddingBottom) / 4.0
+    target.paddingStart = resolved.padding.start.value.toDouble()
+    target.paddingTop = resolved.padding.top.value.toDouble()
+    target.paddingEnd = resolved.padding.end.value.toDouble()
+    target.paddingBottom = resolved.padding.bottom.value.toDouble()
+    target.absolutePaddingLeft = resolved.absolutePadding.left.value.toDouble()
+    target.absolutePaddingTop = resolved.absolutePadding.top.value.toDouble()
+    target.absolutePaddingRight = resolved.absolutePadding.right.value.toDouble()
+    target.absolutePaddingBottom = resolved.absolutePadding.bottom.value.toDouble()
+    target.padding = (
+        resolved.resolvedLeft(isRtl = false).toDouble() +
+            resolved.resolvedTop.toDouble() +
+            resolved.resolvedRight(isRtl = false).toDouble() +
+            resolved.resolvedBottom.toDouble()
+        ) / 4.0
     target.grow = resolved.growWeight.toDouble()
     target.width = if (resolved.hasExplicitWidth) resolved.width.value.toDouble() else -1.0
     target.height = if (resolved.hasExplicitHeight) resolved.height.value.toDouble() else -1.0
@@ -507,9 +517,7 @@ internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNod
     private fun fill() {
         swift.text = text
         fillStyleInto(swift)
-        val mergedTextStyle = style.textStyle?.merge(textStyle) ?: textStyle
-        val mergedColor = style.foreground ?: mergedTextStyle.color
-        swift.foregroundArgb = mergedColor?.argbSnapshot() ?: -1L
+        swift.foregroundArgb = resolveTextColor(textStyle, style)?.argbSnapshot() ?: -1L
         textStyleInto(swift)
         fillModifierInto(swift)
     }

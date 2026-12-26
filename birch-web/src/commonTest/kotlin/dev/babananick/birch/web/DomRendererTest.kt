@@ -11,6 +11,7 @@ import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.safeArea
 import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.size
@@ -47,6 +48,64 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DomRendererTest : RendererContractTest() {
+
+    @Test
+    fun mixedLogicalAndAbsolutePaddingUpdatesOnRtlDirectionChange() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Column {
+                    Text("rtl", modifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp))
+                }
+            }
+            val column = harness.root.childAt(0) as DomColumnNode
+            val text = column.childAt(0) as DomTextNode
+            val css = kotlinx.browser.window.getComputedStyle(text.el)
+            assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.setAttribute("dir", "rtl")
+            assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.setAttribute("dir", "ltr")
+            assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.removeAttribute("dir")
+            column.el.setAttribute("dir", "rtl")
+            assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun lazyColumnViewportSubtractsAbsoluteAndSafeAreaPadding() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                dev.babananick.birch.core.lazy.LazyColumn(
+                    modifier = Modifier.size(200.dp, 100.dp).absolutePadding(top = 10.dp, bottom = 10.dp),
+                ) { items(30) { Text("item $it") } }
+                dev.babananick.birch.core.lazy.LazyRow(
+                    modifier = Modifier
+                        .size(200.dp, 100.dp)
+                        .padding(start = 12.dp, end = 8.dp)
+                        .absolutePadding(left = 5.dp, right = 5.dp)
+                        .safeArea(top = false, bottom = false, start = true, end = false),
+                ) { items(10) { Text("col $it") } }
+            }
+            harness.pump()
+            val vNode = harness.root.childAt(0) as DomLazyListNode
+            assertEquals(100, vNode.el.clientHeight)
+            assertEquals(80f, vNode.viewport.viewportSize)
+
+            val hNode = harness.root.childAt(1) as DomLazyListNode
+            assertTrue(hNode.el.hasAttribute("data-birch-pad"))
+            assertEquals(200, hNode.el.clientWidth)
+            assertEquals(170f, hNode.viewport.viewportSize)
+        } finally {
+            harness.dispose()
+        }
+    }
 
     @Test
     fun chainedGrowUsesLastWeight() {

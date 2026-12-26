@@ -86,6 +86,7 @@ import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.height
 import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
 import dev.babananick.birch.core.widgets.Box as BirchBox
@@ -631,7 +632,7 @@ class BirchComposeInteropTest {
             .grow(3f)
             .then(AlignElement(Alignment2D.TopStart))
             .then(AlignElement(Alignment2D.BottomEnd))
-            .toChildLayoutData()
+            .resolve().toChildLayoutData()
 
         assertEquals(3f, data.growWeight)
         assertEquals(Alignment2D.BottomEnd, data.boxAlign)
@@ -640,14 +641,14 @@ class BirchComposeInteropTest {
     @Test
     fun contentPaddingResolvesLogicalAndPhysicalEdgesInBothDirections() {
         val logicalModifier = BirchModifier.padding(start = 2.dp, top = 3.dp, end = 5.dp, bottom = 7.dp)
-        val logical = assertNotNull(logicalModifier.contentPaddingOrNull())
+        val logical = assertNotNull(logicalModifier.resolve().contentPaddingOrNull())
         val physical = assertNotNull(
             BirchModifier.absolutePadding(left = 11.dp, top = 13.dp, right = 17.dp, bottom = 19.dp)
-                .contentPaddingOrNull(),
+                .resolve().contentPaddingOrNull(),
         )
         val combined = assertNotNull(
             logicalModifier.absolutePadding(left = 11.dp, top = 13.dp, right = 17.dp, bottom = 19.dp)
-                .contentPaddingOrNull(),
+                .resolve().contentPaddingOrNull(),
         )
 
         assertEquals(2.composeDp, logical.calculateLeftPadding(LayoutDirection.Ltr))
@@ -679,7 +680,7 @@ class BirchComposeInteropTest {
                 right = Float.MAX_VALUE.dp,
                 bottom = Float.MAX_VALUE.dp,
             )
-            .contentPaddingOrNull()!!
+            .resolve().contentPaddingOrNull()!!
         assertEquals(Float.MAX_VALUE.composeDp, padded.calculateLeftPadding(LayoutDirection.Ltr))
         assertEquals(Float.MAX_VALUE.composeDp, padded.calculateTopPadding())
         assertEquals(Float.MAX_VALUE.composeDp, padded.calculateRightPadding(LayoutDirection.Ltr))
@@ -878,6 +879,81 @@ class BirchComposeInteropTest {
             largeHeight > smallHeight * 2f,
             "Expected style.textStyle fontSize=40dp ($largeHeight) to render significantly taller than 10dp ($smallHeight)",
         )
+    }
+
+    @Test
+    fun composeDirectButtonPreservesExplicitForegroundMatchingThemeTextColor() = runComposeUiTest {
+        val theme = dev.babananick.birch.core.style.birchTheme {
+            style(DefaultStyleKeys.Surface) { foreground = BirchColor(0xFF222222u) }
+            style(DefaultStyleKeys.Text) { foreground = BirchColor.Black }
+            style(DefaultStyleKeys.Button) { foreground = BirchColor.White }
+        }
+        setContent {
+            BirchView(theme = theme) {
+                BirchButton(onClick = {}) {
+                    BirchText("Explicit", style = style { foreground = BirchColor.Black })
+                    BirchText(
+                        "TextStyleWins",
+                        textStyle = TextStyle(color = BirchColor(0xFFFF0000u)),
+                        style = style { foreground = BirchColor.Black },
+                    )
+                    BirchColumn {
+                        BirchText("DefaultSurfaceChild")
+                    }
+                    BirchColumn(style = style { foreground = BirchColor(0xFF00AA00u) }) {
+                        BirchText("ExplicitColumnChild")
+                    }
+                }
+            }
+        }
+        fun colorOf(text: String): ComposeColor {
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            return layouts.single().layoutInput.style.color
+        }
+        assertEquals(ComposeColor.Black, colorOf("Explicit"))
+        assertEquals(ComposeColor.Red, colorOf("TextStyleWins"))
+        assertEquals(ComposeColor.White, colorOf("DefaultSurfaceChild"))
+        assertEquals(ComposeColor(0xFF00AA00), colorOf("ExplicitColumnChild"))
+    }
+
+    @Test
+    fun composeDirectLazyListPropagatesContainerTextStyleToItems() = runComposeUiTest {
+        setContent {
+            BirchView {
+                LazyColumn(
+                    modifier = BirchModifier.size(200.dp, 100.dp),
+                    style = style {
+                        foreground = BirchColor(0xFF0000FFu)
+                        textStyle = TextStyle(fontWeight = FontWeight.Bold)
+                    },
+                ) {
+                    items(1) { BirchText("LazyColItem") }
+                }
+                LazyRow(
+                    modifier = BirchModifier.size(200.dp, 100.dp),
+                    style = style {
+                        foreground = BirchColor(0xFF00AA00u)
+                        textStyle = TextStyle(fontWeight = FontWeight.Bold)
+                    },
+                ) {
+                    items(1) { BirchText("LazyRowItem") }
+                }
+            }
+        }
+        fun styleOf(text: String): androidx.compose.ui.text.TextStyle {
+            val layouts = mutableListOf<TextLayoutResult>()
+            onNodeWithText(text, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            return layouts.single().layoutInput.style
+        }
+        val colStyle = styleOf("LazyColItem")
+        assertEquals(ComposeFontWeight.Bold, colStyle.fontWeight)
+        assertEquals(ComposeColor.Blue, colStyle.color)
+        val rowStyle = styleOf("LazyRowItem")
+        assertEquals(ComposeFontWeight.Bold, rowStyle.fontWeight)
+        assertEquals(ComposeColor(0xFF00AA00), rowStyle.color)
     }
 
     @Test

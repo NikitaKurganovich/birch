@@ -40,6 +40,7 @@ import dev.babananick.birch.core.lazy.LazyViewportWindow
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.OverlayDefaults
 import dev.babananick.birch.core.widgets.OverlayDismissReason
@@ -571,7 +572,7 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
 
     private fun resyncSafeAreas(node: BirchNode) {
-        if (node is UIKitPeer && node.resolvedModifier.safeArea.isAny) {
+        if (node is UIKitPeer && (node.resolvedModifier.safeArea.isAny || node.resolvedModifier.hasAbsolutePadding)) {
             node.applyMarginsAndSafeArea(node.view)
         }
         for (child in node.children) {
@@ -922,6 +923,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     private var needsRelayoutAfterSync = false
     private var lastViewportW = -1.0
     private var lastViewportH = -1.0
+    private var lastIsRtl: Boolean? = null
 
     override val view: UIView get() = scrollView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
@@ -996,9 +998,15 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     private fun onViewportLayoutChanged() {
         if (disposed) return
         val (w, h) = scrollView.bounds.useContents { size.width to size.height }
-        if (w != lastViewportW || h != lastViewportH) {
+        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+        val dirChanged = lastIsRtl != null && lastIsRtl != isRtl
+        if (w != lastViewportW || h != lastViewportH || dirChanged || lastIsRtl == null) {
             lastViewportW = w
             lastViewportH = h
+            lastIsRtl = isRtl
+            if (dirChanged) {
+                syncContainer()
+            }
             configureViewport()
             bindAndLayout()
         }
@@ -1350,7 +1358,7 @@ internal class UIKitTextNode : BirchTextNode(), UIKitPeer {
         applyStyle(container, style)
         applySizeConstraints()
         label.text = text
-        label.textColor = (style.foreground ?: mergedTextStyle.color)?.toUIColor() ?: UIColor.labelColor
+        label.textColor = resolveTextColor(textStyle, style)?.toUIColor() ?: UIColor.labelColor
         label.font = uiFont(mergedTextStyle)
         label.textAlignment = (mergedTextStyle.textAlign ?: TextAlign.Start).uiKitAlignment()
         applyScale(container, this)

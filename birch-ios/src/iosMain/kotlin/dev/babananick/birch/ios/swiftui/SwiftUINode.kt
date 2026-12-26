@@ -90,6 +90,10 @@ public class SwiftUINode public constructor(public val kind: Int) {
     public var paddingTop: Double = 0.0
     public var paddingEnd: Double = 0.0
     public var paddingBottom: Double = 0.0
+    public var absolutePaddingLeft: Double = 0.0
+    public var absolutePaddingTop: Double = 0.0
+    public var absolutePaddingRight: Double = 0.0
+    public var absolutePaddingBottom: Double = 0.0
     public var scaleX: Double = 1.0
     public var scaleY: Double = 1.0
     public var width: Double = -1.0             // explicit width (< 0 means unspecified)

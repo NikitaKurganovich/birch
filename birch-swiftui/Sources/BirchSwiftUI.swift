@@ -107,6 +107,10 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     @Published public var paddingTop: CGFloat = 0
     @Published public var paddingEnd: CGFloat = 0
     @Published public var paddingBottom: CGFloat = 0
+    @Published public var absolutePaddingLeft: CGFloat = 0
+    @Published public var absolutePaddingTop: CGFloat = 0
+    @Published public var absolutePaddingRight: CGFloat = 0
+    @Published public var absolutePaddingBottom: CGFloat = 0
     @Published public var scaleX: CGFloat = 1
     @Published public var scaleY: CGFloat = 1
     @Published public var width: CGFloat = -1
@@ -221,6 +225,14 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if paddingEnd != nextPaddingEnd { paddingEnd = nextPaddingEnd }
         let nextPaddingBottom = CGFloat(node.paddingBottom)
         if paddingBottom != nextPaddingBottom { paddingBottom = nextPaddingBottom }
+        let nextAbsolutePaddingLeft = CGFloat(node.absolutePaddingLeft)
+        if absolutePaddingLeft != nextAbsolutePaddingLeft { absolutePaddingLeft = nextAbsolutePaddingLeft }
+        let nextAbsolutePaddingTop = CGFloat(node.absolutePaddingTop)
+        if absolutePaddingTop != nextAbsolutePaddingTop { absolutePaddingTop = nextAbsolutePaddingTop }
+        let nextAbsolutePaddingRight = CGFloat(node.absolutePaddingRight)
+        if absolutePaddingRight != nextAbsolutePaddingRight { absolutePaddingRight = nextAbsolutePaddingRight }
+        let nextAbsolutePaddingBottom = CGFloat(node.absolutePaddingBottom)
+        if absolutePaddingBottom != nextAbsolutePaddingBottom { absolutePaddingBottom = nextAbsolutePaddingBottom }
         let nextScaleX = CGFloat(node.scaleX)
         if scaleX != nextScaleX { scaleX = nextScaleX }
         let nextScaleY = CGFloat(node.scaleY)
@@ -1083,18 +1095,8 @@ extension View {
         }
     }
 
-    @ViewBuilder
     func birchPadding(_ model: BirchNodeModel) -> some View {
-        if model.paddingStart > 0 || model.paddingTop > 0 || model.paddingEnd > 0 || model.paddingBottom > 0 {
-            self.padding(EdgeInsets(
-                top: model.paddingTop,
-                leading: model.paddingStart,
-                bottom: model.paddingBottom,
-                trailing: model.paddingEnd
-            ))
-        } else {
-            self
-        }
+        self.modifier(BirchPaddingModifier(model: model))
     }
 
     @ViewBuilder
@@ -1133,6 +1135,33 @@ extension View {
             self.scaleEffect(x: model.scaleX, y: model.scaleY, anchor: .center)
         } else {
             self
+        }
+    }
+}
+
+private struct BirchPaddingModifier: ViewModifier {
+    @Environment(\.layoutDirection) private var layoutDirection
+    @ObservedObject var model: BirchNodeModel
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let top = model.paddingTop + model.absolutePaddingTop
+        let bottom = model.paddingBottom + model.absolutePaddingBottom
+        let leading = layoutDirection == .rightToLeft
+            ? model.paddingStart + model.absolutePaddingRight
+            : model.paddingStart + model.absolutePaddingLeft
+        let trailing = layoutDirection == .rightToLeft
+            ? model.paddingEnd + model.absolutePaddingLeft
+            : model.paddingEnd + model.absolutePaddingRight
+        if top > 0 || leading > 0 || bottom > 0 || trailing > 0 {
+            content.padding(EdgeInsets(
+                top: top,
+                leading: leading,
+                bottom: bottom,
+                trailing: trailing
+            ))
+        } else {
+            content
         }
     }
 }

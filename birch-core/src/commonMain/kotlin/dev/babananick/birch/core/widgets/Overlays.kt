@@ -181,7 +181,7 @@ public fun BasicDialog(
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
     val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(effectiveStyle, content)
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
@@ -409,7 +409,7 @@ public fun BasicBottomSheet(
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
     val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(effectiveStyle, content)
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
@@ -635,7 +635,7 @@ public fun BasicPopup(
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
     val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(effectiveStyle, content)
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {

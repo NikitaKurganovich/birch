@@ -45,7 +45,6 @@ import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.fetchRemoteImageBytes
 import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
@@ -65,11 +64,10 @@ import dev.babananick.birch.core.BirchDirectRenderer
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.lazy.LazyItemProvider
 import dev.babananick.birch.core.lazy.LazyListState
-import dev.babananick.birch.core.style.DefaultStyleKeys
-import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -91,8 +89,6 @@ import dev.babananick.birch.interop.BirchNativeSlotSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
-
-private val LocalButtonContentColor = compositionLocalOf<ComposeColor?> { null }
 
 internal class ComposeHostPayload(
     val locals: Array<ProvidedValue<*>>,
@@ -216,19 +212,20 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
-        val scrollable = modifier.resolve().scrollable
+        val resolved = modifier.resolve()
+        val scrollable = resolved.scrollable
         if (scrollable != null) {
             require(scrollable == Orientation.Vertical) {
                 "ScrollableLayout currently supports Orientation.Vertical only"
             }
         }
         val layoutModifier = ComposeModifier
-            .birchChildLayoutData(modifier)
-            .then(visualLayer(modifier, style))
-            .then(modifier.toComposeSizeModifier())
+            .birchChildLayoutData(resolved)
+            .then(visualLayer(resolved, style))
+            .then(resolved.toComposeSizeModifier())
             .then(style.paintModifier())
             .let { if (scrollable != null) it.verticalScroll(rememberScrollState()) else it }
-            .then(modifier.toComposeInsetModifier())
+            .then(resolved.toComposeInsetModifier())
 
         BirchCustomLayout(
             modifier = layoutModifier,
@@ -246,13 +243,14 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
+        val resolved = modifier.resolve()
         val scrollModifier = ComposeModifier
-            .birchChildLayoutData(modifier)
-            .then(visualLayer(modifier, style))
-            .then(modifier.toComposeSizeModifier())
+            .birchChildLayoutData(resolved)
+            .then(visualLayer(resolved, style))
+            .then(resolved.toComposeSizeModifier())
             .then(style.paintModifier())
             .verticalScroll(rememberScrollState())
-            .then(modifier.toComposeInsetModifier())
+            .then(resolved.toComposeInsetModifier())
 
         BirchLinearLayout(
             isVertical = true,
@@ -297,14 +295,8 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         textStyle: TextStyle,
         style: StyleSpec,
     ) {
-        val buttonContentColor = LocalButtonContentColor.current
-        val defaultTextFg = LocalBirchTheme.current.style(DefaultStyleKeys.Text)?.foreground
-        val explicitStyleFg = style.foreground?.takeIf { buttonContentColor == null || it != defaultTextFg }
         val effectiveTextStyle = style.textStyle?.merge(textStyle) ?: textStyle
-        val resolvedColor = explicitStyleFg?.toComposeColor()
-            ?: effectiveTextStyle.color?.toComposeColor()
-            ?: buttonContentColor
-            ?: style.foreground?.toComposeColor()
+        val resolvedColor = resolveTextColor(textStyle, style)?.toComposeColor()
             ?: ComposeColor.Unspecified
         Text(
             text = text,
@@ -322,11 +314,12 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
+        val resolved = modifier.resolve()
         val background = backgroundBrush(style)
         val buttonShape = style.cornerRadius?.let {
             RoundedCornerShape(it.toComposeDp())
         } ?: ButtonDefaults.shape
-        val customPadding = modifier.contentPaddingOrNull()
+        val customPadding = resolved.contentPaddingOrNull()
         val brushBackground = background?.takeIf { it !is SolidColor }
 
         val resolvedContentColor = style.foreground?.toComposeColor()
@@ -338,10 +331,10 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
             },
             enabled = enabled,
             modifier = ComposeModifier
-                .birchChildLayoutData(modifier)
-                .then(visualLayer(modifier, style))
-                .then(modifier.toComposeSizeModifier())
-                .then(modifier.toComposeSafeAreaModifier())
+                .birchChildLayoutData(resolved)
+                .then(visualLayer(resolved, style))
+                .then(resolved.toComposeSizeModifier())
+                .then(resolved.toComposeSafeAreaModifier())
                 .then(
                     if (brushBackground != null) {
                         ComposeModifier.background(brushBackground, buttonShape)
@@ -368,9 +361,7 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                 contentColor = resolvedContentColor,
             ),
         ) {
-            CompositionLocalProvider(LocalButtonContentColor provides resolvedContentColor) {
-                content()
-            }
+            content()
         }
     }
 
@@ -446,11 +437,12 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
     @Composable
     @BirchComposable
     override fun Spacer(modifier: BirchModifier) {
+        val resolved = modifier.resolve()
         Spacer(
             modifier = ComposeModifier
-                .birchChildLayoutData(modifier)
-                .then(modifier.toComposeSizeModifier())
-                .then(modifier.toComposeInsetModifier()),
+                .birchChildLayoutData(resolved)
+                .then(resolved.toComposeSizeModifier())
+                .then(resolved.toComposeInsetModifier()),
         )
     }
 
@@ -469,7 +461,6 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                 ) {
                     CompositionLocalProvider(
                         LocalBirchDirectRenderer provides null,
-                        LocalButtonContentColor provides null,
                         *spec.locals,
                     ) {
                         spec.content()
@@ -484,7 +475,6 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
                 ) {
                     CompositionLocalProvider(
                         LocalBirchDirectRenderer provides null,
-                        LocalButtonContentColor provides null,
                     ) {
                         slotContent()
                     }
@@ -516,17 +506,18 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         } else {
             ComposeColor.Transparent
         }
+        val resolved = modifier.resolve()
         val surfaceModifier = ComposeModifier
-            .then(visualLayer(modifier, style))
+            .then(visualLayer(resolved, style))
             .graphicsLayer {
                 alpha *= visual.alpha
                 scaleX *= visual.scale
                 scaleY *= visual.scale
                 translationY = visual.slideYFraction * size.height
             }
-            .then(modifier.toComposeSizeModifier())
+            .then(resolved.toComposeSizeModifier())
             .then(style.paintModifier())
-            .then(modifier.toComposeInsetModifier())
+            .then(resolved.toComposeInsetModifier())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -645,12 +636,13 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
             BottomSheetDetent.Half -> ComposeModifier.fillMaxWidth().fillMaxHeight(0.5f)
             BottomSheetDetent.FitContent -> ComposeModifier.fillMaxWidth()
         }
+        val resolved = modifier.resolve()
         val contentModifier = ComposeModifier
             .then(detentModifier)
-            .then(visualLayer(modifier, style))
-            .then(modifier.toComposeSizeModifier())
+            .then(visualLayer(resolved, style))
+            .then(resolved.toComposeSizeModifier())
             .then(if (nativeChrome) ComposeModifier else style.paintModifier())
-            .then(modifier.toComposeInsetModifier())
+            .then(resolved.toComposeInsetModifier())
 
         ModalBottomSheet(
             onDismissRequest = {
@@ -708,17 +700,18 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
             progress = animationProgress,
             defaultInitialScale = 0.95f,
         )
+        val resolved = modifier.resolve()
         val popupModifier = ComposeModifier
-            .then(visualLayer(modifier, style))
+            .then(visualLayer(resolved, style))
             .graphicsLayer {
                 alpha *= visual.alpha
                 scaleX *= visual.scale
                 scaleY *= visual.scale
                 translationY = visual.slideYFraction * size.height
             }
-            .then(modifier.toComposeSizeModifier())
+            .then(resolved.toComposeSizeModifier())
             .then(style.paintModifier())
-            .then(modifier.toComposeInsetModifier())
+            .then(resolved.toComposeInsetModifier())
 
         ComposePopup(
             alignment = alignment.toComposeAlignment(),

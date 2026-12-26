@@ -86,13 +86,14 @@ public data class ModifierLayoutSpec(
 /**
  * Extracts cumulative padding, explicit size overrides, and grow weight from [Modifier].
  */
-public fun Modifier.toLayoutSpec(): ModifierLayoutSpec = resolve().toLayoutSpec()
+public fun Modifier.toLayoutSpec(isRtl: Boolean = false): ModifierLayoutSpec =
+    resolve().toLayoutSpec(isRtl = isRtl)
 
-internal fun ResolvedModifier.toLayoutSpec(): ModifierLayoutSpec = ModifierLayoutSpec(
+internal fun ResolvedModifier.toLayoutSpec(isRtl: Boolean = false): ModifierLayoutSpec = ModifierLayoutSpec(
     padding = LayoutInsets(
-        left = resolvedLeft(isRtl = false),
+        left = resolvedLeft(isRtl = isRtl),
         top = resolvedTop,
-        right = resolvedRight(isRtl = false),
+        right = resolvedRight(isRtl = isRtl),
         bottom = resolvedBottom,
     ),
     width = if (width.isSpecified) width.value else null,
@@ -192,6 +193,9 @@ public interface LayoutMeasurer {
 
     /** Optional width-constrained outer-size override for native-managed widgets. */
     public fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? = measureNativeOuter(node)
+
+    /** Whether [node] resolves logical horizontal insets in right-to-left order. */
+    public fun isRtl(node: BirchNode): Boolean = false
 }
 
 /**
@@ -285,7 +289,7 @@ public class FlexLiteLayoutEngine(
         maxWidth: Float = Float.POSITIVE_INFINITY,
         maxHeight: Float = Float.POSITIVE_INFINITY,
     ): LayoutSize {
-        val spec = overlay.resolvedModifier.toLayoutSpec()
+        val spec = overlay.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(overlay))
         val padH = spec.padding.horizontal.safeNonNegative()
         val padV = spec.padding.vertical.safeNonNegative()
         val budgetW = spec.width?.safeNonNegative()
@@ -333,7 +337,7 @@ public class FlexLiteLayoutEngine(
             maxWidth: Float = Float.POSITIVE_INFINITY,
             maxHeight: Float = Float.POSITIVE_INFINITY,
         ): LayoutSize {
-            val spec = node.resolvedModifier.toLayoutSpec()
+            val spec = node.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(node))
             val explicitW = spec.width?.safeNonNegative()
             val explicitH = spec.height?.safeNonNegative()
             val padH = spec.padding.horizontal.safeNonNegative()
@@ -559,7 +563,7 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutButton(button: BirchButtonNode, rect: LayoutRect) {
-            val pad = button.resolvedModifier.toLayoutSpec().padding
+            val pad = button.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(button)).padding
             val inner = LayoutRect(
                 x = rect.x + pad.left + buttonPaddingH,
                 y = rect.y + pad.top + buttonPaddingV,
@@ -604,7 +608,7 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutLinear(container: BirchContainerNode, rect: LayoutRect, vertical: Boolean) {
-            val rawPad = container.resolvedModifier.toLayoutSpec().padding
+            val rawPad = container.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(container)).padding
             val padL = rawPad.left.safeNonNegative()
             val padT = rawPad.top.safeNonNegative()
             val padH = rawPad.horizontal.safeNonNegative()
@@ -694,7 +698,7 @@ public class FlexLiteLayoutEngine(
             outerMaxWidth: Float,
             outerMaxHeight: Float,
         ): LayoutSize {
-            val spec = node.resolvedModifier.toLayoutSpec()
+            val spec = node.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(node))
             val padH = spec.padding.horizontal.safeNonNegative()
             val padV = spec.padding.vertical.safeNonNegative()
             val explicitW = spec.width?.safeNonNegative()
@@ -730,7 +734,7 @@ public class FlexLiteLayoutEngine(
 
         /** Custom layout: run policy with bounds, then place children. */
         private fun layoutCustom(node: BirchLayoutNode, rect: LayoutRect) {
-            val rawPad = node.resolvedModifier.toLayoutSpec().padding
+            val rawPad = node.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(node)).padding
             val padL = rawPad.left.safeNonNegative()
             val padT = rawPad.top.safeNonNegative()
             val padH = rawPad.horizontal.safeNonNegative()
@@ -837,7 +841,7 @@ public class FlexLiteLayoutEngine(
          * Overlay children are excluded.
          */
         private fun layoutFlow(container: BirchContainerNode, rect: LayoutRect, horizontal: Boolean) {
-            val rawPad = container.resolvedModifier.toLayoutSpec().padding
+            val rawPad = container.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(container)).padding
             val padL = rawPad.left.safeNonNegative()
             val padT = rawPad.top.safeNonNegative()
             val padH = rawPad.horizontal.safeNonNegative()
@@ -910,7 +914,7 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutScroll(node: BirchScrollNode, rect: LayoutRect) {
-            val rawPad = node.resolvedModifier.toLayoutSpec().padding
+            val rawPad = node.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(node)).padding
             val padL = rawPad.left.safeNonNegative()
             val padT = rawPad.top.safeNonNegative()
             val padH = rawPad.horizontal.safeNonNegative()
@@ -950,7 +954,7 @@ public class FlexLiteLayoutEngine(
         }
 
         private fun layoutOverlay(box: BirchBoxNode, rect: LayoutRect) {
-            val rawPad = box.resolvedModifier.toLayoutSpec().padding
+            val rawPad = box.resolvedModifier.toLayoutSpec(isRtl = measurer.isRtl(box)).padding
             val padL = rawPad.left.safeNonNegative()
             val padT = rawPad.top.safeNonNegative()
             val padH = rawPad.horizontal.safeNonNegative()

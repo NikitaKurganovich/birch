@@ -80,7 +80,7 @@ internal class DomHostNode(
     private fun sync(forceConnectedCheck: Boolean = true) {
         if (disposed || deactivated) return
         peer.applyStyle(style)
-        peer.applyModifier(modifier)
+        peer.applyModifier(resolvedModifier)
         if (forceConnectedCheck && !isElementConnected(el)) {
             needsSync = true
             return

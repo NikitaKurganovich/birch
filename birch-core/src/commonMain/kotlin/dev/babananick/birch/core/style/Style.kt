@@ -105,3 +105,10 @@ public class StyleBuilder internal constructor() {
 
 /** Builds an inline [StyleSpec]: `style { background(Color.Red); cornerRadius(12.dp) }`. */
 public fun style(block: StyleBuilder.() -> Unit): StyleSpec = StyleBuilder().apply(block).build()
+
+/**
+ * Resolves effective text color with canonical precedence:
+ * explicit [textStyle].color > [style].foreground > [style].textStyle?.color.
+ */
+public fun resolveTextColor(textStyle: TextStyle?, style: StyleSpec): Color? =
+    textStyle?.color ?: style.foreground ?: style.textStyle?.color

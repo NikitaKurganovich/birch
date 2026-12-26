@@ -69,13 +69,14 @@ public enum class FontFamily { Default, Serif, Monospace }
 public enum class TextAlign { Start, Center, End }
 
 /**
- * Text appearance. On [dev.babananick.birch.core.widgets.Text], color precedence is inline
- * `style.foreground`, `textStyle.color`, inline `style.textStyle.color`, inherited container
- * foreground or text style color, theme `DefaultStyleKeys.Text` foreground or text style
- * color, then the platform default.
+ * Text appearance. On [dev.babananick.birch.core.widgets.Text], color precedence is explicit
+ * `textStyle.color`, inline `style.foreground`, inline `style.textStyle.color`, inherited
+ * container foreground (`Button`, overlays, or explicit inline container `style.foreground`),
+ * inherited container `textStyle.color`, theme `DefaultStyleKeys.Text` foreground, theme
+ * `DefaultStyleKeys.Text` text style color, then the platform default.
  *
- * On [dev.babananick.birch.core.BirchTextNode] directly, `style.foreground` wins over the
- * color from merging `node.textStyle` onto `style.textStyle`.
+ * On [dev.babananick.birch.core.BirchTextNode] directly, `resolveTextColor(node.textStyle, node.style)`
+ * applies (`node.textStyle.color` > `style.foreground` > `style.textStyle.color`).
  */
 @Immutable
 public data class TextStyle(

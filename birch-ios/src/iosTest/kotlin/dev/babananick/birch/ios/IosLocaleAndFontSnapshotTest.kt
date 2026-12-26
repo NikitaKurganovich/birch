@@ -73,7 +73,7 @@ class IosLocaleAndFontSnapshotTest {
     }
 
     @Test
-    fun swiftUIModifierSnapshotSumsLogicalAndAbsolutePadding() {
+    fun swiftUIModifierSnapshotPreservesLogicalAndAbsolutePaddingSeparately() {
         val node = object : BirchNode() {}
         val snapshot = SwiftUINode(kind = SwiftUINode.KIND_TEXT)
         node.modifier = Modifier
@@ -83,10 +83,14 @@ class IosLocaleAndFontSnapshotTest {
 
         node.fillModifierInto(snapshot)
 
-        assertEquals(7.0, snapshot.paddingStart)
-        assertEquals(9.0, snapshot.paddingTop)
-        assertEquals(11.0, snapshot.paddingEnd)
-        assertEquals(13.0, snapshot.paddingBottom)
+        assertEquals(3.0, snapshot.paddingStart)
+        assertEquals(4.0, snapshot.paddingTop)
+        assertEquals(5.0, snapshot.paddingEnd)
+        assertEquals(6.0, snapshot.paddingBottom)
+        assertEquals(4.0, snapshot.absolutePaddingLeft)
+        assertEquals(5.0, snapshot.absolutePaddingTop)
+        assertEquals(6.0, snapshot.absolutePaddingRight)
+        assertEquals(7.0, snapshot.absolutePaddingBottom)
         assertEquals(10.0, snapshot.padding)
     }
 
@@ -106,7 +110,7 @@ class IosLocaleAndFontSnapshotTest {
     }
 
     @Test
-    fun swiftUITextSnapshotPrefersForegroundThenExplicitTextColorThenStyleTextColor() {
+    fun swiftUITextSnapshotPrefersExplicitTextColorThenForegroundThenStyleTextColor() {
         val node = SwiftUITextPeer(SnapshotBridge)
         node.style = StyleSpec(
             foreground = Color(0xFFFF0000u),
@@ -114,13 +118,13 @@ class IosLocaleAndFontSnapshotTest {
         )
         node.textStyle = TextStyle(color = Color(0xFF00FF00u))
         node.onInserted()
-        assertEquals(0xFFFF0000L, node.swift.foregroundArgb)
-
-        node.style = node.style.copy(foreground = null)
-        node.onUpdated()
         assertEquals(0xFF00FF00L, node.swift.foregroundArgb)
 
         node.textStyle = TextStyle()
+        node.onUpdated()
+        assertEquals(0xFFFF0000L, node.swift.foregroundArgb)
+
+        node.style = node.style.copy(foreground = null)
         node.onUpdated()
         assertEquals(0xFF0000FFL, node.swift.foregroundArgb)
     }

@@ -73,7 +73,7 @@ Text(
 | `fontSize` | `Dp` | `Dp.Unspecified` | Renderer fallback: browser default (web), Material3 (Android), GTK theme default (GTK4), `17pt` (iOS) |
 | `fontWeight` | `FontWeight?` | `null` | `Thin`, `ExtraLight`, `Light`, `Normal`, `Medium`, `SemiBold`, `Bold`, `ExtraBold`, `Black` |
 | `fontFamily` | `FontFamily?` | `null` | `Default`, `Serif`, `Monospace` (GTK4 maps `Serif`/`Monospace` via GTK CSS; SwiftUI scaffold uses system font) |
-| `color` | `Color?` | `null` | Precedence on `Text(...)`: inline `style.foreground` > `textStyle.color` > inline `style.textStyle.color` > inherited container foreground/textStyle color > theme `DefaultStyleKeys.Text` foreground/textStyle color > platform default. Directly on `BirchTextNode`: `style.foreground` > `(style.textStyle merge node.textStyle).color` |
+| `color` | `Color?` | `null` | Precedence on `Text(...)`: explicit `textStyle.color` > inline `style.foreground` > inline `style.textStyle.color` > inherited container foreground (`Button`, overlays, or explicit inline container `style.foreground`) > inherited container `textStyle.color` > theme `DefaultStyleKeys.Text` foreground > theme `DefaultStyleKeys.Text` textStyle color > platform default. Directly on `BirchTextNode`: `resolveTextColor(node.textStyle, node.style)` (`node.textStyle.color` > `style.foreground` > `style.textStyle.color`) |
 | `textAlign` | `TextAlign?` | `null` | `Start`, `Center`, `End` |
 | `lineHeight` | `Dp` | `Dp.Unspecified` | Applied on web, Android, and GTK4; currently ignored on iOS |
 

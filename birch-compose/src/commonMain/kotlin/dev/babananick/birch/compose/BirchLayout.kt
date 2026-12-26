@@ -23,9 +23,8 @@ import androidx.compose.ui.unit.IntSize
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
-import dev.babananick.birch.core.ui.Modifier as BirchModifier
+import dev.babananick.birch.core.ui.ResolvedModifier
 import dev.babananick.birch.core.ui.effectiveAlignment
-import dev.babananick.birch.core.ui.resolve
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -43,22 +42,20 @@ internal data class BirchChildLayoutData(
     var isForeignHost: Boolean = false,
 )
 
-internal fun BirchModifier.toChildLayoutData(isForeignHost: Boolean = false): BirchChildLayoutData {
-    val resolved = resolve()
-    return BirchChildLayoutData(
-        growWeight = resolved.growWeight,
-        boxAlign = resolved.alignment,
-        hasExplicitWidth = resolved.hasExplicitWidth,
-        hasExplicitHeight = resolved.hasExplicitHeight,
+internal fun ResolvedModifier.toChildLayoutData(isForeignHost: Boolean = false): BirchChildLayoutData =
+    BirchChildLayoutData(
+        growWeight = growWeight,
+        boxAlign = alignment,
+        hasExplicitWidth = hasExplicitWidth,
+        hasExplicitHeight = hasExplicitHeight,
         isForeignHost = isForeignHost,
     )
-}
 
 internal fun Modifier.birchChildLayoutData(
-    modifier: BirchModifier,
+    resolved: ResolvedModifier,
     isForeignHost: Boolean = false,
 ): Modifier {
-    val data = modifier.toChildLayoutData(isForeignHost = isForeignHost)
+    val data = resolved.toChildLayoutData(isForeignHost = isForeignHost)
     if (data.growWeight == 0f && data.boxAlign == null && !data.hasExplicitWidth && !data.hasExplicitHeight && !data.isForeignHost) {
         return this
     }

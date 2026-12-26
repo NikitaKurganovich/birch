@@ -106,6 +106,7 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_allocate_child
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_height
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_parent
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_width
+import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_is_rtl
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_measure
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_queue_allocate
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_queue_resize
@@ -397,6 +398,9 @@ internal class GtkHostContext(
             }
             else -> measureNativeOuter(node)
         }
+
+        override fun isRtl(node: BirchNode): Boolean =
+            (node as? GtkWidgetNode)?.let { birch_gtk_widget_is_rtl(it.widget) != 0 } ?: false
     }
 
     private fun measureGtkTextConstrained(widget: CPointer<GtkWidget>, maxWidth: Float): LayoutSize = memScoped {
@@ -502,7 +506,7 @@ private fun syncContainerPeer(
         nodeId = nodeId,
         style = style,
         nodeTextStyle = null,
-        modifier = node.modifier,
+        resolvedModifier = node.resolvedModifier,
         emitModifierPadding = false,
     )
     ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -537,6 +541,7 @@ private class GtkContainerDelegate(
     private val isRoot: Boolean,
     private val ctx: GtkHostContext,
 ) : GtkLayoutDelegate {
+    private var lastAllocatedIsRtl: Boolean? = null
 
     override fun onMeasure(
         orientation: Int,
@@ -568,6 +573,9 @@ private class GtkContainerDelegate(
     override fun onAllocate(width: Int, height: Int) {
         val w = width.toFloat().coerceAtLeast(0f)
         val h = height.toFloat().coerceAtLeast(0f)
+        val isRtl = (host as? GtkWidgetNode)?.let { birch_gtk_widget_is_rtl(it.widget) != 0 } ?: false
+        val dirChanged = lastAllocatedIsRtl != null && lastAllocatedIsRtl != isRtl
+        lastAllocatedIsRtl = isRtl
         if (isRoot) {
             val result = ctx.layoutEngine.layout(host, w, h, ctx.measurer)
             ctx.layoutResult = result
@@ -579,8 +587,12 @@ private class GtkContainerDelegate(
         val borderExtra = (bw * 2f).roundToInt()
         if (host is GtkOverlayNode) {
             val overlay = host as BirchOverlayNode
-            val overlayResult = (host as GtkOverlayNode).overlayLayoutResult
-                ?: ctx.layoutEngine.layoutOverlayContent(overlay, LayoutRect(0f, 0f, w + bw * 2f, h + bw * 2f), ctx.measurer)
+            val overlayResult = (host as GtkOverlayNode).overlayLayoutResult?.takeUnless { dirChanged }
+                ?: ctx.layoutEngine.layoutOverlayContent(
+                    overlay,
+                    LayoutRect(0f, 0f, w + bw * 2f, h + bw * 2f),
+                    ctx.measurer,
+                )
             val overlayBounds = overlayResult.rectOf(overlay)
             val insetX = ((overlayBounds.width - w) / 2f).coerceAtLeast(0f)
             val insetY = ((overlayBounds.height - h) / 2f).coerceAtLeast(0f)
@@ -589,7 +601,7 @@ private class GtkContainerDelegate(
         }
 
         val cached = ctx.layoutResult.bounds[host]
-        val useCached = cached != null &&
+        val useCached = !dirChanged && cached != null &&
             (cached.width.roundToInt() == width || (borderExtra > 0 && cached.width.roundToInt() == width + borderExtra)) &&
             (cached.height.roundToInt() == height || (borderExtra > 0 && cached.height.roundToInt() == height + borderExtra))
         if (useCached) {
@@ -1253,8 +1265,11 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
             }
 
             val resolved = resolvedModifier
+            val isRtl = birch_gtk_widget_is_rtl(widget) != 0
+            val padLeft = resolved.resolvedLeft(isRtl)
+            val padRight = resolved.resolvedRight(isRtl)
             val vpOuter = resolveViewportOuterSize()
-            val innerWidth = (vpOuter.width - resolved.horizontalPadding).coerceAtLeast(0f)
+            val innerWidth = (vpOuter.width - (padLeft + padRight)).coerceAtLeast(0f)
             val innerHeight = (vpOuter.height - resolved.verticalPadding).coerceAtLeast(0f)
             val innerMain = if (isVertical) innerHeight else innerWidth
             val innerCross = if (isVertical) innerWidth else innerHeight
@@ -1290,7 +1305,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 if (isVertical) {
                     birch_gtk_widget_allocate_child(
                         slotNode.widget,
-                        resolved.resolvedLeft() + crossOffset,
+                        padLeft + crossOffset,
                         resolved.resolvedTop + mainOffset,
                         crossSize,
                         mainSize,
@@ -1300,7 +1315,7 @@ internal class GtkLazyListNode(private val ctx: GtkHostContext) : BirchLazyListN
                 } else {
                     birch_gtk_widget_allocate_child(
                         slotNode.widget,
-                        resolved.resolvedLeft() + mainOffset,
+                        padLeft + mainOffset,
                         resolved.resolvedTop + crossOffset,
                         mainSize,
                         crossSize,
@@ -1662,7 +1677,7 @@ internal class GtkTextNode(private val ctx: GtkHostContext) : BirchTextNode(), G
             nodeId = nodeId,
             style = style,
             nodeTextStyle = textStyle,
-            modifier = modifier,
+            resolvedModifier = resolvedModifier,
             emitModifierPadding = true,
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -1722,7 +1737,7 @@ internal class GtkButtonNode(private val ctx: GtkHostContext) : BirchButtonNode(
             nodeId = nodeId,
             style = style,
             nodeTextStyle = null,
-            modifier = modifier,
+            resolvedModifier = resolvedModifier,
             emitModifierPadding = true,
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -1901,7 +1916,7 @@ internal class GtkImageNode(private val ctx: GtkHostContext) : dev.babananick.bi
             nodeId = nodeId,
             style = style,
             nodeTextStyle = null,
-            modifier = modifier,
+            resolvedModifier = resolvedModifier,
             emitModifierPadding = true,
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -2093,7 +2108,7 @@ internal class GtkSpacerNode(private val ctx: GtkHostContext) : BirchSpacerNode(
             nodeId = nodeId,
             style = style,
             nodeTextStyle = null,
-            modifier = modifier,
+            resolvedModifier = resolvedModifier,
             emitModifierPadding = false,
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -2168,7 +2183,7 @@ internal class GtkSwitchNode(private val ctx: GtkHostContext) : BirchSwitchNode(
         val rule = buildSelectionControlRuleCss(
             nodeId = nodeId,
             style = style,
-            modifier = modifier,
+            resolvedModifier = resolved,
             indicatorSelector = null,
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -2248,7 +2263,7 @@ internal class GtkCheckboxNode(private val ctx: GtkHostContext) : BirchCheckboxN
         val rule = buildSelectionControlRuleCss(
             nodeId = nodeId,
             style = style,
-            modifier = modifier,
+            resolvedModifier = resolved,
             indicatorSelector = "check",
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -2336,7 +2351,7 @@ internal class GtkRadioButtonNode(private val ctx: GtkHostContext) : BirchRadioB
         val rule = buildSelectionControlRuleCss(
             nodeId = nodeId,
             style = style,
-            modifier = modifier,
+            resolvedModifier = resolved,
             indicatorSelector = "radio",
         )
         ctx.styleSheets.setNodeRule(nodeId, rule)
@@ -2437,11 +2452,14 @@ internal class GtkHostNode(private val ctx: GtkHostContext) : BirchHostNode(), G
         override fun onAllocate(width: Int, height: Int) {
             val child = hostedChild ?: return
             val resolved = resolvedModifier
-            val innerW = (width.toFloat() - resolved.horizontalPadding).coerceAtLeast(0f)
+            val isRtl = birch_gtk_widget_is_rtl(widget) != 0
+            val padLeft = resolved.resolvedLeft(isRtl)
+            val padRight = resolved.resolvedRight(isRtl)
+            val innerW = (width.toFloat() - (padLeft + padRight)).coerceAtLeast(0f)
             val innerH = (height.toFloat() - resolved.verticalPadding).coerceAtLeast(0f)
             birch_gtk_widget_allocate_child(
                 child,
-                resolved.resolvedLeft(),
+                padLeft,
                 resolved.resolvedTop,
                 innerW,
                 innerH,

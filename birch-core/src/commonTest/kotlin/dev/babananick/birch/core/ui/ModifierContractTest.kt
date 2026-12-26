@@ -13,6 +13,10 @@ import dev.babananick.birch.core.TestColumnNode
 import dev.babananick.birch.core.alignOf
 import dev.babananick.birch.core.growWeight
 import dev.babananick.birch.core.layout.scaleElement
+import dev.babananick.birch.core.lazy.BirchLazyListNode
+import dev.babananick.birch.core.lazy.LazyColumn
+import dev.babananick.birch.core.lazy.LazyRow
+import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.Paint
@@ -312,7 +316,7 @@ class ModifierContractTest {
             assertEquals(buttonForeground, textNamed("button").style.foreground)
             assertEquals(inlineTextColor, textNamed("inline style").style.foreground)
             assertEquals(argumentColor, textNamed("argument").style.foreground)
-            assertEquals(inlineForeground, textNamed("inline foreground").style.foreground)
+            assertEquals(argumentColor, textNamed("inline foreground").style.foreground)
             assertEquals(dialogForeground, textNamed("dialog").style.foreground)
             assertEquals(26.dp, textNamed("button").style.textStyle?.lineHeight)
             assertEquals(FontFamily.Monospace, textNamed("dialog").style.textStyle?.fontFamily)
@@ -330,6 +334,109 @@ class ModifierContractTest {
             for (name in listOf("box", "button", "dialog")) {
                 assertEquals(24.dp, textNamed(name).style.textStyle?.fontSize)
             }
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun surfaceContainerDoesNotShadowButtonForegroundWhileExplicitForegroundPropagates() {
+        val harness = RecompositionBudgetHarness()
+        try {
+            val themeSurfaceFg = Color(0xFF101010u)
+            val buttonFg = Color(0xFFFFFFFFu)
+            val explicitColFg = Color(0xFF00AA00u)
+            val theme = birchTheme {
+                style(DefaultStyleKeys.Surface) { foreground = themeSurfaceFg }
+                style(DefaultStyleKeys.Button) { foreground = buttonFg }
+            }
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchTheme provides theme) {
+                    Button(onClick = {}) {
+                        Column {
+                            Text("inherited button")
+                        }
+                        Column(style = StyleSpec(foreground = explicitColFg)) {
+                            Text("explicit column")
+                        }
+                    }
+                }
+            }
+            harness.pumpFrames()
+            assertEquals(buttonFg, checkNotNull(harness.root.findText("inherited button")).style.foreground)
+            assertEquals(explicitColFg, checkNotNull(harness.root.findText("explicit column")).style.foreground)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun lazyListSubcompositionPropagatesContainerTextStyleAndExplicitForeground() {
+        val harness = RecompositionBudgetHarness()
+        try {
+            var weight by mutableStateOf(FontWeight.Bold)
+            var explicitFg by mutableStateOf(Color(0xFFAA0000u))
+            val themeSurfaceFg = Color(0xFF111111u)
+            val buttonFg = Color(0xFFFFFFFFu)
+            val theme = birchTheme {
+                style(DefaultStyleKeys.Surface) { foreground = themeSurfaceFg }
+                style(DefaultStyleKeys.Button) { foreground = buttonFg }
+            }
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchTheme provides theme) {
+                    LazyColumn(
+                        modifier = Modifier.size(200.dp, 100.dp),
+                        style = StyleSpec(
+                            foreground = explicitFg,
+                            textStyle = TextStyle(fontWeight = weight),
+                        ),
+                    ) {
+                        items(1) { Text("lazy col") }
+                    }
+                    LazyRow(
+                        modifier = Modifier.size(200.dp, 100.dp),
+                        style = StyleSpec(
+                            foreground = explicitFg,
+                            textStyle = TextStyle(fontWeight = weight),
+                        ),
+                    ) {
+                        items(1) { Text("lazy row") }
+                    }
+                    Button(onClick = {}) {
+                        LazyColumn(modifier = Modifier.size(200.dp, 100.dp)) {
+                            items(1) { Text("lazy button") }
+                        }
+                    }
+                }
+            }
+            harness.pumpFrames()
+
+            val lazyCol = harness.root.childAt(0) as BirchLazyListNode
+            val lazyRow = harness.root.childAt(1) as BirchLazyListNode
+            val lazyInButton = harness.root.childAt(2).childAt(0) as BirchLazyListNode
+            lazyCol.bindWindow(0..0)
+            lazyRow.bindWindow(0..0)
+            lazyInButton.bindWindow(0..0)
+
+            fun slotText(list: BirchLazyListNode, name: String): BirchTextNode =
+                checkNotNull(list.activeSlotsInOrder().first().root.findText(name))
+
+            assertEquals(FontWeight.Bold, slotText(lazyCol, "lazy col").style.textStyle?.fontWeight)
+            assertEquals(Color(0xFFAA0000u), slotText(lazyCol, "lazy col").style.foreground)
+            assertEquals(FontWeight.Bold, slotText(lazyRow, "lazy row").style.textStyle?.fontWeight)
+            assertEquals(Color(0xFFAA0000u), slotText(lazyRow, "lazy row").style.foreground)
+            assertEquals(buttonFg, slotText(lazyInButton, "lazy button").style.foreground)
+
+            weight = FontWeight.Black
+            explicitFg = Color(0xFF00BB00u)
+            harness.pumpFrames()
+            lazyCol.bindWindow(0..0)
+            lazyRow.bindWindow(0..0)
+
+            assertEquals(FontWeight.Black, slotText(lazyCol, "lazy col").style.textStyle?.fontWeight)
+            assertEquals(Color(0xFF00BB00u), slotText(lazyCol, "lazy col").style.foreground)
+            assertEquals(FontWeight.Black, slotText(lazyRow, "lazy row").style.textStyle?.fontWeight)
+            assertEquals(Color(0xFF00BB00u), slotText(lazyRow, "lazy row").style.foreground)
         } finally {
             harness.dispose()
         }
