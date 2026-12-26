@@ -493,9 +493,21 @@ private fun syncStackChild(child: BirchNode) {
     childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisVertical)
 }
 
+// onInserted runs before native parenting. Refresh once the subtree inherits
+// the host direction, either here for a live insertion or on root window entry.
+private fun BirchNode.refreshSubtreeInsets() {
+    if (this is BirchLazyListNode) {
+        for (slot in activeSlotsInOrder()) slot.root.refreshSubtreeInsets()
+    } else if (this is UIKitPeer && (resolvedModifier.safeArea.isAny || resolvedModifier.hasAbsolutePadding)) {
+        applyMarginsAndSafeArea(marginView)
+    }
+    for (child in children) child.refreshSubtreeInsets()
+}
+
 private fun stackInsert(stack: UIStackView, child: BirchNode, index: Int) {
     syncStackChild(child)
     stack.insertArrangedSubview(child.peerView(), index.toULong())
+    if (stack.window != null) child.refreshSubtreeInsets()
 }
 
 private fun stackRemove(stack: UIStackView, index: Int, count: Int) {
@@ -556,7 +568,7 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
         val weakSelf = WeakReference(this)
         stackView.onInsetsChanged = {
             weakSelf.get()?.let {
-                it.resyncSafeAreas(it)
+                it.refreshSubtreeInsets()
                 it.syncOverlayZOrder()
             }
         }
@@ -580,17 +592,6 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
             if (!overlay.isDisposed) {
                 overlay.bringToFrontIn(stackView)
             }
-        }
-    }
-
-    private fun resyncSafeAreas(node: BirchNode) {
-        if (node is BirchLazyListNode) {
-            for (slot in node.activeSlotsInOrder()) resyncSafeAreas(slot.root)
-        } else if (node is UIKitPeer && (node.resolvedModifier.safeArea.isAny || node.resolvedModifier.hasAbsolutePadding)) {
-            node.applyMarginsAndSafeArea(node.marginView)
-        }
-        for (child in node.children) {
-            resyncSafeAreas(child)
         }
     }
 
@@ -960,6 +961,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         val slotView = (slot.root as UIKitLazySlotNode).view
         if (slotView.superview !== contentView) {
             contentView.addSubview(slotView)
+            if (contentView.window != null) slot.root.refreshSubtreeInsets()
         }
     }
 
@@ -1303,6 +1305,7 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         view.insertSubview(child.peerView(), atIndex = index.toLong())
+        if (view.window != null) child.refreshSubtreeInsets()
         attachChildConstraints(child)
     }
 
@@ -1931,6 +1934,7 @@ internal class UIKitOverlaySupport(
             mountedRoot = root
             rootView.addSubview(scrimView)
             rootView.addSubview(surfaceStack)
+            if (rootView.window != null) node.refreshSubtreeInsets()
             root.registerOverlay(owner)
         }
         rebuildPlacementConstraints(rootView)
