@@ -72,15 +72,17 @@ compileOnly(files(libs.javaClass.protectionDomain.codeSource.location))
 ## Key build mechanisms
 
 - **Repository mode (`PREFER_PROJECT`):** `settings.gradle.kts` intentionally avoids `FAIL_ON_PROJECT_REPOS` because the Kotlin/JS plugin injects its Node.js distribution repository into the root project during webpack tasks.
+- **Gradle Configuration Cache:** `gradle.properties` sets `org.gradle.configuration-cache=true` with parallel Configuration Cache, and `birch-resources-gradle-plugin` is CC-compatible (`javadocJar` & `PluginMarkerDependencyXmlAction`).
+- **Type-safe project accessors:** `settings.gradle.kts` enables `TYPESAFE_PROJECT_ACCESSORS`, so all module build scripts reference dependencies via `projects.*` accessors instead of string-based `project(":...")` lookups.
 - **Cross-OS native targets:** `kotlin.native.ignoreDisabledTargets=true` in `gradle.properties` lets Linux, macOS, and Windows hosts build their supported native targets without failing on unavailable toolchains.
-- **Cinterop commonization & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `dev.babananick.birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `GtkLocator.kt` handles GTK4 `pkg-config` discovery and linker flags for `BirchGtkPlugin` and `samples/birch/gtk/build.gradle.kts`.
+- **Cinterop commonization & `GtkLocator`:** `gradle.properties` sets `kotlin.mpp.enableCInteropCommonization=true` so IDEs resolve `dev.babananick.birch.gtk.cinterop.*` symbols inside shared `nativeMain` source sets. Because commonized cinterops do not propagate `linkerOpts` from a library `.klib` to downstream executables, `GtkLocator.kt` handles `ValueSource`-backed GTK4 `pkg-config` discovery and host-gated `gtkLinkerOpts` (`isHostNativeTarget`) for `BirchGtkPlugin` and the GTK sample build scripts, so non-host targets never shell out to `pkg-config`.
 - **Custom KMP hierarchy in sample modules:** `:samples:birch:app` and `:samples:showcase:views:app` define a custom `applyHierarchyTemplate` splitting targets into `web`, `ios`, and `native` (`linuxX64`, `macosArm64`, `mingwX64`) while remaining 100% pure Birch (zero `:birch-compose` / zero Skiko); thin GTK4 desktop shells (`gtk`) link their renderer cleanly without mixing desktop cinterop code into iOS builds.
 
 ## Key files & symbols
 
-- `settings.gradle.kts` — Module list and repository configuration
+- `settings.gradle.kts` — Module list, repository configuration, and `TYPESAFE_PROJECT_ACCESSORS`
 - `gradle/libs.versions.toml` — Version catalog
-- `gradle.properties` — JVM args, parallel sync, cinterop commonization
+- `gradle.properties` — JVM args, parallel sync, cinterop commonization, and Configuration Cache (`org.gradle.configuration-cache=true` + parallel CC)
 - `build-logic/convention/build.gradle.kts` — Plugin registrations
 - `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/` — Convention plugins, `Libs.kt`, `GtkLocator.kt`
 - `samples/birch/app/build.gradle.kts` — Custom KMP hierarchy template & framework/executable setup

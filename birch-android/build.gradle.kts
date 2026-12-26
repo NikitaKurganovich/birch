@@ -7,12 +7,12 @@ plugins {
 description = "Android Activity and Jetpack Compose compatibility facade for Birch."
 
 dependencies {
-    api(project(":birch-core"))
-    api(project(":birch-interop"))
-    api(project(":birch-compose"))
+    api(projects.birchCore)
+    api(projects.birchInterop)
+    api(projects.birchCompose)
 
     implementation(platform(libs.compose.bom))
-    implementation(project(":birch-resources-core"))
+    implementation(projects.birchResourcesCore)
     // api: setBirchContent is an extension on ComponentActivity, so hosts need
     // activity-compose on their compile classpath.
     api(libs.compose.activity)

@@ -44,21 +44,21 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
-            api(project(":birch-animation"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
+            api(projects.birchAnimation)
         }
         androidMain.dependencies {
-            api(project(":birch-android"))
+            api(projects.birchAndroid)
         }
         matching { it.name == "webMain" }.configureEach {
             dependencies {
-                api(project(":birch-web"))
+                api(projects.birchWeb)
             }
         }
         matching { it.name == "iosMain" }.configureEach {
             dependencies {
-                api(project(":birch-ios"))
+                api(projects.birchIos)
             }
         }
     }

@@ -12,9 +12,9 @@ android {
 }
 
 dependencies {
-    implementation(project(":birch-core"))
-    implementation(project(":birch-android"))
-    implementation(project(":samples:birch:app"))
+    implementation(projects.birchCore)
+    implementation(projects.birchAndroid)
+    implementation(projects.samples.birch.app)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.activity)

@@ -33,12 +33,12 @@ kotlin {
     // targets, so the whole DOM renderer lives in commonMain.
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
             api(libs.kotlinx.browser)
         }
         commonTest.dependencies {
-            implementation(project(":birch-test"))
+            implementation(projects.birchTest)
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }

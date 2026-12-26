@@ -1,7 +1,48 @@
 package dev.babananick.birch.convention
 
 import org.gradle.api.Project
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.process.ExecOperations
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.konan.target.HostManager
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
+import javax.inject.Inject
+
+internal abstract class PkgConfigValueSource : ValueSource<String, PkgConfigValueSource.Parameters> {
+    interface Parameters : ValueSourceParameters {
+        val candidates: ListProperty<String>
+        val args: ListProperty<String>
+    }
+
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    override fun obtain(): String? {
+        val argList = parameters.args.get()
+        for (candidate in parameters.candidates.get()) {
+            if (File(candidate).isAbsolute && !File(candidate).isFile) continue
+            val stdout = ByteArrayOutputStream()
+            val result = runCatching {
+                execOperations.exec {
+                    executable = candidate
+                    args(argList)
+                    standardOutput = stdout
+                    errorOutput = OutputStream.nullOutputStream()
+                    isIgnoreExitValue = true
+                }
+            }.getOrNull() ?: continue
+            if (result.exitValue == 0) {
+                val text = stdout.toString(Charsets.UTF_8).trim()
+                if (text.isNotEmpty()) return text
+            }
+        }
+        return null
+    }
+}
 
 /**
  * GTK4 header, define, and linker-flag discovery for `birch-gtk` and consumers
@@ -50,7 +91,7 @@ private fun Project.pkgConfigCandidates(): List<String> {
         ?: providers.environmentVariable("BIRCH_GTK_PKG_CONFIG").orNull
     if (!explicit.isNullOrBlank()) return listOf(explicit)
 
-    val osName = System.getProperty("os.name").orEmpty().lowercase()
+    val osName = providers.systemProperty("os.name").orNull.orEmpty().lowercase()
     return buildList {
         add("pkg-config")
         when {
@@ -69,20 +110,17 @@ private fun Project.pkgConfigCandidates(): List<String> {
 }
 
 private fun Project.runPkgConfig(vararg args: String): String? {
-    for (candidate in pkgConfigCandidates()) {
-        if (File(candidate).isAbsolute && !File(candidate).isFile) continue
-        val output = runCatching {
-            val process = ProcessBuilder(candidate, *args)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-            val text = process.inputStream.bufferedReader().readText().trim()
-            val exitCode = process.waitFor()
-            if (exitCode == 0 && text.isNotEmpty()) text else null
-        }.getOrNull()
-        if (output != null) return output
-    }
-    return null
+    val candidates = pkgConfigCandidates()
+    val argList = args.toList()
+    return providers.of(PkgConfigValueSource::class.java) {
+        parameters.candidates.set(candidates)
+        parameters.args.set(argList)
+    }.orNull
 }
+
+/** Returns true when [target] matches the current build host OS/architecture. */
+public fun isHostNativeTarget(target: KotlinNativeTarget): Boolean =
+    target.konanTarget == HostManager.hostOrNull
 
 private fun splitFlags(raw: String?): List<String> =
     raw?.trim()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()

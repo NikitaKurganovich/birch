@@ -12,12 +12,12 @@ android {
 }
 
 dependencies {
-    implementation(project(":birch-core"))
-    implementation(project(":birch-interop"))
-    implementation(project(":birch-android"))
-    implementation(project(":birch-compose"))
-    implementation(project(":samples:showcase:interop:shared"))
-    implementation(project(":samples:showcase:interop:app"))
+    implementation(projects.birchCore)
+    implementation(projects.birchInterop)
+    implementation(projects.birchAndroid)
+    implementation(projects.birchCompose)
+    implementation(projects.samples.showcase.interop.shared)
+    implementation(projects.samples.showcase.interop.app)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.activity)

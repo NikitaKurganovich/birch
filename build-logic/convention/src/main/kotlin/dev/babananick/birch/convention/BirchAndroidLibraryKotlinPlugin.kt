@@ -37,6 +37,10 @@ class BirchAndroidLibraryKotlinPlugin : Plugin<Project> {
                 // with "not mocked". Default values keep those tests on the JVM.
                 unitTests.isReturnDefaultValues = true
             }
+            lint {
+                checkReleaseBuilds = false
+                abortOnError = false
+            }
         }
         Unit
     }

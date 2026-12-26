@@ -94,6 +94,20 @@ abstract class GeneratePluginCoordinatesTask : DefaultTask() {
             .replace("\t", "\\t")
 }
 
+class PluginMarkerDependencyXmlAction(
+    private val dependencyGroup: String,
+    private val dependencyArtifact: String,
+    private val dependencyVersion: String,
+) : org.gradle.api.Action<org.gradle.api.XmlProvider> {
+    override fun execute(xml: org.gradle.api.XmlProvider) {
+        val dependencies = xml.asNode().appendNode("dependencies")
+        val dependency = dependencies.appendNode("dependency")
+        dependency.appendNode("groupId", dependencyGroup)
+        dependency.appendNode("artifactId", dependencyArtifact)
+        dependency.appendNode("version", dependencyVersion)
+    }
+}
+
 val syncBirchResourcesCoreShared by tasks.registering(Sync::class) {
     from("../birch-resources-core/src/commonMain/kotlin/dev/babananick/birch/resources") {
         include("PlaceholderAst.kt", "PluralCategory.kt")
@@ -201,13 +215,13 @@ publishing {
                     connection.set("scm:git:git://github.com/NikitaKurganovich/birch.git")
                     developerConnection.set("scm:git:ssh://git@github.com/NikitaKurganovich/birch.git")
                 }
-                withXml {
-                    val dependencies = asNode().appendNode("dependencies")
-                    val dependency = dependencies.appendNode("dependency")
-                    dependency.appendNode("groupId", birchGroup)
-                    dependency.appendNode("artifactId", "birch-resources-gradle-plugin")
-                    dependency.appendNode("version", birchVersion)
-                }
+                withXml(
+                    PluginMarkerDependencyXmlAction(
+                        dependencyGroup = birchGroup,
+                        dependencyArtifact = "birch-resources-gradle-plugin",
+                        dependencyVersion = birchVersion,
+                    ),
+                )
             }
         }
     }
@@ -243,8 +257,7 @@ publishing {
 }
 
 tasks.named<Jar>("javadocJar") {
-    dependsOn("dokkaGeneratePublicationHtml")
-    from(tasks.named("dokkaGeneratePublicationHtml").map { it.outputs })
+    from(tasks.named("dokkaGeneratePublicationHtml"))
 }
 
 tasks.withType<AbstractArchiveTask>().configureEach {

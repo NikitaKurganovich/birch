@@ -56,23 +56,23 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
-            api(project(":birch-animation"))
-            api(project(":birch-compose"))
-            api(project(":samples:showcase:interop:shared"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
+            api(projects.birchAnimation)
+            api(projects.birchCompose)
+            api(projects.samples.showcase.interop.shared)
         }
         jvmMain.dependencies {
             implementation(desktopRuntime)
         }
         matching { it.name == "webMain" }.configureEach {
             dependencies {
-                implementation(project(":birch-web"))
+                implementation(projects.birchWeb)
             }
         }
         matching { it.name == "iosMain" }.configureEach {
             dependencies {
-                api(project(":birch-ios"))
+                api(projects.birchIos)
             }
         }
     }
@@ -83,11 +83,11 @@ kotlin {
             binaries.framework {
                 baseName = "BirchInteropShowcase"
                 isStatic = false
-                export(project(":birch-core"))
-                export(project(":birch-interop"))
-                export(project(":birch-ios"))
-                export(project(":birch-compose"))
-                export(project(":samples:showcase:interop:shared"))
+                export(projects.birchCore)
+                export(projects.birchInterop)
+                export(projects.birchIos)
+                export(projects.birchCompose)
+                export(projects.samples.showcase.interop.shared)
             }
         }
 }

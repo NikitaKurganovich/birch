@@ -5,8 +5,11 @@ package dev.babananick.birch.android
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -111,7 +114,8 @@ public fun <Props : Any, Events : Any> BirchScreenView(
 public fun ComponentActivity.setBirchContent(content: @Composable @BirchComposable () -> Unit) {
     BirchResourceContext.initialize(this)
     setContent {
-        MaterialTheme {
+        val colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+        MaterialTheme(colorScheme = colorScheme) {
             BirchView(content)
         }
     }

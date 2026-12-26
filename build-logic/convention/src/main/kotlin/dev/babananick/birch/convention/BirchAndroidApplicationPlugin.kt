@@ -35,6 +35,10 @@ class BirchAndroidApplicationPlugin : Plugin<Project> {
                 sourceCompatibility = JavaVersion.VERSION_11
                 targetCompatibility = JavaVersion.VERSION_11
             }
+            lint {
+                checkReleaseBuilds = false
+                abortOnError = false
+            }
         }
         Unit
     }

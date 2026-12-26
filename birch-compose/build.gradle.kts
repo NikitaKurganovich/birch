@@ -54,8 +54,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
             api(libs.cmp.ui)
             api(libs.cmp.foundation)
             api(libs.cmp.material3)
@@ -70,12 +70,12 @@ kotlin {
         }
         matching { it.name == "iosMain" }.configureEach {
             dependencies {
-                api(project(":birch-ios"))
+                api(projects.birchIos)
             }
         }
         matching { it.name == "webMain" }.configureEach {
             dependencies {
-                api(project(":birch-web"))
+                api(projects.birchWeb)
                 implementation(libs.coroutines.core)
                 implementation(libs.kotlinx.browser)
             }

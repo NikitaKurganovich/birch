@@ -26,7 +26,7 @@ class BirchGtkPlugin : Plugin<Project> {
         val cinteropDir = project.file("src/nativeInterop/cinterop")
         extensions.configure(KotlinMultiplatformExtension::class.java) {
             targets.withType(KotlinNativeTarget::class.java).configureEach {
-                val isHostTarget = konanTarget == hostTarget
+                val isHostTarget = isHostNativeTarget(this)
                 compilations.getByName("main").cinterops.create("gtk4") {
                     definitionFile.set(project.file("src/nativeInterop/cinterop/gtk4.def"))
                     includeDirs(cinteropDir)
