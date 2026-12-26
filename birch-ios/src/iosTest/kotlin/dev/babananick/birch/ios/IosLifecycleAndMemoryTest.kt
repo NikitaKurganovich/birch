@@ -219,7 +219,12 @@ class UIKitRendererContractTest : RendererContractTest() {
                 }
             }
             val inner = harness.root.childAt(0).childAt(0) as UIKitColumnNode
-            assertTrue(inner.view.window === window)
+            assertEquals(window, inner.view.window)
+            inner.view.layoutMargins.useContents {
+                assertEquals(5.0, left)
+                assertEquals(12.0, right)
+            }
+            root.layoutIfNeeded()
             inner.view.layoutMargins.useContents {
                 assertEquals(5.0, left)
                 assertEquals(12.0, right)

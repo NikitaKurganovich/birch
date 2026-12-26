@@ -124,6 +124,10 @@ import platform.UIKit.UILayoutConstraintAxisVertical
 import platform.UIKit.UILayoutPriorityDefaultLow
 import platform.UIKit.UIScrollView
 import platform.UIKit.UIScrollViewDelegateProtocol
+import platform.UIKit.UISemanticContentAttributeForceLeftToRight
+import platform.UIKit.UISemanticContentAttributeForceRightToLeft
+import platform.UIKit.UISemanticContentAttributePlayback
+import platform.UIKit.UISemanticContentAttributeSpatial
 import platform.UIKit.UIStackView
 import platform.UIKit.UIStackViewAlignmentBottom
 import platform.UIKit.UIStackViewAlignmentCenter
@@ -391,7 +395,7 @@ internal fun BirchNode.applySizeConstraintsTo(targetView: UIView) {
     // remove Modifier.size, or re-insert the same node instance.
     targetView.constraints.forEach { raw ->
         val c = raw as? NSLayoutConstraint ?: return@forEach
-        if (c.firstItem === targetView && c.secondItem == null &&
+        if (c.firstItem == targetView && c.secondItem == null &&
             (c.firstAttribute == NSLayoutAttributeWidth || c.firstAttribute == NSLayoutAttributeHeight)
         ) {
             c.active = false
@@ -406,6 +410,25 @@ internal fun BirchNode.applySizeConstraintsTo(targetView: UIView) {
     resolved.height.takeIf { it.isSpecified }?.let {
         targetView.heightAnchor.constraintEqualToConstant(it.value.safeNonNegativeDouble()).active = true
     }
+}
+
+private fun UIView.resolveIsRtl(): Boolean {
+    var current: UIView? = this
+    while (current != null) {
+        when (current.semanticContentAttribute) {
+            UISemanticContentAttributeForceRightToLeft -> return true
+            UISemanticContentAttributeForceLeftToRight,
+            UISemanticContentAttributePlayback,
+            UISemanticContentAttributeSpatial -> return false
+            else -> {
+                if (current.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
+                    return true
+                }
+                current = current.superview
+            }
+        }
+    }
+    return false
 }
 
 /** Applies padding and selected safe-area insets to the view's margins. */
@@ -423,7 +446,7 @@ internal fun BirchNode.applyMarginsAndSafeArea(view: UIView) {
         return
     }
 
-    val isRtl = view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+    val isRtl = view.resolveIsRtl()
     val padT = resolved.resolvedTop.safeNonNegativeDouble()
     val padL = resolved.resolvedLeft(isRtl).safeNonNegativeDouble()
     val padB = resolved.resolvedBottom.safeNonNegativeDouble()
@@ -495,19 +518,49 @@ private fun syncStackChild(child: BirchNode) {
 
 // onInserted runs before native parenting. Refresh once the subtree inherits
 // the host direction, either here for a live insertion or on root window entry.
-private fun BirchNode.refreshSubtreeInsets() {
+private fun BirchNode.refreshSubtreeInsets(): Boolean {
+    var refreshed = false
     if (this is BirchLazyListNode) {
-        for (slot in activeSlotsInOrder()) slot.root.refreshSubtreeInsets()
+        if (this is UIKitLazyListNode && resolvedModifier.hasAnyPadding) {
+            refreshInsets()
+            refreshed = true
+        }
+        for (slot in activeSlotsInOrder()) {
+            if (slot.root.refreshSubtreeInsets()) refreshed = true
+        }
     } else if (this is UIKitPeer && (resolvedModifier.safeArea.isAny || resolvedModifier.hasAbsolutePadding)) {
         applyMarginsAndSafeArea(marginView)
+        refreshed = true
     }
-    for (child in children) child.refreshSubtreeInsets()
+    for (child in children) {
+        if (child.refreshSubtreeInsets()) refreshed = true
+    }
+    return refreshed
+}
+
+private fun UIView.findRootObservingStack(): SafeAreaObservingStackView? {
+    var current: UIView? = this
+    while (current != null) {
+        if (current is SafeAreaObservingStackView) return current
+        current = current.superview
+    }
+    return null
+}
+
+private fun BirchNode.refreshInsetsAfterAttach(hostView: UIView) {
+    if (hostView.window == null) return
+    if (refreshSubtreeInsets()) {
+        hostView.findRootObservingStack()?.let { rootStack ->
+            rootStack.pendingInsetRefresh = true
+            rootStack.setNeedsLayout()
+        }
+    }
 }
 
 private fun stackInsert(stack: UIStackView, child: BirchNode, index: Int) {
     syncStackChild(child)
     stack.insertArrangedSubview(child.peerView(), index.toULong())
-    if (stack.window != null) child.refreshSubtreeInsets()
+    child.refreshInsetsAfterAttach(stack)
 }
 
 private fun stackRemove(stack: UIStackView, index: Int, count: Int) {
@@ -533,12 +586,14 @@ private class SafeAreaObservingStackView(
     var onInsetsChanged: (() -> Unit)? = null,
 ) : UIStackView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
     private var lastIsRtl: Boolean? = null
+    var pendingInsetRefresh: Boolean = false
 
     override fun layoutSubviews() {
         super.layoutSubviews()
-        val isRtl = effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
-        if (lastIsRtl != isRtl) {
+        val isRtl = resolveIsRtl()
+        if (lastIsRtl != isRtl || pendingInsetRefresh) {
             lastIsRtl = isRtl
+            pendingInsetRefresh = false
             onInsetsChanged?.invoke()
         }
     }
@@ -959,9 +1014,9 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
 
     override fun onSlotAttached(slot: LazyItemSlot) {
         val slotView = (slot.root as UIKitLazySlotNode).view
-        if (slotView.superview !== contentView) {
+        if (slotView.superview != contentView) {
             contentView.addSubview(slotView)
-            if (contentView.window != null) slot.root.refreshSubtreeInsets()
+            slot.root.refreshInsetsAfterAttach(contentView)
         }
     }
 
@@ -1015,7 +1070,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     private fun onViewportLayoutChanged() {
         if (disposed) return
         val (w, h) = scrollView.bounds.useContents { size.width to size.height }
-        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+        val isRtl = scrollView.resolveIsRtl()
         val dirChanged = lastIsRtl != isRtl
         if (w != lastViewportW || h != lastViewportH || dirChanged) {
             lastViewportW = w
@@ -1027,11 +1082,15 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         }
     }
 
+    internal fun refreshInsets() {
+        if (!disposed) syncInsets(scrollView.resolveIsRtl())
+    }
+
     private fun syncContainer() {
         applyStyle(scrollView, style)
         applySizeConstraints()
         applyScale(scrollView, this)
-        syncInsets(scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft)
+        syncInsets(scrollView.resolveIsRtl())
         scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
         scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
     }
@@ -1066,7 +1125,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     private fun configureViewport() {
         val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
         val resolved = resolvedModifier
-        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+        val isRtl = scrollView.resolveIsRtl()
         val padMain = if (orientation == Orientation.Vertical) {
             resolved.resolvedTop + resolved.resolvedBottom
         } else {
@@ -1112,7 +1171,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         val isVertical = orientation == Orientation.Vertical
         val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
         val resolved = resolvedModifier
-        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+        val isRtl = scrollView.resolveIsRtl()
         val padCross = if (isVertical) {
             resolved.resolvedLeft(isRtl) + resolved.resolvedRight(isRtl)
         } else {
@@ -1305,7 +1364,7 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         view.insertSubview(child.peerView(), atIndex = index.toLong())
-        if (view.window != null) child.refreshSubtreeInsets()
+        child.refreshInsetsAfterAttach(view)
         attachChildConstraints(child)
     }
 
@@ -1316,7 +1375,7 @@ internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
         for (sub in view.subviews.toList()) {
             if (sub !is UIView || sub in kept) continue
             childConstraints.entries.removeAll { (_, cons) ->
-                if (cons.firstOrNull()?.firstItem === sub) {
+                if (cons.firstOrNull()?.firstItem == sub) {
                     cons.forEach { it.active = false }
                     true
                 } else {
@@ -1918,23 +1977,23 @@ internal class UIKitOverlaySupport(
     }
 
     fun bringToFrontIn(rootView: UIView) {
-        if (scrimView.superview === rootView) {
+        if (scrimView.superview == rootView) {
             rootView.bringSubviewToFront(scrimView)
         }
-        if (surfaceStack.superview === rootView) {
+        if (surfaceStack.superview == rootView) {
             rootView.bringSubviewToFront(surfaceStack)
         }
     }
 
     private fun ensureMounted(owner: UIKitOverlayNode, root: UIKitRootNode) {
         val rootView = root.view
-        if (mountedRoot !== root || scrimView.superview !== rootView || surfaceStack.superview !== rootView) {
+        if (mountedRoot !== root || scrimView.superview != rootView || surfaceStack.superview != rootView) {
             mountedRoot?.unregisterOverlay(owner)
             detachFromRoot()
             mountedRoot = root
             rootView.addSubview(scrimView)
             rootView.addSubview(surfaceStack)
-            if (rootView.window != null) node.refreshSubtreeInsets()
+            node.refreshInsetsAfterAttach(rootView)
             root.registerOverlay(owner)
         }
         rebuildPlacementConstraints(rootView)
