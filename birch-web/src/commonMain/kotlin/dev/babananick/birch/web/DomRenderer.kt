@@ -205,6 +205,16 @@ internal class DomPeer(val el: HTMLElement) {
         clear("--_birch-rtl-right")
     }
 
+    // Absolute positions are relative to the padding box. Swapping horizontal
+    // insets leaves its width unchanged, so ResizeObserver alone cannot update x.
+    fun directionalLeftInset(resolved: ResolvedModifier): String? {
+        val safe = resolved.safeArea
+        if (resolved.padding.start == resolved.padding.end && safe.start == safe.end) return null
+        val ltr = sideCss("left", resolved.resolvedLeft(false), safe.start)
+        val rtl = sideCss("left", resolved.resolvedLeft(true), safe.end)
+        return "$ltr + var(--_birch-parent-rtl, 0) * ($rtl - $ltr)"
+    }
+
     private fun sideCss(side: String, pad: Float, safe: Boolean): String = when {
         safe && pad != 0f -> "calc(env(safe-area-inset-$side, 0px) + ${pad}px)"
         safe -> "env(safe-area-inset-$side, 0px)"
@@ -805,6 +815,7 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
         peer.set("height", "${heightOuter}px")
 
         // 5. absolutely place placed children; hide unplaced children without touching DomPeer.applied["display"]
+        val leftInset = peer.directionalLeftInset(resolved)
         val placedSet = HashSet<BirchNode>(placements.size)
         for (placement in placements) {
             placedSet.add(placement.child)
@@ -812,7 +823,8 @@ internal class DomLayoutNode(private val peer: DomPeer) : BirchLayoutNode(), Dom
             ce.classList.remove("birch-unplaced")
             val cpPre = (placement.child as DomWidgetNode).domPeer
             if (cpPre != null) cpPre.set("position", "absolute") else ce.style.position = "absolute"
-            ce.style.left = "${pad.left + placement.x}px"
+            ce.style.left = if (leftInset == null) "${pad.left + placement.x}px"
+                else "calc(${placement.x}px + $leftInset)"
             ce.style.top = "${pad.top + placement.y}px"
             val cp = cpPre
             if (cp != null) {

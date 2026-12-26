@@ -1143,26 +1143,18 @@ private struct BirchPaddingModifier: ViewModifier {
     @Environment(\.layoutDirection) private var layoutDirection
     @ObservedObject var model: BirchNodeModel
 
-    @ViewBuilder
+    private func edge(_ logical: CGFloat, _ physical: CGFloat) -> CGFloat {
+        min(logical + physical, CGFloat(Float.greatestFiniteMagnitude))
+    }
+
     func body(content: Content) -> some View {
-        let top = model.paddingTop + model.absolutePaddingTop
-        let bottom = model.paddingBottom + model.absolutePaddingBottom
-        let leading = layoutDirection == .rightToLeft
-            ? model.paddingStart + model.absolutePaddingRight
-            : model.paddingStart + model.absolutePaddingLeft
-        let trailing = layoutDirection == .rightToLeft
-            ? model.paddingEnd + model.absolutePaddingLeft
-            : model.paddingEnd + model.absolutePaddingRight
-        if top > 0 || leading > 0 || bottom > 0 || trailing > 0 {
-            content.padding(EdgeInsets(
-                top: top,
-                leading: leading,
-                bottom: bottom,
-                trailing: trailing
-            ))
-        } else {
-            content
-        }
+        let rtl = layoutDirection == .rightToLeft
+        return content.padding(EdgeInsets(
+            top: edge(model.paddingTop, model.absolutePaddingTop),
+            leading: edge(model.paddingStart, rtl ? model.absolutePaddingRight : model.absolutePaddingLeft),
+            bottom: edge(model.paddingBottom, model.absolutePaddingBottom),
+            trailing: edge(model.paddingEnd, rtl ? model.absolutePaddingLeft : model.absolutePaddingRight)
+        ))
     }
 }
 

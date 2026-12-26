@@ -468,6 +468,7 @@ internal class IosLifecycleState {
 
 internal interface UIKitPeer {
     val view: UIView
+    val marginView: UIView get() = view
     val isDisposed: Boolean
     fun disposePeer()
 }
@@ -519,6 +520,17 @@ private fun stackMove(stack: UIStackView, from: Int, to: Int, count: Int) {
 private class SafeAreaObservingStackView(
     var onInsetsChanged: (() -> Unit)? = null,
 ) : UIStackView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
+    private var lastIsRtl: Boolean? = null
+
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        val isRtl = effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
+        if (lastIsRtl != isRtl) {
+            lastIsRtl = isRtl
+            onInsetsChanged?.invoke()
+        }
+    }
+
     override fun didMoveToWindow() {
         super.didMoveToWindow()
         onInsetsChanged?.invoke()
@@ -572,8 +584,10 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
     }
 
     private fun resyncSafeAreas(node: BirchNode) {
-        if (node is UIKitPeer && (node.resolvedModifier.safeArea.isAny || node.resolvedModifier.hasAbsolutePadding)) {
-            node.applyMarginsAndSafeArea(node.view)
+        if (node is BirchLazyListNode) {
+            for (slot in node.activeSlotsInOrder()) resyncSafeAreas(slot.root)
+        } else if (node is UIKitPeer && (node.resolvedModifier.safeArea.isAny || node.resolvedModifier.hasAbsolutePadding)) {
+            node.applyMarginsAndSafeArea(node.marginView)
         }
         for (child in node.children) {
             resyncSafeAreas(child)
@@ -799,6 +813,7 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     private val stack: UIStackView = stackOf(vertical = true).apply {
         translatesAutoresizingMaskIntoConstraints = false
     }
+    override val marginView: UIView get() = stack
     override val view: UIView get() = scrollView
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
@@ -999,14 +1014,12 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         if (disposed) return
         val (w, h) = scrollView.bounds.useContents { size.width to size.height }
         val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
-        val dirChanged = lastIsRtl != null && lastIsRtl != isRtl
-        if (w != lastViewportW || h != lastViewportH || dirChanged || lastIsRtl == null) {
+        val dirChanged = lastIsRtl != isRtl
+        if (w != lastViewportW || h != lastViewportH || dirChanged) {
             lastViewportW = w
             lastViewportH = h
             lastIsRtl = isRtl
-            if (dirChanged) {
-                syncContainer()
-            }
+            if (dirChanged) syncInsets(isRtl)
             configureViewport()
             bindAndLayout()
         }
@@ -1016,16 +1029,19 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         applyStyle(scrollView, style)
         applySizeConstraints()
         applyScale(scrollView, this)
+        syncInsets(scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft)
+        scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
+        scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
+    }
+
+    private fun syncInsets(isRtl: Boolean) {
         val resolved = resolvedModifier
-        val isRtl = scrollView.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft
         scrollView.contentInset = UIEdgeInsetsMake(
             top = resolved.resolvedTop.safeNonNegativeDouble(),
             left = resolved.resolvedLeft(isRtl).safeNonNegativeDouble(),
             bottom = resolved.resolvedBottom.safeNonNegativeDouble(),
             right = resolved.resolvedRight(isRtl).safeNonNegativeDouble(),
         )
-        scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
-        scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
     }
 
     private fun ensureDriverBound() {
@@ -2070,6 +2086,7 @@ internal class UIKitDialogNode : BirchDialogNode(), UIKitOverlayNode {
     private val lifecycle = IosLifecycleState()
     internal val support = UIKitOverlaySupport(this, lifecycle)
     override val view: UIView get() = support.placeholderView
+    override val marginView: UIView get() = support.surfaceStack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     override fun syncFromTree() = support.sync(this)
@@ -2105,6 +2122,7 @@ internal class UIKitBottomSheetNode : BirchBottomSheetNode(), UIKitOverlayNode {
     private val lifecycle = IosLifecycleState()
     internal val support = UIKitOverlaySupport(this, lifecycle)
     override val view: UIView get() = support.placeholderView
+    override val marginView: UIView get() = support.surfaceStack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     override fun syncFromTree() = support.sync(this)
@@ -2140,6 +2158,7 @@ internal class UIKitPopupNode : BirchPopupNode(), UIKitOverlayNode {
     private val lifecycle = IosLifecycleState()
     internal val support = UIKitOverlaySupport(this, lifecycle)
     override val view: UIView get() = support.placeholderView
+    override val marginView: UIView get() = support.surfaceStack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     override fun syncFromTree() = support.sync(this)

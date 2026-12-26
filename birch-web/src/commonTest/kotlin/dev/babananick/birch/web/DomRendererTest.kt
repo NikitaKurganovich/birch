@@ -50,6 +50,35 @@ import kotlin.test.assertTrue
 class DomRendererTest : RendererContractTest() {
 
     @Test
+    fun customLayoutRepositionsChildrenWhenInheritedDirectionChanges() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Column {
+                    Layout(
+                        modifier = Modifier.size(160.dp, 50.dp)
+                            .padding(start = 12.dp).absolutePadding(left = 5.dp),
+                        measurePolicy = RecordingPolicy(100f, 40f),
+                    ) {
+                        Spacer(Modifier.size(20.dp, 10.dp))
+                    }
+                }
+            }
+            harness.pump()
+            val column = harness.root.childAt(0) as DomColumnNode
+            val child = column.childAt(0).childAt(0) as DomWidgetNode
+            val css = kotlinx.browser.window.getComputedStyle(child.el)
+            assertEquals("17px", css.getPropertyValue("left"))
+            column.el.setAttribute("dir", "rtl")
+            assertEquals("5px", css.getPropertyValue("left"))
+            column.el.setAttribute("dir", "ltr")
+            assertEquals("17px", css.getPropertyValue("left"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
     fun mixedLogicalAndAbsolutePaddingUpdatesOnRtlDirectionChange() = runTest {
         val harness = createHarness()
         try {

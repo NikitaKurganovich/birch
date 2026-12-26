@@ -155,6 +155,8 @@ public fun ensureBirchResourceStyles(stylesheetUrl: String = "birch-resources/bi
 
 // Structural insets also apply to hosts that opt out of Birch's theme stylesheet.
 private const val DIRECTIONAL_PADDING_CSS = """
+    .birch-layout > * { --_birch-parent-rtl: 0; }
+    .birch-layout:dir(rtl) > * { --_birch-parent-rtl: 1; }
     [data-birch-pad] {
         --_birch-pad-left: var(--_birch-ltr-left);
         --_birch-pad-right: var(--_birch-ltr-right);
