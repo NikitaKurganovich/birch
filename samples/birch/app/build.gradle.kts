@@ -61,14 +61,14 @@ kotlin {
             binaries.framework {
                 baseName = "BirchExample"
                 isStatic = false
-                export(project(":birch-core"))
+                export(projects.birchCore)
             }
         }
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-animation"))
+            api(projects.birchCore)
+            api(projects.birchAnimation)
         }
         // The shared group source sets (webMain, iosMain) are created
         // lazily by the hierarchy template above, so their dependencies are
@@ -76,12 +76,12 @@ kotlin {
         // (src/iosMain/…/BirchExampleApp.kt).
         matching { it.name == "webMain" }.configureEach {
             dependencies {
-                implementation(project(":birch-web"))
+                implementation(projects.birchWeb)
             }
         }
         matching { it.name == "iosMain" }.configureEach {
             dependencies {
-                api(project(":birch-ios"))
+                api(projects.birchIos)
             }
         }
     }
@@ -94,8 +94,8 @@ kotlin {
             binaries.framework {
                 baseName = "BirchExample"
                 isStatic = false
-                export(project(":birch-core"))
-                export(project(":birch-ios"))
+                export(projects.birchCore)
+                export(projects.birchIos)
             }
         }
 }

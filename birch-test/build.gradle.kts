@@ -37,7 +37,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
+            api(projects.birchCore)
             api(libs.kotlin.test)
             api(libs.coroutines.test)
         }

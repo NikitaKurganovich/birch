@@ -1,4 +1,6 @@
 import dev.babananick.birch.convention.gtkLinkerOpts
+import dev.babananick.birch.convention.isHostNativeTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 
 plugins {
@@ -14,21 +16,22 @@ kotlin {
     macosArm64()
     mingwX64()
 
-    targets.configureEach {
-        if (this is org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget) {
+    targets.withType<KotlinNativeTarget>().configureEach {
+        if (isHostNativeTarget(this)) {
+            val hostLinkerOpts = gtkLinkerOpts(targetName)
             binaries.withType<TestExecutable>().configureEach {
-                linkerOpts.addAll(gtkLinkerOpts(targetName))
+                linkerOpts.addAll(hostLinkerOpts)
             }
         }
     }
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
         }
         commonTest.dependencies {
-            implementation(project(":birch-test"))
+            implementation(projects.birchTest)
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }

@@ -260,7 +260,7 @@ Key `birch-web` implementation changes:
 
 ### Current `birch-android` Status (Post-`PR #28` / `PR #30`)
 
-`:birch-android` is now a thin facade over `:birch-compose` (`ComposeDirectRenderer`, zero mirroring). `BirchView(modifier, theme, slots)`, synchronous first-frame rendering, `rememberBirchThemeFromMaterial`, and `BirchAndroidView` (`AbstractComposeView`) are **shipped**. The only remaining Android host item is `isSystemInDarkTheme()` support in `ComponentActivity.setBirchContent` (`#12`, P0).
+`:birch-android` is now a thin facade over `:birch-compose` (`ComposeDirectRenderer`, zero mirroring). `BirchView(modifier, theme, slots)`, synchronous first-frame rendering, `rememberBirchThemeFromMaterial`, `BirchAndroidView` (`AbstractComposeView`), and `isSystemInDarkTheme()` support in `ComponentActivity.setBirchContent` (`#12`) are all **shipped**.
 
 ### Proposed `birch-android` embedding API
 

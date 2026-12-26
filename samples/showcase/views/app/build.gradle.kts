@@ -64,8 +64,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-animation"))
+            api(projects.birchCore)
+            api(projects.birchAnimation)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -73,12 +73,12 @@ kotlin {
         }
         matching { it.name == "webMain" }.configureEach {
             dependencies {
-                implementation(project(":birch-web"))
+                implementation(projects.birchWeb)
             }
         }
         matching { it.name == "iosMain" }.configureEach {
             dependencies {
-                api(project(":birch-ios"))
+                api(projects.birchIos)
             }
         }
     }

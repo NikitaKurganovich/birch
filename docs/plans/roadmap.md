@@ -2,7 +2,7 @@
 
 Birch **v1.1 is complete**, and subsequent waves through `PR #53` (`d31fbb28`) have shipped **zero-mirror `:birch-compose` direct `UiApplier` rendering**, **`:birch-interop` brownfield multi-root runtime**, **`:birch-gtk` across Linux, macOS, and Windows**, **`FlexLiteLayoutEngine`**, **virtualized `LazyColumn`/`LazyRow`**, **`Switch`/`Checkbox`/`RadioButton`**, **native top-layer overlays (`Dialog`/`BottomSheet`/`Popup`)**, **native `Image`**, **`FlowRow`/`FlowColumn`**, **Compose-style custom `Layout`/`ScrollableLayout`**, **Batch 1 core hardening (`PR #42`)**, **complete `birch-raylib` removal (`PR #45`)**, **package migration to `dev.babananick.birch.*` (`PR #47`)**, **AGP KMP library migration (`PR #48`)**, **`:birch-resources` R0–R6 baseline (`PR #51`)**, **GitHub Pages PR sample hosting (`PR #52`)**, and **Web custom layout bounds fixes (`PR #53`)**.
 
-This page summarizes shipped milestones, locked architectural decisions, prioritized active plans, and all **18 remaining open GitHub issues** (`#8` and `#14` are closed).
+This page summarizes shipped milestones, locked architectural decisions, prioritized active plans, and all **16 remaining open GitHub issues** (`#8`, `#12`, `#14`, and `#29` are resolved/closed).
 
 ## Shipped milestones (v1.0–v1.1 & post-v1.1 through `PR #53`)
 
@@ -17,6 +17,7 @@ This page summarizes shipped milestones, locked architectural decisions, priorit
 - **Brownfield native interoperability core (`PR #30`, `PR #42`):** Shipped `:birch-interop` (`BirchScreen`, `BirchScreenHandle`, `BirchScreenScope`, `NativeSlot` on `BirchHostNode`), multi-root `BirchRuntime`, Shadow DOM / scoped CSS `mountWeb`, `BirchAndroidView`, `BirchIosHost` / Direct SwiftUI mode, GTK4 `mountWidget` + multi-mount CSS isolation, and `:samples:showcase:interop:*`.
 - **Interactive controls, overlays, media & CI (`PR #31`, `PR #33`, `PR #36`, `PR #37`, `PR #42`):** Shipped `Switch`, `Checkbox`, `RadioButton`, top-layer `BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup` (`OverlayState` + `OverlayAnimation`), and native `Image` (`ImageSource`, `ContentScale`, `ImageNetworkEngine`, WebP/remote support) across all five active renderers, plus GitHub Actions CI (`jvm`, `linux`, `web`, `apple`, `windows`).
 - **Raylib removal, package rename & build modernization (`PR #45`, `PR #47`, `PR #48`–`#50`, `PR #52`):** Removed `birch-raylib`, `samples/native/desktop`, `BirchRaylibPlugin`, and `RaylibLocator` (**closing `#8` & `#14`** and retiring raylib items in `#5`, `#7`, `#9`, `#13`, `#19`, `#25`, `#29`), migrated packages to `dev.babananick.birch.*`, moved KMP libraries to `com.android.kotlin.multiplatform.library` (AGP `9.0.1`, Kotlin `2.5.0`), and migrated PR sample hosting to GitHub Pages + Pre-Releases.
+- **P0 Quick Wins & Build Speed (`#12`, `#29`):** `isSystemInDarkTheme()` dark/light `colorScheme` in `ComponentActivity.setBirchContent`; `PkgConfigValueSource` (`ValueSource` + `ExecOperations`) and host-gated `gtkLinkerOpts` (`isHostNativeTarget`) in `GtkLocator.kt` and the 4 GTK build scripts; `org.gradle.configuration-cache=true` + parallel CC; `birch-resources-gradle-plugin` CC fixes (`javadocJar` & `PluginMarkerDependencyXmlAction`); `lint { checkReleaseBuilds = false; abortOnError = false }` in `BirchAndroidLibraryKotlinPlugin` and `BirchAndroidApplicationPlugin`; AGP 9.0.1 default disabled buildFeatures verified; and `TYPESAFE_PROJECT_ACCESSORS` enabled across all modules.
 - **Native-first resource system baseline (`PR #51`):** Shipped Phases R0–R6 foundation: `ImageSource` (`@Immutable`, cached `Bytes` hash, `PlatformHandle`), `FontSource` loading across all 5 renderers, `DeviceLocale`/`LocalDeviceLocale`, `:birch-resources-core` (pure KMP, CLDR 49, Android `androidx.startup`), `birch-resources-gradle-plugin` (Stage 1 + Android/JVM), `:birch-resources` Compose helpers, Web CSS/static/hybrid locales + ESM/TS facade, Apple `.bundle`/`Assets.car`/`BirchRes.swift`/CoreText, and Desktop GTK4 GResource/CSS/Fontconfig + `.rodata` C/object embedding + SVG rasterization.
 
 ## Locked architectural decisions
@@ -35,11 +36,10 @@ These tradeoffs were explicitly decided to keep Birch small, honest, and multipl
 
 ## Plan Prioritization
 
-Completed Compose Multiplatform interop (`PR #28`) and raylib removal (`PR #45`) plan records have been removed; live CMP interop docs live in [Compose Multiplatform Interop](../interop/compose-multiplatform.md).
+Completed Compose Multiplatform interop (`PR #28`) and raylib removal (`PR #45`) plan records have been removed; live CMP interop docs live in [Compose Multiplatform Interop](../interop/compose-multiplatform.md). P0 Quick Wins & Build Speed (`#12`, `#29`) has shipped.
 
 | Priority | Plan / Track | Status | Open Issues | Complexity / Risk | Sequencing |
 |---|---|---|---|---|---|
-| **P0** | **Quick Wins & Build Speed** | **Open** | `#12` (1 item), `#29` | **Low / Low** — `isSystemInDarkTheme()` in `setBirchContent`; `GtkLocator` `ValueSource` + host-gated `gtkLinkerOpts` + `gradle.properties` Configuration Cache (2.2× speedup) & AGP feature flags | Execute immediately before feature work |
 | **P1** | **[Core Hardening Wave 2](#core-hardening-and-base-contracts-wave-2)** | **Open** | `#3`, `#4`, `#5`, `#6`, `#7`, `#9`, `#10`, `#15`, `#17` | **High / High (Core ABI)** — unseal `Modifier.Element`, `CombinedModifier`/`ResolvedModifier`, unified precedence, transparent layout vs `Surface`, theme/key equality, `explicitApi()`, `Animatable`/`Transitions`, multi-root isolation | Execute before/alongside `TextField` so widgets build on clean primitives |
 | **P1.5** | [Flex-Lite Layout Extraction (`flex-layout-extraction.md`)](flex-layout-extraction.md) | **Planned** | — | **Low–Medium / Low** — extracts ~1,010 LOC of `FlexLiteLayoutEngine` from `:birch-core` into desktop/JVM-only `:birch-layout-flex` | Execute right before `TextField` |
 | **P2** | [TextField Widget Plan (`text-field.md`)](text-field.md) + [Accessibility & Testing (`accessibility-and-testing.md`)](accessibility-and-testing.md) | **Planned** | — | **High / Medium (IME, focus, semantics)** — native `BasicTextField` / `TextField` / `OutlinedTextField` across all 5 backends + `Modifier.semantics` & `BirchTest` query/assertion API | Execute alongside/after Wave 2 modifier & semantics contracts |
@@ -52,12 +52,10 @@ Completed Compose Multiplatform interop (`PR #28`) and raylib removal (`PR #45`)
 
 ## Prioritized Open GitHub Issues
 
-All **18** remaining open issues verified against `main` @ `d31fbb28` (**`#8`** and **`#14`** were closed as completed after `PR #35` and `PR #45`):
+All **16** remaining open issues verified against `main` @ `d31fbb28` (**`#8`** and **`#14`** were closed as completed after `PR #35` and `PR #45`; **`#12`** and **`#29`** are resolved by the P0 Quick Wins & Build Speed work):
 
 | Priority | Issue | Status | Remaining Scope | Owning Plan / Track |
 |---|---|---|---|---|
-| **P0** | **`#12`** | Partially Resolved (5/6 done) | Add `isSystemInDarkTheme()` (`darkColorScheme()` / `lightColorScheme()`) in `ComponentActivity.setBirchContent` (`birch-android/.../BirchView.kt:111-118`). | Quick Win / Android Host |
-| **P0** | **`#29`** | Partially Resolved | Refactor `GtkLocator.kt` from synchronous `ProcessBuilder` to `ValueSource`/`providers.exec` and host-gate `gtkLinkerOpts` in 4 GTK `build.gradle.kts` scripts; add `org.gradle.configuration-cache*` and `android.defaults.buildfeatures.*=false` to `gradle.properties`; add `lint` config in `BirchAndroidLibraryPlugin`; evaluate `TYPESAFE_PROJECT_ACCESSORS`. | Build / `gtk-renderer.md` |
 | **P1** | **`#3`** | Partially Resolved | Stop applying `DefaultStyleKeys.Surface` to pure layout containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, `LazyList`); make `slottedOverlayStyle` (`Overlays.kt:134-149`) merge instead of replace. | Core Hardening Wave 2 |
 | **P1** | **`#5`** | Partially Resolved | Fix `Units.kt:67` KDoc precedence contradiction and SwiftUI `style.textStyle.color` inversion; apply `StyleSpec.textStyle` on `Button`/containers (Compose/Android, UIKit, SwiftUI); unify Modifier first-wins vs last-wins + `.isFinite()`/non-negative guards; `Color` `.roundToInt()`; physical vs logical padding/safe-area naming. | Core Hardening Wave 2 |
 | **P1** | **`#15`** | Partially Resolved (2/3 done) | Replace `O(N²)` `Modifier.then()` copying with `CombinedModifier` + zero-allocation `forEachElement` / cached `ResolvedModifier`; avoid `_children.toList()` allocation in `notifySubtreeRemoved()`. | Core Hardening Wave 2 |
@@ -77,13 +75,12 @@ All **18** remaining open issues verified against `main` @ `d31fbb28` (**`#8`** 
 
 ### Recommended Execution Sequence
 
-1. **P0 Quick Wins (`#12`, `#29`):** Fix `setBirchContent` dark theme (`#12`) and unlock Gradle Configuration Cache + AGP feature flags (`#29`).
-2. **P1 Core Hardening Wave 2 (`#3`, `#4`, `#5`, `#6`, `#7`, `#9`, `#10`, `#15`, `#17`) + P1.5 (`flex-layout-extraction.md`):** Unseal `Modifier.Element`, extract `:birch-layout-flex`, unify modifier/style/theme/animation invariants.
-3. **P2 (`text-field.md` + `accessibility-and-testing.md`):** Implement `BasicTextField` / `TextField` / `OutlinedTextField`, `Modifier.semantics`, and `BirchTest` across all 5 native backends.
-4. **P2.5 (`#11`, `#16`, `#18` + `native-interop.md` polish/I4) & P2.8 (`image-caching.md`):** Harden Web/Apple renderers, finish `defineBirchElement`/SwiftPM/KSP, and ship Coil-style `:birch-image-cache`.
-5. **P3 (`previews.md` Phases 0–1, `#13`, `#19`, `#26`) & P3.5 (`resources.md` R7):** Add headless golden previews + remaining test suites, redesign DevTools out of the app tree, and complete post-`PR #51` resource follow-ups.
-6. **P3.6 (`navigation.md` N0–N5):** Wire shared `BirchBackDispatcher` / `BirchLifecycleOwner` SPI, `:birch-decompose`, `:birch-navigation3`, Web URL history, predictive back (after `Modifier.offset`), and showcase/CI.
-7. **P4 (`gtk-renderer.md` G4, `#25`, `previews.md` Phase 2):** Run Accerciser AT-SPI audit, reconcile Birch/Native sample parity & `samples/COMPARISON.md`, and build the IDE plugin last.
+1. **P1 Core Hardening Wave 2 (`#3`, `#4`, `#5`, `#6`, `#7`, `#9`, `#10`, `#15`, `#17`) + P1.5 (`flex-layout-extraction.md`):** Unseal `Modifier.Element`, extract `:birch-layout-flex`, unify modifier/style/theme/animation invariants.
+2. **P2 (`text-field.md` + `accessibility-and-testing.md`):** Implement `BasicTextField` / `TextField` / `OutlinedTextField`, `Modifier.semantics`, and `BirchTest` across all 5 native backends.
+3. **P2.5 (`#11`, `#16`, `#18` + `native-interop.md` polish/I4) & P2.8 (`image-caching.md`):** Harden Web/Apple renderers, finish `defineBirchElement`/SwiftPM/KSP, and ship Coil-style `:birch-image-cache`.
+4. **P3 (`previews.md` Phases 0–1, `#13`, `#19`, `#26`) & P3.5 (`resources.md` R7):** Add headless golden previews + remaining test suites, redesign DevTools out of the app tree, and complete post-`PR #51` resource follow-ups.
+5. **P3.6 (`navigation.md` N0–N5):** Wire shared `BirchBackDispatcher` / `BirchLifecycleOwner` SPI, `:birch-decompose`, `:birch-navigation3`, Web URL history, predictive back (after `Modifier.offset`), and showcase/CI.
+6. **P4 (`gtk-renderer.md` G4, `#25`, `previews.md` Phase 2):** Run Accerciser AT-SPI audit, reconcile Birch/Native sample parity & `samples/COMPARISON.md`, and build the IDE plugin last.
 
 ## Core Hardening and Base Contracts (Wave 2)
 
@@ -122,4 +119,4 @@ After Batch 1 landed in `PR #42`, remaining core architectural cleanup and base 
 - [Preview Tooling Plan](previews.md) — Headless JVM preview renderer, golden CI checks, & IDE plugin
 - [Native-First Resource System Plan](resources.md) — R0–R6 baseline shipped (`PR #51`); R7 follow-ups remaining
 - [Multiplatform Navigation Plan](navigation.md) — Dual-backend navigation (`:birch-decompose` & `:birch-navigation3`)
-- [GTK Desktop Renderer Plan](gtk-renderer.md) — G0–G3 shipped across Linux/macOS/Windows; G4 AT-SPI audit & `#10`/`#26`/`#29` remaining
+- [GTK Desktop Renderer Plan](gtk-renderer.md) — G0–G3 shipped across Linux/macOS/Windows; G4 AT-SPI audit & `#10`/`#26` remaining

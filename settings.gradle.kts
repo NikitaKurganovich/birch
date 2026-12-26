@@ -33,6 +33,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "birch"
 
+enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+
 include(":birch-core")
 include(":birch-resources-core")
 include(":birch-resources")

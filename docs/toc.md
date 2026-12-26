@@ -62,7 +62,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Plans & Roadmap
 
-- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through `PR #53`), locked architectural decisions, prioritized open issues (`#3`–`#29`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
+- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through `PR #53`), locked architectural decisions, prioritized open issues (`#3`–`#26`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Extraction of `FlexLiteLayoutEngine` out of `birch-core` into `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`) so mobile and web targets ship zero dead flex-lite layout code.
 - [TextField Widget Plan](plans/text-field.md) — Planned (`P2`): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
 - [Accessibility & Automated Testing Plan](plans/accessibility-and-testing.md) — Planned (`P2`): `Modifier.semantics` carrier, per-renderer accessibility mappings, and `BirchTest` query/assertion API.
@@ -71,4 +71,4 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 - [Preview Tooling Plan](plans/previews.md) — Planned (`P3`): headless JVM renderer (`birch-preview`), `@BirchPreview` PNG golden CI checks, and IntelliJ/Android Studio plugin.
 - [Native-First Resource System Plan](plans/resources.md) — Foundation shipped (`PR #51`, R0–R6 baseline); tracks Phase R7 follow-ups (`resourcePrefix`, `Res.drawable`/`.androidResId`, `Res.plurals.*`, `LocalResourceDensityScale`, multi-module transport, Apple packaging, GTK `c_host` wiring).
 - [Multiplatform Navigation Plan](plans/navigation.md) — Planned (`P3.6`): opt-in navigation modules (`birch-decompose` and `birch-navigation3`) over a shared host back/lifecycle SPI, supporting Android, iOS, Desktop, and Web URL history.
-- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — G0–G3 shipped across Linux (`linuxX64`), macOS (`macosArm64`), and Windows (`mingwX64`); tracks G4 AT-SPI audit and `#10`/`#26`/`#29`.
+- [GTK Desktop Renderer Plan](plans/gtk-renderer.md) — G0–G3 shipped across Linux (`linuxX64`), macOS (`macosArm64`), and Windows (`mingwX64`); tracks G4 AT-SPI audit and `#10`/`#26`.

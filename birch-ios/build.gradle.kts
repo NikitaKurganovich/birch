@@ -12,11 +12,11 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":birch-core"))
-            api(project(":birch-interop"))
+            api(projects.birchCore)
+            api(projects.birchInterop)
         }
         commonTest.dependencies {
-            implementation(project(":birch-test"))
+            implementation(projects.birchTest)
             implementation(libs.kotlin.test)
             implementation(libs.coroutines.test)
         }
@@ -26,8 +26,8 @@ kotlin {
         binaries.framework {
             baseName = "BirchKit"
             isStatic = false
-            export(project(":birch-core"))
-            export(project(":birch-interop"))
+            export(projects.birchCore)
+            export(projects.birchInterop)
         }
     }
 }

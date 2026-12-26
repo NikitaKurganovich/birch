@@ -7,16 +7,16 @@ description = "Bill of Materials (BOM) aligning all Birch multiplatform UI artif
 
 dependencies {
     constraints {
-        api(project(":birch-core"))
-        api(project(":birch-animation"))
-        api(project(":birch-interop"))
-        api(project(":birch-web"))
-        api(project(":birch-ios"))
-        api(project(":birch-gtk"))
-        api(project(":birch-compose"))
-        api(project(":birch-android"))
-        api(project(":birch-resources-core"))
-        api(project(":birch-resources"))
-        api(project(":birch-test"))
+        api(projects.birchCore)
+        api(projects.birchAnimation)
+        api(projects.birchInterop)
+        api(projects.birchWeb)
+        api(projects.birchIos)
+        api(projects.birchGtk)
+        api(projects.birchCompose)
+        api(projects.birchAndroid)
+        api(projects.birchResourcesCore)
+        api(projects.birchResources)
+        api(projects.birchTest)
     }
 }

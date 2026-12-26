@@ -1,4 +1,5 @@
 import dev.babananick.birch.convention.gtkLinkerOpts
+import dev.babananick.birch.convention.isHostNativeTarget
 
 plugins {
     id("birch.kmp")
@@ -9,16 +10,19 @@ plugins {
 kotlin {
     val gtkTargets = listOf(linuxX64(), macosArm64(), mingwX64())
     gtkTargets.forEach { target ->
+        val hostLinkerOpts = if (isHostNativeTarget(target)) gtkLinkerOpts(target.targetName) else emptyList()
         target.binaries.executable {
             entryPoint = "dev.babananick.birch.showcase.views.gtk.main"
-            linkerOpts.addAll(gtkLinkerOpts(target.targetName))
+            if (hostLinkerOpts.isNotEmpty()) {
+                linkerOpts.addAll(hostLinkerOpts)
+            }
         }
     }
 
     sourceSets {
         nativeMain.dependencies {
-            implementation(project(":birch-gtk"))
-            implementation(project(":samples:showcase:views:app"))
+            implementation(projects.birchGtk)
+            implementation(projects.samples.showcase.views.app)
         }
     }
 }
@@ -29,5 +33,5 @@ birchResources {
 }
 
 dependencies {
-    add("birchDesktopResources", project(":samples:showcase:views:app"))
+    add("birchDesktopResources", projects.samples.showcase.views.app)
 }
