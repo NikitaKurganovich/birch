@@ -69,10 +69,12 @@ public class BirchIosHost<Props : Any> internal constructor(
     public val view: UIView,
     private val handle: BirchScreenHandle<Props>,
     private val slotRegistry: UIKitSlotRegistry,
+    private val isRetired: () -> Boolean,
 ) : BirchScreenHandle<Props> by handle {
 
     /** Dynamically sets or replaces the native [UIView] rendered for [name] (`null` clears it). */
     public fun setSlot(name: String, view: UIView?) {
+        if (isRetired()) return
         slotRegistry.setSlotView(name, view)
     }
 }
@@ -133,6 +135,7 @@ public object BirchKit {
         factory.rootNode.view.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
 
+        var retired = false
         val mounted = try {
             BirchIosRuntime.runtime.mountScreen(
                 screen = screen,
@@ -142,6 +145,7 @@ public object BirchKit {
                 initialTheme = theme,
                 initialDeviceTheme = deviceTheme,
                 onDispose = {
+                    retired = true
                     traitObserver.removeFromSuperview()
                     slotRegistry.clear()
                     factory.rootNode.disposePeer()
@@ -166,6 +170,7 @@ public object BirchKit {
             view = factory.rootNode.view,
             handle = mounted.handle,
             slotRegistry = slotRegistry,
+            isRetired = { retired },
         )
     }
 

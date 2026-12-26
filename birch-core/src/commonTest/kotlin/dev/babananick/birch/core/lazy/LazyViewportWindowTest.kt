@@ -371,15 +371,39 @@ class LazyViewportWindowTest {
             newKeys.size, 0f, 1, 50f, Orientation.Vertical, 200f,
             provider(newKeys, count = true),
         )
-        // The tracked old indices are checked individually twice (mismatch probe and
-        // same-index check), then every tracked key is resolved in one early-stopping
-        // forward scan ending at "k-8" (new index 10).
-        val budget = oldIndices.size * 2 + 11
+        // The tracked old indices are checked locally; the indexed reverse lookup owns
+        // both successful and missing-key answers, so no full provider scan is needed.
+        val budget = oldIndices.size * 2
         assertTrue(keyCalls <= budget, "Custom provider key calls=$keyCalls exceeded budget $budget")
-        assertEquals(0, indexOfKeyCalls, "one-pass scan must not fall back to per-key indexOfKey")
+        assertEquals(oldIndices.size, indexOfKeyCalls, "legacy indexed providers should resolve each tracked key")
         assertEquals(30f, viewport.sizeOf(4))
         assertEquals(50f, viewport.sizeOf(7))
         assertEquals(70f, viewport.sizeOf(10))
+    }
+
+    @Test
+    fun missingIndexedKeyDoesNotScanLargeProvider() {
+        var keyCalls = 0
+        val old = object : LazyItemProvider {
+            override val itemCount = 2
+            override fun key(index: Int): Any = "old-$index"
+            override fun contentType(index: Int): Any? = null
+            @Composable @BirchComposable override fun ItemContent(index: Int) = Unit
+            override fun indexOfKey(key: Any): Int = if (key == "old-1") 1 else -1
+        }
+        val next = object : LazyItemProvider {
+            override val itemCount = 100_000
+            override fun key(index: Int): Any { keyCalls++; return "new-$index" }
+            override fun contentType(index: Int): Any? = null
+            @Composable @BirchComposable override fun ItemContent(index: Int) = Unit
+            override fun indexOfKey(key: Any): Int = -1
+        }
+        val viewport = LazyViewportWindow()
+        viewport.configure(2, 0f, 1, 50f, Orientation.Vertical, 100f, old)
+        viewport.recordMeasurementAndAnchor(1, 91f)
+        track(viewport, listOf(1 to "old-1"))
+        viewport.configure(100_000, 0f, 1, 50f, Orientation.Vertical, 100f, next)
+        assertTrue(keyCalls < 10, "missing indexed key triggered $keyCalls provider key calls")
     }
 
     @Test

@@ -1,9 +1,16 @@
 package dev.babananick.birch.core
 
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.ReusableComposeNode
 import dev.babananick.birch.core.ui.dp
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ApplierTest {
@@ -13,6 +20,69 @@ class ApplierTest {
         fun setCurrent(node: BirchNode) {
             current = node
         }
+    }
+
+    @Test
+    fun clearOutsideApplyReleasesSubtreeAfterDisposeEffectThrows() {
+        val root = BirchRootNode()
+        val applier = BirchApplier(root)
+        val recomposer = Recomposer(EmptyCoroutineContext)
+        val composition = Composition(applier, recomposer)
+        val branch = object : BirchContainerNode() {}
+        val leaf = TestTextNode()
+        val failure = IllegalStateException("effect cleanup failed")
+        try {
+            composition.setContent {
+                ReusableComposeNode<BirchNode, BirchApplier>(factory = { branch }, update = {}) {
+                    ReusableComposeNode<BirchNode, BirchApplier>(factory = { leaf }, update = {})
+                }
+                DisposableEffect(Unit) { onDispose { throw failure } }
+            }
+            assertSame(failure, assertFailsWith<IllegalStateException> { composition.dispose() })
+            assertEquals(0, root.childCount)
+            assertEquals(0, branch.removals)
+            assertEquals(0, leaf.removals)
+
+            // LinkedBirchComposition clears its applier in the dispose finally block.
+            applier.clear()
+            applier.clear()
+            assertEquals(1, branch.removals)
+            assertEquals(1, leaf.removals)
+        } finally {
+            applier.clear()
+            recomposer.cancel()
+        }
+    }
+
+    @Test
+    fun releaseUnlinksLastChildAndCleansSubtreeWhenRemovalHookThrows() {
+        val unlinkFailure = IllegalStateException("parent removal failed")
+        val leafFailure = IllegalStateException("leaf cleanup failed")
+        val parent = object : BirchContainerNode() {
+            override fun onChildrenRemoved(index: Int, count: Int) {
+                assertEquals(1, index)
+                assertEquals(1, count)
+                throw unlinkFailure
+            }
+        }
+        val sibling = TestTextNode()
+        val branch = object : BirchContainerNode() {}
+        val leaf = object : BirchNode() {
+            override fun onRemoved() = throw leafFailure
+        }
+        parent.insertChildAt(0, sibling)
+        parent.insertChildAt(1, branch)
+        branch.insertChildAt(0, leaf)
+
+        assertSame(unlinkFailure, assertFailsWith<IllegalStateException> { branch.onRelease() })
+        assertEquals(listOf(leafFailure), unlinkFailure.suppressedExceptions)
+        assertSame(sibling, parent.childAt(0))
+        assertEquals(1, parent.childCount)
+        assertNull(branch.parent)
+        assertNull(leaf.parent)
+        branch.onRelease()
+        assertEquals(1, branch.removals)
+        assertEquals(1, leaf.removals)
     }
 
     @Test

@@ -197,16 +197,17 @@ public fun <Props : Any, Events : Any> BirchRuntime.mountScreen(
         initialTheme = initialTheme,
         initialDeviceTheme = initialDeviceTheme,
     )
+    val disposed = AtomicBoolean(false)
     val mount = mount(
         widgetFactory = widgetFactory,
         onDispose = {
+            disposed.store(true)
             state.clear()
             onDispose?.invoke()
         },
     ) {
         state.Render(screen = screen, events = events, wrapContent = wrapContent)
     }
-    val disposed = AtomicBoolean(false)
     val handle = object : BirchScreenHandle<Props> {
         override fun update(props: Props) {
             if (!disposed.load()) state.updateProps(props)

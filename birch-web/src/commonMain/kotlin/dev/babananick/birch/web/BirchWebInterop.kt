@@ -175,6 +175,7 @@ public fun <Props : Any, Events : Any> BirchScreen<Props, Events>.mountWeb(
     }
 
     val shouldSyncThemeCss = options.styleIsolation != BirchStyleIsolation.None || options.theme != null
+    var disposed = false
     val mounted = BirchWebRuntime.runtime.mountScreen(
         screen = this,
         widgetFactory = factory,
@@ -183,6 +184,7 @@ public fun <Props : Any, Events : Any> BirchScreen<Props, Events>.mountWeb(
         initialTheme = options.theme,
         initialDeviceTheme = options.deviceTheme,
         onDispose = {
+            disposed = true
             for (cssName in appliedStaticTokens) {
                 hostElement.style.removeProperty(cssName)
             }
@@ -220,6 +222,7 @@ public fun <Props : Any, Events : Any> BirchScreen<Props, Events>.mountWeb(
         override val rootElement: HTMLElement get() = hostElement
 
         override fun setSlot(name: String, element: HTMLElement?) {
+            if (disposed) return
             if (isShadowDom) {
                 setProjectedShadowSlot(name, element)
             } else {
@@ -228,7 +231,14 @@ public fun <Props : Any, Events : Any> BirchScreen<Props, Events>.mountWeb(
         }
 
         override fun setThemeToken(name: String, value: String?) {
+            if (disposed) return
             applyStaticToken(name, value)
+        }
+
+        override fun dispose() {
+            if (disposed) return
+            disposed = true
+            mounted.handle.dispose()
         }
     }
 }

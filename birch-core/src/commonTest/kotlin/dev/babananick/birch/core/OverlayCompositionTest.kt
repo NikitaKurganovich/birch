@@ -206,7 +206,8 @@ class OverlayCompositionTest {
         var allow by mutableStateOf(true)
         var captured: OverlayState? = null
         h.setContent {
-            val state = rememberPopupState(initiallyVisible = true, confirmDismiss = { allow })
+            val allowDismiss = allow
+            val state = rememberPopupState(initiallyVisible = true, confirmDismiss = { allowDismiss })
             captured = state
             BasicPopup(state = state, animation = OverlayAnimation.None) { Text("popup") }
         }
@@ -232,7 +233,8 @@ class OverlayCompositionTest {
         var allow by mutableStateOf(false)
         var captured: OverlayState? = null
         h.setContent {
-            val state = rememberDialogState(initiallyVisible = true, confirmDismiss = { allow })
+            val allowDismiss = allow
+            val state = rememberDialogState(initiallyVisible = true, confirmDismiss = { allowDismiss })
             captured = state
             BasicDialog(state = state, animation = OverlayAnimation.None) { Text("dialog") }
         }
@@ -253,10 +255,11 @@ class OverlayCompositionTest {
         var allow by mutableStateOf(false)
         var captured: BottomSheetState? = null
         h.setContent {
+            val allowDismiss = allow
             val state = rememberBottomSheetState(
                 initiallyVisible = true,
                 initialDetent = BottomSheetDetent.Half,
-                confirmDismiss = { allow },
+                confirmDismiss = { allowDismiss },
             )
             captured = state
             BasicBottomSheet(state = state, animation = OverlayAnimation.None) { Text("sheet") }

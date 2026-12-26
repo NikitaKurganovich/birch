@@ -18,11 +18,12 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
     internal var applyingChanges: Boolean = false
         private set
 
+    private val birchRoot = root
     private val dirtyNodes = LinkedHashSet<BirchNode>()
 
     init {
-        root.applier = this
-        root.isAttached = true
+        birchRoot.applier = this
+        birchRoot.isAttached = true
     }
 
     override fun onBeginChanges() {
@@ -64,7 +65,7 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
                 }
             }
             dirtyNodes.clear()
-            (root as? BirchRootNode)?.onChangesApplied()
+            birchRoot.onChangesApplied()
         } finally {
             applyingChanges = false
         }
@@ -84,9 +85,9 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
 
     override fun onClear() {
         if (applyingChanges) {
-            root.detachChildrenForComposition(0, root.childCount)
+            birchRoot.detachChildrenForComposition(0, birchRoot.childCount)
         } else {
-            root.clearChildren()
+            birchRoot.clearChildrenAndDetached()
         }
     }
 }

@@ -425,11 +425,13 @@ class LazyCompositionTest {
         var failContentTypeAt: Any? = null,
         var disposeFailAt: Int? = null,
     ) : LazyItemProvider {
+        var onContentType: ((Int) -> Unit)? = null
         val enterCounts = mutableMapOf<Int, Int>()
         val cleanCounts = mutableMapOf<Int, Int>()
 
         override fun key(index: Int): Any = "k$index"
         override fun contentType(index: Int): Any? {
+            onContentType?.invoke(index)
             if (key(index) == failContentTypeAt) {
                 error("contentType boom at $index")
             }
@@ -469,9 +471,17 @@ class LazyCompositionTest {
         val attachedKeys = mutableListOf<Any>()
         val detachedKeys = mutableListOf<Any>()
         val disposedKeys = mutableListOf<Any>()
+        var releaseOnAttach: Any? = null
+        var releaseOnDetach: Any? = null
+        var releaseEarlierOnAttach: Any? = null
+        var onDetach: (() -> Unit)? = null
+        var onAttach: ((LazyItemSlot) -> Unit)? = null
 
         override fun onSlotAttached(slot: LazyItemSlot) {
             attachedKeys += slot.key
+            onAttach?.invoke(slot)
+            releaseEarlierOnAttach?.let { if (slot.key == "k1") slotManager.releaseSlot(it) }
+            if (slot.key == releaseOnAttach) slotManager.releaseSlot(slot.key)
             if (slot.key == attachThrowAt) {
                 error("attach boom at ${slot.key}")
             }
@@ -479,6 +489,8 @@ class LazyCompositionTest {
 
         override fun onSlotDetached(slot: LazyItemSlot) {
             detachedKeys += slot.key
+            onDetach?.invoke()
+            if (slot.key == releaseOnDetach) slotManager.releaseSlot(slot.key)
             if (slot.key == detachThrowAt) {
                 error("detach boom at ${slot.key}")
             }
@@ -722,6 +734,188 @@ class LazyCompositionTest {
         manager.bindWindow(0..2, provider, 3, recomposer)
         assertEquals(listOf("k0", "k1", "k2"), manager.activeSlotsInOrder().map { it.key })
         manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun nativeAcquisitionProtectsFreshExistingAndPrefetchedSlotsFromReentrantRelease() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 3)
+        provider.onContentType = { manager.releaseSlot(provider.key(it)) }
+        node.releaseOnAttach = "k0"
+
+        val fresh = manager.acquireSlot(0, provider, 1, recomposer)
+        assertSame(fresh, manager.acquireSlot(0, provider, 2, recomposer))
+        assertTrue(fresh.active)
+        assertEquals(0, manager.pooledSlotCount)
+
+        manager.prefetchRange(1..1, provider, 1, recomposer)
+        val prefetched = manager.peekActiveOrPrefetched("k1")
+        node.releaseOnAttach = "k1"
+        assertSame(prefetched, manager.acquireSlot(1, provider, 2, recomposer))
+        assertTrue(prefetched!!.active)
+        assertEquals(listOf(fresh, prefetched), manager.activeSlotsInOrder())
+
+        node.releaseOnAttach = "k2"
+        node.releaseOnDetach = "k2"
+        node.attachThrowAt = "k2"
+        assertFailsWith<IllegalStateException> { manager.acquireSlot(2, provider, 2, recomposer) }
+        assertEquals(listOf<Any>("k2"), node.detachedKeys)
+        assertEquals(listOf<Any>("k2"), node.disposedKeys)
+        assertEquals(0, manager.pooledSlotCount)
+        assertNull(manager.peekActiveOrPrefetched("k2"))
+
+        node.attachThrowAt = null
+        manager.releaseSlot("k1")
+        assertSame(prefetched, manager.acquireSlot(2, provider, 2, recomposer))
+        assertEquals(3, manager.createdSlotsCount)
+        assertEquals(1, manager.reusedSlotsCount)
+        manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun reentrantPrefetchDuringPromotionSkipsEverySelectedKey() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 3)
+        manager.prefetchRange(0..0, provider, 1, recomposer)
+        val prefetched = manager.peekActiveOrPrefetched("k0")
+        node.onAttach = { slot ->
+            if (slot.key == "k0") {
+                assertFailsWith<IllegalStateException> { manager.acquireSlot(0, provider, 2, recomposer) }
+                assertFailsWith<IllegalStateException> { manager.bindWindow(2..2, provider, 2, recomposer) }
+                manager.prefetchRange(2..2, provider, 2, recomposer)
+                assertSame(prefetched, manager.peekActiveOrPrefetched("k0"))
+                manager.prefetchRange(0..2, provider, 3, recomposer)
+                assertTrue(slot.active)
+                assertEquals(1, slot.boundProviderVersion)
+                assertNull(manager.peekActiveOrPrefetched("k1"))
+            }
+        }
+
+        manager.bindWindow(0..1, provider, 1, recomposer)
+        assertSame(prefetched, manager.peekActiveOrPrefetched("k0"))
+        assertEquals(listOf("k0", "k1"), manager.activeSlotsInOrder().map { it.key })
+        assertEquals(1, manager.prefetchedSlotCount)
+        assertEquals(3, manager.createdSlotsCount)
+        manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun reentrantReleaseDuringAttachKeepsSlotActiveUntilBindCommits() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 1)
+        node.releaseOnAttach = "k0"
+
+        manager.bindWindow(0..0, provider, 1, recomposer)
+
+        val slot = manager.peekActiveOrPrefetched("k0")
+        assertTrue(slot != null && slot.active)
+        assertEquals(1, manager.activeSlotCount)
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(emptyList(), node.detachedKeys)
+        assertEquals(emptyList(), node.disposedKeys)
+
+        node.releaseOnAttach = null
+        manager.releaseSlot("k0")
+        assertEquals(0, manager.activeSlotCount)
+        assertEquals(1, manager.pooledSlotCount)
+        assertEquals(listOf<Any>("k0"), node.detachedKeys)
+        manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun promotedPrefetchCannotBeReleasedDuringLaterAttach() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 2)
+        manager.prefetchRange(0..0, provider, 1, recomposer)
+        val prefetched = manager.peekActiveOrPrefetched("k0")
+        node.releaseEarlierOnAttach = "k0"
+        manager.bindWindow(0..1, provider, 1, recomposer)
+        assertTrue(manager.peekActiveOrPrefetched("k0") === prefetched)
+        assertTrue(prefetched!!.active)
+        assertEquals(2, manager.activeSlotCount)
+        assertEquals(0, manager.pooledSlotCount)
+        manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun nestedReleaseDuringDetachDoesNotDoublePoolOrOrphanSlot() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 2)
+        manager.bindWindow(0..0, provider, 1, recomposer)
+        node.releaseOnDetach = "k0"
+
+        manager.releaseSlot("k0")
+
+        assertEquals(0, manager.activeSlotCount)
+        assertEquals(0, manager.prefetchedSlotCount)
+        assertEquals(1, manager.pooledSlotCount)
+        assertEquals(listOf<Any>("k0"), node.detachedKeys)
+        assertEquals(emptyList(), node.disposedKeys)
+        assertEquals(mapOf(0 to 1), provider.cleanCounts)
+
+        node.releaseOnDetach = null
+        val reused = manager.acquireSlot(1, provider, 2, recomposer)
+        assertEquals("k1", reused.key)
+        assertEquals(0, manager.pooledSlotCount)
+        manager.disposeAll()
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun releaseDisposesInsteadOfPoolingWhenRetiredDuringDetach() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 1)
+        manager.bindWindow(0..0, provider, 1, recomposer)
+        val failure = IllegalStateException("retired")
+        var retired = false
+        node.compositionFailureCoordinator = object : LazyCompositionFailureCoordinator {
+            override val retiredFailure: Throwable? get() = if (retired) failure else null
+            override fun beginOperation() = Unit
+            override fun endOperation() = Unit
+            override fun onCompositionFailure(failure: Throwable) { throw failure }
+        }
+        node.onDetach = { retired = true }
+        assertFailsWith<IllegalStateException> { manager.releaseSlot("k0") }
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(1, manager.disposedSlotsCount)
+        assertEquals(provider.enterCounts, provider.cleanCounts)
+    }
+
+    @Test
+    fun runtimeRetirementAtReleaseUnwindDrainsNewlyPooledSlotOnce() {
+        val (node, manager) = newManager()
+        val provider = CountingProvider(itemCount = 1)
+        manager.bindWindow(0..0, provider, 1, recomposer)
+        var operationDepth = 0
+        var retired = false
+        node.compositionFailureCoordinator = object : LazyCompositionFailureCoordinator {
+            override val retiredFailure: Throwable? get() = null
+            override fun beginOperation() { operationDepth++ }
+            override fun endOperation() {
+                operationDepth--
+                if (operationDepth == 0 && !retired) {
+                    retired = true
+                    manager.disposeAll()
+                }
+            }
+            override fun onCompositionFailure(failure: Throwable) { throw failure }
+        }
+
+        manager.releaseSlot("k0")
+
+        assertTrue(retired)
+        assertEquals(0, operationDepth)
+        assertEquals(0, manager.activeSlotCount)
+        assertEquals(0, manager.prefetchedSlotCount)
+        assertEquals(0, manager.pooledSlotCount)
+        assertEquals(1, manager.disposedSlotsCount)
+        assertEquals(listOf<Any>("k0"), node.detachedKeys)
+        assertEquals(listOf<Any>("k0"), node.disposedKeys)
         assertEquals(provider.enterCounts, provider.cleanCounts)
     }
 

@@ -121,8 +121,7 @@ public interface LazyItemProvider {
 /**
  * Optional batch reverse lookup for a [LazyItemProvider]. Providers that can resolve
  * several keys more efficiently than calling [LazyItemProvider.indexOfKey] per key
- * (or than the viewport's default single scan of `key(index)`) implement this
- * interface; the viewport calls [indexOfKeys] once per dataset remap.
+ * can implement this interface. The viewport calls [indexOfKeys] once per dataset remap.
  */
 public interface LazyItemKeyLookup {
     /**

@@ -29,6 +29,79 @@ import kotlin.test.assertTrue
 class BirchRuntimeTest {
 
     @Test
+    fun standaloneDisposeDrainsRootEvenWhenDisposableEffectThrows() {
+        var root: BirchRootNode? = null
+        val factory = object : WidgetFactory by TestWidgetFactory() {
+            override fun root(): BirchRootNode = TestRootNode().also { root = it }
+        }
+        var effectDisposals = 0
+        val handle = BirchComposition(
+            widgetFactory = factory,
+            mainDispatcher = Dispatchers.Unconfined,
+            frameClock = ManualFrameClock(),
+        ) {
+            DisposableEffect(Unit) {
+                onDispose {
+                    effectDisposals++
+                    error("standalone effect cleanup")
+                }
+            }
+            Text("standalone")
+        }
+
+        val thrown = assertFailsWith<IllegalStateException> { handle.dispose() }
+        assertEquals("standalone effect cleanup", thrown.message)
+        assertEquals(1, effectDisposals)
+        assertEquals(0, root!!.childCount)
+        handle.dispose()
+        assertEquals(1, effectDisposals)
+    }
+
+    @Test
+    fun standaloneInitialCompositionFailureRemainsPrimaryWhenCleanupAlsoThrows() {
+        var root: BirchRootNode? = null
+        val factory = object : WidgetFactory by TestWidgetFactory() {
+            override fun root(): BirchRootNode = TestRootNode().also { root = it }
+        }
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            BirchComposition(
+                widgetFactory = factory,
+                mainDispatcher = Dispatchers.Unconfined,
+                frameClock = ManualFrameClock(),
+                onDispose = { error("cleanup after initial failure") },
+            ) {
+                error("initial content failure")
+            }
+        }
+
+        assertEquals("initial content failure", thrown.message)
+        assertTrue(thrown.suppressedExceptions.any { it.message == "cleanup after initial failure" })
+        assertEquals(0, root!!.childCount)
+    }
+
+    @Test
+    fun sharedMountDisposalDrainsRootWhenDisposableEffectThrows() = runTest {
+        val runtime = BirchRuntime(mainDispatcher = Dispatchers.Unconfined, frameClock = ManualFrameClock())
+        var effectDisposals = 0
+        val mount = runtime.mount(TestWidgetFactory()) {
+            DisposableEffect(Unit) {
+                onDispose {
+                    effectDisposals++
+                    error("shared effect cleanup")
+                }
+            }
+            Text("shared")
+        }
+
+        val thrown = assertFailsWith<IllegalStateException> { mount.dispose() }
+        assertEquals("shared effect cleanup", thrown.message)
+        assertEquals(1, effectDisposals)
+        assertEquals(0, mount.rootNode.childCount)
+        assertEquals(0, runtime.activeMountCount)
+    }
+
+    @Test
     fun exposesDeviceLocaleAndAllowsSubtreeOverride() = runTest {
         val clock = ManualFrameClock()
         val runtime = BirchRuntime(

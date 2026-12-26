@@ -3,10 +3,12 @@ package dev.babananick.birch.core
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.style.BirchPresetThemes
@@ -77,6 +79,47 @@ class TreeCompositionTest {
         assertTrue(button is BirchButtonNode)
         assertEquals(1, button.childCount)
         assertEquals("hello", (column.childAt(0) as BirchTextNode).text)
+    }
+
+    @Test
+    fun forgettingRememberedApplierRootDoesNotReleaseHostRootOrMountedSibling() = runTest {
+        var keepRootReference by mutableStateOf(true)
+        compose {
+            if (keepRootReference) {
+                val rememberedHostRoot = remember { root }
+                DisposableEffect(rememberedHostRoot) {
+                    onDispose { rememberedHostRoot.onRelease() }
+                }
+            }
+            Text("still mounted")
+        }
+
+        assertEquals(1, root.childCount)
+        val sibling = root.childAt(0)
+        keepRootReference = false
+        clock.sendFrame()
+
+        assertEquals(1, root.childCount)
+        assertSame(sibling, root.childAt(0))
+        assertEquals("still mounted", (sibling as BirchTextNode).text)
+        assertEquals(0, root.removals)
+    }
+
+    @Test
+    fun detachedSubtreeCanBeReattachedBeforeRootTeardown() = runTest {
+        compose { Text("movable") }
+        val original = root.childAt(0)
+
+        // Mirrors Compose's applier detach/reinsert cycle for movable content.
+        root.detachChildrenForComposition(0, 1)
+        assertEquals(0, root.childCount)
+        assertEquals(0, (original as BirchTextNode).removals)
+
+        root.insertChildAt(0, original)
+        assertEquals(1, root.childCount)
+        assertSame(original, root.childAt(0))
+        assertEquals("movable", original.text)
+        assertEquals(0, original.removals)
     }
 
     @Test

@@ -15,6 +15,7 @@ import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -113,6 +114,7 @@ public class BirchRuntime(
         val mounts: MutableList<MountImpl> = mutableListOf()
         val terminalFailureHandled: AtomicBoolean = AtomicBoolean(false)
         val failureNotified: AtomicBoolean = AtomicBoolean(false)
+        val callbackFailure: AtomicReference<Throwable?> = AtomicReference(null)
         val resourcesDisposed: AtomicBoolean = AtomicBoolean(false)
         lateinit var failureCoordinator: EngineFailureCoordinator
     }
@@ -179,7 +181,7 @@ public class BirchRuntime(
             val coordinator = acquired.failureCoordinator
             coordinator.recordFailure(t)
             t.captureCleanup { composition.dispose() }
-            t.captureCleanup { root.clearChildren() }
+            t.captureCleanup { root.clearChildrenAndDetached() }
             coordinator.completeIfUnwound()
             t.captureCleanup { onDispose?.invoke() }
             throw t
@@ -198,7 +200,7 @@ public class BirchRuntime(
                 "BirchRuntime engine generation was invalidated while composing; the mount was not activated",
             )
             invalidated.captureCleanup { composition.dispose() }
-            invalidated.captureCleanup { root.clearChildren() }
+            invalidated.captureCleanup { root.clearChildrenAndDetached() }
             invalidated.captureCleanup { onDispose?.invoke() }
             throw invalidated
         }
@@ -228,12 +230,13 @@ public class BirchRuntime(
                 if (onError == null) throw throwable
                 onError(throwable)
             } else {
-                // The recomposer loop's own finally block normally retires the generation
-                // before coroutine termination reaches this handler. If it already handled
-                // the failure, onError was already notified; only rethrow when no handler
-                // was installed so unhandled failures retain their pre-existing behavior.
+                // The loop normally retires the generation before this handler runs.
+                // Forward unhandled errors and errors thrown by onError to coroutine reporting.
                 val handledHere = handleEngineFailure(failed, throwable)
-                if (!handledHere && onError == null) throw throwable
+                val callbackFailure = failed.callbackFailure.load()
+                if (!handledHere && (onError == null || callbackFailure?.let { causedBy(throwable, it) } == true)) {
+                    throw throwable
+                }
             }
         }
         val scope = CoroutineScope(
@@ -360,7 +363,12 @@ public class BirchRuntime(
     private fun notifyEngineFailure(failed: EngineState, throwable: Throwable) {
         if (!failed.failureNotified.compareAndSet(false, true)) return
         if (onError == null) throw throwable
-        onError(throwable)
+        try {
+            onError(throwable)
+        } catch (callbackFailure: Throwable) {
+            failed.callbackFailure.store(callbackFailure)
+            throw callbackFailure
+        }
     }
 
     private fun causedBy(failure: Throwable, target: Throwable): Boolean {
@@ -456,22 +464,20 @@ public class BirchRuntime(
         private val disposed = AtomicBoolean(false)
 
         // Shared teardown for normal release and terminal-failure release: the composition
-        // is disposed first (which detaches and releases nodes bottom-up), then the root's
-        // child list is cleared so stale node references cannot resurrect disposed peers.
+        // is disposed first, then the root releases any subtrees left behind if disposal
+        // aborted before Compose could finish dispatching node lifecycle callbacks.
         private fun teardownComposition() {
-            try {
-                composition.dispose()
-            } finally {
-                rootNode.clearChildren()
-            }
+            val failures = CleanupFailureCollector()
+            failures.attempt { composition.dispose() }
+            failures.attempt { rootNode.clearChildrenAndDetached() }
+            failures.throwIfAny()
         }
 
         private fun teardownCompositionAndHook() {
-            try {
-                teardownComposition()
-            } finally {
-                onDisposeHook?.invoke()
-            }
+            val failures = CleanupFailureCollector()
+            failures.attempt { teardownComposition() }
+            failures.attempt { onDisposeHook?.invoke() }
+            failures.throwIfAny()
         }
 
         override fun dispose() {
@@ -482,11 +488,10 @@ public class BirchRuntime(
             // deferred teardown and a dispose call made during rollback.
             if (engine.closed) return
             if (disposed.exchange(true)) return
-            try {
-                teardownCompositionAndHook()
-            } finally {
-                runtime.releaseMount(engine, this)
-            }
+            val failures = CleanupFailureCollector()
+            failures.attempt { teardownCompositionAndHook() }
+            failures.attempt { runtime.releaseMount(engine, this) }
+            failures.throwIfAny()
         }
 
         // Failure bookkeeping already dropped this mount from the engine; a stale dispose()
