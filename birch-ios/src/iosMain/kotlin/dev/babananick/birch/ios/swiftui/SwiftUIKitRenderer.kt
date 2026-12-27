@@ -20,7 +20,6 @@ import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.growWeight
 import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.fetchRemoteImageBytes
@@ -31,6 +30,7 @@ import dev.babananick.birch.core.lazy.LazyItemSlot
 import dev.babananick.birch.core.lazy.LazyListState
 import dev.babananick.birch.core.lazy.LazyScrollDriver
 import dev.babananick.birch.core.style.Paint
+import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Color
@@ -38,11 +38,9 @@ import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Orientation
-import dev.babananick.birch.core.ui.PaddingElement
-import dev.babananick.birch.core.ui.SizeElement
 import dev.babananick.birch.core.ui.TextAlign
 import dev.babananick.birch.core.ui.TextStyle
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.interop.BirchNativeSlotSpec
@@ -62,22 +60,9 @@ private fun Color.argbSnapshot(): Long = argb.toInt().toLong() and 0xFFFF_FFFFL
 
 private fun Paint?.backgroundSnapshot(): Long = when (this) {
     is Paint.Solid -> color.argbSnapshot()
-    is Paint.Gradient -> flattenGradientSnapshot(this)
+    is Paint.Gradient -> fallbackColor()?.argbSnapshot() ?: -1L
     is Paint.Glass -> 0x59FFFFFFL // ~35% white scrim, matching the other renderers' v1 glass
     null -> -1L
-}
-
-private fun flattenGradientSnapshot(paint: Paint.Gradient): Long {
-    if (paint.colors.isEmpty()) return -1L
-    if (paint.colors.size == 1) return paint.colors[0].argbSnapshot()
-    val first = paint.colors.first()
-    val last = paint.colors.last()
-    return Color(
-        alpha = (first.alpha + last.alpha) / 2f,
-        red = (first.red + last.red) / 2f,
-        green = (first.green + last.green) / 2f,
-        blue = (first.blue + last.blue) / 2f,
-    ).argbSnapshot()
 }
 
 // Shared snapshot fills
@@ -91,34 +76,28 @@ internal fun BirchNode.fillStyleInto(target: SwiftUINode) {
     target.opacity = (style.opacity ?: 1f).toDouble()
 }
 
-internal fun BirchNode.fillPaddingInto(target: SwiftUINode) {
-    val pad = modifier.elements().filterIsInstance<PaddingElement>().firstOrNull()?.padding
-    target.padding = if (pad != null) {
-        (pad.left.value + pad.right.value + pad.top.value + pad.bottom.value) / 4.0
-    } else {
-        0.0
-    }
-}
-
-internal fun BirchNode.fillGrowInto(target: SwiftUINode) {
-    target.grow = growWeight().toDouble()
-}
-
-internal fun BirchNode.fillSizeInto(target: SwiftUINode) {
-    var w = -1.0
-    var h = -1.0
-    for (el in modifier.elements()) {
-        if (el is SizeElement) {
-            if (el.width.isSpecified && el.width.value.isFinite() && el.width.value >= 0f) {
-                w = el.width.value.toDouble()
-            }
-            if (el.height.isSpecified && el.height.value.isFinite() && el.height.value >= 0f) {
-                h = el.height.value.toDouble()
-            }
-        }
-    }
-    target.width = w
-    target.height = h
+internal fun BirchNode.fillModifierInto(target: SwiftUINode) {
+    val resolved = resolvedModifier
+    target.paddingStart = resolved.padding.start.value.toDouble()
+    target.paddingTop = resolved.padding.top.value.toDouble()
+    target.paddingEnd = resolved.padding.end.value.toDouble()
+    target.paddingBottom = resolved.padding.bottom.value.toDouble()
+    target.absolutePaddingLeft = resolved.absolutePadding.left.value.toDouble()
+    target.absolutePaddingTop = resolved.absolutePadding.top.value.toDouble()
+    target.absolutePaddingRight = resolved.absolutePadding.right.value.toDouble()
+    target.absolutePaddingBottom = resolved.absolutePadding.bottom.value.toDouble()
+    target.padding = (
+        resolved.resolvedLeft(isRtl = false).toDouble() +
+            resolved.resolvedTop.toDouble() +
+            resolved.resolvedRight(isRtl = false).toDouble() +
+            resolved.resolvedBottom.toDouble()
+        ) / 4.0
+    target.grow = resolved.growWeight.toDouble()
+    target.width = if (resolved.hasExplicitWidth) resolved.width.value.toDouble() else -1.0
+    target.height = if (resolved.hasExplicitHeight) resolved.height.value.toDouble() else -1.0
+    val scale = resolved.scale
+    target.scaleX = scale?.scaleX?.toDouble() ?: 1.0
+    target.scaleY = scale?.scaleY?.toDouble() ?: 1.0
 }
 
 /**
@@ -204,7 +183,7 @@ internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Trip
         is Arrangement.SpaceEvenly -> SwiftUINode.ARRANGEMENT_SPACE_EVENLY
     }
     val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
-    val cross = (arrangement as? Arrangement.SpacedBy)?.alignment ?: alignment
+    val cross = arrangement.effectiveAlignment(alignment)
     val crossInt = when (cross) {
         Alignment.Fill -> SwiftUINode.CROSS_FILL
         Alignment.Start -> SwiftUINode.CROSS_START
@@ -292,8 +271,7 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
     override fun onUpdated() {
         peerState.onUpdated {
             fillStyleInto(swift)
-            fillPaddingInto(swift)
-            fillSizeInto(swift)
+            fillModifierInto(swift)
         }
     }
 
@@ -329,9 +307,7 @@ internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColum
         swift.gap = gap
         swift.crossAlignment = cross
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -367,9 +343,7 @@ internal class SwiftUIRowPeer(private val bridge: SwiftUIBridge) : BirchRowNode(
         swift.gap = gap
         swift.crossAlignment = cross
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -405,9 +379,7 @@ internal class SwiftUIFlowRowPeer(private val bridge: SwiftUIBridge) : BirchFlow
         swift.gap = gap
         swift.crossAlignment = cross
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -443,9 +415,7 @@ internal class SwiftUIFlowColumnPeer(private val bridge: SwiftUIBridge) : BirchF
         swift.gap = gap
         swift.crossAlignment = cross
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -481,9 +451,7 @@ internal class SwiftUIScrollPeer(private val bridge: SwiftUIBridge) : BirchScrol
         swift.gap = gap
         swift.crossAlignment = cross
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -516,9 +484,7 @@ internal class SwiftUIBoxPeer(private val bridge: SwiftUIBridge) : BirchBoxNode(
     private fun fill() {
         swift.boxAnchor = alignment.ordinal
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -551,12 +517,9 @@ internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNod
     private fun fill() {
         swift.text = text
         fillStyleInto(swift)
-        val mergedColor = style.foreground ?: style.textStyle?.color ?: textStyle.color
-        swift.foregroundArgb = mergedColor?.argbSnapshot() ?: -1L
+        swift.foregroundArgb = resolveTextColor(textStyle, style)?.argbSnapshot() ?: -1L
         textStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -583,9 +546,7 @@ internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButto
         // SwiftUI Button action calls back into Kotlin through the snapshot.
         swift.clickHandler = { if (!peerState.isDisposed && enabled) onClick() }
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -632,9 +593,7 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
 
     private fun fill(forceSource: Boolean = false) {
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
         swift.contentScaleIndex = contentScale.ordinal
         swift.imageDescription = contentDescription
         val src = source
@@ -734,9 +693,7 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
 
     private fun fill() {
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -763,9 +720,7 @@ internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitc
         swift.enabled = enabled
         swift.checkedChangeHandler = { next -> if (!peerState.isDisposed && enabled) onCheckedChange?.invoke(next) }
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -798,9 +753,7 @@ internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchChe
         swift.enabled = enabled
         swift.checkedChangeHandler = { next -> if (!peerState.isDisposed && enabled) onCheckedChange?.invoke(next) }
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -833,9 +786,7 @@ internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : Birch
         swift.enabled = enabled
         swift.clickHandler = { if (!peerState.isDisposed && enabled) onClick?.invoke() }
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
@@ -957,9 +908,7 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
         swift.lazyItemCount = itemProvider.itemCount
         swift.lazyVersion = providerVersion
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
     }
 
     override fun onInserted() = peerState.onInserted(::fill)
@@ -1049,9 +998,7 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
 
     private fun fill() {
         fillStyleInto(swift)
-        fillPaddingInto(swift)
-        fillGrowInto(swift)
-        fillSizeInto(swift)
+        fillModifierInto(swift)
         val currentSpec = spec
         if (currentSpec is BirchNativeSlotSpec) {
             swift.slotName = currentSpec.name
@@ -1152,9 +1099,7 @@ private fun BirchOverlayNode.fillOverlaySnapshot(
     isActive: () -> Boolean,
 ) {
     fillStyleInto(target)
-    fillPaddingInto(target)
-    fillGrowInto(target)
-    fillSizeInto(target)
+    fillModifierInto(target)
     val visual = animation.resolveVisualTransform(
         progress = animationProgress,
         defaultSlideYFraction = if (this is BirchBottomSheetNode) 1f else 0f,

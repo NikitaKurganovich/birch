@@ -13,7 +13,9 @@ import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.padding
 import kotlin.test.Test
@@ -28,7 +30,7 @@ class GtkCssTest {
     @Test
     fun formatsColorsAndPaints() {
         assertEquals("rgba(61, 90, 254, 1.0)", gtkColor(Color(0xFF3D5AFEu)))
-        assertEquals("rgba(255, 255, 255, 0.498)", gtkColor(Color.White.copy(alpha = 0.5f)))
+        assertEquals("rgba(255, 255, 255, 0.502)", gtkColor(Color.White.copy(alpha = 0.5f)))
 
         assertEquals(
             listOf("background-image: none;", "background-color: rgba(255, 0, 0, 1.0);"),
@@ -91,7 +93,7 @@ class GtkCssTest {
         val emptyRule = buildNodeRuleCss(
             nodeId = 1L,
             style = style { opacity = 0.5f },
-            modifier = Modifier.padding(10.dp),
+            resolvedModifier = Modifier.padding(10.dp).resolve(),
             emitModifierPadding = false,
         )
         assertNull(emptyRule)
@@ -118,14 +120,14 @@ class GtkCssTest {
                 color = Color(0xFFFF0000u),
                 lineHeight = 26.dp,
             ),
-            modifier = Modifier.padding(left = 4.dp, top = 8.dp, right = 4.dp, bottom = 8.dp),
+            resolvedModifier = Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp, bottom = 8.dp).resolve(),
             emitModifierPadding = true,
         )
         requireNotNull(textRule)
         assertTrue(textRule.startsWith("#birch-n7 {"))
         assertContains(textRule, "background-color: rgba(17, 34, 51, 1.0);")
-        assertContains(textRule, "color: rgba(255, 255, 255, 1.0);")
-        assertFalse(textRule.contains("rgba(255, 0, 0, 1.0)"))
+        assertContains(textRule, "color: rgba(255, 0, 0, 1.0);")
+        assertFalse(textRule.contains("color: rgba(255, 255, 255, 1.0);"))
         assertContains(textRule, "border-radius: 8.0px;")
         assertContains(textRule, "border-style: solid;")
         assertContains(textRule, "border-width: 2.0px;")
@@ -136,6 +138,32 @@ class GtkCssTest {
         assertContains(textRule, "line-height: 26.0px;")
         assertContains(textRule, "padding: 8.0px 4.0px 8.0px 4.0px;")
         assertFalse(textRule.contains("opacity"))
+    }
+
+    @Test
+    fun modifierPaddingCombinesLogicalAndAbsoluteEdges() {
+        val rule = buildNodeRuleCss(
+            nodeId = 12L,
+            style = style {},
+            nodeTextStyle = null,
+            resolvedModifier = Modifier
+                .padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 6.dp)
+                .absolutePadding(left = 5.dp, top = 4.dp, right = 2.dp, bottom = 8.dp).resolve(),
+            emitModifierPadding = true,
+        )
+        requireNotNull(rule)
+        assertContains(rule, "#birch-n12 { padding: 12.0px 6.0px 14.0px 17.0px; }")
+        assertContains(rule, "#birch-n12:dir(rtl) { padding-left: 9.0px; padding-right: 14.0px; }")
+
+        val selectionRule = buildSelectionControlRuleCss(
+            nodeId = 13L,
+            style = style {},
+            resolvedModifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp).resolve(),
+            indicatorSelector = "check",
+        )
+        requireNotNull(selectionRule)
+        assertContains(selectionRule, "#birch-n13 { padding: 0.0px 0.0px 0.0px 17.0px; }")
+        assertContains(selectionRule, "#birch-n13:dir(rtl) { padding-left: 5.0px; padding-right: 12.0px; }")
     }
 
     @Test
@@ -150,7 +178,6 @@ class GtkCssTest {
                 )
             },
             nodeTextStyle = null,
-            modifier = Modifier,
             emitModifierPadding = false,
         )
         requireNotNull(namedRule)
@@ -167,7 +194,6 @@ class GtkCssTest {
                 )
             },
             nodeTextStyle = null,
-            modifier = Modifier,
             emitModifierPadding = false,
         )
         requireNotNull(systemRule)
@@ -181,7 +207,6 @@ class GtkCssTest {
                 textStyle = TextStyle(fontSource = FontSource.PlatformHandle("Fira Code"))
             },
             nodeTextStyle = null,
-            modifier = Modifier,
             emitModifierPadding = false,
         )
         requireNotNull(handleRule)
@@ -198,7 +223,6 @@ class GtkCssTest {
                 )
             },
             nodeTextStyle = null,
-            modifier = Modifier,
             emitModifierPadding = false,
         )
         requireNotNull(systemDefaultRule)
@@ -216,7 +240,6 @@ class GtkCssTest {
                 )
             },
             nodeTextStyle = null,
-            modifier = Modifier,
             emitModifierPadding = false,
         )
         requireNotNull(unresolvedRule)

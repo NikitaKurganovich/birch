@@ -1,6 +1,6 @@
 # iOS SwiftUI Renderer (`birch-swiftui`)
 
-> **Status: Phase 2 scaffold.** Core layout, scrolling, arbitrary `Button` children, and `StyleSpec` paint work end-to-end; several modifiers (`size`, `scale`, per-side padding, `BoxScope.align`) are still pending and clearly listed below.
+> **Status: Phase 2 scaffold.** Core layout, scrolling, arbitrary `Button` children, `StyleSpec` paint, `Modifier.size`, separate logical + physical 4-edge padding resolved via `@Environment(\.layoutDirection)` (`EdgeInsets`), and `Modifier.scale` (`.scaleEffect`) work end-to-end; `BoxScope.align`, `lineHeight`, and native gradient fills are still pending and clearly listed below.
 
 The SwiftUI backend keeps Birch's single cross-platform Kotlin widget API while rendering real, diffable SwiftUI views on Apple platforms.
 
@@ -62,16 +62,16 @@ view.addSubview(host.view)
 | `RadioButton` | `Button` rendering SF Symbols (`largecircle.fill.circle` / `circle`) with `.isSelected` accessibility trait |
 | `Spacer` | `Color.clear.frame(width: 0, height: 0)` (use `grow` to expand) |
 | `StyleSpec` | `.background(color, in: RoundedRectangle)`, `.overlay(strokeBorder)`, `.opacity` |
-| `Modifier.padding` | Uniform `.padding(model.padding)` |
+| `Modifier.padding` / `absolutePadding` | Separate logical and physical 4-edge insets resolved against SwiftUI `@Environment(\.layoutDirection)` into `EdgeInsets` |
+| `Modifier.size` / `width` / `height` | Explicit `.frame(width:height:)` sizing |
+| `Modifier.scale` | `.scaleEffect(x:y:)` around center |
 | `Modifier.safeArea` | Handled natively by SwiftUI safe areas |
 
 ## Current scaffold limitations
 
-- `Modifier.size(...)` / `width` / `height` and `Modifier.scale(...)` are not mapped yet.
-- `Modifier.padding` averages all four sides into a uniform inset (per-side insets not yet represented on `SwiftUINode`).
 - Per-child `BoxScope.align(Alignment2D)` is not mapped yet (only the `Box`'s default `alignment` is used).
 - `TextStyle.fontFamily` and `lineHeight` are not mapped yet.
-- `Paint.Gradient` flattens to a midpoint solid color; `Paint.Glass` renders as a translucent white scrim.
+- `Paint.Gradient` flattens to a midpoint solid color (`Paint.Gradient.fallbackColor()`); `Paint.Glass` renders as a translucent white scrim.
 
 All of these are additive: extend `SwiftUINode` in Kotlin, copy the fields in `BirchNodeModel.refresh(from:)`, and apply them in `BirchNodeView`.
 

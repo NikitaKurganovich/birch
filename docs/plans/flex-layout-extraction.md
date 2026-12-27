@@ -34,7 +34,7 @@ This plan extracts `FlexLiteLayoutEngine` and its supporting layout-spec types o
 
 ### 3. What Moves to `:birch-layout-flex` (`package dev.babananick.birch.layout.flex`)
 
-- `LayoutRect`, `LayoutInsets`, `ModifierLayoutSpec`, `Modifier.toLayoutSpec()`, `BirchNode.scaleElement()`, `LayoutMeasurer`, `LayoutResult`, and `FlexLiteLayoutEngine`.
+- `LayoutRect`, `LayoutInsets`, `ModifierLayoutSpec`, `Modifier.toLayoutSpec()` *(now delegates to `ResolvedModifier`, which landed in Wave 2A)*, `BirchNode.scaleElement()`, `LayoutMeasurer`, `LayoutResult`, and `FlexLiteLayoutEngine`.
 - **Zero `internal` dependencies:** Audit confirmed `FlexLiteLayout.kt` uses only `public` APIs from `:birch-core`, so `:birch-layout-flex` compiles against `:birch-core` without widening visibility on any core internal members.
 - **Default `measureText` cleanup:** Give `LayoutMeasurer.measureText(node: BirchTextNode): LayoutSize = LayoutSize.Zero` a default implementation in `:birch-layout-flex` so `:birch-gtk` can delete its dead `override fun measureText` boilerplate in `GtkNodes.kt`, while keeping `measureText` overridable for unit tests and future headless JVM [Preview Tooling](previews.md).
 

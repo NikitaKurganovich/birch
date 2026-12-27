@@ -3,8 +3,16 @@ package dev.babananick.birch.web
 import dev.babananick.birch.core.BirchButtonNode
 import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.absolutePadding
+import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.safeArea
+import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
@@ -15,6 +23,7 @@ import dev.babananick.birch.core.layout.BirchMeasurable
 import dev.babananick.birch.core.layout.LayoutConstraints
 import dev.babananick.birch.core.layout.LayoutPolicy
 import dev.babananick.birch.core.layout.layout
+import dev.babananick.birch.core.widgets.Box
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.FlowRow
@@ -39,6 +48,195 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DomRendererTest : RendererContractTest() {
+
+    @Test
+    fun customLayoutRepositionsChildrenWhenInheritedDirectionChanges() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Column {
+                    Layout(
+                        modifier = Modifier.size(160.dp, 50.dp)
+                            .padding(start = 12.dp).absolutePadding(left = 5.dp),
+                        measurePolicy = RecordingPolicy(100f, 40f),
+                    ) {
+                        Spacer(Modifier.size(20.dp, 10.dp))
+                    }
+                }
+            }
+            harness.pump()
+            val column = harness.root.childAt(0) as DomColumnNode
+            val child = column.childAt(0).childAt(0) as DomWidgetNode
+            val css = kotlinx.browser.window.getComputedStyle(child.el)
+            assertEquals("17px", css.getPropertyValue("left"))
+            column.el.setAttribute("dir", "rtl")
+            assertEquals("5px", css.getPropertyValue("left"))
+            column.el.setAttribute("dir", "ltr")
+            assertEquals("17px", css.getPropertyValue("left"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun mixedLogicalAndAbsolutePaddingUpdatesOnRtlDirectionChange() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Column {
+                    Text("rtl", modifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp))
+                }
+            }
+            val column = harness.root.childAt(0) as DomColumnNode
+            val text = column.childAt(0) as DomTextNode
+            val css = kotlinx.browser.window.getComputedStyle(text.el)
+            assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.setAttribute("dir", "rtl")
+            assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.setAttribute("dir", "ltr")
+            assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+
+            text.el.removeAttribute("dir")
+            column.el.setAttribute("dir", "rtl")
+            assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun lazyColumnViewportSubtractsAbsoluteAndSafeAreaPadding() = runTest {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                dev.babananick.birch.core.lazy.LazyColumn(
+                    modifier = Modifier.size(200.dp, 100.dp).absolutePadding(top = 10.dp, bottom = 10.dp),
+                ) { items(30) { Text("item $it") } }
+                dev.babananick.birch.core.lazy.LazyRow(
+                    modifier = Modifier
+                        .size(200.dp, 100.dp)
+                        .padding(start = 12.dp, end = 8.dp)
+                        .absolutePadding(left = 5.dp, right = 5.dp)
+                        .safeArea(top = false, bottom = false, start = true, end = false),
+                ) { items(10) { Text("col $it") } }
+            }
+            harness.pump()
+            val vNode = harness.root.childAt(0) as DomLazyListNode
+            assertEquals(100, vNode.el.clientHeight)
+            assertEquals(80f, vNode.viewport.viewportSize)
+
+            val hNode = harness.root.childAt(1) as DomLazyListNode
+            assertTrue(hNode.el.hasAttribute("data-birch-pad"))
+            assertEquals(200, hNode.el.clientWidth)
+            assertEquals(170f, hNode.viewport.viewportSize)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun chainedGrowUsesLastWeight() {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Column { Text("growing", modifier = Modifier.grow(1f).grow(3f)) }
+            }
+            val text = harness.root.childAt(0).childAt(0) as DomTextNode
+            assertEquals("3", text.el.style.getPropertyValue("flex-grow"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun chainedBoxAlignmentUsesLastAnchor() {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Box {
+                    Text("anchored", modifier = Modifier.align(Alignment2D.TopStart).align(Alignment2D.BottomEnd))
+                }
+            }
+            val text = harness.root.childAt(0).childAt(0) as DomTextNode
+            assertEquals("end", text.el.style.getPropertyValue("justify-self"))
+            assertEquals("end", text.el.style.getPropertyValue("align-self"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun identityScaleClearsEarlierScale() = runTest {
+        val harness = createHarness()
+        val resetScale = mutableStateOf(false)
+        try {
+            harness.setContent {
+                val scaled = Modifier.scale(2f)
+                Text("scaled", modifier = if (resetScale.value) scaled.scale(1f) else scaled)
+            }
+            val text = harness.root.childAt(0) as DomTextNode
+            assertTrue(text.el.style.getPropertyValue("scale").isNotEmpty())
+
+            resetScale.value = true
+            harness.pump()
+            assertEquals("", text.el.style.getPropertyValue("scale"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun logicalPaddingFollowsDirectionAndAbsolutePaddingUsesPhysicalSides() = runTest {
+        val harness = createHarness()
+        val padding = mutableStateOf(Modifier.padding(start = 12.dp, top = 4.dp, end = 6.dp, bottom = 8.dp))
+        try {
+            harness.setContent { Text("padded", modifier = padding.value) }
+            val text = harness.root.childAt(0) as DomTextNode
+            val css = text.el.style
+            assertEquals("12px", css.getPropertyValue("padding-inline-start"))
+            assertEquals("6px", css.getPropertyValue("padding-inline-end"))
+            assertEquals("4px", css.getPropertyValue("padding-top"))
+            assertEquals("8px", css.getPropertyValue("padding-bottom"))
+
+            text.el.setAttribute("dir", "rtl")
+            val computed = kotlinx.browser.window.getComputedStyle(text.el)
+            assertEquals("12px", computed.getPropertyValue("padding-right"))
+            assertEquals("6px", computed.getPropertyValue("padding-left"))
+
+            padding.value = Modifier.absolutePadding(left = 10.dp, right = 20.dp)
+            harness.pump()
+            assertEquals("0px 20px 0px 10px", css.getPropertyValue("padding"))
+            assertEquals("", css.getPropertyValue("padding-inline-start"))
+            assertEquals("", css.getPropertyValue("padding-inline-end"))
+
+            padding.value = Modifier
+            harness.pump()
+            assertEquals("", css.getPropertyValue("padding"))
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun buttonAndColumnTextStylesReachDescendantText() {
+        val harness = createHarness()
+        try {
+            harness.setContent {
+                Button(onClick = {}, style = StyleSpec(textStyle = TextStyle(fontWeight = FontWeight.Bold))) {
+                    Column(style = StyleSpec(textStyle = TextStyle(fontSize = 18.dp))) {
+                        Text("styled")
+                    }
+                }
+            }
+            val text = harness.root.childAt(0).childAt(0).childAt(0) as DomTextNode
+            assertEquals("700", text.el.style.getPropertyValue("font-weight"))
+            assertEquals("18px", text.el.style.getPropertyValue("font-size"))
+        } finally {
+            harness.dispose()
+        }
+    }
 
     @Test
     fun siblingFailureRetiresWebSlotAndTokenOperations() {

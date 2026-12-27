@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp as ComposeDp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,13 +36,11 @@ import dev.babananick.birch.core.ui.FontFamily
 import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
-import dev.babananick.birch.core.ui.PaddingElement
-import dev.babananick.birch.core.ui.SafeAreaElement
-import dev.babananick.birch.core.ui.ScaleElement
-import dev.babananick.birch.core.ui.SizeElement
+import dev.babananick.birch.core.ui.ResolvedModifier
+import dev.babananick.birch.core.ui.ResolvedSafeArea
 import dev.babananick.birch.core.ui.TextAlign
 import dev.babananick.birch.core.ui.TextStyle
-import dev.babananick.birch.core.ui.elements
+import dev.babananick.birch.core.ui.resolve
 
 internal fun FontWeight.toCompose(): androidx.compose.ui.text.font.FontWeight =
     when (this) {
@@ -130,8 +129,8 @@ internal fun StyleSpec.paintModifier(): ComposeModifier {
  * Outermost visual layer for scale + opacity so paint (background/border)
  * transforms together with child content.
  */
-internal fun visualLayer(modifier: BirchModifier, style: StyleSpec): ComposeModifier {
-    val scale = modifier.elements().filterIsInstance<ScaleElement>().lastOrNull()
+internal fun visualLayer(resolved: ResolvedModifier, style: StyleSpec): ComposeModifier {
+    val scale = resolved.scale
     val alpha = style.opacity
     if (scale == null && (alpha == null || alpha >= 1f)) return ComposeModifier
     return ComposeModifier.graphicsLayer {
@@ -143,104 +142,56 @@ internal fun visualLayer(modifier: BirchModifier, style: StyleSpec): ComposeModi
     }
 }
 
-/** Extracts summed [PaddingElement]s as [PaddingValues] for Material Button contentPadding. */
-internal fun BirchModifier.contentPaddingOrNull(): PaddingValues? {
-    var left = 0f
-    var top = 0f
-    var right = 0f
-    var bottom = 0f
-    var hasPadding = false
-    for (element in elements()) {
-        if (element is PaddingElement) {
-            left += element.padding.left.toSafeNonNegativeComposeDp().value
-            top += element.padding.top.toSafeNonNegativeComposeDp().value
-            right += element.padding.right.toSafeNonNegativeComposeDp().value
-            bottom += element.padding.bottom.toSafeNonNegativeComposeDp().value
-            hasPadding = true
-        }
-    }
-    return if (hasPadding) {
-        PaddingValues(
-            start = left.coerceAtMost(Float.MAX_VALUE).dp,
-            top = top.coerceAtMost(Float.MAX_VALUE).dp,
-            end = right.coerceAtMost(Float.MAX_VALUE).dp,
-            bottom = bottom.coerceAtMost(Float.MAX_VALUE).dp,
-        )
-    } else {
-        null
-    }
+/** Resolves logical and physical padding for Compose content padding. */
+internal fun ResolvedModifier.contentPaddingOrNull(): PaddingValues? =
+    if (hasAnyPadding) ResolvedPaddingValues(this) else null
+
+private data class ResolvedPaddingValues(val resolved: ResolvedModifier) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): ComposeDp =
+        resolved.resolvedLeft(isRtl = layoutDirection == LayoutDirection.Rtl).dp
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): ComposeDp =
+        resolved.resolvedRight(isRtl = layoutDirection == LayoutDirection.Rtl).dp
+
+    override fun calculateTopPadding(): ComposeDp = resolved.resolvedTop.dp
+    override fun calculateBottomPadding(): ComposeDp = resolved.resolvedBottom.dp
 }
 
-/** Consolidated width/height [SizeElement]s (later elements win per axis). */
-internal fun BirchModifier.toComposeSizeModifier(): ComposeModifier {
-    var width: ComposeDp? = null
-    var height: ComposeDp? = null
-    for (element in elements()) {
-        if (element is SizeElement) {
-            if (element.width.isSpecified) width = element.width.toSafeNonNegativeComposeDp()
-            if (element.height.isSpecified) height = element.height.toSafeNonNegativeComposeDp()
-        }
-    }
+/** Applies the resolved width and height. */
+internal fun ResolvedModifier.toComposeSizeModifier(): ComposeModifier {
     var m: ComposeModifier = ComposeModifier
-    width?.let { m = m.width(it) }
-    height?.let { m = m.height(it) }
+    if (hasExplicitWidth) m = m.width(width.toSafeNonNegativeComposeDp())
+    if (hasExplicitHeight) m = m.height(height.toSafeNonNegativeComposeDp())
     return m
 }
 
 @Composable
-internal fun BirchModifier.toComposeSafeAreaModifier(): ComposeModifier {
-    var m: ComposeModifier = ComposeModifier
-    for (element in elements()) {
-        if (element is SafeAreaElement) {
-            var sides: WindowInsetsSides? = null
-            fun include(s: WindowInsetsSides) {
-                sides = sides?.plus(s) ?: s
-            }
-            if (element.top) include(WindowInsetsSides.Top)
-            if (element.bottom) include(WindowInsetsSides.Bottom)
-            if (element.start) include(WindowInsetsSides.Start)
-            if (element.end) include(WindowInsetsSides.End)
-            sides?.let {
-                val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                m = m.windowInsetsPadding(insets.only(it))
-            }
-        }
+internal fun ResolvedModifier.toComposeSafeAreaModifier(): ComposeModifier =
+    ComposeModifier.withSafeArea(safeArea)
+
+@Composable
+private fun ComposeModifier.withSafeArea(safeArea: ResolvedSafeArea): ComposeModifier {
+    if (!safeArea.isAny) return this
+
+    var sides: WindowInsetsSides? = null
+    fun include(side: WindowInsetsSides) {
+        sides = sides?.plus(side) ?: side
     }
-    return m
+    if (safeArea.top) include(WindowInsetsSides.Top)
+    if (safeArea.bottom) include(WindowInsetsSides.Bottom)
+    if (safeArea.start) include(WindowInsetsSides.Start)
+    if (safeArea.end) include(WindowInsetsSides.End)
+
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    return windowInsetsPadding(insets.only(checkNotNull(sides)))
 }
 
-/** [PaddingElement] and [SafeAreaElement] insets applied inside the painted border-box. */
+/** Applies resolved padding and safe-area insets inside the painted border-box. */
 @Composable
-internal fun BirchModifier.toComposeInsetModifier(): ComposeModifier {
-    var m: ComposeModifier = ComposeModifier
-    for (element in elements()) {
-        when (element) {
-            is PaddingElement -> {
-                m = m.padding(
-                    start = element.padding.left.toSafeNonNegativeComposeDp(),
-                    top = element.padding.top.toSafeNonNegativeComposeDp(),
-                    end = element.padding.right.toSafeNonNegativeComposeDp(),
-                    bottom = element.padding.bottom.toSafeNonNegativeComposeDp(),
-                )
-            }
-            is SafeAreaElement -> {
-                var sides: WindowInsetsSides? = null
-                fun include(s: WindowInsetsSides) {
-                    sides = sides?.plus(s) ?: s
-                }
-                if (element.top) include(WindowInsetsSides.Top)
-                if (element.bottom) include(WindowInsetsSides.Bottom)
-                if (element.start) include(WindowInsetsSides.Start)
-                if (element.end) include(WindowInsetsSides.End)
-                sides?.let {
-                    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                    m = m.windowInsetsPadding(insets.only(it))
-                }
-            }
-            else -> Unit
-        }
-    }
-    return m
+internal fun ResolvedModifier.toComposeInsetModifier(): ComposeModifier {
+    val paddingValues = contentPaddingOrNull()
+    val padded = if (paddingValues == null) ComposeModifier else ComposeModifier.padding(paddingValues)
+    return padded.withSafeArea(safeArea)
 }
 
 /** Complete border-box Compose modifier stack for a Birch widget. */
@@ -249,19 +200,15 @@ internal fun birchBoxModifier(
     modifier: BirchModifier,
     style: StyleSpec,
     isForeignHost: Boolean = false,
-): ComposeModifier =
-    ComposeModifier
-        .birchChildLayoutData(modifier, isForeignHost = isForeignHost)
-        .then(visualLayer(modifier, style))
-        .then(modifier.toComposeSizeModifier())
+): ComposeModifier {
+    val resolved = modifier.resolve()
+    return ComposeModifier
+        .birchChildLayoutData(resolved, isForeignHost = isForeignHost)
+        .then(visualLayer(resolved, style))
+        .then(resolved.toComposeSizeModifier())
         .then(style.paintModifier())
-        .then(modifier.toComposeInsetModifier())
-
-internal fun effectiveAlignment(
-    arrangement: Arrangement,
-    container: Alignment,
-): Alignment =
-    (arrangement as? Arrangement.SpacedBy)?.alignment ?: container
+        .then(resolved.toComposeInsetModifier())
+}
 
 internal fun Alignment.toComposeHorizontalAlignment(): androidx.compose.ui.Alignment.Horizontal =
     when (this) {

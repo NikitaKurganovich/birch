@@ -31,7 +31,7 @@
 
 ### 1.2 What's missing
 
-- **No `Modifier.semantics`** — there is no general way to attach a content description (or any semantic metadata) to a non-image node (`Button`, `Text`, `Switch`, `Checkbox`, `RadioButton`, `Column`, `Row`, `Box`, …). `Modifier` is sealed (`Modifier.Element` is `internal` data classes only, `Modifier.kt:32,42`).
+- **No `Modifier.semantics`** — there is no general way to attach a content description (or any semantic metadata) to a non-image node (`Button`, `Text`, `Switch`, `Checkbox`, `RadioButton`, `Column`, `Row`, `Box`, …). *(Update: `Modifier.Element` is now unsealed and `Modifier.findLast` / `ResolvedModifier` landed in Wave 2A, so custom `SemanticsElement` can now be added without unsealing.)*
 - **No roles/traits** — `BirchButtonNode`, `BirchSwitchNode`, `BirchCheckboxNode`, `BirchRadioButtonNode` carry no accessibility role (`button`, `switch`, `checkbox`, `radio`). GTK's real leaf widgets (`GtkButton`, `GtkSwitch`, `GtkCheckButton`) would get roles for free via AT-SPI, but Birch never tells them which role to expose.
 - **No state exposure** — `enabled`/`checked`/`selected` are node properties but are not mapped to any accessibility state (disabled, checked, selected, pressed).
 - **No focus / traversal ordering** — no `focusable`, no focus-direction semantics, no screen-reader traversal hints.

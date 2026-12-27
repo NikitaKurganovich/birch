@@ -9,11 +9,15 @@ import dev.babananick.birch.core.lazy.LazyListState
 import dev.babananick.birch.core.lazy.LazyRow
 import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.size
+import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Text
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_get_default
 import dev.babananick.birch.gtk.cinterop.birch_gtk_init_check
@@ -24,10 +28,13 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_get_vscroll
 import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_vscroll
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_allocate_child
+import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_compute_bounds
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_parent
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_has_css_class
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_measure
+import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_set_direction
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.FloatVar
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -291,6 +298,77 @@ class GtkLazyListTest {
             } finally {
                 birch_gtk_object_unref(lazyNode.widget)
             }
+        } finally {
+            session?.birchRoot?.dispose()
+            drainGtkLoop()
+        }
+    }
+
+    @Test
+    fun rtlMixedPaddingShiftsContainerAndLazySlotPlacement() {
+        if (!requireGtkDisplay()) return
+
+        val clock = LazyTestFrameClock()
+        val state = LazyListState()
+        var session: GtkHostSession? = null
+        try {
+            session = startWindowSession(
+                hostWidget = null,
+                display = birch_gtk_display_get_default(),
+                defaultStyles = true,
+                userCss = null,
+                userCssPath = null,
+                fixedDeviceTheme = DeviceTheme.Light,
+                externalClock = clock,
+            ) {
+                Column(
+                    modifier = Modifier.size(200.dp, 60.dp).padding(start = 12.dp).absolutePadding(left = 5.dp),
+                    alignment = Alignment.Start,
+                ) {
+                    Text("child", modifier = Modifier.size(40.dp, 20.dp))
+                }
+                LazyColumn(
+                    modifier = Modifier.size(200.dp, 120.dp).padding(start = 12.dp).absolutePadding(left = 5.dp),
+                    state = state,
+                    overscan = 1,
+                    estimatedItemSize = 30.dp,
+                    alignment = Alignment.Start,
+                ) {
+                    items(3, key = { it }) { idx ->
+                        Text("Item $idx", modifier = Modifier.size(40.dp, 30.dp))
+                    }
+                }
+            }
+
+            val column = session.factory.rootNode.childAt(0) as GtkColumnNode
+            val child = column.childAt(0) as GtkTextNode
+            val lazyNode = session.factory.rootNode.childAt(1) as GtkLazyListNode
+            val slotNode = lazyNode.activeSlotsInOrder().first().root as GtkLazySlotNode
+
+            fun slotX(): Float = memScoped {
+                val x = alloc<FloatVar>()
+                val y = alloc<FloatVar>()
+                val w = alloc<FloatVar>()
+                val h = alloc<FloatVar>()
+                assertEquals(1, birch_gtk_widget_compute_bounds(slotNode.widget, lazyNode.contentPane, x.ptr, y.ptr, w.ptr, h.ptr))
+                x.value
+            }
+
+            birch_gtk_widget_set_direction(column.widget, 1)
+            birch_gtk_widget_set_direction(lazyNode.widget, 1)
+            birch_gtk_widget_set_direction(session.factory.rootNode.widget, 1) // LTR
+            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 200f, 200f, 1f, 1f)
+            drainGtkLoop()
+            assertEquals(17f, session.context.layoutResult.rectOf(child).x, 0.5f, "column child x")
+            assertEquals(17f, slotX(), 0.5f, "lazy slot x")
+
+            birch_gtk_widget_set_direction(column.widget, 2)
+            birch_gtk_widget_set_direction(lazyNode.widget, 2)
+            birch_gtk_widget_set_direction(session.factory.rootNode.widget, 2) // RTL
+            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 200f, 200f, 1f, 1f)
+            drainGtkLoop()
+            assertEquals(5f, session.context.layoutResult.rectOf(child).x, 0.5f, "column child x")
+            assertEquals(5f, slotX(), 0.5f, "lazy slot x")
         } finally {
             session?.birchRoot?.dispose()
             drainGtkLoop()

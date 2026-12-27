@@ -30,6 +30,8 @@ import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.effectiveAlignment
+import dev.babananick.birch.core.ui.resolve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -116,7 +118,7 @@ internal fun ComposeDirectLazyList(
     style: StyleSpec,
     itemProvider: LazyItemProvider,
 ) {
-    val effectiveAlign = effectiveAlignment(arrangement, alignment)
+    val effectiveAlign = arrangement.effectiveAlignment(alignment)
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
 
@@ -186,14 +188,15 @@ internal fun ComposeDirectLazyList(
         }
     }
 
+    val resolved = modifier.resolve()
     val containerModifier = ComposeModifier
-        .birchChildLayoutData(modifier)
-        .then(visualLayer(modifier, style))
-        .then(modifier.toComposeSizeModifier())
+        .birchChildLayoutData(resolved)
+        .then(visualLayer(resolved, style))
+        .then(resolved.toComposeSizeModifier())
         .then(style.paintModifier())
-        .then(modifier.toComposeSafeAreaModifier())
+        .then(resolved.toComposeSafeAreaModifier())
 
-    val contentPadding = modifier.contentPaddingOrNull() ?: PaddingValues(0.dp)
+    val contentPadding = resolved.contentPaddingOrNull() ?: PaddingValues(0.dp)
 
     if (orientation == Orientation.Vertical) {
         LazyColumn(

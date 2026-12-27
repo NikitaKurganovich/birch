@@ -20,7 +20,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Layout
 
-- [Modifiers](layout/modifiers.md) — Structural layout modifiers: `padding`, `size`/`width`/`height`, `grow`, `safeArea`, and `scale`.
+- [Modifiers](layout/modifiers.md) — Unsealed structural layout modifiers, `ResolvedModifier`, logical `padding` / physical `absolutePadding`, `size`/`width`/`height`, `grow`, `safeArea`, and `scale`.
 - [Arrangement & Alignment](layout/arrangement-and-alignment.md) — Main-axis `Arrangement`, cross-axis `Alignment`, and 2D `Box` anchoring via `Alignment2D` and `BoxScope.align`.
 - [Scrolling & Overlays](layout/scrolling-and-overlays.md) — Viewport sizing rules for `ScrollableColumn`, z-order in `Box`, and safe-area tips.
 - [Lazy Lists](layout/lazy-lists.md) — Virtualized `LazyColumn` & `LazyRow`, `LazyListState`, recycling, and programmatic scroll.
@@ -62,7 +62,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 ## Plans & Roadmap
 
-- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through `PR #53`), locked architectural decisions, prioritized open issues (`#3`–`#26`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
+- [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through Wave 2A), locked architectural decisions, 13 remaining open issues (`#3`–`#26`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Extraction of `FlexLiteLayoutEngine` out of `birch-core` into `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`) so mobile and web targets ship zero dead flex-lite layout code.
 - [TextField Widget Plan](plans/text-field.md) — Planned (`P2`): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
 - [Accessibility & Automated Testing Plan](plans/accessibility-and-testing.md) — Planned (`P2`): `Modifier.semantics` carrier, per-renderer accessibility mappings, and `BirchTest` query/assertion API.

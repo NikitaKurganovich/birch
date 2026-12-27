@@ -564,6 +564,36 @@ void birch_gtk_widget_set_align(GtkWidget *widget, int halign, int valign) {
     gtk_widget_set_valign(widget, birch_to_gtk_align(valign));
 }
 
+int birch_gtk_widget_is_rtl(GtkWidget *widget) {
+    return (widget && gtk_widget_get_direction(widget) == GTK_TEXT_DIR_RTL) ? 1 : 0;
+}
+
+void birch_gtk_widget_set_direction(GtkWidget *widget, int dir) {
+    if (!widget) return;
+    GtkTextDirection gtk_dir = GTK_TEXT_DIR_NONE;
+    if (dir == 1) gtk_dir = GTK_TEXT_DIR_LTR;
+    else if (dir == 2) gtk_dir = GTK_TEXT_DIR_RTL;
+    gtk_widget_set_direction(widget, gtk_dir);
+}
+
+int birch_gtk_widget_compute_bounds(
+    GtkWidget *widget,
+    GtkWidget *target,
+    float *x_out,
+    float *y_out,
+    float *w_out,
+    float *h_out
+) {
+    if (!widget || !target) return 0;
+    graphene_rect_t bounds;
+    if (!gtk_widget_compute_bounds(widget, target, &bounds)) return 0;
+    if (x_out) *x_out = bounds.origin.x;
+    if (y_out) *y_out = bounds.origin.y;
+    if (w_out) *w_out = bounds.size.width;
+    if (h_out) *h_out = bounds.size.height;
+    return 1;
+}
+
 /* -------------------------------------------------------------------------
  * Leaf & native widgets
  * ------------------------------------------------------------------------- */
@@ -1246,8 +1276,18 @@ GtkWidget *birch_gtk_scrolled_window_new(void) {
     return sw;
 }
 
+static void birch_scroll_direction_changed(GtkWidget *sw, GtkTextDirection previous, gpointer data) {
+    // The viewport can retain its size when logical padding changes sides.
+    GtkWidget *child = GTK_WIDGET(data);
+    if (gtk_widget_is_ancestor(child, sw)) gtk_widget_queue_allocate(child);
+}
+
 void birch_gtk_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child) {
-    if (sw) gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), child);
+    if (!sw) return;
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sw), child);
+    if (child) {
+        g_signal_connect_object(sw, "direction-changed", G_CALLBACK(birch_scroll_direction_changed), child, 0);
+    }
 }
 
 double birch_gtk_scrolled_window_get_vscroll(GtkWidget *sw) {

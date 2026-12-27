@@ -21,6 +21,7 @@ import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.height
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
@@ -191,8 +192,48 @@ class FlexLiteLayoutTest {
     }
 
     @Test
+    fun absolutePaddingAddsPhysicalInsetsToLogicalPadding() {
+        val modifier = Modifier.padding(start = 2.dp, end = 5.dp)
+            .absolutePadding(left = 7.dp, top = 4.dp, right = 11.dp, bottom = 3.dp)
+        val label = text("Hello", modifier)
+
+        assertEquals(LayoutInsets(9f, 4f, 16f, 3f), modifier.toLayoutSpec().padding)
+        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeMeasurer))
+    }
+
+    @Test
+    fun rtlMixedLogicalAndAbsolutePaddingSwapsOnlyLogicalEdges() {
+        val mixed = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp)
+        assertEquals(LayoutInsets(17f, 0f, 0f, 0f), mixed.toLayoutSpec(isRtl = false).padding)
+        assertEquals(LayoutInsets(5f, 0f, 12f, 0f), mixed.toLayoutSpec(isRtl = true).padding)
+
+        val root = TestRootNode()
+        val column = TestColumnNode().apply {
+            modifier = mixed
+            alignment = Alignment.Start
+        }
+        val child = spacer(20f, 10f)
+        attach(column, child)
+        attach(root, column)
+
+        val ltr = engine.layout(root, 100f, 40f, fakeMeasurer)
+        assertEquals(17f, ltr.rectOf(child).x)
+
+        val perNodeRtlMeasurer = object : LayoutMeasurer {
+            override fun measureText(node: BirchTextNode): LayoutSize = fakeMeasurer.measureText(node)
+            override fun isRtl(node: BirchNode): Boolean = node === column
+        }
+        val perNode = engine.layout(root, 100f, 40f, perNodeRtlMeasurer)
+        assertEquals(5f, perNode.rectOf(child).x)
+        // Right inset is 12f in RTL, so a Fill child width is 100 - 5 - 12 = 83f.
+        column.alignment = Alignment.Fill
+        val fillRtl = engine.layout(root, 100f, 40f, perNodeRtlMeasurer)
+        assertEquals(LayoutRect(5f, 0f, 83f, 10f), fillRtl.rectOf(child))
+    }
+
+    @Test
     fun paddingAndSizeModifiersComposeWithNativeOuterOverride() {
-        val label = text("Hello", Modifier.padding(left = 4.dp, top = 6.dp, right = 4.dp, bottom = 6.dp))
+        val label = text("Hello", Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 6.dp))
         val explicitLabel = text("Hello", Modifier.width(120.dp).height(44.dp))
         val button = TestButtonNode().apply {
             insertChildAt(0, text("Go"))

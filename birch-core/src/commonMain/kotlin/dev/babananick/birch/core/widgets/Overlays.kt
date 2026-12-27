@@ -1,7 +1,6 @@
 package dev.babananick.birch.core.widgets
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
 import androidx.compose.runtime.getValue
@@ -181,11 +180,8 @@ public fun BasicDialog(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
-    val overlayFg = effectiveStyle.foreground
-    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
-        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
-    } else {
-        content
+    val wrappedContent: @Composable @BirchComposable () -> Unit = {
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
@@ -412,11 +408,8 @@ public fun BasicBottomSheet(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
-    val overlayFg = effectiveStyle.foreground
-    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
-        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
-    } else {
-        content
+    val wrappedContent: @Composable @BirchComposable () -> Unit = {
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
@@ -641,11 +634,8 @@ public fun BasicPopup(
 
     val effectiveStyle = style ?: StyleSpec()
     val effectiveAnimation = state.activeAnimation
-    val overlayFg = effectiveStyle.foreground
-    val wrappedContent: @Composable @BirchComposable () -> Unit = if (overlayFg != null) {
-        { CompositionLocalProvider(LocalContentForeground provides overlayFg) { content() } }
-    } else {
-        content
+    val wrappedContent: @Composable @BirchComposable () -> Unit = {
+        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
     }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {

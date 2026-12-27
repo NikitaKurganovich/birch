@@ -115,6 +115,16 @@ void birch_gtk_widget_add_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_remove_css_class(GtkWidget *widget, const char *css_class);
 int birch_gtk_widget_has_css_class(GtkWidget *widget, const char *css_class);
 void birch_gtk_widget_set_align(GtkWidget *widget, int halign, int valign);
+int birch_gtk_widget_is_rtl(GtkWidget *widget);
+void birch_gtk_widget_set_direction(GtkWidget *widget, int dir);
+int birch_gtk_widget_compute_bounds(
+    GtkWidget *widget,
+    GtkWidget *target,
+    float *x_out,
+    float *y_out,
+    float *w_out,
+    float *h_out
+);
 void birch_gtk_widget_set_visible(GtkWidget *widget, int visible);
 void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target);
 void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable);

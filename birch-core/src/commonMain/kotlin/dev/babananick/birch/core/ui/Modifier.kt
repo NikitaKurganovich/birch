@@ -14,46 +14,95 @@ import androidx.compose.runtime.Immutable
  * modifier, so call sites read `Modifier.padding(8.dp)`.
  */
 @Immutable
-public sealed interface Modifier {
+public interface Modifier {
+    public fun <R> foldIn(initial: R, operation: (R, Element) -> R): R
+    public fun <R> foldOut(initial: R, operation: (Element, R) -> R): R
+    public fun any(predicate: (Element) -> Boolean): Boolean
+    public fun all(predicate: (Element) -> Boolean): Boolean
 
     /** Returns a modifier with [other]'s elements appended after this one's. */
-    public fun then(other: Modifier): Modifier {
-        if (other === None) return this
-        val extra = when (other) {
-            is ModifierList -> other.elements
-            is Element -> listOf(other)
-            is None -> emptyList()
-        }
-        return ModifierList(elements() + extra)
-    }
+    public infix fun then(other: Modifier): Modifier =
+        if (other === Modifier) this else CombinedModifier(this, other)
 
-    /** A single structural instruction. Implementations are data classes/objects. */
+    /** A single structural instruction. */
     @Immutable
-    public sealed interface Element : Modifier
+    public interface Element : Modifier {
+        override fun <R> foldIn(initial: R, operation: (R, Element) -> R): R = operation(initial, this)
+        override fun <R> foldOut(initial: R, operation: (Element, R) -> R): R = operation(this, initial)
+        override fun any(predicate: (Element) -> Boolean): Boolean = predicate(this)
+        override fun all(predicate: (Element) -> Boolean): Boolean = predicate(this)
+    }
 
     /** The empty modifier, doubling as the extension namespace. */
     @Immutable
     public companion object None : Modifier {
+        override fun <R> foldIn(initial: R, operation: (R, Element) -> R): R = initial
+        override fun <R> foldOut(initial: R, operation: (Element, R) -> R): R = initial
+        override fun any(predicate: (Element) -> Boolean): Boolean = false
+        override fun all(predicate: (Element) -> Boolean): Boolean = true
         override fun then(other: Modifier): Modifier = other
+        override fun toString(): String = "Modifier"
     }
 }
 
 @Immutable
-internal data class ModifierList(internal val elements: List<Modifier.Element>) : Modifier
+public class CombinedModifier(internal val outer: Modifier, internal val inner: Modifier) : Modifier {
+    override fun <R> foldIn(initial: R, operation: (R, Modifier.Element) -> R): R =
+        inner.foldIn(outer.foldIn(initial, operation), operation)
+
+    override fun <R> foldOut(initial: R, operation: (Modifier.Element, R) -> R): R =
+        outer.foldOut(inner.foldOut(initial, operation), operation)
+
+    override fun any(predicate: (Modifier.Element) -> Boolean): Boolean = outer.any(predicate) || inner.any(predicate)
+    override fun all(predicate: (Modifier.Element) -> Boolean): Boolean = outer.all(predicate) && inner.all(predicate)
+
+    override fun equals(other: Any?): Boolean = other is CombinedModifier && outer == other.outer && inner == other.inner
+    override fun hashCode(): Int = outer.hashCode() + 31 * inner.hashCode()
+    override fun toString(): String =
+        "[" + foldIn("") { acc, element -> if (acc.isEmpty()) element.toString() else "$acc, $element" } + "]"
+}
+
+/** Visits structural instructions in order without materializing a list. */
+public fun Modifier.forEachElement(action: (Modifier.Element) -> Unit) {
+    when (this) {
+        Modifier -> Unit
+        is Modifier.Element -> action(this)
+        is CombinedModifier -> {
+            outer.forEachElement(action)
+            inner.forEachElement(action)
+        }
+        else -> foldIn(Unit) { _, element -> action(element) }
+    }
+}
+
+/** Returns the last structural instruction of type [E]. */
+public inline fun <reified E : Modifier.Element> Modifier.findLast(): E? =
+    findLastElement { it is E } as E?
+
+@PublishedApi
+internal fun Modifier.findLastElement(predicate: (Modifier.Element) -> Boolean): Modifier.Element? =
+    when (this) {
+        Modifier -> null
+        is Modifier.Element -> takeIf(predicate)
+        is CombinedModifier -> inner.findLastElement(predicate) ?: outer.findLastElement(predicate)
+        else -> foldOut<Modifier.Element?>(null) { element, found -> found ?: element.takeIf(predicate) }
+    }
 
 /** Ordered structural instructions of this modifier. */
 public fun Modifier.elements(): List<Modifier.Element> =
     when (this) {
-        is ModifierList -> elements
+        Modifier -> emptyList()
         is Modifier.Element -> listOf(this)
-        is Modifier.None -> emptyList()
+        else -> buildList { forEachElement { add(it) } }
     }
 
-public val Modifier.isEmpty: Boolean
-    get() = elements().isEmpty()
+public val Modifier.isEmpty: Boolean get() = this === Modifier || !any { true }
 
 @Immutable
 public data class PaddingElement(val padding: Padding) : Modifier.Element
+
+@Immutable
+public data class AbsolutePaddingElement(public val padding: AbsolutePadding) : Modifier.Element
 
 @Immutable
 public data class SizeElement(val width: Dp, val height: Dp) : Modifier.Element
@@ -96,35 +145,67 @@ public fun Modifier.safeArea(top: Boolean, bottom: Boolean, start: Boolean, end:
 @Immutable
 public data class ScaleElement(val scaleX: Float, val scaleY: Float) : Modifier.Element
 
-public fun Modifier.padding(all: Dp): Modifier =
-    then(PaddingElement(Padding(all, all, all, all)))
+private fun Dp.sanitizeNonNegative(): Dp =
+    if (isSpecified && value.isFinite() && value > 0f) this else Dp.Zero
 
-public fun Modifier.padding(horizontal: Dp = Dp.Zero, vertical: Dp = Dp.Zero): Modifier =
-    then(PaddingElement(Padding(horizontal, vertical, horizontal, vertical)))
+private fun Dp.sanitizeSize(): Dp =
+    if (isSpecified && value.isFinite() && value >= 0f) this else Dp.Unspecified
 
-public fun Modifier.padding(left: Dp, top: Dp, right: Dp, bottom: Dp): Modifier =
-    then(PaddingElement(Padding(left, top, right, bottom)))
+public fun Modifier.padding(all: Dp): Modifier {
+    val edge = all.sanitizeNonNegative()
+    return then(PaddingElement(Padding(edge, edge, edge, edge)))
+}
 
-public fun Modifier.size(width: Dp, height: Dp): Modifier =
-    then(SizeElement(width, height))
+public fun Modifier.padding(horizontal: Dp = Dp.Zero, vertical: Dp = Dp.Zero): Modifier {
+    val h = horizontal.sanitizeNonNegative()
+    val v = vertical.sanitizeNonNegative()
+    return then(PaddingElement(Padding(h, v, h, v)))
+}
 
-public fun Modifier.width(width: Dp): Modifier = then(SizeElement(width, Dp.Unspecified))
+public fun Modifier.padding(
+    start: Dp = Dp.Zero,
+    top: Dp = Dp.Zero,
+    end: Dp = Dp.Zero,
+    bottom: Dp = Dp.Zero,
+): Modifier = then(PaddingElement(Padding(
+    start.sanitizeNonNegative(), top.sanitizeNonNegative(),
+    end.sanitizeNonNegative(), bottom.sanitizeNonNegative(),
+)))
 
-public fun Modifier.height(height: Dp): Modifier = then(SizeElement(Dp.Unspecified, height))
+public fun Modifier.absolutePadding(
+    left: Dp = Dp.Zero,
+    top: Dp = Dp.Zero,
+    right: Dp = Dp.Zero,
+    bottom: Dp = Dp.Zero,
+): Modifier = then(AbsolutePaddingElement(AbsolutePadding(
+    left.sanitizeNonNegative(), top.sanitizeNonNegative(),
+    right.sanitizeNonNegative(), bottom.sanitizeNonNegative(),
+)))
+
+public fun Modifier.size(width: Dp, height: Dp): Modifier {
+    val w = width.sanitizeSize()
+    val h = height.sanitizeSize()
+    return if (w.isSpecified || h.isSpecified) then(SizeElement(w, h)) else this
+}
+
+public fun Modifier.width(width: Dp): Modifier = size(width, Dp.Unspecified)
+
+public fun Modifier.height(height: Dp): Modifier = size(Dp.Unspecified, height)
 
 /** Grow along the parent's main axis (flex-grow semantics where the renderer supports it). */
 public fun Modifier.grow(weight: Float = 1f): Modifier =
-    if (weight > 0f) then(GrowElement(weight)) else this
+    if (weight.isFinite() && weight > 0f) then(GrowElement(weight)) else this
 
 /**
  * Visually scales the node around its layout center without changing layout
  * bounds. `scale(2f)` doubles the painted size in place; `scale(x, y)` scales
- * the axes independently. Values <= 0 are ignored (treated as 1).
+ * the axes independently. Nonpositive and nonfinite values are ignored.
  */
-public fun Modifier.scale(scaleX: Float, scaleY: Float = scaleX): Modifier =
-    if (scaleX > 0f && scaleY > 0f && (scaleX != 1f || scaleY != 1f))
-        then(ScaleElement(scaleX, scaleY))
-    else this
+public fun Modifier.scale(scaleX: Float, scaleY: Float = scaleX): Modifier {
+    if (!scaleX.isFinite() || !scaleY.isFinite() || scaleX <= 0f || scaleY <= 0f) return this
+    if (scaleX == 1f && scaleY == 1f && !any { it is ScaleElement }) return this
+    return then(ScaleElement(scaleX, scaleY))
+}
 
 /**
  * Requests a scrollable viewport around this node's laid-out content
@@ -153,7 +234,4 @@ public fun Modifier.scrollable(orientation: Orientation = Orientation.Vertical):
 
 /** Returns a copy of this modifier without any [ScrollableElement]s. */
 public fun Modifier.withoutScrollableElements(): Modifier =
-    rebuild(elements().filterNot { it is ScrollableElement })
-
-private fun rebuild(elements: List<Modifier.Element>): Modifier =
-    elements.fold(Modifier.None as Modifier) { acc, element -> acc.then(element) }
+    foldIn(Modifier as Modifier) { acc, element -> if (element is ScrollableElement) acc else acc.then(element) }

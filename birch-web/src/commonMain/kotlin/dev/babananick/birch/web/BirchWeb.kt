@@ -153,6 +153,34 @@ public fun ensureBirchResourceStyles(stylesheetUrl: String = "birch-resources/bi
     head.appendChild(link)
 }
 
+// Structural insets also apply to hosts that opt out of Birch's theme stylesheet.
+private const val DIRECTIONAL_PADDING_CSS = """
+    .birch-layout > * { --_birch-parent-rtl: 0; }
+    .birch-layout:dir(rtl) > * { --_birch-parent-rtl: 1; }
+    [data-birch-pad] {
+        --_birch-pad-left: var(--_birch-ltr-left);
+        --_birch-pad-right: var(--_birch-ltr-right);
+    }
+    [data-birch-pad]:dir(rtl) {
+        --_birch-pad-left: var(--_birch-rtl-left);
+        --_birch-pad-right: var(--_birch-rtl-right);
+    }
+"""
+
+internal fun ensureDirectionalPaddingStyles(el: HTMLElement) {
+    val root = el.getRootNode()
+    val id = "birch-directional-padding"
+    val host = when (root) {
+        is org.w3c.dom.ShadowRoot -> root
+        else -> el.ownerDocument?.head ?: return
+    }
+    if (host.querySelector("#$id") != null) return
+    val style = document.createElement("style")
+    style.id = id
+    style.textContent = DIRECTIONAL_PADDING_CSS
+    host.appendChild(style)
+}
+
 internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
     val hostRule = if (forShadowDom) {
         """

@@ -488,7 +488,7 @@ public data class KeyboardActions(
    - `colors(...)` (filled defaults derived from `BirchTheme` + `LocalDeviceTheme.current`) and `outlinedColors(...)` (transparent container defaults, visible border defaults)
    - `MinWidth = 200.dp`, `MinHeight = 48.dp`, `CornerRadius = 10.dp`
    - `IndicatorUnfocusedWidth = 1.dp`, `IndicatorFocusedWidth = 2.dp`
-   - `ContentPadding = Padding(left = 12.dp, top = 8.dp, right = 12.dp, bottom = 8.dp)`
+   - `ContentPadding = Padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)`
 3. **Theme Keys (`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt`):**
    - Add to `DefaultStyleKeys`:
      - `BasicTextField = StyleKey("birch.basicTextField")`
