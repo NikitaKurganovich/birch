@@ -9,7 +9,6 @@ import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.height
 import dev.babananick.birch.core.ui.padding
-import dev.babananick.birch.core.ui.size
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -18,16 +17,6 @@ import kotlin.test.assertTrue
 class FlowLayoutTest {
 
     private val engine = FlexLiteLayoutEngine()
-
-    private val fakeMeasurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize =
-            LayoutSize(node.text.length * 10f, 20f)
-    }
-
-    private fun spacer(width: Float, height: Float, modifier: Modifier = Modifier): FlexTestSpacerNode =
-        FlexTestSpacerNode().apply {
-            this.modifier = modifier.size(width.dp, height.dp)
-        }
 
     // ---- FlowRow ----
 
@@ -42,7 +31,7 @@ class FlowLayoutTest {
         attach(flow, a, b, c)
         attach(root, flow)
 
-        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
 
         assertEquals(LayoutRect(0f, 0f, 60f, 20f), result.rectOf(a))
         assertEquals(LayoutRect(60f, 0f, 60f, 20f), result.rectOf(b))
@@ -63,7 +52,7 @@ class FlowLayoutTest {
         attach(flow, a, b, c)
         attach(root, flow)
 
-        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
 
         assertEquals(0f, result.rectOf(a).x)
         assertEquals(70f, result.rectOf(b).x) // 60 + gap 10
@@ -83,7 +72,7 @@ class FlowLayoutTest {
         attach(flow, a, b)
         attach(root, flow)
 
-        val result = engine.layout(root, 200f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 100f, fakeTextMeasurer)
 
         // same line; line cross = 30; 10px child centered at y=10
         assertEquals(10f, result.rectOf(a).y)
@@ -99,7 +88,7 @@ class FlowLayoutTest {
         attach(flow, huge, small)
         attach(root, flow)
 
-        val result = engine.layout(root, 100f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 100f, 100f, fakeTextMeasurer)
 
         assertEquals(0f, result.rectOf(huge).x)
         // huge takes its own line; small wraps to next line at cross = 20
@@ -116,7 +105,7 @@ class FlowLayoutTest {
         attach(col, flow)
         attach(root, col)
 
-        val result = engine.layout(root, 100f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 100f, 100f, fakeTextMeasurer)
 
         // flow is clamped to available width (100) and wraps, not overflowing at 180.
         assertEquals(100f, result.rectOf(flow).width)
@@ -134,7 +123,7 @@ class FlowLayoutTest {
         attach(row, flow)
         attach(root, row)
 
-        val result = engine.layout(root, 100f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 100f, 200f, fakeTextMeasurer)
 
         assertEquals(100f, result.rectOf(flow).width)
         assertEquals(0f, result.rectOf(a).y)
@@ -185,14 +174,14 @@ class FlowLayoutTest {
 
         val measured = engine.measureOuterSize(
             flow,
-            fakeMeasurer,
+            fakeTextMeasurer,
             maxWidth = Float.MAX_VALUE,
             maxHeight = Float.MAX_VALUE,
         )
         assertEquals(Float.MAX_VALUE, measured.width)
         assertEquals(40f, measured.height)
 
-        val result = engine.layout(flow, Float.MAX_VALUE, 200f, fakeMeasurer)
+        val result = engine.layout(flow, Float.MAX_VALUE, 200f, fakeTextMeasurer)
         assertEquals(0f, result.rectOf(a).y)
         assertEquals(20f, result.rectOf(b).y)
         assertEquals(measured.height, result.rectOf(b).y + result.rectOf(b).height)
@@ -210,7 +199,7 @@ class FlowLayoutTest {
         attach(flow, a, b, c)
         attach(root, flow)
 
-        val result = engine.layout(root, 200f, 150f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 150f, fakeTextMeasurer)
 
         assertEquals(LayoutRect(0f, 0f, 20f, 60f), result.rectOf(a))
         assertEquals(LayoutRect(0f, 60f, 20f, 60f), result.rectOf(b))
@@ -231,7 +220,7 @@ class FlowLayoutTest {
         attach(flow, a, b, c)
         attach(root, flow)
 
-        val result = engine.layout(root, 200f, 150f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 150f, fakeTextMeasurer)
 
         assertEquals(0f, result.rectOf(a).y)
         assertEquals(70f, result.rectOf(b).y) // 60 + gap 10
@@ -252,7 +241,7 @@ class FlowLayoutTest {
         attach(flow, a, b)
         attach(root, flow)
 
-        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
 
         assertEquals(10f, result.rectOf(a).x)
         assertEquals(10f, result.rectOf(a).y)
@@ -268,7 +257,7 @@ class FlowLayoutTest {
         attach(flow, a, b)
         attach(root, flow)
 
-        val size = engine.measureOuterSize(flow, fakeMeasurer)
+        val size = engine.measureOuterSize(flow, fakeTextMeasurer)
         assertEquals(120f, size.width)
         assertEquals(20f, size.height)
     }
@@ -282,7 +271,7 @@ class FlowLayoutTest {
         attach(flow, a, b)
         attach(root, flow)
 
-        val result = engine.layout(root, 150f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 100f, fakeTextMeasurer)
         assertTrue(result.rectOf(a).width >= 0f)
         assertTrue(result.rectOf(b).width >= 0f)
     }
@@ -306,7 +295,7 @@ class FlowLayoutTest {
             attach(flow, a, b)
             attach(root, flow)
 
-            val result = engine.layout(root, width, height, fakeMeasurer)
+            val result = engine.layout(root, width, height, fakeTextMeasurer)
             val ra = result.rectOf(a)
             val rb = result.rectOf(b)
             assertTrue(ra.width.isFinite() && ra.height.isFinite() && ra.x.isFinite() && ra.y.isFinite())
@@ -327,7 +316,7 @@ class FlowLayoutTest {
         attach(flow, a, b)
         attach(root, flow)
 
-        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
         assertEquals(20f, result.rectOf(b).y) // no negative lineGap overlap
     }
 
@@ -336,7 +325,7 @@ class FlowLayoutTest {
         val root = FlexTestRootNode()
         val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
         attach(root, flow)
-        val result = engine.layout(root, 100f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 100f, 100f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 0f, 100f, 100f), result.rectOf(flow))
     }
 
@@ -360,7 +349,7 @@ class FlowLayoutTest {
             attach(col, flow, next)
             attach(root, col)
 
-            val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+            val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
             val flowRect = result.rectOf(flow)
             val cRect = result.rectOf(c)
             val nextRect = result.rectOf(next)
@@ -392,7 +381,7 @@ class FlowLayoutTest {
         attach(scroll, flow, next)
         attach(root, scroll)
 
-        val result = engine.layout(root, 150f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 150f, 200f, fakeTextMeasurer)
         val cRect = result.rectOf(c)
         val nextRect = result.rectOf(next)
 
@@ -421,7 +410,7 @@ class FlowLayoutTest {
         attach(row, flowCol, after)
         attach(root, row)
 
-        val result = engine.layout(root, 300f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 300f, 200f, fakeTextMeasurer)
         val flowRect = result.rectOf(flowCol)
         val cRect = result.rectOf(c)
         val afterRect = result.rectOf(after)
@@ -453,7 +442,7 @@ class FlowLayoutTest {
         attach(outer, inner, outerSibling)
         attach(root, outer)
 
-        val result = engine.layout(root, 120f, 200f, fakeMeasurer)
+        val result = engine.layout(root, 120f, 200f, fakeTextMeasurer)
         val flowRect = result.rectOf(flow)
         val innerRect = result.rectOf(inner)
         val outerSiblingRect = result.rectOf(outerSibling)

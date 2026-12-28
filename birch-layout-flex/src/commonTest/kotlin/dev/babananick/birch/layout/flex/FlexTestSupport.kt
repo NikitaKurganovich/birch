@@ -17,7 +17,21 @@ import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
+import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.lazy.BirchLazyListNode
+import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.size
+
+internal val fakeTextMeasurer: LayoutMeasurer = object : LayoutMeasurer {
+    override fun measureText(node: BirchTextNode): LayoutSize =
+        LayoutSize(node.text.length * 10f, 20f)
+}
+
+internal fun spacer(width: Float, height: Float, modifier: Modifier = Modifier): FlexTestSpacerNode =
+    FlexTestSpacerNode().apply {
+        this.modifier = modifier.size(width.dp, height.dp)
+    }
 
 internal class FlexTestRootNode : BirchRootNode()
 internal class FlexTestBoxNode : BirchBoxNode()

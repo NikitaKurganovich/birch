@@ -28,21 +28,29 @@ class FlexLiteLayoutTest {
 
     private val engine = FlexLiteLayoutEngine()
 
-    private val fakeMeasurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize =
-            LayoutSize(node.text.length * 10f, 20f)
-    }
-
     private fun text(value: String, modifier: Modifier = Modifier): FlexTestTextNode =
         FlexTestTextNode().apply {
             text = value
             this.modifier = modifier
         }
 
-    private fun spacer(width: Float, height: Float, modifier: Modifier = Modifier): FlexTestSpacerNode =
-        FlexTestSpacerNode().apply {
-            this.modifier = modifier.size(width.dp, height.dp)
-        }
+    @Test
+    fun defaultTextMeasurerUsesZeroIntrinsicSize() {
+        val defaultMeasurer = object : LayoutMeasurer {}
+        val label = text("label")
+        val paddedLabel = text("padded", Modifier.padding(all = 5.dp))
+        val root = FlexTestColumnNode().apply { alignment = Alignment.Start }
+        attach(root, label, paddedLabel)
+
+        assertEquals(LayoutSize.Zero, defaultMeasurer.measureText(label))
+        assertEquals(LayoutSize.Zero, defaultMeasurer.measureText(label, 100f))
+
+        val result = engine.layout(root, 200f, 100f, defaultMeasurer)
+        assertEquals(0f, result.rectOf(label).width)
+        assertEquals(0f, result.rectOf(label).height)
+        assertEquals(10f, result.rectOf(paddedLabel).width)
+        assertEquals(10f, result.rectOf(paddedLabel).height)
+    }
 
     @Test
     fun columnArrangementsDistributeSpaceAlongVerticalAxis() {
@@ -57,7 +65,7 @@ class FlexLiteLayoutTest {
             val b = spacer(40f, 20f)
             attach(col, a, b)
             attach(root, col)
-            val result = engine.layout(root, 200f, 100f, fakeMeasurer)
+            val result = engine.layout(root, 200f, 100f, fakeTextMeasurer)
             return listOf(result.rectOf(a), result.rectOf(b))
         }
 
@@ -110,7 +118,7 @@ class FlexLiteLayoutTest {
         attach(row, a, b)
         attach(root, row)
 
-        val result = engine.layout(root, 200f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 100f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 80f, 30f, 20f), result.rectOf(a))
         assertEquals(LayoutRect(40f, 70f, 40f, 30f), result.rectOf(b))
 
@@ -121,11 +129,11 @@ class FlexLiteLayoutTest {
         }
         val c = spacer(20f, 40f)
         attach(centerRow, c)
-        val centerRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeMeasurer)
+        val centerRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 30f, 20f, 40f), centerRes.rectOf(c))
 
         centerRow.alignment = Alignment.Fill
-        val fillRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeMeasurer)
+        val fillRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 0f, 20f, 100f), fillRes.rectOf(c))
     }
 
@@ -150,7 +158,7 @@ class FlexLiteLayoutTest {
         // scroll gets 250 * 1/3, footer gets 250 * 2/3.
         // Importantly, scroll content height is 10 * 20 + 9 * 5 = 245, which is larger
         // than its allocated viewport (~83.33), verifying grow shrinks below intrinsic.
-        val result = engine.layout(root, 200f, 300f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 300f, fakeTextMeasurer)
         val scrollRect = result.rectOf(scroll)
         val footerRect = result.rectOf(footer)
         assertEquals(250f / 3f, scrollRect.height, 0.01f)
@@ -171,7 +179,7 @@ class FlexLiteLayoutTest {
         attach(box, centered, topEnd, bottomStart, fill)
 
         // Inner rect is (10, 10, 200, 100)
-        val result = engine.layoutSubtree(box, LayoutRect(0f, 0f, 220f, 120f), fakeMeasurer)
+        val result = engine.layoutSubtree(box, LayoutRect(0f, 0f, 220f, 120f), fakeTextMeasurer)
         assertEquals(LayoutRect(100f, 50f, 20f, 20f), result.rectOf(centered))
         assertEquals(LayoutRect(180f, 10f, 30f, 10f), result.rectOf(topEnd))
         assertEquals(LayoutRect(10f, 100f, 30f, 10f), result.rectOf(bottomStart))
@@ -185,7 +193,7 @@ class FlexLiteLayoutTest {
         val label = text("Hello", modifier)
 
         assertEquals(LayoutInsets(9f, 4f, 16f, 3f), modifier.toLayoutSpec().padding)
-        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeMeasurer))
+        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeTextMeasurer))
     }
 
     @Test
@@ -203,11 +211,11 @@ class FlexLiteLayoutTest {
         attach(column, child)
         attach(root, column)
 
-        val ltr = engine.layout(root, 100f, 40f, fakeMeasurer)
+        val ltr = engine.layout(root, 100f, 40f, fakeTextMeasurer)
         assertEquals(17f, ltr.rectOf(child).x)
 
         val perNodeRtlMeasurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = fakeMeasurer.measureText(node)
+            override fun measureText(node: BirchTextNode): LayoutSize = fakeTextMeasurer.measureText(node)
             override fun isRtl(node: BirchNode): Boolean = node === column
         }
         val perNode = engine.layout(root, 100f, 40f, perNodeRtlMeasurer)
@@ -227,9 +235,9 @@ class FlexLiteLayoutTest {
         }
 
         // Built-in measurement: "Hello" = 50x20 + padding(8x12) = 58x32
-        assertEquals(LayoutSize(58f, 32f), engine.measureOuterSize(label, fakeMeasurer))
+        assertEquals(LayoutSize(58f, 32f), engine.measureOuterSize(label, fakeTextMeasurer))
         // Explicit size overrides intrinsic + padding
-        assertEquals(LayoutSize(120f, 44f), engine.measureOuterSize(explicitLabel, fakeMeasurer))
+        assertEquals(LayoutSize(120f, 44f), engine.measureOuterSize(explicitLabel, fakeTextMeasurer))
 
         // Native outer measurement override (e.g. GtkLabel/GtkButton)
         val nativeMeasurer = object : LayoutMeasurer {
@@ -248,12 +256,12 @@ class FlexLiteLayoutTest {
     @Test
     fun lazyListHasZeroIntrinsicSizeAndRespectsGrowAndExplicitSize() {
         val emptyLazy = FlexTestLazyListNode()
-        assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeMeasurer))
+        assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeTextMeasurer))
 
         val explicitLazy = FlexTestLazyListNode().apply {
             modifier = Modifier.size(320.dp, 240.dp)
         }
-        assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeMeasurer))
+        assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeTextMeasurer))
 
         val root = FlexTestRootNode()
         val col = FlexTestColumnNode().apply { modifier = Modifier.grow(1f) }
@@ -263,7 +271,7 @@ class FlexLiteLayoutTest {
         attach(col, header, grownLazy, footer)
         attach(root, col)
 
-        val result = engine.layout(root, 400f, 300f, fakeMeasurer)
+        val result = engine.layout(root, 400f, 300f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 40f, 400f, 200f), result.rectOf(grownLazy))
     }
 
@@ -274,8 +282,8 @@ class FlexLiteLayoutTest {
         val vb = spacer(50f, 25f)
         attach(vSlot, va, vb)
 
-        assertEquals(LayoutSize(50f, 45f), engine.measureOuterSize(vSlot, fakeMeasurer))
-        val vRes = engine.layoutSubtree(vSlot, LayoutRect(10f, 20f, 100f, 45f), fakeMeasurer)
+        assertEquals(LayoutSize(50f, 45f), engine.measureOuterSize(vSlot, fakeTextMeasurer))
+        val vRes = engine.layoutSubtree(vSlot, LayoutRect(10f, 20f, 100f, 45f), fakeTextMeasurer)
         assertEquals(LayoutRect(10f, 20f, 100f, 20f), vRes.rectOf(va))
         assertEquals(LayoutRect(10f, 40f, 100f, 25f), vRes.rectOf(vb))
 
@@ -284,8 +292,8 @@ class FlexLiteLayoutTest {
         val hb = spacer(50f, 40f)
         attach(hSlot, ha, hb)
 
-        assertEquals(LayoutSize(80f, 40f), engine.measureOuterSize(hSlot, fakeMeasurer))
-        val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeMeasurer)
+        assertEquals(LayoutSize(80f, 40f), engine.measureOuterSize(hSlot, fakeTextMeasurer))
+        val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeTextMeasurer)
         assertEquals(LayoutRect(5f, 10f, 30f, 60f), hRes.rectOf(ha))
         assertEquals(LayoutRect(35f, 10f, 50f, 60f), hRes.rectOf(hb))
     }

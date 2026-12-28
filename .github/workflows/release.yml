@@ -134,10 +134,10 @@ jobs:
           rm -rf build/staging-repo
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToLocalStagingRepository \
-            :birch-layout-flex:publishKotlinMultiplatformPublicationToLocalStagingRepository \
             :birch-core:publishIosArm64PublicationToLocalStagingRepository \
             :birch-core:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-core:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-layout-flex:publishKotlinMultiplatformPublicationToLocalStagingRepository \
             :birch-layout-flex:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-resources-core:publishKotlinMultiplatformPublicationToLocalStagingRepository \
             :birch-resources-core:publishIosArm64PublicationToLocalStagingRepository \
@@ -491,10 +491,10 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-layout-flex:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-layout-flex:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-resources-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-resources-core:publishIosArm64PublicationToGitHubPackagesRepository \

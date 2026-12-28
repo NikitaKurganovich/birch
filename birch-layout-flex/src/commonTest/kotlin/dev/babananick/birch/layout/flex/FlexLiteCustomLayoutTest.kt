@@ -1,5 +1,7 @@
 package dev.babananick.birch.layout.flex
 
+import androidx.compose.runtime.Composable
+import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchLayoutNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchTextNode
@@ -32,10 +34,9 @@ class FlexLiteCustomLayoutTest {
 
     @Test
     fun flexLiteCustomLayoutMeasuresAndPlacesChildren() = runTest {
-        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
-        try {
-            val recorded = mutableListOf<Pair<String, LayoutSize>>()
-            harness.setContent {
+        val recorded = mutableListOf<Pair<String, LayoutSize>>()
+        withFlexHarness(
+            content = {
                 Layout(
                     modifier = Modifier.size(200.dp, 200.dp),
                     measurePolicy = LayoutPolicy { measurables, constraints ->
@@ -56,11 +57,9 @@ class FlexLiteCustomLayoutTest {
                     Text("a")
                     Text("bb")
                 }
-            }
-            harness.pump(maxFrames = 10)
-
+            },
+        ) { harness, engine ->
             val root = harness.root
-            val engine = FlexLiteLayoutEngine()
             val result = engine.layout(root, 500f, 500f, measurer)
             val layoutNode = assertIs<BirchLayoutNode>(root.childAt(0))
             val a = layoutNode.children[0]
@@ -79,16 +78,13 @@ class FlexLiteCustomLayoutTest {
             assertTrue(rb.y > ra.y, "second child placed below first")
             assertEquals(ra.y + 16f + 4f, rb.y)
             assertTrue(recorded.isNotEmpty())
-        } finally {
-            harness.dispose()
         }
     }
 
     @Test
     fun flexLiteCustomLayoutReportsOwnSizeWhenNoExplicitSize() = runTest {
-        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
-        try {
-            harness.setContent {
+        withFlexHarness(
+            content = {
                 Layout(
                     measurePolicy = LayoutPolicy { measurables, _ ->
                         // own size = sum of intrinsic child widths, max height
@@ -99,9 +95,8 @@ class FlexLiteCustomLayoutTest {
                         layout(w, h) { ps.forEachIndexed { i, p -> p.place(ps.take(i).sumOf { it.width.toDouble() }.toFloat(), 0f) } }
                     },
                 ) { Text("a"); Text("bb") }
-            }
-            harness.pump(maxFrames = 10)
-            val engine = FlexLiteLayoutEngine()
+            },
+        ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
             val node = assertIs<BirchLayoutNode>(harness.root.childAt(0))
             // own size 24x16; root stretches cross-axis width (Fill) to full width
@@ -109,17 +104,14 @@ class FlexLiteCustomLayoutTest {
             val kids = node.children
             // children placed side by side per policy
             assertEquals(result.rectOf(kids[0]).x + 8f, result.rectOf(kids[1]).x)
-        } finally {
-            harness.dispose()
         }
     }
 
 
     @Test
     fun scrollableCustomLayoutReportsScrollContent() = runTest {
-        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
-        try {
-            harness.setContent {
+        withFlexHarness(
+            content = {
                 ScrollableLayout(
                     modifier = Modifier.size(100.dp, 100.dp),
                     measurePolicy = LayoutPolicy { _, _ ->
@@ -127,23 +119,19 @@ class FlexLiteCustomLayoutTest {
                         layout(100f, 1000f) { }
                     },
                 ) { Text("a") }
-            }
-            harness.pump(maxFrames = 10)
-            val engine = FlexLiteLayoutEngine()
+            },
+        ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
             val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
             assertEquals(100f, result.rectOf(scroll).height)
             val contentHeight = result.contentHeightOf(scroll)
             assertTrue(contentHeight >= 1000f - 1f, "scroll content height = $contentHeight")
-        } finally {
-            harness.dispose()
         }
     }
     @Test
     fun flexLiteCustomLayoutPaddingInsetsContent() = runTest {
-        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
-        try {
-            harness.setContent {
+        withFlexHarness(
+            content = {
                 Layout(
                     modifier = Modifier.size(100.dp, 100.dp).padding(10.dp),
                     measurePolicy = LayoutPolicy { measurables, constraints ->
@@ -153,54 +141,49 @@ class FlexLiteCustomLayoutTest {
                         }
                     },
                 ) { Text("a") }
-            }
-            harness.pump(maxFrames = 10)
-            val engine = FlexLiteLayoutEngine()
+            },
+        ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
             val node = assertIs<BirchLayoutNode>(harness.root.childAt(0))
             val child = node.children[0]
             // content origin inset by padding
             assertEquals(10f, result.rectOf(child).x - result.rectOf(node).x)
             assertEquals(10f, result.rectOf(child).y - result.rectOf(node).y)
-        } finally {
-            harness.dispose()
         }
     }
 
     @Test
     fun scrollableGridLayoutReceivesBoundedWidthAndUnplacedChildrenGetZeroRect() = runTest {
-        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
-        try {
-            val gridPolicy = LayoutPolicy { measurables, constraints ->
-                val availableWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else 0f
-                val gap = 8f
-                val cols = 3
-                val cellW = ((availableWidth - gap * (cols - 1)) / cols).coerceAtLeast(0f)
-                // Place only the first 4 items; leave the 5th unplaced.
-                val placedCount = (measurables.size - 1).coerceAtLeast(0)
-                val ps = measurables.take(placedCount).map {
-                    it.measure(LayoutConstraints(minWidth = cellW, maxWidth = cellW, minHeight = 0f, maxHeight = Float.POSITIVE_INFINITY))
-                }
-                val rows = (ps.size + cols - 1) / cols
-                val totalH = rows * 30f + ((rows - 1).coerceAtLeast(0) * gap)
-                layout(availableWidth, totalH) {
-                    ps.forEachIndexed { idx, p ->
-                        val r = idx / cols
-                        val c = idx % cols
-                        p.place(c * (cellW + gap), r * (30f + gap), cellW, 30f)
-                    }
+        val gridPolicy = LayoutPolicy { measurables, constraints ->
+            val availableWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else 0f
+            val gap = 8f
+            val cols = 3
+            val cellW = ((availableWidth - gap * (cols - 1)) / cols).coerceAtLeast(0f)
+            // Place only the first 4 items; leave the 5th unplaced.
+            val placedCount = (measurables.size - 1).coerceAtLeast(0)
+            val ps = measurables.take(placedCount).map {
+                it.measure(LayoutConstraints(minWidth = cellW, maxWidth = cellW, minHeight = 0f, maxHeight = Float.POSITIVE_INFINITY))
+            }
+            val rows = (ps.size + cols - 1) / cols
+            val totalH = rows * 30f + ((rows - 1).coerceAtLeast(0) * gap)
+            layout(availableWidth, totalH) {
+                ps.forEachIndexed { idx, p ->
+                    val r = idx / cols
+                    val c = idx % cols
+                    p.place(c * (cellW + gap), r * (30f + gap), cellW, 30f)
                 }
             }
-            harness.setContent {
+        }
+        withFlexHarness(
+            content = {
                 ScrollableLayout(
                     modifier = Modifier.size(300.dp, 100.dp),
                     measurePolicy = gridPolicy,
                 ) {
                     repeat(5) { idx -> Text("item-$idx") }
                 }
-            }
-            harness.pump(maxFrames = 10)
-            val engine = FlexLiteLayoutEngine()
+            },
+        ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
             val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
             val layoutNode = assertIs<BirchLayoutNode>(scroll.childAt(0))
@@ -222,6 +205,18 @@ class FlexLiteCustomLayoutTest {
             }
             val fifthChild = layoutNode.childAt(4)
             assertEquals(LayoutRect.Zero, result.rectOf(fifthChild))
+        }
+    }
+
+    private suspend fun withFlexHarness(
+        content: @Composable @BirchComposable () -> Unit,
+        assertions: (StandaloneRendererHarness, FlexLiteLayoutEngine) -> Unit,
+    ) {
+        val harness = StandaloneRendererHarness(FlexTestWidgetFactory, onClickButton = {})
+        try {
+            harness.setContent(content)
+            harness.pump(maxFrames = 10)
+            assertions(harness, FlexLiteLayoutEngine())
         } finally {
             harness.dispose()
         }

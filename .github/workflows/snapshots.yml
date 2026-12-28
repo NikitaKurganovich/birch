@@ -186,10 +186,10 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.prepare.outputs.version }}" \
             :birch-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
-            :birch-layout-flex:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-layout-flex:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-resources-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-resources-core:publishIosArm64PublicationToGitHubPackagesRepository \

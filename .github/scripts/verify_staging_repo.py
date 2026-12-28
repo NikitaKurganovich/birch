@@ -316,8 +316,7 @@ def verify_module(
                     group_root / target_module / target_version / f"{target_module}-{target_version}.module"
                 )
                 allow_missing = mode == "linux-local" and (
-                    target_module.endswith(APPLE_ONLY_SUFFIXES)
-                    or target_module in {"birch-gtk-mingwx64", "birch-layout-flex-mingwx64"}
+                    target_module.endswith(APPLE_ONLY_SUFFIXES) or target_module == "birch-gtk-mingwx64"
                 )
                 if not target_module_file.is_file() and not allow_missing:
                     errors.append(
