@@ -15,6 +15,7 @@ import zipfile
 
 ROOT_MODULES = (
     "birch-core",
+    "birch-layout-flex",
     "birch-animation",
     "birch-interop",
     "birch-web",
@@ -103,6 +104,7 @@ EXPECTED_TARGETS_FULL = {
         "linuxx64",
         "mingwx64",
     ),
+    "birch-layout-flex": ("jvm", "linuxx64", "macosarm64", "mingwx64"),
     "birch-web": ("js", "wasm-js"),
     "birch-ios": ("iosarm64", "iossimulatorarm64"),
     "birch-gtk": ("linuxx64", "macosarm64", "mingwx64"),

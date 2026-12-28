@@ -17,6 +17,7 @@
       <option name="taskNames">
         <list>
           <option value=":birch-core:linuxX64Test" />
+          <option value=":birch-layout-flex:linuxX64Test" />
           <option value=":birch-interop:linuxX64Test" />
           <option value=":birch-animation:linuxX64Test" />
           <option value=":birch-gtk:linuxX64Test" />

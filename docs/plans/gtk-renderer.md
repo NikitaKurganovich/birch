@@ -18,7 +18,7 @@ Pure `GtkBox` mapping cannot cleanly express `SpaceAround`/`SpaceEvenly` or over
 
 ```mermaid
 flowchart LR
-    Tree["BirchNode tree"] --> Flex["Shared FlexLiteLayoutEngine (in birch-core)"]
+    Tree["BirchNode tree"] --> Flex["Shared FlexLiteLayoutEngine (in birch-layout-flex)"]
     Flex --> Measure["computes per-node LayoutRect allocations<br/>(measuring native widgets via gtk_widget_measure / Pango)"]
     Tree --> Containers["Containers (Root / Column / Row / FlowRow / FlowColumn / Box / Layout / Spacer / Overlays)<br/>-> BirchGtkContainer ('birch-node')"]
     Tree --> Scroll["Scroll & Lazy Lists<br/>-> GtkScrolledWindow + LazyViewportWindow (LazyColumn / LazyRow)"]
@@ -29,7 +29,7 @@ flowchart LR
 
 ### Key runtime pieces
 
-- **Shared layout extraction (shipped in PR #20):** `birch-core`'s `FlexLiteLayoutEngine` is parameterized by a `LayoutMeasurer` callback (`gtk_widget_measure` / Pango on GTK4, future JVM AWT `FontMetrics`).
+- **Shared layout:** PR #20 first moved the solver into core. GTK now uses `dev.babananick.birch.layout.flex.FlexLiteLayoutEngine` from its `:birch-layout-flex` implementation dependency. The engine is parameterized by a `LayoutMeasurer` callback (`gtk_widget_measure` / Pango on GTK4, future JVM AWT `FontMetrics`).
 - **Frame clock (shipped):** `GtkFrameClock` uses on-demand `gtk_widget_add_tick_callback` callbacks driving `FramePulseClock` (`MonotonicFrameClock`) and removes itself when idle (`G_SOURCE_REMOVE`).
 - **Main dispatcher (shipped):** `GlibMainDispatcher` schedules coroutines and `Delay` onto GLib's default `GMainContext`.
 - **Device theme (shipped):** `GtkDeviceThemeObserver` observes `GtkSettings` (`gtk-interface-color-scheme`, `gtk-application-prefer-dark-theme`, `gtk-theme-name`) via `notify` signals, falling back to `DeviceTheme.Light` on headless/tiling setups without a settings daemon.
@@ -59,18 +59,18 @@ flowchart LR
 | **G3** | macOS (`macosArm64`, Homebrew GTK4) & Windows (`mingwX64`, MSYS2 UCRT64 GTK4) CI test jobs, `GtkLocator` cross-platform discovery, and setup docs (`PR #46`, `PR #52`) | **Shipped** |
 | **G4** | Refcount/leak test suites (`GtkLifecycleAndRefcountTest`, `GtkComplianceAndLeakTest`), sample apps, and Accerciser AT-SPI audit | **Partial** — tests & samples shipped; Accerciser audit queued after [`text-field.md`](text-field.md) & [`accessibility-and-testing.md`](accessibility-and-testing.md) |
 
-Decisions finalized in G0–G3: target GTK `>= 4.10` (for CSS/IME capabilities), keep plain GTK4 without `libadwaita`, use a custom `BirchGtkContainer` instead of `GtkFixed`, extract `FlexLiteLayoutEngine` (slated for `:birch-layout-flex`), and keep desktop entry points separate (`BirchGtk.runWindow` / `BirchGtk.mountWidget`) rather than behind a unified desktop facade.
+Decisions finalized in G0–G3: target GTK `>= 4.10` (for CSS/IME capabilities), keep plain GTK4 without `libadwaita`, use a custom `BirchGtkContainer` instead of `GtkFixed`, share `FlexLiteLayoutEngine`, and keep desktop entry points separate (`BirchGtk.runWindow` / `BirchGtk.mountWidget`) rather than behind a unified desktop facade.
 
 ## Key files & symbols
 
 - [GTK4 Desktop Renderer](../renderers/desktop-gtk.md) — Shipped `birch-gtk` architecture and CSS override guide
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — Extracted `FlexLiteLayoutEngine` shared with `birch-gtk` (slated to move into `:birch-layout-flex` per [Flex-Lite Layout Extraction](flex-layout-extraction.md))
+- `birch-layout-flex/src/commonMain/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayout.kt` — Layout engine used by `birch-gtk`
 - `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/BirchGtkHost.kt` — `BirchGtk.runWindow`, `BirchGtk.mountWidget`
 - `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — `GtkWidgetFactory`, `GtkImageNode`, and native GTK4 peers
 - `build-logic/convention/src/main/kotlin/dev/babananick/birch/convention/GtkLocator.kt` — `ValueSource`-backed cross-platform GTK4 discovery (`pkg-config`) and host-gated `gtkLinkerOpts` (`isHostNativeTarget`)
 - [TextField Widget Plan](text-field.md) — Upcoming `GtkEntry` / `GtkTextView` design for GTK4
 - [Accessibility & Automated Testing Plan](accessibility-and-testing.md) — `Modifier.semantics` & AT-SPI prerequisites for G4
 - [Remote Image Caching Plan](image-caching.md) — Coil-style memory/disk caching & `GdkTexture` downsampling for `GtkImageNode`
-- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` extraction (`dev.babananick.birch.layout.flex`)
+- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Implemented `:birch-layout-flex` extraction (`dev.babananick.birch.layout.flex`)
 - [Roadmap & Design Decisions](roadmap.md) — Overall roadmap context
 - [Preview Tooling Plan](previews.md) — Also consumes the extracted layout engine

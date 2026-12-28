@@ -137,6 +137,8 @@ jobs:
             :birch-core:publishIosArm64PublicationToLocalStagingRepository \
             :birch-core:publishIosSimulatorArm64PublicationToLocalStagingRepository \
             :birch-core:publishMacosArm64PublicationToLocalStagingRepository \
+            :birch-layout-flex:publishKotlinMultiplatformPublicationToLocalStagingRepository \
+            :birch-layout-flex:publishMacosArm64PublicationToLocalStagingRepository \
             :birch-resources-core:publishKotlinMultiplatformPublicationToLocalStagingRepository \
             :birch-resources-core:publishIosArm64PublicationToLocalStagingRepository \
             :birch-resources-core:publishIosSimulatorArm64PublicationToLocalStagingRepository \
@@ -201,6 +203,7 @@ jobs:
           rm -rf build/staging-repo
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishJvmPublicationToLocalStagingRepository \
+            :birch-layout-flex:publishJvmPublicationToLocalStagingRepository \
             :birch-core:publishAndroidPublicationToLocalStagingRepository \
             :birch-core:publishJsPublicationToLocalStagingRepository \
             :birch-core:publishWasmJsPublicationToLocalStagingRepository \
@@ -275,6 +278,7 @@ jobs:
           rm -rf build/staging-repo
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishLinuxX64PublicationToLocalStagingRepository \
+            :birch-layout-flex:publishLinuxX64PublicationToLocalStagingRepository \
             :birch-resources-core:publishLinuxX64PublicationToLocalStagingRepository \
             :birch-resources:publishLinuxX64PublicationToLocalStagingRepository \
             :birch-animation:publishLinuxX64PublicationToLocalStagingRepository \
@@ -349,6 +353,7 @@ jobs:
           if (Test-Path build/staging-repo) { Remove-Item -Recurse -Force build/staging-repo }
           .\gradlew.bat "-Pbirch.version=$env:BIRCH_VERSION" `
             :birch-core:publishMingwX64PublicationToLocalStagingRepository `
+            :birch-layout-flex:publishMingwX64PublicationToLocalStagingRepository `
             :birch-resources-core:publishMingwX64PublicationToLocalStagingRepository `
             :birch-resources:publishMingwX64PublicationToLocalStagingRepository `
             :birch-animation:publishMingwX64PublicationToLocalStagingRepository `
@@ -489,6 +494,8 @@ jobs:
             :birch-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
             :birch-core:publishMacosArm64PublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishMacosArm64PublicationToGitHubPackagesRepository \
             :birch-resources-core:publishKotlinMultiplatformPublicationToGitHubPackagesRepository \
             :birch-resources-core:publishIosArm64PublicationToGitHubPackagesRepository \
             :birch-resources-core:publishIosSimulatorArm64PublicationToGitHubPackagesRepository \
@@ -551,6 +558,7 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishJvmPublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishJvmPublicationToGitHubPackagesRepository \
             :birch-core:publishAndroidPublicationToGitHubPackagesRepository \
             :birch-core:publishJsPublicationToGitHubPackagesRepository \
             :birch-core:publishWasmJsPublicationToGitHubPackagesRepository \
@@ -626,6 +634,7 @@ jobs:
         run: |
           ./gradlew -Pbirch.version="${{ needs.validate.outputs.version }}" \
             :birch-core:publishLinuxX64PublicationToGitHubPackagesRepository \
+            :birch-layout-flex:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-resources-core:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-resources:publishLinuxX64PublicationToGitHubPackagesRepository \
             :birch-animation:publishLinuxX64PublicationToGitHubPackagesRepository \
@@ -697,6 +706,7 @@ jobs:
         run: |
           .\gradlew.bat "-Pbirch.version=$env:BIRCH_VERSION" `
             :birch-core:publishMingwX64PublicationToGitHubPackagesRepository `
+            :birch-layout-flex:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-resources-core:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-resources:publishMingwX64PublicationToGitHubPackagesRepository `
             :birch-animation:publishMingwX64PublicationToGitHubPackagesRepository `

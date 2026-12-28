@@ -38,7 +38,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run JVM & Compose Desktop tests
-        run: ./gradlew :birch-core:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest :birch-resources-core:jvmTest :birch-resources:jvmTest :birch-resources-gradle-plugin:test :birch-android:testDebugUnitTest :birch-core:compileAndroidMain :birch-compose:compileAndroidMain :birch-resources-core:compileAndroidMain :birch-resources:compileAndroidMain :samples:showcase:views:app:compileAndroidMain --console=plain
+        run: ./gradlew :birch-core:jvmTest :birch-layout-flex:jvmTest :birch-test:jvmTest :birch-interop:jvmTest :birch-animation:jvmTest :birch-compose:jvmTest :birch-resources-core:jvmTest :birch-resources:jvmTest :birch-resources-gradle-plugin:test :birch-android:testDebugUnitTest :birch-core:compileAndroidMain :birch-compose:compileAndroidMain :birch-resources-core:compileAndroidMain :birch-resources:compileAndroidMain :samples:showcase:views:app:compileAndroidMain --console=plain
 
       - name: Upload JVM test results
         if: always()
@@ -74,7 +74,7 @@ jobs:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
         run: |
-          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test :birch-resources-core:linuxX64Test :birch-resources:linuxX64Test :samples:showcase:views:app:linuxX64Test --console=plain
+          xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :birch-core:linuxX64Test :birch-layout-flex:linuxX64Test :birch-interop:linuxX64Test :birch-animation:linuxX64Test :birch-gtk:linuxX64Test :birch-resources-core:linuxX64Test :birch-resources:linuxX64Test :samples:showcase:views:app:linuxX64Test --console=plain
 
       - name: Upload Linux native test results
         if: always()
@@ -164,7 +164,7 @@ jobs:
         env:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
-        run: ./gradlew :birch-core:macosArm64Test :birch-interop:macosArm64Test :birch-animation:macosArm64Test :birch-gtk:macosArm64Test :birch-resources-core:macosArm64Test :birch-resources:macosArm64Test --console=plain
+        run: ./gradlew :birch-core:macosArm64Test :birch-layout-flex:macosArm64Test :birch-interop:macosArm64Test :birch-animation:macosArm64Test :birch-gtk:macosArm64Test :birch-resources-core:macosArm64Test :birch-resources:macosArm64Test --console=plain
 
       - name: Run iOS Simulator tests
         run: ./gradlew :birch-ios:iosSimulatorArm64Test :birch-resources-core:iosSimulatorArm64Test :birch-resources:iosSimulatorArm64Test --console=plain
@@ -239,7 +239,7 @@ jobs:
         env:
           BIRCH_REQUIRE_GTK_DISPLAY: "1"
           GSK_RENDERER: cairo
-        run: .\gradlew.bat :birch-core:mingwX64Test :birch-interop:mingwX64Test :birch-animation:mingwX64Test :birch-gtk:mingwX64Test :birch-resources-core:mingwX64Test :birch-resources:mingwX64Test --console=plain
+        run: .\gradlew.bat :birch-core:mingwX64Test :birch-layout-flex:mingwX64Test :birch-interop:mingwX64Test :birch-animation:mingwX64Test :birch-gtk:mingwX64Test :birch-resources-core:mingwX64Test :birch-resources:mingwX64Test --console=plain
 
       - name: Upload Windows native test results
         if: always()

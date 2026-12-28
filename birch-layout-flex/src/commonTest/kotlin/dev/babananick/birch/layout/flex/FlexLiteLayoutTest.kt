@@ -1,65 +1,62 @@
-package dev.babananick.birch.core.layout
+package dev.babananick.birch.layout.flex
 
 import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.BirchTextNode
-import dev.babananick.birch.core.TestBoxNode
-import dev.babananick.birch.core.TestButtonNode
-import dev.babananick.birch.core.TestColumnNode
-import dev.babananick.birch.core.TestRootNode
-import dev.babananick.birch.core.TestRowNode
-import dev.babananick.birch.core.TestScrollNode
-import dev.babananick.birch.core.TestSpacerNode
-import dev.babananick.birch.core.TestTextNode
-import dev.babananick.birch.core.TestLazyListNode
+import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
+import dev.babananick.birch.core.ui.AlignElement
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
-import dev.babananick.birch.core.ui.AlignElement
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.ScaleElement
+import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.height
-import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.ui.width
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FlexLiteLayoutTest {
 
     private val engine = FlexLiteLayoutEngine()
 
-    private val fakeMeasurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize =
-            LayoutSize(node.text.length * 10f, 20f)
-    }
-
-    private fun attach(parent: BirchNode, vararg children: BirchNode) {
-        children.forEachIndexed { index, child ->
-            parent.insertChildAt(index, child)
-        }
-    }
-
-    private fun text(value: String, modifier: Modifier = Modifier): TestTextNode =
-        TestTextNode().apply {
+    private fun text(value: String, modifier: Modifier = Modifier): FlexTestTextNode =
+        FlexTestTextNode().apply {
             text = value
             this.modifier = modifier
         }
 
-    private fun spacer(width: Float, height: Float, modifier: Modifier = Modifier): TestSpacerNode =
-        TestSpacerNode().apply {
-            this.modifier = modifier.size(width.dp, height.dp)
-        }
+    @Test
+    fun defaultTextMeasurerUsesZeroIntrinsicSize() {
+        val defaultMeasurer = object : LayoutMeasurer {}
+        val label = text("label")
+        val paddedLabel = text("padded", Modifier.padding(all = 5.dp))
+        val root = FlexTestColumnNode().apply { alignment = Alignment.Start }
+        attach(root, label, paddedLabel)
+
+        assertEquals(LayoutSize.Zero, defaultMeasurer.measureText(label))
+        assertEquals(LayoutSize.Zero, defaultMeasurer.measureText(label, 100f))
+
+        val result = engine.layout(root, 200f, 100f, defaultMeasurer)
+        assertEquals(0f, result.rectOf(label).width)
+        assertEquals(0f, result.rectOf(label).height)
+        assertEquals(10f, result.rectOf(paddedLabel).width)
+        assertEquals(10f, result.rectOf(paddedLabel).height)
+    }
 
     @Test
     fun columnArrangementsDistributeSpaceAlongVerticalAxis() {
         fun layoutColumn(arrangement: Arrangement): List<LayoutRect> {
-            val root = TestRootNode()
-            val col = TestColumnNode().apply {
+            val root = FlexTestRootNode()
+            val col = FlexTestColumnNode().apply {
                 this.arrangement = arrangement
                 this.alignment = Alignment.Start
                 this.modifier = Modifier.grow(1f)
@@ -68,7 +65,7 @@ class FlexLiteLayoutTest {
             val b = spacer(40f, 20f)
             attach(col, a, b)
             attach(root, col)
-            val result = engine.layout(root, 200f, 100f, fakeMeasurer)
+            val result = engine.layout(root, 200f, 100f, fakeTextMeasurer)
             return listOf(result.rectOf(a), result.rectOf(b))
         }
 
@@ -110,8 +107,8 @@ class FlexLiteLayoutTest {
 
     @Test
     fun rowCrossAxisAlignmentAndSpacedByOverride() {
-        val root = TestRootNode()
-        val row = TestRowNode().apply {
+        val root = FlexTestRootNode()
+        val row = FlexTestRowNode().apply {
             modifier = Modifier.size(200.dp, 100.dp)
             alignment = Alignment.Start
             arrangement = Arrangement.spacedBy(10.dp, Alignment.End)
@@ -121,41 +118,39 @@ class FlexLiteLayoutTest {
         attach(row, a, b)
         attach(root, row)
 
-        val result = engine.layout(root, 200f, 100f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 100f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 80f, 30f, 20f), result.rectOf(a))
         assertEquals(LayoutRect(40f, 70f, 40f, 30f), result.rectOf(b))
 
         // Alignment.Center & Alignment.Fill
-        val centerRow = TestRowNode().apply {
+        val centerRow = FlexTestRowNode().apply {
             modifier = Modifier.size(200.dp, 100.dp)
             alignment = Alignment.Center
         }
         val c = spacer(20f, 40f)
         attach(centerRow, c)
-        val centerRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeMeasurer)
+        val centerRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 30f, 20f, 40f), centerRes.rectOf(c))
 
         centerRow.alignment = Alignment.Fill
-        val fillRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeMeasurer)
+        val fillRes = engine.layoutSubtree(centerRow, LayoutRect(0f, 0f, 200f, 100f), fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 0f, 20f, 100f), fillRes.rectOf(c))
     }
 
     @Test
     fun growWeightsDistributeRemainingSpaceAndAllowShrinkingScrollViewport() {
-        val root = TestRootNode()
-        val col = TestColumnNode().apply {
+        val root = FlexTestRootNode()
+        val col = FlexTestColumnNode().apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(10.dp)
         }
         val header = spacer(100f, 30f)
-        val scroll = TestScrollNode().apply {
+        val scroll = FlexTestScrollNode().apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(5.dp)
         }
-        repeat(10) { i ->
-            scroll.insertChildAt(i, text("item $i"))
-        }
-        val footer = TestSpacerNode().apply { modifier = Modifier.grow(2f) }
+        attach(scroll, *Array(10) { text("item $it") })
+        val footer = FlexTestSpacerNode().apply { modifier = Modifier.grow(2f) }
         attach(col, header, scroll, footer)
         attach(root, col)
 
@@ -163,7 +158,7 @@ class FlexLiteLayoutTest {
         // scroll gets 250 * 1/3, footer gets 250 * 2/3.
         // Importantly, scroll content height is 10 * 20 + 9 * 5 = 245, which is larger
         // than its allocated viewport (~83.33), verifying grow shrinks below intrinsic.
-        val result = engine.layout(root, 200f, 300f, fakeMeasurer)
+        val result = engine.layout(root, 200f, 300f, fakeTextMeasurer)
         val scrollRect = result.rectOf(scroll)
         val footerRect = result.rectOf(footer)
         assertEquals(250f / 3f, scrollRect.height, 0.01f)
@@ -173,18 +168,18 @@ class FlexLiteLayoutTest {
 
     @Test
     fun boxOverlayAnchorsAndGrowFill() {
-        val box = TestBoxNode().apply {
+        val box = FlexTestBoxNode().apply {
             modifier = Modifier.padding(10.dp).size(220.dp, 120.dp)
             alignment = Alignment2D.Center
         }
         val centered = spacer(20f, 20f)
         val topEnd = spacer(30f, 10f, Modifier.then(AlignElement(Alignment2D.TopEnd)))
         val bottomStart = spacer(30f, 10f, Modifier.then(AlignElement(Alignment2D.BottomStart)))
-        val fill = TestSpacerNode().apply { modifier = Modifier.grow(1f) }
+        val fill = FlexTestSpacerNode().apply { modifier = Modifier.grow(1f) }
         attach(box, centered, topEnd, bottomStart, fill)
 
         // Inner rect is (10, 10, 200, 100)
-        val result = engine.layoutSubtree(box, LayoutRect(0f, 0f, 220f, 120f), fakeMeasurer)
+        val result = engine.layoutSubtree(box, LayoutRect(0f, 0f, 220f, 120f), fakeTextMeasurer)
         assertEquals(LayoutRect(100f, 50f, 20f, 20f), result.rectOf(centered))
         assertEquals(LayoutRect(180f, 10f, 30f, 10f), result.rectOf(topEnd))
         assertEquals(LayoutRect(10f, 100f, 30f, 10f), result.rectOf(bottomStart))
@@ -198,7 +193,7 @@ class FlexLiteLayoutTest {
         val label = text("Hello", modifier)
 
         assertEquals(LayoutInsets(9f, 4f, 16f, 3f), modifier.toLayoutSpec().padding)
-        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeMeasurer))
+        assertEquals(LayoutSize(75f, 27f), engine.measureOuterSize(label, fakeTextMeasurer))
     }
 
     @Test
@@ -207,8 +202,8 @@ class FlexLiteLayoutTest {
         assertEquals(LayoutInsets(17f, 0f, 0f, 0f), mixed.toLayoutSpec(isRtl = false).padding)
         assertEquals(LayoutInsets(5f, 0f, 12f, 0f), mixed.toLayoutSpec(isRtl = true).padding)
 
-        val root = TestRootNode()
-        val column = TestColumnNode().apply {
+        val root = FlexTestRootNode()
+        val column = FlexTestColumnNode().apply {
             modifier = mixed
             alignment = Alignment.Start
         }
@@ -216,11 +211,11 @@ class FlexLiteLayoutTest {
         attach(column, child)
         attach(root, column)
 
-        val ltr = engine.layout(root, 100f, 40f, fakeMeasurer)
+        val ltr = engine.layout(root, 100f, 40f, fakeTextMeasurer)
         assertEquals(17f, ltr.rectOf(child).x)
 
         val perNodeRtlMeasurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = fakeMeasurer.measureText(node)
+            override fun measureText(node: BirchTextNode): LayoutSize = fakeTextMeasurer.measureText(node)
             override fun isRtl(node: BirchNode): Boolean = node === column
         }
         val perNode = engine.layout(root, 100f, 40f, perNodeRtlMeasurer)
@@ -235,21 +230,21 @@ class FlexLiteLayoutTest {
     fun paddingAndSizeModifiersComposeWithNativeOuterOverride() {
         val label = text("Hello", Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 6.dp))
         val explicitLabel = text("Hello", Modifier.width(120.dp).height(44.dp))
-        val button = TestButtonNode().apply {
-            insertChildAt(0, text("Go"))
+        val button = FlexTestButtonNode().apply {
+            attach(this, text("Go"))
         }
 
         // Built-in measurement: "Hello" = 50x20 + padding(8x12) = 58x32
-        assertEquals(LayoutSize(58f, 32f), engine.measureOuterSize(label, fakeMeasurer))
+        assertEquals(LayoutSize(58f, 32f), engine.measureOuterSize(label, fakeTextMeasurer))
         // Explicit size overrides intrinsic + padding
-        assertEquals(LayoutSize(120f, 44f), engine.measureOuterSize(explicitLabel, fakeMeasurer))
+        assertEquals(LayoutSize(120f, 44f), engine.measureOuterSize(explicitLabel, fakeTextMeasurer))
 
         // Native outer measurement override (e.g. GtkLabel/GtkButton)
         val nativeMeasurer = object : LayoutMeasurer {
             override fun measureText(node: BirchTextNode): LayoutSize = LayoutSize(50f, 20f)
             override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node) {
                 is BirchTextNode -> LayoutSize(64f, 28f)
-                is TestButtonNode -> LayoutSize(88f, 40f)
+                is FlexTestButtonNode -> LayoutSize(88f, 40f)
                 else -> null
             }
         }
@@ -260,23 +255,23 @@ class FlexLiteLayoutTest {
 
     @Test
     fun lazyListHasZeroIntrinsicSizeAndRespectsGrowAndExplicitSize() {
-        val emptyLazy = TestLazyListNode()
-        assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeMeasurer))
+        val emptyLazy = FlexTestLazyListNode()
+        assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeTextMeasurer))
 
-        val explicitLazy = TestLazyListNode().apply {
+        val explicitLazy = FlexTestLazyListNode().apply {
             modifier = Modifier.size(320.dp, 240.dp)
         }
-        assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeMeasurer))
+        assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeTextMeasurer))
 
-        val root = TestRootNode()
-        val col = TestColumnNode().apply { modifier = Modifier.grow(1f) }
+        val root = FlexTestRootNode()
+        val col = FlexTestColumnNode().apply { modifier = Modifier.grow(1f) }
         val header = spacer(100f, 40f)
-        val grownLazy = TestLazyListNode().apply { modifier = Modifier.grow(1f) }
+        val grownLazy = FlexTestLazyListNode().apply { modifier = Modifier.grow(1f) }
         val footer = spacer(100f, 60f)
         attach(col, header, grownLazy, footer)
         attach(root, col)
 
-        val result = engine.layout(root, 400f, 300f, fakeMeasurer)
+        val result = engine.layout(root, 400f, 300f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 40f, 400f, 200f), result.rectOf(grownLazy))
     }
 
@@ -287,8 +282,8 @@ class FlexLiteLayoutTest {
         val vb = spacer(50f, 25f)
         attach(vSlot, va, vb)
 
-        assertEquals(LayoutSize(50f, 45f), engine.measureOuterSize(vSlot, fakeMeasurer))
-        val vRes = engine.layoutSubtree(vSlot, LayoutRect(10f, 20f, 100f, 45f), fakeMeasurer)
+        assertEquals(LayoutSize(50f, 45f), engine.measureOuterSize(vSlot, fakeTextMeasurer))
+        val vRes = engine.layoutSubtree(vSlot, LayoutRect(10f, 20f, 100f, 45f), fakeTextMeasurer)
         assertEquals(LayoutRect(10f, 20f, 100f, 20f), vRes.rectOf(va))
         assertEquals(LayoutRect(10f, 40f, 100f, 25f), vRes.rectOf(vb))
 
@@ -297,22 +292,22 @@ class FlexLiteLayoutTest {
         val hb = spacer(50f, 40f)
         attach(hSlot, ha, hb)
 
-        assertEquals(LayoutSize(80f, 40f), engine.measureOuterSize(hSlot, fakeMeasurer))
-        val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeMeasurer)
+        assertEquals(LayoutSize(80f, 40f), engine.measureOuterSize(hSlot, fakeTextMeasurer))
+        val hRes = engine.layoutSubtree(hSlot, LayoutRect(5f, 10f, 80f, 60f), fakeTextMeasurer)
         assertEquals(LayoutRect(5f, 10f, 30f, 60f), hRes.rectOf(ha))
         assertEquals(LayoutRect(35f, 10f, 50f, 60f), hRes.rectOf(hb))
     }
 
     @Test
     fun nestedColumnsReuseIdenticalTextMeasurementsWithinOnePass() {
-        val root = TestRootNode()
+        val root = FlexTestRootNode()
         var parent: BirchNode = root
         repeat(5) {
-            val column = TestColumnNode()
-            parent.insertChildAt(0, column)
+            val column = FlexTestColumnNode()
+            attach(parent, column)
             parent = column
         }
-        repeat(100) { parent.insertChildAt(it, TestTextNode()) }
+        attach(parent, *Array(100) { FlexTestTextNode() })
         var calls = 0
         val measurer = object : LayoutMeasurer {
             override fun measureText(node: BirchTextNode): LayoutSize = error("unexpected unbounded request")
@@ -329,9 +324,9 @@ class FlexLiteLayoutTest {
 
     @Test
     fun measurementsRefreshForDifferentConstraintsWithinOnePass() {
-        val root = TestRootNode()
-        val row = TestRowNode().apply { modifier = Modifier.grow(1f) }
-        val column = TestColumnNode().apply {
+        val root = FlexTestRootNode()
+        val row = FlexTestRowNode().apply { modifier = Modifier.grow(1f) }
+        val column = FlexTestColumnNode().apply {
             modifier = Modifier.grow(1f)
             alignment = Alignment.Start
         }
@@ -362,9 +357,9 @@ class FlexLiteLayoutTest {
 
     @Test
     fun nativeOverrideMeasurementsRefreshForDifferentWidthsWithinPass() {
-        val root = TestRootNode()
-        val row = TestRowNode().apply { modifier = Modifier.grow(1f) }
-        val column = TestColumnNode().apply {
+        val root = FlexTestRootNode()
+        val row = FlexTestRowNode().apply { modifier = Modifier.grow(1f) }
+        val column = FlexTestColumnNode().apply {
             modifier = Modifier.grow(1f)
             alignment = Alignment.Start
         }
@@ -398,9 +393,9 @@ class FlexLiteLayoutTest {
 
     @Test
     fun measurementsRefreshAfterContentChangesAcrossPasses() {
-        val root = TestRootNode()
-        val column = TestColumnNode().apply { alignment = Alignment.Start }
-        val label = TestTextNode().apply { text = "a" }
+        val root = FlexTestRootNode()
+        val column = FlexTestColumnNode().apply { alignment = Alignment.Start }
+        val label = FlexTestTextNode().apply { text = "a" }
         attach(column, label)
         attach(root, column)
 
@@ -416,13 +411,22 @@ class FlexLiteLayoutTest {
         val second = engine.layout(root, 300f, 200f, measurer)
         assertEquals(30f, second.rectOf(label).width)
 
-        val extra = TestTextNode().apply { text = "zz" }
-        column.insertChildAt(1, extra)
+        val extra = FlexTestTextNode().apply { text = "zz" }
+        attach(column, extra)
         val third = engine.layout(root, 300f, 200f, measurer)
         assertEquals(30f, third.rectOf(label).width)
         assertEquals(20f, third.rectOf(extra).width)
         assertEquals(20f, third.rectOf(extra).y)
         assertEquals(4, calls)
         assertTrue(third.rectOf(label).height > 0f)
+    }
+
+    @Test
+    fun scaleElementReflectsTheCurrentResolvedModifier() {
+        val node = FlexTestTextNode().apply { modifier = Modifier.scale(2f).scale(3f) }
+        assertEquals(ScaleElement(3f, 3f), node.scaleElement())
+
+        node.modifier = Modifier.scale(2f).scale(1f)
+        assertNull(node.scaleElement())
     }
 }

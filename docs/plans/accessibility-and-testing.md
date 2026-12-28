@@ -87,8 +87,8 @@ Each renderer translates semantics into its native accessibility tree:
 | Harness | `TestSupport.kt:442` `RecompositionBudgetHarness` | Standalone composition over `RecordingWidgetFactory`, `BudgetFrameClock`, `setContent`, `sendFrame`, `pumpFrames`, `dispose` with strict frame cap |
 | Contract test module | `birch-test/.../RendererContractTest.kt` | `pumpFrames`, `triggerButtonClick`, `isNodeDisposed`, `verifyDetached`, `afterDisposeVerify`, image mutation/disposal contract |
 | Lazy-list windowing | `TestLazyListNode` records `attachedKeys`/`detachedKeys`/`disposedKeys`; `LazyViewportWindow.computeActiveRange()` | In-memory factory windowing is observable |
-| Overlays in tree | `FlexLiteLayout.kt:391` `if (child is BirchOverlayNode) continue` — overlays are children of `Box` but skipped for intrinsic sizing; `layoutOverlayContent` lays them out separately | Overlays sit in the normal tree as `BirchOverlayNode` children of `Box`, rendered on an overlay surface per renderer |
-| Layout engine | `FlexLiteLayoutEngine.layout(layoutSubtree, measureOuterSize, measureOverlayContent)` | Two-phase flex-lite engine; public API for measuring/placing any subtree |
+| Overlays in tree | `FlexLiteLayout.kt` `if (child is BirchOverlayNode) continue` — overlays are children of `Box` but skipped for intrinsic sizing; `layoutOverlayContent` lays them out separately | Overlays sit in the normal tree as `BirchOverlayNode` children of `Box`, rendered on an overlay surface per renderer |
+| Layout engine | `FlexLiteLayoutEngine` in `:birch-layout-flex` | Public measurement and placement API for JVM and native desktop tests |
 
 **Verdict:** Automated test support is possible today. The harness + clock + recording fakes already give deterministic, CI-runnable JVM tests (`:birch-core:jvmTest`). What's missing is a **query/assertion layer on top** — a ComposeTest-like `onNodeWithContentDescription` / `performClick` / `assertExists` API.
 
@@ -98,7 +98,7 @@ The previous thread stopped while checking four test-API dependencies. Findings:
 
 1. **Lazy-list windowing in the in-memory factory** — `TestLazyListNode` already records `attachedKeys`/`detachedKeys`/`disposedKeys`, and `LazyViewportWindow.computeActiveRange()` tells you the visible range. A test API can assert which keys are attached at a given scroll offset. ✅ Feasible.
 2. **Where overlays sit in the tree** — Overlays (`BirchDialogNode`/`BottomSheetNode`/`PopupNode`) are normal `BirchContainerNode` children of `Box`, skipped in `Box` intrinsic measurement but laid out via `layoutOverlayContent`. A test API can traverse the tree to find them, but must know they render on an overlay surface (not in-flow). ✅ Understood.
-3. **Layout engine API** — `FlexLiteLayoutEngine.layoutSubtree(node, bounds, measurer)` returns `LayoutResult { bounds: Map<BirchNode, LayoutRect> }`, so a test can assert a node's on-screen rect. ✅ Public and usable.
+3. **Layout engine API** — `FlexLiteLayoutEngine.layoutSubtree(node, bounds, measurer)` returns `LayoutResult { bounds: Map<BirchNode, LayoutRect> }`, so JVM and native desktop tests with a Flex-Lite dependency can assert a node's solver-computed bounds.
 4. **Radio/overlay node contracts** — `BirchRadioButtonNode` (`selected`, `onClick`, `enabled`) and `BirchOverlayNode` (`presented`, `animationProgress`, `onDismissRequest`, `dismissOnOutsideClick`, `dismissOnEscape`, `scrimColor`) are equality-guarded properties syncing via `notifyPropertyChanged()`. ✅ Understood.
 
 **Missing for a compose-test-like API:**

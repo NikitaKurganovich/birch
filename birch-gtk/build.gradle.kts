@@ -29,6 +29,7 @@ kotlin {
         commonMain.dependencies {
             api(projects.birchCore)
             api(projects.birchInterop)
+            implementation(projects.birchLayoutFlex)
         }
         commonTest.dependencies {
             implementation(projects.birchTest)

@@ -62,8 +62,8 @@ Shared Android Studio / IntelliJ IDEA run configurations are tracked in git unde
 ### `Tests`
 | Configuration | Type | Action |
 |---|---|---|
-| `Tests - JVM & Compose` | Gradle | Runs `:birch-core:jvmTest`, `:birch-test:jvmTest`, `:birch-interop:jvmTest`, `:birch-animation:jvmTest`, and `:birch-compose:jvmTest` |
-| `Tests - Linux Native (GTK4)` | Gradle | Runs `:birch-core:linuxX64Test`, `:birch-interop:linuxX64Test`, `:birch-animation:linuxX64Test`, and `:birch-gtk:linuxX64Test` (`BIRCH_REQUIRE_GTK_DISPLAY=1`, `GSK_RENDERER=cairo`) |
+| `Tests - JVM & Compose` | Gradle | Runs `:birch-core:jvmTest`, `:birch-layout-flex:jvmTest`, `:birch-test:jvmTest`, `:birch-interop:jvmTest`, `:birch-animation:jvmTest`, and `:birch-compose:jvmTest` |
+| `Tests - Linux Native (GTK4)` | Gradle | Runs `:birch-core:linuxX64Test`, `:birch-layout-flex:linuxX64Test`, `:birch-interop:linuxX64Test`, `:birch-animation:linuxX64Test`, and `:birch-gtk:linuxX64Test` (`BIRCH_REQUIRE_GTK_DISPLAY=1`, `GSK_RENDERER=cairo`) |
 | `Tests - Web (JS & Wasm)` | Gradle | Runs `:birch-core`, `:birch-interop`, `:birch-animation`, and `:birch-web` `jsBrowserTest` + `wasmJsBrowserTest` |
 | `Tests - iOS Simulator (macOS)` | Gradle | Runs `:birch-ios:iosSimulatorArm64Test` |
 
@@ -151,7 +151,8 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 Unit tests run on plain JVM (no Android SDK or browser required), plus native GTK4 tests on Linux:
 
 ```bash
-./gradlew :birch-core:jvmTest        # 47 tests: BirchRuntime, Applier, TreeComposition, Modifier.scale, DevTools, FlexLiteLayout, LazyList
+./gradlew :birch-core:jvmTest        # BirchRuntime, Applier, TreeComposition, Modifier.scale, DevTools, LazyList
+./gradlew :birch-layout-flex:jvmTest # Flex-lite layout, flow, custom layout, and fuzz tests
 ./gradlew :birch-interop:jvmTest     # 2 tests: BirchScreen props/events/remember, BackHandler, NativeSlot
 ./gradlew :birch-compose:jvmTest     # 12 tests: BirchView, ComposeView, BirchScreenView, NativeSlot, ThemeBridge
 ./gradlew :birch-animation:jvmTest   # 10 tests: Animatable, tween, spring, interruption, converters, LazyListScrollAnimation

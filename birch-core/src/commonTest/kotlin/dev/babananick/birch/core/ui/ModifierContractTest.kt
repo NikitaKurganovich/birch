@@ -12,7 +12,6 @@ import dev.babananick.birch.core.RecompositionBudgetHarness
 import dev.babananick.birch.core.TestColumnNode
 import dev.babananick.birch.core.alignOf
 import dev.babananick.birch.core.growWeight
-import dev.babananick.birch.core.layout.scaleElement
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.LazyRow
@@ -181,7 +180,7 @@ class ModifierContractTest {
             assertSame(initial, node.resolvedModifier)
             assertEquals(Alignment2D.Center, node.alignOf())
             assertEquals(3f, node.growWeight())
-            assertEquals(ScaleElement(3f, 3f), node.scaleElement())
+            assertEquals(ScaleElement(3f, 3f), node.resolvedModifier.scale)
 
             modifier = Modifier.grow(6f).then(AlignElement(Alignment2D.BottomEnd)).scale(2f).scale(1f)
             harness.pumpFrames()
@@ -189,7 +188,7 @@ class ModifierContractTest {
             assertEquals(modifier.resolve(), node.resolvedModifier)
             assertEquals(Alignment2D.BottomEnd, node.alignOf())
             assertEquals(6f, node.growWeight())
-            assertNull(node.scaleElement())
+            assertNull(node.resolvedModifier.scale)
         } finally {
             harness.dispose()
         }

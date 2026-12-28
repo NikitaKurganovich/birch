@@ -8,7 +8,7 @@ import androidx.compose.runtime.Immutable
  * Birch keeps [Modifier] strictly separate from `dev.babananick.birch.core.style.StyleSpec`:
  * modifiers describe *layout structure*, styles describe *paint*. Every renderer
  * consumes them through separate paths (Compose modifiers / CSS layout props /
- * `FlexLiteLayoutEngine` on GTK4 / UIKit sizing).
+ * desktop layout on GTK4 / UIKit sizing).
  *
  * Modeled after Compose's own design: an interface whose companion is the empty
  * modifier, so call sites read `Modifier.padding(8.dp)`.

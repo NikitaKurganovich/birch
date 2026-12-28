@@ -584,8 +584,8 @@ public abstract class BirchTextFieldNode : BirchNode() {
   ```
 - **`birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt`:**
   Add `@Composable @BirchComposable public fun TextField(...)` with default throwing `UnsupportedOperationException` (matching `Layout` rather than silent `{}`).
-- **Layout sizing (`FlexLiteLayoutEngine` — see [Flex-Lite Layout Extraction](flex-layout-extraction.md), `P1.5b`):**
-  `FlexLiteLayoutEngine` (in `birch-core`, planned to move into desktop/JVM-only `:birch-layout-flex` under `dev.babananick.birch.layout.flex`) handles `BirchTextFieldNode` measurement via:
+- **Layout sizing (`FlexLiteLayoutEngine` — see [Flex-Lite Layout Extraction](flex-layout-extraction.md), `P1.5`):**
+  `dev.babananick.birch.layout.flex.FlexLiteLayoutEngine` in `:birch-layout-flex` will handle `BirchTextFieldNode` measurement via:
   - `measurer.measureNativeOuter(node, ...)` first on `:birch-gtk` so GTK4 measures native `GtkEntry` / `GtkTextView` metrics directly;
   - a minimal fallback intrinsic size (explicit `Modifier.width` or `200dp`, and `lineHeight * minLines` clamped by `maxLines` plus vertical padding) solely for unit tests and future headless JVM [Preview Tooling](previews.md).
 
@@ -692,7 +692,7 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 | Phase | Scope | Key Verification |
 |---|---|---|
-| **T0 — Core Contracts & `BasicTextField`** | Add `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and `FlexLiteLayoutEngine` (or `:birch-layout-flex`) intrinsic measurement. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; update `RecordingWidgetFactory` in `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` and add `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching). |
+| **T0 — Core Contracts & `BasicTextField`** | Add `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and intrinsic measurement in `:birch-layout-flex` for native desktop and JVM. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; `:birch-layout-flex:jvmTest` for solver sizing. Update `RecordingWidgetFactory` in `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` and add `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching). |
 | **T1 — Layered `TextField` & `OutlinedTextField`** | Implement `TextField`, `OutlinedTextField` (both controlled and `TextFieldState` overloads), `TextFieldLabelPosition` (`Floating` / `Above`), all 7 slot compositions, click-to-focus forwarding, and error/disabled/focused color transitions cleanly over `BasicTextField`. | `:birch-core:jvmTest` verifying zero per-renderer duplication, slot presence/absence toggling (`label`, `placeholder`, `leadingIcon`, `trailingIcon`, `prefix`, `suffix`, `supportingText`), `isError` / `enabled` style resolution, and `LazyColumn` slot deactivation/reuse/eviction stability. |
 | **T2 — `:birch-compose` & `:birch-web` Backends** | Implement `ComposeDirectRenderer.TextField` + `ThemeBridge` / `Mapping.kt` updates (`:birch-compose`, `:birch-android`); implement `DomTextFieldNode` + base `.birch-textfield*` CSS + IME/composition guards (`:birch-web` js & wasmJs). | `:birch-compose:jvmTest` (Compose UI focus, typing, `InputTransformation`, `VisualTransformation`, `TextField` & `OutlinedTextField` inside `BirchView` & nested `ComposeView`); `:birch-web:jsBrowserTest` & `:birch-web:wasmJsBrowserTest` (input echo suppression, `compositionstart`/`compositionend`, `singleLine` swap, `onDeactivate`/`onRemoved` listener cleanup). |
 | **T3 — `:birch-gtk` Desktop Backend** | Add `GtkEntry` / `GtkTextView` / focus / accessible C bridge (`birch_gtk_bridge*.h`), `GtkTextFieldNode`, and `.birch-textfield-basic` CSS (`:birch-gtk`). | Run GTK4 headless tests under `xvfb-run` (`:birch-gtk:linuxX64Test`): GObject refcounts + `WeakReference` + `GC.collect()`, zero leaked `StableRef`s, focus/IME/password-visibility toggles, and `GtkEntry` <-> `GtkTextView` `singleLine` swaps. |
@@ -733,8 +733,8 @@ Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:bir
 
 ## Key Files & Symbols
 
-- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5b` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
-- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Planned `:birch-layout-flex` move for `FlexLiteLayoutEngine`
+- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
+- [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Implemented move of `FlexLiteLayoutEngine` to `:birch-layout-flex`
 - [Overlays & App Readiness](../core/overlays.md) — Precedent `Basic*` + slotted wrapper architecture (`Overlays.kt`) and app-readiness checklist
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — Plain equality-guarded `BirchNode` + `ComposeNodeLifecycleCallback` (`onDeactivate` / `onReuse` / `onRelease`)
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — Target for `BirchTextFieldNode`
@@ -743,7 +743,7 @@ Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:bir
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — Built-in widget composables & `componentStyle`
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — Target for `TextStyle.letterSpacing`
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — Target for `DefaultStyleKeys` & `BirchPresetThemes.Error`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` intrinsic sizing & `LayoutMeasurer.measureNativeOuter` (targeted for `:birch-layout-flex`)
+- `birch-layout-flex/src/commonMain/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` intrinsic sizing & `LayoutMeasurer.measureNativeOuter`
 - `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt` — Compose Foundation `BasicTextField` target
 - `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` & `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — Web `<input>`/`<textarea>` peer & `.birch-textfield*` CSS
 - `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h` & `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — GTK4 `GtkEntry` / `GtkTextView` C bridge & Kotlin peer

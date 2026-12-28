@@ -39,15 +39,15 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_remove_controller
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_set_can_target
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_set_focusable
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_set_visible
+import dev.babananick.birch.layout.flex.FlexLiteLayoutEngine
+import dev.babananick.birch.layout.flex.LayoutMeasurer
+import dev.babananick.birch.layout.flex.LayoutRect
+import dev.babananick.birch.layout.flex.LayoutResult
+import dev.babananick.birch.layout.flex.scaleElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import dev.babananick.birch.interop.BirchNativeSlotSpec
-import dev.babananick.birch.core.layout.FlexLiteLayoutEngine
-import dev.babananick.birch.core.layout.LayoutMeasurer
-import dev.babananick.birch.core.layout.LayoutRect
-import dev.babananick.birch.core.layout.LayoutResult
 import dev.babananick.birch.core.layout.LayoutSize
-import dev.babananick.birch.core.layout.scaleElement
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.lazy.LazyItemSlot
@@ -353,11 +353,6 @@ internal class GtkHostContext(
     private val lazyLists = LinkedHashSet<GtkLazyListNode>()
 
     val measurer: LayoutMeasurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize {
-            val gtkNode = node as? GtkTextNode ?: return LayoutSize.Zero
-            return measureGtkWidget(gtkNode.widget, -1)
-        }
-
         override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node) {
             is GtkTextNode -> {
                 val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
