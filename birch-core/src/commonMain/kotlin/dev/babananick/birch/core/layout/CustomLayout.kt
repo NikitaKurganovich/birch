@@ -4,6 +4,18 @@ import androidx.compose.runtime.Immutable
 import dev.babananick.birch.core.BirchNode
 
 /**
+ * Two-dimensional layout extent in logical pixels.
+ */
+public data class LayoutSize(
+    public val width: Float,
+    public val height: Float,
+) {
+    public companion object {
+        public val Zero: LayoutSize = LayoutSize(0f, 0f)
+    }
+}
+
+/**
  * Constraints handed to a [LayoutPolicy], in renderer logical units (dp on
  * Compose hosts, px on DOM/desktop renderers). `Float.POSITIVE_INFINITY` means
  * unbounded on that side; `min <= max` always holds.

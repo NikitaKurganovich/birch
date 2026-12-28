@@ -1,4 +1,4 @@
-package dev.babananick.birch.core.layout
+package dev.babananick.birch.layout.flex
 
 import dev.babananick.birch.core.BirchBoxNode
 import dev.babananick.birch.core.BirchButtonNode
@@ -19,12 +19,19 @@ import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.alignOf
 import dev.babananick.birch.core.growWeight
+import dev.babananick.birch.core.layout.BirchLayoutResult
+import dev.babananick.birch.core.layout.BirchMeasurable
+import dev.babananick.birch.core.layout.BirchPlaceable
+import dev.babananick.birch.core.layout.BirchPlacementScope
+import dev.babananick.birch.core.layout.LayoutConstraints
+import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
+import dev.babananick.birch.core.ui.PaddingElement
 import dev.babananick.birch.core.ui.ResolvedModifier
 import dev.babananick.birch.core.ui.ScaleElement
 import dev.babananick.birch.core.ui.resolve
@@ -45,18 +52,6 @@ public data class LayoutRect(
 
     public companion object {
         public val Zero: LayoutRect = LayoutRect(0f, 0f, 0f, 0f)
-    }
-}
-
-/**
- * Two-dimensional layout extent in logical pixels.
- */
-public data class LayoutSize(
-    public val width: Float,
-    public val height: Float,
-) {
-    public companion object {
-        public val Zero: LayoutSize = LayoutSize(0f, 0f)
     }
 }
 
@@ -179,7 +174,7 @@ private inline fun forEachFlowLine(
  */
 public interface LayoutMeasurer {
     /** Measures a [BirchTextNode]'s intrinsic content size (without modifier padding). */
-    public fun measureText(node: BirchTextNode): LayoutSize
+    public fun measureText(node: BirchTextNode): LayoutSize = LayoutSize.Zero
 
     /** Measures a [BirchTextNode]'s content size wrapped to [maxWidth]. */
     public fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize = measureText(node)

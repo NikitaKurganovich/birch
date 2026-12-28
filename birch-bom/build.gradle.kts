@@ -8,6 +8,7 @@ description = "Bill of Materials (BOM) aligning all Birch multiplatform UI artif
 dependencies {
     constraints {
         api(projects.birchCore)
+        api(projects.birchLayoutFlex)
         api(projects.birchAnimation)
         api(projects.birchInterop)
         api(projects.birchWeb)

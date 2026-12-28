@@ -11,7 +11,8 @@ flowchart LR
 
     subgraph CoreLibs["Core & Shared Modules"]
         BomMod["birch-bom/<br/>Java platform BOM aligning published dev.babananick.birch:* versions"]
-        CoreMod["birch-core/<br/>KMP core (9 targets): nodes, applier, widgets, FlexLiteLayoutEngine, style, theme, devtools"]
+        CoreMod["birch-core/<br/>KMP core (9 targets): nodes, applier, widgets, custom layout, style, theme, devtools"]
+        FlexMod["birch-layout-flex/<br/>Flex-lite layout engine (jvm, linuxX64, macosArm64, mingwX64)"]
         AnimMod["birch-animation/<br/>KMP animation engine (9 targets): Animatable, specs, easing, transitions"]
         InteropMod["birch-interop/<br/>KMP brownfield interop core (9 targets): BirchScreen, BirchRuntime, NativeSlot"]
     end
@@ -38,10 +39,18 @@ flowchart LR
         SComp["COMPARISON.md<br/>Native vs. Birch size, build time, RAM, and performance report"]
     end
 
+    GtkMod --> FlexMod
+    FlexMod --> CoreMod
     Root --> CoreLibs
     Root --> Renderers
     Root --> Samples
 ```
+
+`FlexLiteLayoutEngine` moved from `:birch-core` to `:birch-layout-flex` in the `dev.babananick.birch.layout.flex` package. GTK uses `implementation(projects.birchLayoutFlex)`. The flex module exposes `:birch-core` as an API dependency because its public types use core contracts such as `dev.babananick.birch.core.layout.LayoutSize`, which remains in core.
+
+GTK's public API exposes no Flex-Lite types. Its Linux x64 publication carries Flex-Lite in the native API variant of Gradle Module Metadata and with compile scope in the Maven POM.
+
+If your code calls the solver directly, migrate its imports to `dev.babananick.birch.layout.flex` and declare `implementation("dev.babananick.birch:birch-layout-flex:<version>")` in a source set targeting only JVM, Linux x64, macOS Arm64, or MinGW x64. Keep `LayoutSize` imports in `dev.babananick.birch.core.layout`. When using `birch-bom`, omit the explicit version. Release and snapshot jobs publish the Flex-Lite root and all four target artifacts, and release staging verification checks that those artifacts are present and the root metadata points to the staged target artifacts. See the [Flex-Lite migration guide](../plans/flex-layout-extraction.md#5-migrating-direct-consumers).
 
 ## Convention plugins (`build-logic`)
 

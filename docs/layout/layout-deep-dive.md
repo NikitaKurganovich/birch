@@ -12,7 +12,7 @@ In a `Column` or `Row`, Birch follows **Compose weight semantics**:
 How each renderer implements this:
 - **Web (`birch-web`):** Growing nodes get `flex-grow: <weight>; min-width: 0; min-height: 0` (clearing CSS's default `min-size: auto` so flex items can shrink to their allocated share). Non-growing nodes explicitly get `flex-shrink: 0` to match Compose's non-shrinking default.
 - **Android (`birch-android`):** Maps directly to `ColumnScope.weight(weight)` / `RowScope.weight(weight)`. Inside `ScrollableColumn`, weights are omitted because a scrolling column has unbounded main-axis height.
-- **Desktop (`birch-gtk`):** Delegates to `birch-core`'s shared `FlexLiteLayoutEngine`, querying GTK4 leaf sizes via `gtk_widget_measure` and computing grow weights before arrangement free-space distribution. Inside `layoutScroll`, children lay out at unbounded height (no grow distribution or free-space arrangement).
+- **Desktop (`birch-gtk`):** Delegates to `dev.babananick.birch.layout.flex.FlexLiteLayoutEngine` from `:birch-layout-flex`, querying GTK4 leaf sizes via `gtk_widget_measure` and computing grow weights before arrangement free-space distribution. Inside `layoutScroll`, children lay out at unbounded height (no grow distribution or free-space arrangement).
 - **iOS UIKit (`birch-ios`):** Approximates `grow > 0` by lowering `contentHuggingPriority` to `1f` on both axes (does not currently support proportional multi-weight ratios like `1f` vs `2f`).
 - **iOS SwiftUI (`birch-swiftui`):** Uses `.frame(maxWidth/maxHeight: .infinity).layoutPriority(1)`.
 
@@ -55,7 +55,7 @@ How each renderer achieves this:
 
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — `BirchNode.resolvedModifier`, `BirchNode.alignOf`, `BirchNode.growWeight`
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/ResolvedModifier.kt` — `ResolvedModifier`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/layout/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` (`layoutLinear`, `layoutScroll`, `layoutOverlay`)
+- `birch-layout-flex/src/commonMain/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` (`layoutLinear`, `layoutScroll`, `layoutOverlay`)
 - `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` — `DomPeer.applyModifier`, `DomPeer.applyStackPlacement`, `DomBoxNode`
 - `birch-android/src/main/kotlin/dev/babananick/birch/android/BirchView.kt` — `ColumnMirror`, `RowMirror`, `BoxMirror`, `ScrollColumnMirror`
 - `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/Mapping.kt` — `visualLayer`, `birchBoxModifier`, `toComposeSizeModifier`, `toComposeInsetModifier`

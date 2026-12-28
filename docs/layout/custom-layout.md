@@ -70,6 +70,8 @@ ScrollableLayout(
 
 `Modifier.scrollable(orientation)` adds a `ScrollableElement`. On `Layout`, core wraps the custom content in a **scrollable viewport**; content is measured with an unbounded main axis; **give the view a bounded size** (`Modifier.size`, `Modifier.grow`, or a bounded parent) for scrolling to engage. Scrolling mechanics are renderer-owned; on Compose renderers it maps to `verticalScroll`; on BirchNode renderers it wraps in a `BirchScrollNode`. See [Scrolling & Overlays](scrolling-and-overlays.md). Currently `Orientation.Vertical` is what native scrollables implement; `Orientation.Horizontal` requires renderer support.
 
+`LayoutSize` remains in `dev.babananick.birch.core.layout` as part of the shared custom-layout contract. The desktop solver `dev.babananick.birch.layout.flex.FlexLiteLayoutEngine` lives in `:birch-layout-flex`.
+
 ## Renderer support
 
 | Renderer | Custom measure + place | Scrollable custom view |
@@ -77,7 +79,7 @@ ScrollableLayout(
 | `birch-compose` `BirchRenderMode.ComposeDirect` (incl. Android `BirchView`, iOS, Web-CMP, Desktop) | ✅ maps to Compose `Layout` | ✅ `verticalScroll` |
 | `birch-gtk` (Linux) | ✅ shared `FlexLiteLayoutEngine` | ✅ `BirchScrollNode` + `GtkScrolledWindow` |
 | `birch-web` (DOM, js + wasmJs) | ✅ measure DOM children + absolute placement | ✅ CSS `overflow` on wrapping scroll node |
-| `birch-core` test renderer | ✅ | ✅ (scroll content reported; renderer does clipping) |
+| `birch-layout-flex` test renderer | ✅ | ✅ (scroll content reported; renderer does clipping) |
 | `birch-ios` native UIKit / `birch-swiftui` | ❌ `UnsupportedOperationException` | ❌ |
 
 Renderers **never silently invent placements**: unsupported renderers throw `UnsupportedOperationException`.

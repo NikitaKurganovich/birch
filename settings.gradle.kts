@@ -36,6 +36,7 @@ rootProject.name = "birch"
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 include(":birch-core")
+include(":birch-layout-flex")
 include(":birch-resources-core")
 include(":birch-resources")
 include(":birch-test")

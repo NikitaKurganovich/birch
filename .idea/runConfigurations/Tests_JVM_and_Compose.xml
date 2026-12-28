@@ -11,6 +11,7 @@
       <option name="taskNames">
         <list>
           <option value=":birch-core:jvmTest" />
+          <option value=":birch-layout-flex:jvmTest" />
           <option value=":birch-test:jvmTest" />
           <option value=":birch-interop:jvmTest" />
           <option value=":birch-animation:jvmTest" />
