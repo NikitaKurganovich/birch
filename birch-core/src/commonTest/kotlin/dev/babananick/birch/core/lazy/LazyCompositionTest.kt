@@ -13,9 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchButtonNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.ManualFrameClock
 import dev.babananick.birch.core.TestLazyListNode
@@ -58,7 +56,7 @@ class LazyCompositionTest {
     private val factory = TestWidgetFactory()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    private val root = factory.root()
+    private val root = factory.createRoot()
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
 
@@ -96,8 +94,8 @@ class LazyCompositionTest {
         // Root(1) + LazyList(1) + 10 * (Slot(1) + Text(1)) = 22 nodes (NOT ~20,000!)
         val stats = root.devStats()
         assertEquals(22, stats.nodeCount)
-        assertEquals("Row 0", (lazyNode.activeSlotsInOrder().first().root.childAt(0) as BirchTextNode).text)
-        assertEquals("Row 9", (lazyNode.activeSlotsInOrder().last().root.childAt(0) as BirchTextNode).text)
+        assertEquals("Row 0", lazyNode.activeSlotsInOrder().first().root.childAt(0).text)
+        assertEquals("Row 9", lazyNode.activeSlotsInOrder().last().root.childAt(0).text)
     }
 
     @Test
@@ -133,8 +131,8 @@ class LazyCompositionTest {
         val lazyNode = root.childAt(0) as TestLazyListNode
         lazyNode.bindWindow(0..3)
 
-        val originalEvenNode = lazyNode.activeSlotsInOrder()[0].root.childAt(0) as BirchButtonNode
-        val originalEvenLabel = originalEvenNode.childAt(0) as BirchTextNode
+        val originalEvenNode = lazyNode.activeSlotsInOrder()[0].root.childAt(0)
+        val originalEvenLabel = originalEvenNode.childAt(0)
         assertEquals("Item 0 (100)", originalEvenLabel.text)
         assertEquals(0, lazyNode.slotManager.reusedSlotsCount)
 
@@ -145,8 +143,8 @@ class LazyCompositionTest {
         assertTrue(lazyNode.slotManager.reusedSlotsCount == 4)
         assertEquals(4, lazyNode.slotManager.createdSlotsCount)
 
-        val reusedEvenButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0) as BirchButtonNode
-        val reusedEvenLabel = reusedEvenButton.childAt(0) as BirchTextNode
+        val reusedEvenButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0)
+        val reusedEvenLabel = reusedEvenButton.childAt(0)
         // Exact BirchNode peers are reused while props & local remember state update fresh!
         assertSame(originalEvenNode, reusedEvenButton)
         assertSame(originalEvenLabel, reusedEvenLabel)
@@ -180,7 +178,7 @@ class LazyCompositionTest {
 
         val lazyNode = root.childAt(0) as TestLazyListNode
         lazyNode.bindWindow(0..2)
-        val firstText = lazyNode.activeSlotsInOrder().first().root.childAt(0) as BirchTextNode
+        val firstText = lazyNode.activeSlotsInOrder().first().root.childAt(0)
         assertEquals("v1:0", firstText.text)
         assertEquals(Color(0xFFAA0000u), firstText.style.foreground)
 
@@ -208,14 +206,14 @@ class LazyCompositionTest {
 
         val lazyNode = root.childAt(0) as TestLazyListNode
         lazyNode.bindWindow(0..3)
-        val before = lazyNode.activeSlotsInOrder().map { (it.root.childAt(0) as BirchTextNode).text }
+        val before = lazyNode.activeSlotsInOrder().map { it.root.childAt(0).text }
         assertEquals(listOf("a#1", "b#2", "c#3", "d#4"), before)
 
         items = listOf("d", "b", "a", "c")
         clock.sendFrame()
         lazyNode.bindWindow(0..3)
 
-        val after = lazyNode.activeSlotsInOrder().map { (it.root.childAt(0) as BirchTextNode).text }
+        val after = lazyNode.activeSlotsInOrder().map { it.root.childAt(0).text }
         assertEquals(listOf("d#4", "b#2", "a#1", "c#3"), after)
     }
 
@@ -354,23 +352,10 @@ class LazyCompositionTest {
         var bindCount = 0
         var unbindCount = 0
         val countingFactory = object : dev.babananick.birch.core.WidgetFactory {
-            private val delegate = TestWidgetFactory()
-            override fun root() = delegate.root()
-            override fun box() = delegate.box()
-            override fun column() = delegate.column()
-            override fun row() = delegate.row()
-            override fun scrollColumn() = delegate.scrollColumn()
-            override fun lazyList(): BirchLazyListNode = object : BirchLazyListNode() {
+            override fun createLazyList(): BirchLazyListNode = object : BirchLazyListNode() {
                 override fun onStateBound(state: LazyListState) { bindCount++ }
                 override fun onStateUnbound(previous: LazyListState) { unbindCount++ }
             }
-            override fun text() = delegate.text()
-            override fun button() = delegate.button()
-            override fun switch() = delegate.switch()
-            override fun checkbox() = delegate.checkbox()
-            override fun radioButton() = delegate.radioButton()
-            override fun spacer() = delegate.spacer()
-            override fun host() = delegate.host()
         }
 
         var active by mutableStateOf(true)

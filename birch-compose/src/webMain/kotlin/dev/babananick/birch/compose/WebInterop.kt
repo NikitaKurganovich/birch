@@ -11,7 +11,7 @@ import androidx.compose.ui.UiComposable
 import androidx.compose.ui.viewinterop.HtmlElementView
 import androidx.compose.ui.window.ComposeViewport
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchHostNode
+import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.web.DomHostDelegate
@@ -105,7 +105,7 @@ private class ComposeWebHostDelegate : DomHostDelegate {
     private var mounted = false
 
     @OptIn(ExperimentalComposeUiApi::class)
-    override fun mount(container: HTMLElement, node: BirchHostNode) {
+    override fun mount(container: HTMLElement, node: BirchNode) {
         mounted = true
         activeWebViewports++
         if (activeWebViewports > 4 && !warnedWebViewportCap) {
@@ -137,12 +137,12 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         }
     }
 
-    override fun update(container: HTMLElement, node: BirchHostNode) {
+    override fun update(container: HTMLElement, node: BirchNode) {
         if (!mounted) return
         syncFromNode(container, node)
     }
 
-    override fun unmount(container: HTMLElement, node: BirchHostNode) {
+    override fun unmount(container: HTMLElement, node: BirchNode) {
         if (!mounted) return
         mounted = false
         activeWebViewports = (activeWebViewports - 1).coerceAtLeast(0)
@@ -158,7 +158,7 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         container.style.removeProperty("min-height")
     }
 
-    private fun syncFromNode(container: HTMLElement, node: BirchHostNode) {
+    private fun syncFromNode(container: HTMLElement, node: BirchNode) {
         val spec = node.spec as? ComposeWebHostSpec ?: return
         bridge.sync(spec.content, spec.bridgedLocals, node)
         if (bridge.wrapWidth) {

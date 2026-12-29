@@ -16,7 +16,7 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import androidx.compose.ui.window.ComposeUIView
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchHostNode
+import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.ios.BirchHostContainerView
@@ -101,7 +101,7 @@ private class ComposeIosHostDelegate : UIKitHostDelegate {
     private val bridge = ComposeHostBridgeState()
     private var mounted = false
 
-    override fun mount(container: BirchHostContainerView, node: BirchHostNode) {
+    override fun mount(container: BirchHostContainerView, node: BirchNode) {
         mounted = true
         syncFromNode(node)
         val composeView = ComposeUIView(configure = { opaque = false }) {
@@ -117,19 +117,19 @@ private class ComposeIosHostDelegate : UIKitHostDelegate {
         container.attachView(composeView)
     }
 
-    override fun update(container: BirchHostContainerView, node: BirchHostNode) {
+    override fun update(container: BirchHostContainerView, node: BirchNode) {
         if (!mounted) return
         syncFromNode(node)
     }
 
-    override fun unmount(container: BirchHostContainerView, node: BirchHostNode) {
+    override fun unmount(container: BirchHostContainerView, node: BirchNode) {
         if (!mounted) return
         mounted = false
         bridge.clear()
         container.detachHosted()
     }
 
-    private fun syncFromNode(node: BirchHostNode) {
+    private fun syncFromNode(node: BirchNode) {
         val spec = node.spec as? ComposeIosHostSpec ?: return
         bridge.sync(spec.content, spec.bridgedLocals, node)
     }

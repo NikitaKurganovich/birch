@@ -32,10 +32,10 @@ class OverlayCompositionTest {
 
     @AfterTest fun tearDown() = h.dispose()
 
-    private fun findOverlays(node: BirchNode): List<BirchOverlayNode> {
-        val out = mutableListOf<BirchOverlayNode>()
+    private fun findOverlays(node: BirchNode): List<BirchNode> {
+        val out = mutableListOf<BirchNode>()
         fun walk(n: BirchNode) {
-            if (n is BirchOverlayNode) out += n
+            if (n.kind.isOverlay) out += n
             n.children.forEach(::walk)
         }
         walk(node)
@@ -50,7 +50,7 @@ class OverlayCompositionTest {
             BasicDialog(state = state, animation = OverlayAnimation.None) { Text("hi") }
         }
         h.pumpFrames()
-        val dialogs = findOverlays(h.root).filterIsInstance<BirchDialogNode>()
+        val dialogs = findOverlays(h.root).filter { it.kind == BirchNodeKind.Dialog }
         assertEquals(1, dialogs.size)
         assertTrue(dialogs.single().presented)
         assertEquals(1f, dialogs.single().animationProgress)
@@ -72,7 +72,7 @@ class OverlayCompositionTest {
             )
         }
         h.pumpFrames()
-        val dialog = findOverlays(h.root).filterIsInstance<BirchDialogNode>().single()
+        val dialog = findOverlays(h.root).filter { it.kind == BirchNodeKind.Dialog }.single()
         // slotted content produces a column subtree inside the dialog
         assertTrue(dialog.children.isNotEmpty())
     }
@@ -85,7 +85,7 @@ class OverlayCompositionTest {
             BasicBottomSheet(state = state, animation = OverlayAnimation.None) { Text("sheet") }
         }
         h.pumpFrames()
-        val sheet = findOverlays(h.root).filterIsInstance<BirchBottomSheetNode>().single()
+        val sheet = findOverlays(h.root).filter { it.kind == BirchNodeKind.BottomSheet }.single()
         assertEquals(BottomSheetDetent.Half, sheet.detent)
     }
 
@@ -97,7 +97,7 @@ class OverlayCompositionTest {
             BottomSheet(state = state, animation = OverlayAnimation.None, header = { Text("h") }) { Text("c") }
         }
         h.pumpFrames()
-        assertEquals(1, findOverlays(h.root).filterIsInstance<BirchBottomSheetNode>().size)
+        assertEquals(1, findOverlays(h.root).filter { it.kind == BirchNodeKind.BottomSheet }.size)
     }
 
     @Test
@@ -106,7 +106,7 @@ class OverlayCompositionTest {
         state.show(OverlayAnimation.None)
         h.setContent { BasicPopup(state = state, animation = OverlayAnimation.None) { Text("p") } }
         h.pumpFrames()
-        assertEquals(1, findOverlays(h.root).filterIsInstance<BirchPopupNode>().size)
+        assertEquals(1, findOverlays(h.root).filter { it.kind == BirchNodeKind.Popup }.size)
     }
 
     @Test
@@ -115,7 +115,7 @@ class OverlayCompositionTest {
         state.show(OverlayAnimation.None)
         h.setContent { Popup(state = state, animation = OverlayAnimation.None) { Text("p") } }
         h.pumpFrames()
-        assertEquals(1, findOverlays(h.root).filterIsInstance<BirchPopupNode>().size)
+        assertEquals(1, findOverlays(h.root).filter { it.kind == BirchNodeKind.Popup }.size)
     }
 
     @Test
@@ -150,7 +150,7 @@ class OverlayCompositionTest {
         visible = true
         h.sendFrame() // SyncDeclarativeVisibility LaunchedEffect calls state.show()
         h.sendFrame() // BasicDialog recomposes to mount BirchDialogNode + starts driver
-        val dialog = findOverlays(h.root).filterIsInstance<BirchDialogNode>().single()
+        val dialog = findOverlays(h.root).filter { it.kind == BirchNodeKind.Dialog }.single()
         val initialPropUpdates = dialog.propertyUpdates
         val initialOnDismiss = dialog.onDismissRequest
 
@@ -285,7 +285,7 @@ class OverlayCompositionTest {
     private fun textsOf(node: BirchNode): List<String> {
         val out = mutableListOf<String>()
         fun walk(n: BirchNode) {
-            if (n is BirchTextNode) out += n.text
+            if (n.kind == BirchNodeKind.Text) out += n.text
             n.children.forEach(::walk)
         }
         walk(node)
@@ -307,7 +307,7 @@ class OverlayCompositionTest {
             )
         }
         h.pumpFrames()
-        val dialog = findOverlays(h.root).filterIsInstance<BirchDialogNode>().single()
+        val dialog = findOverlays(h.root).filter { it.kind == BirchNodeKind.Dialog }.single()
         assertEquals(listOf("Title", "Body", "Cancel", "OK"), textsOf(dialog))
     }
 
@@ -324,7 +324,7 @@ class OverlayCompositionTest {
             ) { Text("content") }
         }
         h.pumpFrames()
-        val sheet = findOverlays(h.root).filterIsInstance<BirchBottomSheetNode>().single()
+        val sheet = findOverlays(h.root).filter { it.kind == BirchNodeKind.BottomSheet }.single()
         assertEquals(listOf("header", "content", "footer"), textsOf(sheet))
     }
 
@@ -341,7 +341,7 @@ class OverlayCompositionTest {
             ) { Text("content") }
         }
         h.pumpFrames()
-        val popup = findOverlays(h.root).filterIsInstance<BirchPopupNode>().single()
+        val popup = findOverlays(h.root).filter { it.kind == BirchNodeKind.Popup }.single()
         assertEquals(listOf("header", "content", "footer"), textsOf(popup))
     }
 

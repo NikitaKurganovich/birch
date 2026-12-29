@@ -45,7 +45,7 @@ class TreeCompositionTest {
     private val factory = TestWidgetFactory()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    private val root = factory.root()
+    private val root = factory.createRoot()
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
 
@@ -76,13 +76,13 @@ class TreeCompositionTest {
 
         assertEquals(1, root.childCount)
         val column = root.childAt(0)
-        assertTrue(column is BirchColumnNode)
+        assertEquals(BirchNodeKind.Column, column.kind)
         assertEquals(2, column.childCount)
-        assertTrue(column.childAt(0) is BirchTextNode)
+        assertEquals(BirchNodeKind.Text, column.childAt(0).kind)
         val button = column.childAt(1)
-        assertTrue(button is BirchButtonNode)
+        assertEquals(BirchNodeKind.Button, button.kind)
         assertEquals(1, button.childCount)
-        assertEquals("hello", (column.childAt(0) as BirchTextNode).text)
+        assertEquals("hello", column.childAt(0).text)
     }
 
     @Test
@@ -105,7 +105,7 @@ class TreeCompositionTest {
 
         assertEquals(1, root.childCount)
         assertSame(sibling, root.childAt(0))
-        assertEquals("still mounted", (sibling as BirchTextNode).text)
+        assertEquals("still mounted", sibling.text)
         assertEquals(0, root.removals)
     }
 
@@ -117,7 +117,7 @@ class TreeCompositionTest {
         // Mirrors Compose's applier detach/reinsert cycle for movable content.
         root.detachChildrenForComposition(0, 1)
         assertEquals(0, root.childCount)
-        assertEquals(0, (original as BirchTextNode).removals)
+        assertEquals(0, original.removals)
 
         root.insertChildAt(0, original)
         assertEquals(1, root.childCount)
@@ -131,7 +131,7 @@ class TreeCompositionTest {
         var count by mutableStateOf(0)
         compose { Text("taps: $count") }
 
-        val textNode = root.childAt(0) as BirchTextNode
+        val textNode = root.childAt(0)
         assertEquals("taps: 0", textNode.text)
 
         count = 1
@@ -156,12 +156,12 @@ class TreeCompositionTest {
         val nodeA = row.childAt(0)
         val nodeB = row.childAt(1)
         val nodeC = row.childAt(2)
-        assertEquals(listOf("a", "b", "c"), row.children.map { (it as BirchTextNode).text })
+        assertEquals(listOf("a", "b", "c"), row.children.map { it.text })
 
         // Forward move (a -> end): exercises Applier.move where from < to
         items = listOf("b", "c", "a")
         clock.sendFrame()
-        assertEquals(listOf("b", "c", "a"), row.children.map { (it as BirchTextNode).text })
+        assertEquals(listOf("b", "c", "a"), row.children.map { it.text })
         assertSame(nodeB, row.childAt(0))
         assertSame(nodeC, row.childAt(1))
         assertSame(nodeA, row.childAt(2))
@@ -169,14 +169,14 @@ class TreeCompositionTest {
         // Backward move (c -> front): exercises Applier.move where from > to
         items = listOf("c", "a", "b")
         clock.sendFrame()
-        assertEquals(listOf("c", "a", "b"), row.children.map { (it as BirchTextNode).text })
+        assertEquals(listOf("c", "a", "b"), row.children.map { it.text })
         assertSame(nodeC, row.childAt(0))
         assertSame(nodeA, row.childAt(1))
         assertSame(nodeB, row.childAt(2))
 
         items = listOf("c")
         clock.sendFrame()
-        assertEquals(listOf("c"), row.children.map { (it as BirchTextNode).text })
+        assertEquals(listOf("c"), row.children.map { it.text })
     }
 
     @Test
@@ -198,8 +198,8 @@ class TreeCompositionTest {
         }
 
         val column = root.childAt(0)
-        val themedButton = column.childAt(0) as BirchButtonNode
-        val inlineButton = column.childAt(1) as BirchButtonNode
+        val themedButton = column.childAt(0)
+        val inlineButton = column.childAt(1)
 
         assertEquals(Paint.Solid(Color(0xFF111111u)), themedButton.style.background)
         assertEquals(Paint.Solid(Color(0xFF222222u)), inlineButton.style.background)

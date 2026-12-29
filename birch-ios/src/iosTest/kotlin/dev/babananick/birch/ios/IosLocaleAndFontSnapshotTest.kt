@@ -3,6 +3,7 @@
 package dev.babananick.birch.ios
 
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Color
@@ -17,8 +18,9 @@ import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.ios.swiftui.SwiftUIBridge
 import dev.babananick.birch.ios.swiftui.SwiftUINode
-import dev.babananick.birch.ios.swiftui.SwiftUITextPeer
+import dev.babananick.birch.ios.swiftui.SwiftUIPeer
 import dev.babananick.birch.ios.swiftui.fillModifierInto
+import dev.babananick.birch.ios.swiftui.swiftNode
 import platform.UIKit.UIView
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,7 +76,7 @@ class IosLocaleAndFontSnapshotTest {
 
     @Test
     fun swiftUIModifierSnapshotPreservesLogicalAndAbsolutePaddingSeparately() {
-        val node = object : BirchNode() {}
+        val node = BirchNode(BirchNodeKind.Text)
         val snapshot = SwiftUINode(kind = SwiftUINode.KIND_TEXT)
         node.modifier = Modifier
             .padding(start = 1.dp, top = 2.dp, end = 3.dp, bottom = 4.dp)
@@ -96,7 +98,7 @@ class IosLocaleAndFontSnapshotTest {
 
     @Test
     fun swiftUIModifierSnapshotWritesScaleAndResetsToIdentity() {
-        val node = object : BirchNode() {}
+        val node = BirchNode(BirchNodeKind.Text)
         val snapshot = SwiftUINode(kind = SwiftUINode.KIND_TEXT)
         node.modifier = Modifier.scale(2f, 3f)
         node.fillModifierInto(snapshot)
@@ -111,22 +113,22 @@ class IosLocaleAndFontSnapshotTest {
 
     @Test
     fun swiftUITextSnapshotPrefersExplicitTextColorThenForegroundThenStyleTextColor() {
-        val node = SwiftUITextPeer(SnapshotBridge)
+        val node = BirchNode(BirchNodeKind.Text, SwiftUIPeer(SnapshotBridge, SwiftUINode.KIND_TEXT))
         node.style = StyleSpec(
             foreground = Color(0xFFFF0000u),
             textStyle = TextStyle(color = Color(0xFF0000FFu)),
         )
         node.textStyle = TextStyle(color = Color(0xFF00FF00u))
         node.onInserted()
-        assertEquals(0xFF00FF00L, node.swift.foregroundArgb)
+        assertEquals(0xFF00FF00L, node.swiftNode.foregroundArgb)
 
         node.textStyle = TextStyle()
         node.onUpdated()
-        assertEquals(0xFFFF0000L, node.swift.foregroundArgb)
+        assertEquals(0xFFFF0000L, node.swiftNode.foregroundArgb)
 
         node.style = node.style.copy(foreground = null)
         node.onUpdated()
-        assertEquals(0xFF0000FFL, node.swift.foregroundArgb)
+        assertEquals(0xFF0000FFL, node.swiftNode.foregroundArgb)
     }
 
     private object SnapshotBridge : SwiftUIBridge {

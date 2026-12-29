@@ -1,5 +1,7 @@
 package dev.babananick.birch.web
 
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.image.ImageSource
 import kotlinx.browser.document
 import org.w3c.dom.HTMLImageElement
@@ -15,9 +17,9 @@ import kotlin.test.assertTrue
 
 class BlobObjectUrlTest {
 
-    private fun imageNode(embedded: Boolean = true): DomImageNode {
+    private fun imageNode(embedded: Boolean = true): BirchNode {
         val factory = DomWidgetFactory(embedded = embedded)
-        return factory.image() as DomImageNode
+        return factory.createNode(BirchNodeKind.Image)
     }
 
     @Test
@@ -25,7 +27,7 @@ class BlobObjectUrlTest {
         val node = imageNode()
         node.source = ImageSource.PlatformHandle("   ")
         node.onInserted()
-        val img = node.el as HTMLImageElement
+        val img = node.domEl as HTMLImageElement
         assertNull(img.getAttribute("src"))
         node.onRelease()
     }
@@ -37,7 +39,7 @@ class BlobObjectUrlTest {
         assertTrue(isBlobHandle(blobA))
         node.source = ImageSource.PlatformHandle(blobA)
         node.onInserted()
-        val img = node.el as HTMLImageElement
+        val img = node.domEl as HTMLImageElement
         val urlA = img.getAttribute("src")
         assertNotNull(urlA, "expected a blob object URL to be assigned to <img src>")
         assertTrue(urlA!!.startsWith("blob:"), "expected a blob: URL, got $urlA")
@@ -62,12 +64,12 @@ class BlobObjectUrlTest {
         val blob = createTestBlob("same")
         node.source = ImageSource.PlatformHandle(blob)
         node.onInserted()
-        val url1 = (node.el as HTMLImageElement).getAttribute("src")
+        val url1 = (node.domEl as HTMLImageElement).getAttribute("src")
         assertNotNull(url1)
 
         // Setting the same source again is a no-op and must not consume a new URL.
         node.onUpdated()
-        assertEquals(url1, (node.el as HTMLImageElement).getAttribute("src"))
+        assertEquals(url1, (node.domEl as HTMLImageElement).getAttribute("src"))
         node.onRelease()
     }
 

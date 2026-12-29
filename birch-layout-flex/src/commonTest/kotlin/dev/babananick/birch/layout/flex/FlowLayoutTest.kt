@@ -1,6 +1,8 @@
 package dev.babananick.birch.layout.flex
 
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
@@ -22,8 +24,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowWrapsChildrenOntoNewLinesWhenOutgrowingWidth() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
         // 3x 60px children, no gap, in a 150px container: 2 per line -> 2 lines.
         val a = spacer(60f, 20f)
         val b = spacer(60f, 20f)
@@ -40,8 +42,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowAppliesMainAxisGapAndCrossAxisSpacing() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply {
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(10.dp)
             crossAxisSpacing = 30.dp
@@ -62,8 +64,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowAlignsItemsWithinLineOnCrossAxis() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply {
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             modifier = Modifier.grow(1f)
             alignment = Alignment.Center
         }
@@ -81,8 +83,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowChildLargerThanContainerKeepsOwnSlot() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
         val huge = spacer(500f, 20f)
         val small = spacer(10f, 10f)
         attach(flow, huge, small)
@@ -98,9 +100,9 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowDoesNotOverflowParentWhenParentAlignmentIsNotFill() {
-        val root = FlexTestRootNode()
-        val col = FlexTestColumnNode().apply { alignment = Alignment.Start }
-        val flow = FlexTestFlowRowNode()
+        val root = BirchRootNode()
+        val col = BirchNode(BirchNodeKind.Column).apply { alignment = Alignment.Start }
+        val flow = BirchNode(BirchNodeKind.FlowRow)
         attach(flow, spacer(60f, 20f), spacer(60f, 20f), spacer(60f, 20f))
         attach(col, flow)
         attach(root, col)
@@ -113,9 +115,9 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowInGrownRowWrapsAtAllocatedWidthWithinPass() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row)
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
         val a = spacer(60f, 20f)
         val b = spacer(60f, 20f)
         val c = spacer(60f, 20f)
@@ -133,12 +135,12 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowTextChildrenRemeasureAtAllocatedWidthWithinPass() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
-        val a = FlexTestTextNode().apply { text = "aaaa" }
-        val b = FlexTestTextNode().apply { text = "bbbb" }
-        val c = FlexTestTextNode().apply { text = "cccc" }
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row)
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
+        val a = BirchNode(BirchNodeKind.Text).apply { text = "aaaa" }
+        val b = BirchNode(BirchNodeKind.Text).apply { text = "bbbb" }
+        val c = BirchNode(BirchNodeKind.Text).apply { text = "cccc" }
         attach(flow, a, b, c)
         attach(row, flow)
         attach(root, row)
@@ -146,12 +148,12 @@ class FlowLayoutTest {
         var unboundedCalls = 0
         val boundedWidths = mutableListOf<Float>()
         val measurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize {
+            override fun measureText(node: BirchNode): LayoutSize {
                 unboundedCalls++
                 return LayoutSize(100f, 20f)
             }
 
-            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+            override fun measureText(node: BirchNode, maxWidth: Float): LayoutSize {
                 boundedWidths += maxWidth
                 return LayoutSize(50f, 20f)
             }
@@ -167,7 +169,7 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowOverflowingAtFloatMaxMainWrapsForMeasurementAndPlacement() {
-        val flow = FlexTestFlowRowNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow)
         val a = spacer(2e38f, 20f)
         val b = spacer(2e38f, 20f)
         attach(flow, a, b)
@@ -191,8 +193,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowColumnWrapsChildrenOntoNewColumnsWhenOutgrowingHeight() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowColumnNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowColumn).apply { modifier = Modifier.grow(1f) }
         val a = spacer(20f, 60f)
         val b = spacer(20f, 60f)
         val c = spacer(20f, 60f)
@@ -208,8 +210,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowColumnAppliesMainAxisGapAndCrossAxisSpacing() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowColumnNode().apply {
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowColumn).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(10.dp)
             crossAxisSpacing = 30.dp
@@ -232,8 +234,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowContainersRespectPadding() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply {
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             modifier = Modifier.grow(1f).padding(10.dp)
         }
         val a = spacer(60f, 20f)
@@ -250,8 +252,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowIntrinsicSizeFallsBackToUnwrappedStackMeasure() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode()
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow)
         val a = spacer(60f, 20f)
         val b = spacer(60f, 20f)
         attach(flow, a, b)
@@ -264,8 +266,8 @@ class FlowLayoutTest {
 
     @Test
     fun flowChildrenWithGrowModifierDoNotCrash() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
         val a = spacer(60f, 20f, Modifier.grow(1f))
         val b = spacer(60f, 20f)
         attach(flow, a, b)
@@ -288,8 +290,8 @@ class FlowLayoutTest {
             Triple(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, 1f),
         )
         for ((width, height, size) in cases) {
-            val root = FlexTestRootNode()
-            val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+            val root = BirchRootNode()
+            val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
             val a = spacer(size, size)
             val b = spacer(size, size)
             attach(flow, a, b)
@@ -306,8 +308,8 @@ class FlowLayoutTest {
 
     @Test
     fun negativeCrossAxisSpacingIsTreatedAsZero() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply {
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             modifier = Modifier.grow(1f)
             crossAxisSpacing = (-50f).dp
         }
@@ -322,8 +324,8 @@ class FlowLayoutTest {
 
     @Test
     fun emptyFlowContainerIsLegal() {
-        val root = FlexTestRootNode()
-        val flow = FlexTestFlowRowNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply { modifier = Modifier.grow(1f) }
         attach(root, flow)
         val result = engine.layout(root, 100f, 100f, fakeTextMeasurer)
         assertEquals(LayoutRect(0f, 0f, 100f, 100f), result.rectOf(flow))
@@ -332,12 +334,12 @@ class FlowLayoutTest {
     @Test
     fun flowRowInsideColumnWrapsAndPushesFollowingSiblingBelow() {
         for (columnAlign in listOf(Alignment.Fill, Alignment.Start)) {
-            val root = FlexTestRootNode()
-            val col = FlexTestColumnNode().apply {
+            val root = BirchRootNode()
+            val col = BirchNode(BirchNodeKind.Column).apply {
                 alignment = columnAlign
                 arrangement = Arrangement.spacedBy(8.dp)
             }
-            val flow = FlexTestFlowRowNode().apply {
+            val flow = BirchNode(BirchNodeKind.FlowRow).apply {
                 arrangement = Arrangement.spacedBy(6.dp)
                 crossAxisSpacing = 6.dp
             }
@@ -364,12 +366,12 @@ class FlowLayoutTest {
 
     @Test
     fun flowRowInsideScrollableColumnWrapsAndPushesFollowingSiblingBelow() {
-        val root = FlexTestRootNode()
-        val scroll = FlexTestScrollNode().apply {
+        val root = BirchRootNode()
+        val scroll = BirchNode(BirchNodeKind.Scroll).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(8.dp)
         }
-        val flow = FlexTestFlowRowNode().apply {
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             arrangement = Arrangement.spacedBy(6.dp)
             crossAxisSpacing = 6.dp
         }
@@ -392,12 +394,12 @@ class FlowLayoutTest {
 
     @Test
     fun flowColumnWithBoundedHeightInsideRowWrapsAndPushesFollowingSiblingRight() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode().apply {
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(10.dp)
         }
-        val flowCol = FlexTestFlowColumnNode().apply {
+        val flowCol = BirchNode(BirchNodeKind.FlowColumn).apply {
             modifier = Modifier.height(160.dp)
             arrangement = Arrangement.spacedBy(6.dp)
             crossAxisSpacing = 8.dp
@@ -424,10 +426,10 @@ class FlowLayoutTest {
 
     @Test
     fun nestedColumnPropagatesWidthConstraintsToFlowRow() {
-        val root = FlexTestRootNode()
-        val outer = FlexTestColumnNode().apply { arrangement = Arrangement.spacedBy(12.dp) }
-        val inner = FlexTestColumnNode().apply { arrangement = Arrangement.spacedBy(4.dp) }
-        val flow = FlexTestFlowRowNode().apply {
+        val root = BirchRootNode()
+        val outer = BirchNode(BirchNodeKind.Column).apply { arrangement = Arrangement.spacedBy(12.dp) }
+        val inner = BirchNode(BirchNodeKind.Column).apply { arrangement = Arrangement.spacedBy(4.dp) }
+        val flow = BirchNode(BirchNodeKind.FlowRow).apply {
             arrangement = Arrangement.spacedBy(8.dp)
             crossAxisSpacing = 8.dp
         }

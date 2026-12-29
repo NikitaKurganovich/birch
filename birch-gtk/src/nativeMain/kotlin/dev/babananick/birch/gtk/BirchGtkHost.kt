@@ -232,7 +232,7 @@ public object BirchGtk {
                 content = content,
             )
             birchRoot = session.birchRoot
-            birch_gtk_window_set_child(window, session.factory.rootNode.widget)
+            birch_gtk_window_set_child(window, session.factory.rootNode.gtkWidget)
 
             val onCloseRef = StableRef.create<() -> Boolean>({
                 birchRoot?.dispose()
@@ -308,7 +308,7 @@ public object BirchGtk {
             slotRegistry = slotRegistry,
         )
         val factory = GtkWidgetFactory(hostContext)
-        val rootWidget = factory.rootNode.widget
+        val rootWidget = factory.rootNode.gtkWidget
         if (expand) {
             birch_gtk_widget_set_expand(rootWidget, 1, 1)
         }
@@ -334,7 +334,7 @@ public object BirchGtk {
                     clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
                     clockEntry = null
                     slotRegistry.clear()
-                    factory.rootNode.disposePeer()
+                    factory.rootNode.disposeGtkPeer()
                     styleSheets.dispose()
                 },
                 wrapContent = if (defaultStyles) {
@@ -350,7 +350,7 @@ public object BirchGtk {
             clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
             clockEntry = null
             slotRegistry.clear()
-            factory.rootNode.disposePeer()
+            factory.rootNode.disposeGtkPeer()
             styleSheets.dispose()
             throw t
         }
@@ -447,7 +447,7 @@ internal fun startWindowSession(
                 themeObserver?.dispose()
                 GtkDeviceLocaleObserverShared.release(localeObserver)
                 onAfterDispose?.invoke()
-                factory.rootNode.disposePeer()
+                factory.rootNode.disposeGtkPeer()
                 styleSheets.dispose()
             },
         ) {

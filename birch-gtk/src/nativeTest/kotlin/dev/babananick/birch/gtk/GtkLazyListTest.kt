@@ -119,7 +119,7 @@ class GtkLazyListTest {
             }
 
             // Allocate root -> GtkScrolledWindow -> contentPane -> active slots.
-            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 360f, 300f, 1f, 1f)
+            birch_gtk_widget_allocate_child(session.factory.rootNode.gtkWidget, 0f, 0f, 360f, 300f, 1f, 1f)
             drainGtkLoop()
 
             memScoped {
@@ -130,11 +130,11 @@ class GtkLazyListTest {
             }
 
             val firstSlot = initialSlots.first().root as GtkLazySlotNode
-            val firstText = firstSlot.children.first() as GtkTextNode
+            val firstText = firstSlot.children.first()
             val evictedSlot = initialSlots.last().root as GtkLazySlotNode
             birch_gtk_object_ref(lazyNode.widget)
             birch_gtk_object_ref(firstSlot.widget)
-            birch_gtk_object_ref(firstText.widget)
+            birch_gtk_object_ref(firstText.gtkWidget)
             birch_gtk_object_ref(evictedSlot.widget)
             try {
                 runTest { state.scrollToItem(500) }
@@ -145,7 +145,7 @@ class GtkLazyListTest {
                 assertTrue(lazyNode.slotManager.activeSlotCount in 1..25)
 
                 // Allocate again after jump to verify active slots at index 500 layout cleanly.
-                birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 360f, 300f, 1f, 1f)
+                birch_gtk_widget_allocate_child(session.factory.rootNode.gtkWidget, 0f, 0f, 360f, 300f, 1f, 1f)
                 drainGtkLoop()
 
                 session.birchRoot.dispose()
@@ -154,18 +154,18 @@ class GtkLazyListTest {
 
                 assertTrue(lazyNode.isDisposed)
                 assertTrue(firstSlot.isDisposed)
-                assertTrue(firstText.isDisposed)
+                assertTrue(firstText.isGtkDisposed)
                 assertTrue(evictedSlot.isDisposed)
                 assertNull(birch_gtk_widget_get_parent(lazyNode.widget))
                 assertNull(birch_gtk_widget_get_parent(firstSlot.widget))
                 assertNull(birch_gtk_widget_get_parent(evictedSlot.widget))
                 assertEquals(1u, birch_gtk_object_ref_count(lazyNode.widget))
                 assertEquals(1u, birch_gtk_object_ref_count(firstSlot.widget))
-                assertEquals(1u, birch_gtk_object_ref_count(firstText.widget))
+                assertEquals(1u, birch_gtk_object_ref_count(firstText.gtkWidget))
                 assertEquals(1u, birch_gtk_object_ref_count(evictedSlot.widget))
             } finally {
                 birch_gtk_object_unref(evictedSlot.widget)
-                birch_gtk_object_unref(firstText.widget)
+                birch_gtk_object_unref(firstText.gtkWidget)
                 birch_gtk_object_unref(firstSlot.widget)
                 birch_gtk_object_unref(lazyNode.widget)
             }
@@ -275,7 +275,7 @@ class GtkLazyListTest {
             assertNotNull(lazyNode)
             birch_gtk_object_ref(lazyNode.widget)
             try {
-                birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 360f, 300f, 1f, 1f)
+                birch_gtk_widget_allocate_child(session.factory.rootNode.gtkWidget, 0f, 0f, 360f, 300f, 1f, 1f)
                 drainGtkLoop()
 
                 birch_gtk_scrolled_window_set_vscroll(lazyNode.widget, 1200.0)
@@ -340,8 +340,8 @@ class GtkLazyListTest {
                 }
             }
 
-            val column = session.factory.rootNode.childAt(0) as GtkColumnNode
-            val child = column.childAt(0) as GtkTextNode
+            val column = session.factory.rootNode.childAt(0)
+            val child = column.childAt(0)
             val lazyNode = session.factory.rootNode.childAt(1) as GtkLazyListNode
             val slotNode = lazyNode.activeSlotsInOrder().first().root as GtkLazySlotNode
 
@@ -354,18 +354,18 @@ class GtkLazyListTest {
                 x.value
             }
 
-            birch_gtk_widget_set_direction(column.widget, 1)
+            birch_gtk_widget_set_direction(column.gtkWidget, 1)
             birch_gtk_widget_set_direction(lazyNode.widget, 1)
-            birch_gtk_widget_set_direction(session.factory.rootNode.widget, 1) // LTR
-            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 200f, 200f, 1f, 1f)
+            birch_gtk_widget_set_direction(session.factory.rootNode.gtkWidget, 1) // LTR
+            birch_gtk_widget_allocate_child(session.factory.rootNode.gtkWidget, 0f, 0f, 200f, 200f, 1f, 1f)
             drainGtkLoop()
             assertEquals(17f, session.context.layoutResult.rectOf(child).x, 0.5f, "column child x")
             assertEquals(17f, slotX(), 0.5f, "lazy slot x")
 
-            birch_gtk_widget_set_direction(column.widget, 2)
+            birch_gtk_widget_set_direction(column.gtkWidget, 2)
             birch_gtk_widget_set_direction(lazyNode.widget, 2)
-            birch_gtk_widget_set_direction(session.factory.rootNode.widget, 2) // RTL
-            birch_gtk_widget_allocate_child(session.factory.rootNode.widget, 0f, 0f, 200f, 200f, 1f, 1f)
+            birch_gtk_widget_set_direction(session.factory.rootNode.gtkWidget, 2) // RTL
+            birch_gtk_widget_allocate_child(session.factory.rootNode.gtkWidget, 0f, 0f, 200f, 200f, 1f, 1f)
             drainGtkLoop()
             assertEquals(5f, session.context.layoutResult.rectOf(child).x, 0.5f, "column child x")
             assertEquals(5f, slotX(), 0.5f, "lazy slot x")

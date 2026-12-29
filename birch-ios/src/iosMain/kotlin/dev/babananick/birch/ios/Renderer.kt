@@ -5,26 +5,11 @@
 
 package dev.babananick.birch.ios
 
-import dev.babananick.birch.core.BirchBottomSheetNode
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchDialogNode
-import dev.babananick.birch.core.BirchFlowColumnNode
-import dev.babananick.birch.core.BirchFlowRowNode
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchOverlayNode
-import dev.babananick.birch.core.BirchPopupNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
+import dev.babananick.birch.core.BirchPropFlags
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchStackNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.image.ContentScale
 import dev.babananick.birch.core.image.ImageNetworkEngine
@@ -41,10 +26,6 @@ import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.style.resolveTextColor
-import dev.babananick.birch.core.widgets.BottomSheetDetent
-import dev.babananick.birch.core.widgets.OverlayDefaults
-import dev.babananick.birch.core.widgets.OverlayDismissReason
-import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -58,11 +39,16 @@ import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
+import dev.babananick.birch.core.widgets.BottomSheetDetent
+import dev.babananick.birch.core.widgets.OverlayDefaults
+import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.resolveVisualTransform
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
+import kotlinx.cinterop.cValue
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
@@ -70,16 +56,27 @@ import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import platform.CoreFoundation.*
-import platform.CoreText.*
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSUUID
-import platform.UIKit.UIFontDescriptorSystemDesignSerif
+import platform.CoreFoundation.CFArrayGetCount
+import platform.CoreFoundation.CFArrayGetValueAtIndex
+import platform.CoreFoundation.CFErrorGetCode
+import platform.CoreFoundation.CFErrorGetDomain
+import platform.CoreFoundation.CFErrorRefVar
+import platform.CoreFoundation.CFRelease
+import platform.CoreFoundation.CFStringCompare
+import platform.CoreFoundation.CFStringGetCString
+import platform.CoreFoundation.CFStringGetLength
+import platform.CoreFoundation.CFStringRef
+import platform.CoreFoundation.CFTypeRef
+import platform.CoreFoundation.CFURLRef
+import platform.CoreFoundation.kCFCompareEqualTo
+import platform.CoreFoundation.kCFStringEncodingUTF8
 import platform.CoreGraphics.CGAffineTransformConcat
 import platform.CoreGraphics.CGAffineTransformMakeScale
 import platform.CoreGraphics.CGAffineTransformMakeTranslation
@@ -88,12 +85,22 @@ import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
+import platform.CoreText.CTFontDescriptorCopyAttribute
+import platform.CoreText.CTFontDescriptorRef
+import platform.CoreText.CTFontManagerCreateFontDescriptorsFromURL
 import platform.CoreText.CTFontManagerRegisterFontsForURL
+import platform.CoreText.kCTFontFamilyNameAttribute
+import platform.CoreText.kCTFontManagerErrorAlreadyRegistered
+import platform.CoreText.kCTFontManagerErrorDomain
 import platform.CoreText.kCTFontManagerScopeProcess
+import platform.CoreText.kCTFontNameAttribute
 import platform.Foundation.CFBridgingRetain
+import platform.Foundation.NSBundle
 import platform.Foundation.NSData
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.NSUUID
 import platform.Foundation.dataWithBytes
 import platform.Foundation.writeToFile
 import platform.UIKit.NSDirectionalEdgeInsetsMake
@@ -103,11 +110,14 @@ import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
+import platform.UIKit.UIControl
 import platform.UIKit.UIControlEventTouchUpInside
 import platform.UIKit.UIControlEventValueChanged
+import platform.UIKit.UIControlEvents
 import platform.UIKit.UIControlStateNormal
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIFont
+import platform.UIKit.UIFontDescriptorSystemDesignSerif
 import platform.UIKit.UIFontWeightBlack
 import platform.UIKit.UIFontWeightBold
 import platform.UIKit.UIFontWeightHeavy
@@ -117,7 +127,6 @@ import platform.UIKit.UIFontWeightRegular
 import platform.UIKit.UIFontWeightSemibold
 import platform.UIKit.UIFontWeightThin
 import platform.UIKit.UIFontWeightUltraLight
-import platform.Foundation.NSBundle
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageSymbolConfiguration
 import platform.UIKit.UIImageView
@@ -146,8 +155,8 @@ import platform.UIKit.UITextAlignment
 import platform.UIKit.UITextAlignmentCenter
 import platform.UIKit.UITextAlignmentLeft
 import platform.UIKit.UITextAlignmentRight
-import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIUserInterfaceLayoutDirection.UIUserInterfaceLayoutDirectionRightToLeft
+import platform.UIKit.UIUserInterfaceStyle
 import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
 import platform.UIKit.accessibilityLabel
@@ -157,7 +166,7 @@ import platform.UIKit.secondaryLabelColor
 import platform.UIKit.systemBlueColor
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
-import kotlin.experimental.ExperimentalNativeApi
+import kotlin.math.abs
 import kotlin.native.ref.WeakReference
 
 // Paint / text mapping (Birch -> UIKit)
@@ -240,7 +249,7 @@ internal object UiFontRegistry {
     }
 
     private fun contentKey(data: ByteArray): String {
-        var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325UL.toLong()
+        var hash = -0x340d631b7bdddcdbL
         for (b in data) {
             hash = hash xor (b.toLong() and 0xffL)
             hash *= 0x100000001b3L
@@ -310,7 +319,7 @@ internal object UiFontRegistry {
             val descriptors = CTFontManagerCreateFontDescriptorsFromURL(fontUrl) ?: return null
             try {
                 if (CFArrayGetCount(descriptors) <= 0L) return null
-                val descriptor = CFArrayGetValueAtIndex(descriptors, 0) as? platform.CoreText.CTFontDescriptorRef ?: return null
+                val descriptor = CFArrayGetValueAtIndex(descriptors, 0) as? CTFontDescriptorRef ?: return null
                 return copyDescriptorStringAttribute(descriptor, kCTFontNameAttribute)
                     ?: copyDescriptorStringAttribute(descriptor, kCTFontFamilyNameAttribute)
             } finally {
@@ -322,7 +331,7 @@ internal object UiFontRegistry {
     }
 
     private fun copyDescriptorStringAttribute(
-        descriptor: platform.CoreText.CTFontDescriptorRef,
+        descriptor: CTFontDescriptorRef,
         attribute: CFStringRef?,
     ): String? {
         val value = CTFontDescriptorCopyAttribute(descriptor, attribute) ?: return null
@@ -387,10 +396,6 @@ internal fun applyStyle(view: UIView, spec: StyleSpec) {
         view.layer.borderWidth = 0.0
         view.layer.borderColor = null
     }
-}
-
-internal fun BirchNode.applySizeConstraints() {
-    applySizeConstraintsTo((this as UIKitPeer).view)
 }
 
 internal fun BirchNode.applySizeConstraintsTo(targetView: UIView) {
@@ -498,50 +503,57 @@ internal fun applyScale(view: UIView, node: BirchNode) {
     val scale = node.resolvedModifier.scale
     val sx = scale?.scaleX?.toDouble() ?: 1.0
     val sy = scale?.scaleY?.toDouble() ?: 1.0
-    // UIView.transform already pivots around layer.anchorPoint = (0.5, 0.5) (view center).
     view.transform = CGAffineTransformMakeScale(sx, sy)
 }
 
-// Peer nodes
-
-internal class IosLifecycleState {
-    var isDisposed: Boolean = false
-        private set
-
-    fun dispose(onDispose: (() -> Unit)? = null) {
-        if (isDisposed) return
-        isDisposed = true
-        onDispose?.invoke()
+/** Shared Objective-C action target for buttons, switches, toggles, and overlay scrims. */
+internal class UIKitActionSink(
+    var handler: (() -> Unit)?,
+) : NSObject() {
+    @ObjCAction
+    fun fire() {
+        handler?.invoke()
     }
 }
 
-internal interface UIKitPeer {
-    val view: UIView
-    val marginView: UIView get() = view
-    val isDisposed: Boolean
-    fun disposePeer()
+/** Unified UIKit peer base replacing 21 per-widget node subclasses and `IosLifecycleState`. */
+internal abstract class UIKitPeer : BirchPeer {
+    abstract val view: UIView
+    open val marginView: UIView get() = view
+
+    private var _disposed: Boolean = false
+    val isDisposed: Boolean get() = _disposed
+
+    protected fun markDisposed(onDispose: (() -> Unit)? = null) {
+        if (_disposed) return
+        _disposed = true
+        onDispose?.invoke()
+    }
+
+    open fun disposePeer() = markDisposed()
+    override fun onRemoved(node: BirchNode) = disposePeer()
 }
 
-internal fun BirchNode.peerView(): UIView = (this as UIKitPeer).view
+internal val BirchNode.uiKitPeer: UIKitPeer get() = peer as UIKitPeer
+internal val BirchNode.uiKitPeerOrNull: UIKitPeer? get() = peer as? UIKitPeer
+internal val BirchNode.uiKitView: UIView get() = (peer as UIKitPeer).view
+internal fun BirchNode.disposeUIKitPeer() {
+    (peer as? UIKitPeer)?.disposePeer()
+}
 
 private fun syncStackChild(child: BirchNode) {
-    if (child is UIKitOverlayNode) {
-        val placeholder = child.peerView()
+    if (child.kind.isOverlay) {
+        val placeholder = child.uiKitView
         placeholder.hidden = true
         placeholder.userInteractionEnabled = false
         return
     }
-    val childView = child.peerView()
-    // Grow = fill free space via low content hugging (v1 approximation); restore
-    // default low hugging priority when grow is removed. Style, size constraints,
-    // and scale are already applied by the child's own onInserted/onUpdated hooks.
+    val childView = child.uiKitView
     val priority = if (child.resolvedModifier.growWeight > 0f) 1f else UILayoutPriorityDefaultLow
     childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisHorizontal)
     childView.setContentHuggingPriority(priority, forAxis = UILayoutConstraintAxisVertical)
 }
 
-// onInserted runs before native parenting. Refresh once the subtree inherits
-// the host direction, either here for a live insertion or on root window entry.
 private fun BirchNode.refreshSubtreeInsets(): Boolean {
     var refreshed = false
     if (this is BirchLazyListNode) {
@@ -552,9 +564,11 @@ private fun BirchNode.refreshSubtreeInsets(): Boolean {
         for (slot in activeSlotsInOrder()) {
             if (slot.root.refreshSubtreeInsets()) refreshed = true
         }
-    } else if (this is UIKitPeer && (resolvedModifier.safeArea.isAny || resolvedModifier.hasAbsolutePadding)) {
-        applyMarginsAndSafeArea(marginView)
-        refreshed = true
+    } else if (resolvedModifier.safeArea.isAny || resolvedModifier.hasAbsolutePadding) {
+        uiKitPeerOrNull?.let { peer ->
+            applyMarginsAndSafeArea(peer.marginView)
+            refreshed = true
+        }
     }
     for (child in children) {
         if (child.refreshSubtreeInsets()) refreshed = true
@@ -583,7 +597,7 @@ private fun BirchNode.refreshInsetsAfterAttach(hostView: UIView) {
 
 private fun stackInsert(stack: UIStackView, child: BirchNode, index: Int) {
     syncStackChild(child)
-    stack.insertArrangedSubview(child.peerView(), index.toULong())
+    stack.insertArrangedSubview(child.uiKitView, index.toULong())
     child.refreshInsetsAfterAttach(stack)
 }
 
@@ -591,8 +605,6 @@ private fun stackRemove(stack: UIStackView, index: Int, count: Int) {
     val removed = stack.arrangedSubviews.drop(index).take(count).toList()
     for (v in removed) {
         stack.removeArrangedSubview(v as UIView)
-        // removeArrangedSubview only detaches the view from stack management —
-        // without removeFromSuperview it lingers as an unmanaged subview.
         v.removeFromSuperview()
     }
 }
@@ -605,10 +617,50 @@ private fun stackMove(stack: UIStackView, from: Int, to: Int, count: Int) {
     }
 }
 
-/** Root node: a vertical stack exposed as the host view. */
+private fun stackOf(vertical: Boolean): UIStackView = UIStackView().apply {
+    axis = if (vertical) UILayoutConstraintAxisVertical else UILayoutConstraintAxisHorizontal
+    layoutMarginsRelativeArrangement = true
+}
+
+private fun applyStackAlignment(node: BirchNode, stack: UIStackView, vertical: Boolean) {
+    val alignment = node.effectiveAlignment
+    stack.alignment = if (vertical) {
+        when (alignment) {
+            Alignment.Fill -> UIStackViewAlignmentFill
+            Alignment.Start -> UIStackViewAlignmentLeading
+            Alignment.Center -> UIStackViewAlignmentCenter
+            Alignment.End -> UIStackViewAlignmentTrailing
+        }
+    } else {
+        when (alignment) {
+            Alignment.Fill -> UIStackViewAlignmentFill
+            Alignment.Start -> UIStackViewAlignmentTop
+            Alignment.Center -> UIStackViewAlignmentCenter
+            Alignment.End -> UIStackViewAlignmentBottom
+        }
+    }
+}
+
+private fun applyArrangement(node: BirchNode, stack: UIStackView) {
+    when (val arrangement = node.arrangement) {
+        is Arrangement.SpacedBy -> {
+            stack.spacing = arrangement.space.value.safeNonNegativeDouble()
+            stack.distribution = UIStackViewDistributionFill
+        }
+        is Arrangement.SpaceBetween, is Arrangement.SpaceAround, is Arrangement.SpaceEvenly -> {
+            stack.spacing = 0.0
+            stack.distribution = UIStackViewDistributionEqualSpacing
+        }
+        is Arrangement.Start, is Arrangement.End, is Arrangement.Center -> {
+            stack.spacing = 0.0
+            stack.distribution = UIStackViewDistributionFill
+        }
+    }
+}
+
 private class SafeAreaObservingStackView(
     var onInsetsChanged: (() -> Unit)? = null,
-) : UIStackView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
+) : UIStackView(frame = cValue<CGRect> {}) {
     private var lastIsRtl: Boolean? = null
     var pendingInsetRefresh: Boolean = false
 
@@ -633,70 +685,63 @@ private class SafeAreaObservingStackView(
     }
 }
 
-internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
+internal class UIKitRootPeer : UIKitPeer() {
     private val stackView = SafeAreaObservingStackView().apply {
         axis = UILayoutConstraintAxisVertical
         layoutMarginsRelativeArrangement = true
     }
-    private val mountedOverlays = mutableListOf<UIKitOverlayNode>()
-    private val pendingOverlays = mutableSetOf<UIKitOverlayNode>()
+    private var ownerRoot: BirchRootNode? = null
+    private val mountedOverlays = mutableListOf<UIKitOverlayPeer>()
+    private val pendingOverlays = mutableSetOf<UIKitOverlayPeer>()
     override val view: UIStackView get() = stackView
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     init {
         val weakSelf = WeakReference(this)
         stackView.onInsetsChanged = {
-            weakSelf.get()?.let {
-                it.refreshSubtreeInsets()
-                it.syncOverlayZOrder()
+            weakSelf.get()?.let { self ->
+                self.ownerRoot?.refreshSubtreeInsets()
+                self.syncOverlayZOrder()
             }
         }
     }
 
-    internal fun markOverlayPending(overlay: UIKitOverlayNode) {
-        if (!lifecycle.isDisposed) pendingOverlays.add(overlay)
+    fun bindRoot(root: BirchRootNode) {
+        ownerRoot = root
     }
 
-    internal fun registerOverlay(overlay: UIKitOverlayNode) {
-        if (lifecycle.isDisposed) return
+    internal fun markOverlayPending(overlay: UIKitOverlayPeer) {
+        if (!isDisposed) pendingOverlays.add(overlay)
+    }
+
+    internal fun registerOverlay(overlay: UIKitOverlayPeer) {
+        if (isDisposed) return
         pendingOverlays.remove(overlay)
-        if (overlay !in mountedOverlays) {
-            mountedOverlays += overlay
-        }
+        if (overlay !in mountedOverlays) mountedOverlays += overlay
         syncOverlayZOrder()
     }
 
-    internal fun unregisterOverlay(overlay: UIKitOverlayNode) {
+    internal fun unregisterOverlay(overlay: UIKitOverlayPeer) {
         mountedOverlays.remove(overlay)
         pendingOverlays.remove(overlay)
     }
 
     internal fun syncOverlayZOrder() {
-        if (lifecycle.isDisposed || mountedOverlays.isEmpty()) return
+        if (isDisposed || mountedOverlays.isEmpty()) return
         for (overlay in mountedOverlays) {
-            if (!overlay.isDisposed) {
-                overlay.bringToFrontIn(stackView)
-            }
+            if (!overlay.isDisposed) overlay.bringToFrontIn(stackView)
         }
     }
 
     private fun syncSubtreeOverlays(node: BirchNode) {
-        if (node is UIKitOverlayNode) {
-            node.syncFromTree()
-        }
+        (node.peer as? UIKitOverlayPeer)?.syncFromTree(node)
         if (node is BirchLazyListNode) {
-            for (slot in node.activeSlotsInOrder()) {
-                syncSubtreeOverlays(slot.root)
-            }
+            for (slot in node.activeSlotsInOrder()) syncSubtreeOverlays(slot.root)
         }
-        for (child in node.children) {
-            syncSubtreeOverlays(child)
-        }
+        for (child in node.children) syncSubtreeOverlays(child)
     }
 
-    override fun onChangesApplied() {
-        if (lifecycle.isDisposed) return
+    override fun onChangesApplied(root: BirchRootNode) {
+        if (isDisposed) return
         if (pendingOverlays.isNotEmpty()) {
             val batch = pendingOverlays.toList()
             pendingOverlays.clear()
@@ -704,193 +749,74 @@ internal class UIKitRootNode : BirchRootNode(), UIKitPeer {
                 if (!overlay.isDisposed) overlay.ensureMountedIfAttached()
             }
         }
-        if (mountedOverlays.isNotEmpty()) {
-            syncOverlayZOrder()
-        }
+        if (mountedOverlays.isNotEmpty()) syncOverlayZOrder()
     }
 
-    override fun onChildInserted(index: Int, child: BirchNode) {
-        stackInsert(view, child, index)
-        if (pendingOverlays.isNotEmpty() || child is UIKitOverlayNode) {
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
+        stackInsert(stackView, child, index)
+        if (pendingOverlays.isNotEmpty() || child.kind.isOverlay) {
             syncSubtreeOverlays(child)
         }
         syncOverlayZOrder()
     }
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(view, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        stackMove(view, from, to, count)
+
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
+    }
+
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) =
+        stackRemove(stackView, index, count)
+
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
+        stackMove(stackView, from, to, count)
         syncOverlayZOrder()
     }
 
-    override fun disposePeer() = lifecycle.dispose {
+    override fun disposePeer() = markDisposed {
         stackView.onInsetsChanged = null
+        ownerRoot = null
         pendingOverlays.clear()
-        for (overlay in mountedOverlays.toList()) {
-            overlay.detachFromRoot()
-        }
+        for (overlay in mountedOverlays.toList()) overlay.detachFromRoot()
         mountedOverlays.clear()
     }
-
-    override fun onRelease() {
-        // Host-owned applier root: never dispose on Compose slot release; teardown uses onRemoved/disposePeer.
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
 }
 
-/** Shared sync; every stack-backed container calls these from its Birch hooks. */
-private fun BirchNode.stackSync(stack: UIStackView) {
-    applyMarginsAndSafeArea(stack)
-    applyArrangement(this, stack)
-    applyStackAlignment(this, stack)
-    applyStyle(stack, style)
-    applySizeConstraints()
-    applyScale(stack, this)
-}
-
-/**
- * Maps a Row/Column cross-axis alignment onto UIStackView.alignment.
- * Arrangement-level `SpacedBy.alignment` overrides the container's alignment.
- */
-private fun applyStackAlignment(node: BirchNode, stack: UIStackView) {
-    val stackNode = node as? BirchStackNode ?: return
-    val vertical = node is BirchColumnNode || node is BirchScrollNode
-    val alignment = stackNode.effectiveAlignment
-    stack.alignment = if (vertical) {
-        when (alignment) {
-            Alignment.Fill -> UIStackViewAlignmentFill
-            Alignment.Start -> UIStackViewAlignmentLeading
-            Alignment.Center -> UIStackViewAlignmentCenter
-            Alignment.End -> UIStackViewAlignmentTrailing
-        }
-    } else {
-        when (alignment) {
-            Alignment.Fill -> UIStackViewAlignmentFill
-            Alignment.Start -> UIStackViewAlignmentTop
-            Alignment.Center -> UIStackViewAlignmentCenter
-            Alignment.End -> UIStackViewAlignmentBottom
-        }
-    }
-}
-
-/**
- * Maps a Row/Column arrangement onto UIStackView.
- *
- * Documented approximations (see ROADMAP B3): UIStackView has no SpaceAround or
- * SpaceEvenly distributions — they degrade to `.equalSpacing`; `Start`/`End`/
- * `Center` packing is a no-op on an unstretched stack (`.fill` + spacing 0).
- * `SpacedBy` maps 1:1 to `stack.spacing`.
- */
-private fun applyArrangement(node: BirchNode, stack: UIStackView) {
-    val stackNode = node as? BirchStackNode ?: return
-    when (val arrangement = stackNode.arrangement) {
-        is Arrangement.SpacedBy -> {
-            stack.spacing = arrangement.space.value.safeNonNegativeDouble()
-            stack.distribution = UIStackViewDistributionFill
-        }
-        is Arrangement.SpaceBetween, is Arrangement.SpaceAround, is Arrangement.SpaceEvenly -> {
-            stack.spacing = 0.0
-            stack.distribution = UIStackViewDistributionEqualSpacing
-        }
-        is Arrangement.Start, is Arrangement.End, is Arrangement.Center -> {
-            stack.spacing = 0.0
-            stack.distribution = UIStackViewDistributionFill
-        }
-    }
-}
-
-private fun stackOf(vertical: Boolean): UIStackView = UIStackView().apply {
-    axis = if (vertical) UILayoutConstraintAxisVertical
-    else UILayoutConstraintAxisHorizontal
-    layoutMarginsRelativeArrangement = true
-}
-
-internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val stack: UIStackView = stackOf(vertical = true)
+/** Unified UIKit stack peer handling `Column`, `Row`, `FlowRow`, and `FlowColumn`. */
+internal class UIKitStackPeer(private val vertical: Boolean) : UIKitPeer() {
+    private val stack: UIStackView = stackOf(vertical)
     override val view: UIView get() = stack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applyMarginsAndSafeArea(stack)
+            node.applySizeConstraintsTo(stack)
+            applyScale(stack, node)
+        }
+        if (changedMask and BirchPropFlags.LAYOUT != 0) {
+            applyArrangement(node, stack)
+            applyStackAlignment(node, stack, vertical)
+        }
+        if (changedMask and BirchPropFlags.STYLE != 0) {
+            applyStyle(stack, node.style)
+        }
     }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
 
-/**
- * Flow row. `UIStackView` cannot wrap, so this renders as a horizontal stack;
- * `crossAxisSpacing` is accepted for API parity and applies on wrapping renderers.
- */
-internal class UIKitFlowRowNode : BirchFlowRowNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val stack: UIStackView = stackOf(vertical = false)
-    override val view: UIView get() = stack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
     }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-/**
- * Flow column. `UIStackView` cannot wrap, so this renders as a vertical stack;
- * `crossAxisSpacing` is accepted for API parity and applies on wrapping renderers.
- */
-internal class UIKitFlowColumnNode : BirchFlowColumnNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val stack: UIStackView = stackOf(vertical = true)
-    override val view: UIView get() = stack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) =
+        stackRemove(stack, index, count)
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) =
+        stackMove(stack, from, to, count)
 }
 
 /** Vertical scrolling container backed by a native `UIScrollView`. */
-internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val scrollView = UIScrollView(frame = kotlinx.cinterop.cValue<CGRect> {}).apply {
+internal class UIKitScrollPeer : UIKitPeer() {
+    private val scrollView = UIScrollView(frame = cValue<CGRect> {}).apply {
         clipsToBounds = true
         alwaysBounceVertical = true
     }
@@ -899,7 +825,6 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
     }
     override val marginView: UIView get() = stack
     override val view: UIView get() = scrollView
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     init {
         scrollView.addSubview(stack)
@@ -914,41 +839,852 @@ internal class UIKitScrollNode : BirchScrollNode(), UIKitPeer {
         )
     }
 
-    private fun sync() {
-        applyStyle(scrollView, style)
-        scrollView.clipsToBounds = true
-        applySizeConstraints()
-        applyScale(scrollView, this)
-        applyMarginsAndSafeArea(stack)
-        applyArrangement(this, stack)
-        applyStackAlignment(this, stack)
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        if (changedMask and BirchPropFlags.STYLE != 0) {
+            applyStyle(scrollView, node.style)
+            scrollView.clipsToBounds = true
+        }
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applySizeConstraintsTo(scrollView)
+            applyScale(scrollView, node)
+            node.applyMarginsAndSafeArea(stack)
+        }
+        if (changedMask and BirchPropFlags.LAYOUT != 0) {
+            applyArrangement(node, stack)
+            applyStackAlignment(node, stack, vertical = true)
+        }
     }
 
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
     }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) =
+        stackRemove(stack, index, count)
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) =
+        stackMove(stack, from, to, count)
+}
+
+/**
+ * Box overlay container: children are anchored with AutoLayout constraints per
+ * [BirchNode.alignment2D]; a child with positive `Modifier.grow` fills both axes.
+ */
+internal class UIKitBoxPeer : UIKitPeer() {
+    override val view: UIView = UIView()
+    private val childConstraints = mutableMapOf<BirchNode, List<NSLayoutConstraint>>()
+    private var lastAlignment: Alignment2D? = null
+
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applySizeConstraintsTo(view)
+            applyScale(view, node)
+            node.applyMarginsAndSafeArea(view)
+        }
+        if (changedMask and BirchPropFlags.LAYOUT != 0 && lastAlignment != node.alignment2D) {
+            lastAlignment = node.alignment2D
+            for (child in node.children) attachChildConstraints(node, child)
+            for (child in node.children) view.bringSubviewToFront(child.uiKitView)
+        }
+    }
+
+    private fun attachChildConstraints(boxNode: BirchNode, child: BirchNode) {
+        childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
+        if (child.kind.isOverlay) return
+        val v = child.uiKitView
+        child.applySizeConstraintsTo(v)
+        v.translatesAutoresizingMaskIntoConstraints = false
+        val resolved = child.resolvedModifier
+        val fills = resolved.growWeight > 0f
+        val childAnchor = resolved.alignment ?: boxNode.alignment2D
+        val guide = view.layoutMarginsGuide
+        val cons = mutableListOf<NSLayoutConstraint>()
+        if (fills) {
+            cons += v.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
+            cons += v.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
+            cons += v.topAnchor.constraintEqualToAnchor(guide.topAnchor)
+            cons += v.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
+        } else {
+            when (childAnchor.horizontalRank) {
+                0 -> cons += v.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
+                1 -> cons += v.centerXAnchor.constraintEqualToAnchor(guide.centerXAnchor)
+                else -> cons += v.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
+            }
+            when (childAnchor.verticalRank) {
+                0 -> cons += v.topAnchor.constraintEqualToAnchor(guide.topAnchor)
+                1 -> cons += v.centerYAnchor.constraintEqualToAnchor(guide.centerYAnchor)
+                else -> cons += v.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
+            }
+        }
+        childConstraints[child] = cons
+        NSLayoutConstraint.activateConstraints(cons)
+    }
+
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
+        view.insertSubview(child.uiKitView, atIndex = index.toLong())
+        child.refreshInsetsAfterAttach(view)
+        attachChildConstraints(parent, child)
+    }
+
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) attachChildConstraints(parent, child)
+    }
+
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
+        for (child in removed) {
+            childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
+            child.uiKitPeerOrNull?.view?.removeFromSuperview()
+        }
+    }
+
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
+        for (child in parent.children) view.bringSubviewToFront(child.uiKitView)
+    }
+
+    override fun disposePeer() = markDisposed {
+        for ((_, old) in childConstraints) old.forEach { it.active = false }
+        childConstraints.clear()
     }
 }
 
-internal class UIKitLazySlotNode(
-    private val onContentChanged: () -> Unit,
-) : BirchLazySlotNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    internal val stack: UIStackView = stackOf(vertical = true).apply {
+private val symbolConfig: UIImageSymbolConfiguration by lazy {
+    UIImageSymbolConfiguration.configurationWithPointSize(22.0)
+}
+
+/**
+ * Unified UIKit leaf/control peer handling `Text`, `Spacer`, `Button`, `Switch`,
+ * `Checkbox`, and `RadioButton` with granular [BirchPropFlags] fast paths.
+ */
+internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
+    override val view: UIView
+    internal val label: UILabel?
+    private val contentStack: UIStackView?
+    private var actionSink: UIKitActionSink? = null
+    private val controlEvent: UIControlEvents?
+    private var ownerNode: BirchNode? = null
+    private var syncing: Boolean = false
+    private var hasSynced: Boolean = false
+
+    init {
+        when (kind) {
+            BirchNodeKind.Text -> {
+                val container = UIView()
+                val lbl = UILabel().apply {
+                    numberOfLines = 0
+                    translatesAutoresizingMaskIntoConstraints = false
+                }
+                container.addSubview(lbl)
+                val guide = container.layoutMarginsGuide
+                NSLayoutConstraint.activateConstraints(
+                    listOf(
+                        lbl.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
+                        lbl.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
+                        lbl.topAnchor.constraintEqualToAnchor(guide.topAnchor),
+                        lbl.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
+                    ),
+                )
+                view = container
+                label = lbl
+                contentStack = null
+                controlEvent = null
+            }
+            BirchNodeKind.Spacer -> {
+                view = UIView()
+                label = null
+                contentStack = null
+                controlEvent = null
+            }
+            BirchNodeKind.Button -> {
+                val btn = UIButton.buttonWithType(UIButtonTypeSystem)
+                val stack = UIStackView().apply {
+                    axis = UILayoutConstraintAxisHorizontal
+                    distribution = UIStackViewDistributionFill
+                    alignment = UIStackViewAlignmentFill
+                    layoutMarginsRelativeArrangement = true
+                    userInteractionEnabled = false
+                    translatesAutoresizingMaskIntoConstraints = false
+                }
+                btn.addSubview(stack)
+                val guide = btn.layoutMarginsGuide
+                NSLayoutConstraint.activateConstraints(
+                    listOf(
+                        stack.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
+                        stack.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
+                        stack.topAnchor.constraintEqualToAnchor(guide.topAnchor),
+                        stack.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
+                    ),
+                )
+                val sink = UIKitActionSink { handleAction() }
+                btn.addTarget(target = sink, action = sel_registerName("fire"), forControlEvents = UIControlEventTouchUpInside)
+                view = btn
+                label = null
+                contentStack = stack
+                actionSink = sink
+                controlEvent = UIControlEventTouchUpInside
+            }
+            BirchNodeKind.Switch -> {
+                val sw = UISwitch()
+                val sink = UIKitActionSink { handleAction() }
+                sw.addTarget(target = sink, action = sel_registerName("fire"), forControlEvents = UIControlEventValueChanged)
+                view = sw
+                label = null
+                contentStack = null
+                actionSink = sink
+                controlEvent = UIControlEventValueChanged
+            }
+            BirchNodeKind.Checkbox, BirchNodeKind.RadioButton -> {
+                val btn = UIButton.buttonWithType(UIButtonTypeSystem)
+                val sink = UIKitActionSink { handleAction() }
+                btn.addTarget(target = sink, action = sel_registerName("fire"), forControlEvents = UIControlEventTouchUpInside)
+                view = btn
+                label = null
+                contentStack = null
+                actionSink = sink
+                controlEvent = UIControlEventTouchUpInside
+            }
+            else -> error("UIKitControlPeer does not support $kind")
+        }
+    }
+
+    internal fun simulateTap() = handleAction()
+
+    private fun handleAction() {
+        val node = ownerNode ?: return
+        if (isDisposed) return
+        when (kind) {
+            BirchNodeKind.Button, BirchNodeKind.RadioButton -> {
+                if (node.enabled) node.onClick?.invoke()
+            }
+            BirchNodeKind.Checkbox -> {
+                if (node.enabled) node.onCheckedChange?.invoke(!node.checked)
+            }
+            BirchNodeKind.Switch -> {
+                if (syncing) return
+                val uiSwitch = view as UISwitch
+                val next = uiSwitch.isOn()
+                syncing = true
+                try {
+                    uiSwitch.setOn(node.checked, animated = false)
+                } finally {
+                    syncing = false
+                }
+                if (node.enabled) node.onCheckedChange?.invoke(next)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed) return
+        ownerNode = node
+        if (changedMask == BirchPropFlags.CALLBACK) return
+
+        when (kind) {
+            BirchNodeKind.Text -> {
+                val lbl = label!!
+                if (changedMask == BirchPropFlags.TEXT) {
+                    lbl.text = node.text
+                    return
+                }
+                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                    node.applySizeConstraintsTo(view)
+                    applyScale(view, node)
+                    node.applyMarginsAndSafeArea(view)
+                }
+                if (changedMask and BirchPropFlags.TEXT != 0) lbl.text = node.text
+                if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.TEXT_STYLE) != 0) {
+                    val merged = node.style.textStyle?.merge(node.textStyle) ?: node.textStyle
+                    lbl.textColor = resolveTextColor(node.textStyle, node.style)?.toUIColor() ?: UIColor.labelColor
+                    lbl.font = uiFont(merged)
+                    lbl.textAlignment = (merged.textAlign ?: TextAlign.Start).uiKitAlignment()
+                }
+            }
+            BirchNodeKind.Spacer -> {
+                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                    node.applySizeConstraintsTo(view)
+                    applyScale(view, node)
+                    node.applyMarginsAndSafeArea(view)
+                }
+            }
+            BirchNodeKind.Button -> {
+                val button = view as UIButton
+                if (changedMask == BirchPropFlags.ENABLED) {
+                    button.setEnabled(node.enabled)
+                    return
+                }
+                if (changedMask == BirchPropFlags.ALL) button.setTitle("", forState = UIControlStateNormal)
+                if (changedMask and BirchPropFlags.STYLE != 0) {
+                    button.setTitleColor(
+                        node.style.foreground?.toUIColor() ?: button.tintColor ?: UIColor.systemBlueColor,
+                        forState = UIControlStateNormal,
+                    )
+                    applyStyle(button, node.style)
+                }
+                if (changedMask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
+                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                    node.applySizeConstraintsTo(button)
+                    applyScale(button, node)
+                    node.applyMarginsAndSafeArea(button)
+                }
+            }
+            BirchNodeKind.Switch -> {
+                val uiSwitch = view as UISwitch
+                if (changedMask == BirchPropFlags.ENABLED) {
+                    uiSwitch.setEnabled(node.enabled)
+                    return
+                }
+                if (changedMask and BirchPropFlags.STYLE != 0) {
+                    applyStyle(uiSwitch, node.style)
+                    uiSwitch.onTintColor = node.style.foreground?.toUIColor()
+                }
+                if (changedMask and BirchPropFlags.ENABLED != 0) uiSwitch.setEnabled(node.enabled)
+                if (changedMask and BirchPropFlags.CHECKED != 0) {
+                    if (!hasSynced || uiSwitch.isOn() != node.checked) {
+                        syncing = true
+                        try {
+                            uiSwitch.setOn(node.checked, animated = hasSynced)
+                        } finally {
+                            syncing = false
+                        }
+                    }
+                    hasSynced = true
+                }
+                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                    node.applySizeConstraintsTo(uiSwitch)
+                    applyScale(uiSwitch, node)
+                    node.applyMarginsAndSafeArea(uiSwitch)
+                }
+            }
+            BirchNodeKind.Checkbox, BirchNodeKind.RadioButton -> {
+                val button = view as UIButton
+                if (changedMask == BirchPropFlags.ENABLED) {
+                    button.setEnabled(node.enabled)
+                    return
+                }
+                if (changedMask and (BirchPropFlags.CHECKED or BirchPropFlags.STYLE) != 0) {
+                    val active = node.checked
+                    val symbol = if (kind == BirchNodeKind.Checkbox) {
+                        if (active) "checkmark.square.fill" else "square"
+                    } else {
+                        if (active) "largecircle.fill.circle" else "circle"
+                    }
+                    button.setImage(
+                        UIImage.systemImageNamed(symbol, withConfiguration = symbolConfig),
+                        forState = UIControlStateNormal,
+                    )
+                    button.tintColor = if (active) {
+                        node.style.foreground?.toUIColor() ?: UIColor.systemBlueColor
+                    } else {
+                        UIColor.secondaryLabelColor
+                    }
+                    button.setSelected(active)
+                }
+                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(button, node.style)
+                if (changedMask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
+                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                    node.applySizeConstraintsTo(button)
+                    applyScale(button, node)
+                    node.applyMarginsAndSafeArea(button)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
+        contentStack?.let { stackInsert(it, child, index) }
+    }
+
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (contentStack != null && changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
+    }
+
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
+        contentStack?.let { stackRemove(it, index, count) }
+    }
+
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
+        contentStack?.let { stackMove(it, from, to, count) }
+    }
+
+    override fun disposePeer() = markDisposed {
+        val sink = actionSink
+        val event = controlEvent
+        if (sink != null && event != null) {
+            (view as? UIControl)?.removeTarget(
+                target = sink,
+                action = sel_registerName("fire"),
+                forControlEvents = event,
+            )
+            sink.handler = null
+            actionSink = null
+        }
+        ownerNode?.let { n ->
+            if (kind == BirchNodeKind.Button || kind == BirchNodeKind.RadioButton) n.onClick = null
+            if (kind == BirchNodeKind.Switch || kind == BirchNodeKind.Checkbox) n.onCheckedChange = null
+        }
+        ownerNode = null
+    }
+}
+
+/** Native `UIImageView` peer with granular property updates. */
+internal class UIKitImagePeer : UIKitPeer() {
+    private val imageView = UIImageView()
+    override val view: UIView get() = imageView
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var generation = 0
+    private var deactivated = false
+    private var lastAppliedSource: ImageSource? = null
+    private var lastAppliedEngine: ImageNetworkEngine? = null
+    private var sourceLoaded = false
+    private var pendingReloadOnReuse = false
+
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || deactivated || changedMask == BirchPropFlags.CALLBACK) return
+        if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.IMAGE) != 0) {
+            if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(imageView, node.style)
+            imageView.clipsToBounds =
+                (node.contentScale == ContentScale.Crop) || ((node.style.cornerRadius?.value ?: 0f) > 0f)
+        }
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applySizeConstraintsTo(imageView)
+            applyScale(imageView, node)
+            node.applyMarginsAndSafeArea(imageView)
+        }
+        if (changedMask and BirchPropFlags.IMAGE != 0) {
+            imageView.contentMode = contentMode(node.contentScale)
+            imageView.isAccessibilityElement = !node.contentDescription.isNullOrEmpty()
+            imageView.accessibilityLabel = node.contentDescription
+            applySource(node, force = false)
+        }
+    }
+
+    private fun contentMode(scale: ContentScale): UIViewContentMode = when (scale) {
+        ContentScale.Fit -> UIViewContentMode.UIViewContentModeScaleAspectFit
+        ContentScale.Crop -> UIViewContentMode.UIViewContentModeScaleAspectFill
+        ContentScale.FillBounds -> UIViewContentMode.UIViewContentModeScaleToFill
+        ContentScale.Inside -> UIViewContentMode.UIViewContentModeScaleAspectFit
+        ContentScale.None -> UIViewContentMode.UIViewContentModeCenter
+    }
+
+    private fun applySource(node: BirchNode, force: Boolean) {
+        val src = node.source
+        val engine = if (src is ImageSource.Remote) resolveImageNetworkEngine(node.networkEngine) else null
+        if (!force && src == lastAppliedSource && engine === lastAppliedEngine) return
+        lastAppliedSource = src
+        lastAppliedEngine = engine
+        sourceLoaded = false
+        pendingReloadOnReuse = false
+        val myGen = ++generation
+        when (src) {
+            is ImageSource.LocalFile -> {
+                imageView.image = UIImage.imageWithContentsOfFile(src.path)
+                sourceLoaded = true
+            }
+            is ImageSource.Bytes -> {
+                imageView.image = nsDataFromBytes(src.bytes)?.let { UIImage.imageWithData(it) }
+                sourceLoaded = true
+            }
+            is ImageSource.Remote -> {
+                scope.launch {
+                    try {
+                        val decoded = withContext(Dispatchers.Default) {
+                            val bytes = fetchRemoteImageBytes(src, engine)
+                            nsDataFromBytes(bytes)?.let { UIImage.imageWithData(it) }
+                        }
+                        if (isDisposed || deactivated || myGen != generation) return@launch
+                        imageView.image = decoded
+                        sourceLoaded = true
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        if (!isDisposed && !deactivated && myGen == generation) imageView.image = null
+                    }
+                }
+            }
+            is ImageSource.PlatformHandle -> {
+                imageView.image = when (val handle = src.handle) {
+                    is UIImage -> handle
+                    is String -> UIImage.imageNamed(handle)
+                        ?: imageNamedInLoadedBundles(handle)
+                        ?: UIImage.imageWithContentsOfFile(handle)
+                    else -> null
+                }
+                sourceLoaded = imageView.image != null
+            }
+        }
+    }
+
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+
+    override fun onDeactivate(node: BirchNode) {
+        deactivated = true
+        generation++
+        scope.coroutineContext.cancelChildren()
+        pendingReloadOnReuse = !sourceLoaded
+    }
+
+    override fun onReuse(node: BirchNode) {
+        deactivated = false
+        if (!isDisposed) {
+            sync(node, BirchPropFlags.ALL)
+            if (pendingReloadOnReuse) applySource(node, force = true)
+        }
+    }
+
+    override fun disposePeer() = markDisposed {
+        generation++
+        scope.cancel()
+        imageView.image = null
+        lastAppliedSource = null
+        lastAppliedEngine = null
+    }
+}
+
+/**
+ * Unified UIKit overlay peer handling `Dialog`, `BottomSheet`, and `Popup` with a
+ * zero-AutoLayout-churn [BirchPropFlags.OVERLAY_ANIM] fast path.
+ */
+internal class UIKitOverlayPeer(
+    private val kind: BirchNodeKind,
+    private val rootHint: WeakReference<UIKitRootPeer>? = null,
+) : UIKitPeer() {
+    private val placeholderView: UIView = UIView(frame = cValue<CGRect> {}).apply {
+        hidden = true
+        userInteractionEnabled = false
+    }
+    internal val scrimView: UIView = UIView(frame = cValue<CGRect> {}).apply {
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+    internal val surfaceStack: UIStackView = stackOf(vertical = true).apply {
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+    override val view: UIView get() = placeholderView
+    override val marginView: UIView get() = surfaceStack
+
+    private var ownerNode: BirchNode? = null
+    private var tapSink: UIKitActionSink? = UIKitActionSink { handleScrimTap() }
+    private val tapGesture = UITapGestureRecognizer().apply {
+        addTarget(target = tapSink!!, action = sel_registerName("fire"))
+    }
+    private val attachedConstraints = mutableListOf<NSLayoutConstraint>()
+    private var mountedRoot: UIKitRootPeer? = null
+    private var deactivated: Boolean = false
+    private var lastConstraintRoot: UIView? = null
+    private var lastAlignmentOrdinal: Int = -1
+    private var lastDetentOrdinal: Int = -1
+    private var lastOffsetX: Double = Double.NaN
+    private var lastOffsetY: Double = Double.NaN
+
+    init {
+        scrimView.addGestureRecognizer(tapGesture)
+    }
+
+    internal fun simulateScrimTap() = handleScrimTap()
+
+    private fun handleScrimTap() {
+        val node = ownerNode ?: return
+        if (!isDisposed && !deactivated && node.dismissOnOutsideClick) {
+            node.onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
+        }
+    }
+
+    private fun isModal(node: BirchNode): Boolean = when (kind) {
+        BirchNodeKind.Dialog -> node.modal
+        BirchNodeKind.BottomSheet -> true
+        BirchNodeKind.Popup -> node.focusable
+        else -> true
+    }
+
+    private fun findAncestorRoot(node: BirchNode): UIKitRootPeer? {
+        var p = node.parent
+        while (p != null) {
+            if (p is BirchRootNode) return p.peer as? UIKitRootPeer
+            p = p.parent
+        }
+        return null
+    }
+
+    internal fun detachFromRoot() {
+        if (attachedConstraints.isNotEmpty()) {
+            NSLayoutConstraint.deactivateConstraints(attachedConstraints)
+            attachedConstraints.clear()
+        }
+        lastConstraintRoot = null
+        surfaceStack.removeFromSuperview()
+        scrimView.removeFromSuperview()
+        mountedRoot = null
+    }
+
+    internal fun bringToFrontIn(rootView: UIView) {
+        if (scrimView.superview == rootView) rootView.bringSubviewToFront(scrimView)
+        if (surfaceStack.superview == rootView) rootView.bringSubviewToFront(surfaceStack)
+    }
+
+    private fun ensureMounted(node: BirchNode, root: UIKitRootPeer) {
+        val rootView = root.view
+        val newlyMounted = mountedRoot !== root || scrimView.superview != rootView || surfaceStack.superview != rootView
+        if (newlyMounted) {
+            mountedRoot?.unregisterOverlay(this)
+            detachFromRoot()
+            mountedRoot = root
+            rootView.addSubview(scrimView)
+            rootView.addSubview(surfaceStack)
+            node.refreshInsetsAfterAttach(rootView)
+            root.registerOverlay(this)
+        }
+        val alignOrd = if (kind == BirchNodeKind.Popup || kind == BirchNodeKind.Dialog) node.alignment2D.ordinal else -1
+        val detentOrd = if (kind == BirchNodeKind.BottomSheet) node.detent.ordinal else -1
+        val ox = if (kind == BirchNodeKind.Popup && node.offsetX.isSpecified && node.offsetX.value.isFinite()) {
+            node.offsetX.value.toDouble()
+        } else {
+            0.0
+        }
+        val oy = if (kind == BirchNodeKind.Popup && node.offsetY.isSpecified && node.offsetY.value.isFinite()) {
+            node.offsetY.value.toDouble()
+        } else {
+            0.0
+        }
+        if (newlyMounted ||
+            lastConstraintRoot !== rootView ||
+            lastAlignmentOrdinal != alignOrd ||
+            lastDetentOrdinal != detentOrd ||
+            lastOffsetX != ox ||
+            lastOffsetY != oy
+        ) {
+            lastConstraintRoot = rootView
+            lastAlignmentOrdinal = alignOrd
+            lastDetentOrdinal = detentOrd
+            lastOffsetX = ox
+            lastOffsetY = oy
+            rebuildPlacementConstraints(node, rootView, ox, oy)
+        }
+        if (newlyMounted) bringToFrontIn(rootView)
+    }
+
+    private fun rebuildPlacementConstraints(node: BirchNode, rootView: UIView, ox: Double, oy: Double) {
+        if (attachedConstraints.isNotEmpty()) {
+            NSLayoutConstraint.deactivateConstraints(attachedConstraints)
+            attachedConstraints.clear()
+        }
+        val cons = mutableListOf<NSLayoutConstraint>()
+        cons += scrimView.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor)
+        cons += scrimView.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor)
+        cons += scrimView.topAnchor.constraintEqualToAnchor(rootView.topAnchor)
+        cons += scrimView.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor)
+
+        when (kind) {
+            BirchNodeKind.BottomSheet -> {
+                cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor)
+                cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor)
+                cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor)
+                when (node.detent) {
+                    BottomSheetDetent.Expanded ->
+                        cons += surfaceStack.heightAnchor.constraintEqualToAnchor(rootView.heightAnchor, multiplier = 0.9)
+                    BottomSheetDetent.Half ->
+                        cons += surfaceStack.heightAnchor.constraintEqualToAnchor(rootView.heightAnchor, multiplier = 0.5)
+                    BottomSheetDetent.FitContent ->
+                        cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor, multiplier = 0.95)
+                }
+            }
+            BirchNodeKind.Popup -> {
+                cons += surfaceStack.widthAnchor.constraintLessThanOrEqualToAnchor(rootView.widthAnchor)
+                cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor)
+                when (node.alignment2D.horizontalRank) {
+                    0 -> cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor, constant = ox)
+                    1 -> cons += surfaceStack.centerXAnchor.constraintEqualToAnchor(rootView.centerXAnchor, constant = ox)
+                    else -> cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor, constant = ox)
+                }
+                when (node.alignment2D.verticalRank) {
+                    0 -> cons += surfaceStack.topAnchor.constraintEqualToAnchor(rootView.topAnchor, constant = oy)
+                    1 -> cons += surfaceStack.centerYAnchor.constraintEqualToAnchor(rootView.centerYAnchor, constant = oy)
+                    else -> cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor, constant = oy)
+                }
+            }
+            BirchNodeKind.Dialog -> {
+                cons += surfaceStack.widthAnchor.constraintLessThanOrEqualToAnchor(rootView.widthAnchor, multiplier = 0.9)
+                cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor, multiplier = 0.9)
+                val guide = rootView.layoutMarginsGuide
+                when (node.alignment2D.horizontalRank) {
+                    0 -> cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
+                    1 -> cons += surfaceStack.centerXAnchor.constraintEqualToAnchor(rootView.centerXAnchor)
+                    else -> cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
+                }
+                when (node.alignment2D.verticalRank) {
+                    0 -> cons += surfaceStack.topAnchor.constraintEqualToAnchor(guide.topAnchor)
+                    1 -> cons += surfaceStack.centerYAnchor.constraintEqualToAnchor(rootView.centerYAnchor)
+                    else -> cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
+                }
+            }
+            else -> Unit
+        }
+        attachedConstraints.addAll(cons)
+        NSLayoutConstraint.activateConstraints(cons)
+    }
+
+    private fun applyVisualAndScrim(node: BirchNode, root: UIKitRootPeer, updateScrimConfig: Boolean) {
+        val visual = node.animation.resolveVisualTransform(
+            progress = node.animationProgress,
+            defaultSlideYFraction = if (kind == BirchNodeKind.BottomSheet) 1f else 0f,
+            defaultInitialScale = if (kind == BirchNodeKind.Dialog) 0.92f else 1f,
+        )
+        val modal = isModal(node)
+        val theme = if (root.view.traitCollection.userInterfaceStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark) {
+            DeviceTheme.Dark
+        } else {
+            DeviceTheme.Light
+        }
+        val explicitScrim = node.scrimColor
+        val scrimBase = explicitScrim ?: if (modal) OverlayDefaults.scrimColor(theme) else Color.Transparent
+        val scrimAlpha = if (modal || explicitScrim != null) {
+            (scrimBase.alpha * visual.alpha).safeOpacityDouble()
+        } else {
+            0.0
+        }
+        if (updateScrimConfig) {
+            scrimView.backgroundColor = scrimBase.copy(alpha = 1f).toUIColor()
+            scrimView.userInteractionEnabled = modal || node.dismissOnOutsideClick
+        }
+        scrimView.alpha = scrimAlpha
+
+        val styleAlpha = (node.style.opacity ?: 1f).safeOpacityDouble()
+        surfaceStack.alpha = (visual.alpha.toDouble() * styleAlpha).coerceIn(0.0, 1.0)
+        val sx = visual.scale.toDouble().let { if (it.isFinite() && it > 0.0) it else 1.0 }
+        val estH = surfaceStack.bounds.useContents { size.height }.let { h ->
+            if (h > 0.0) h else root.view.bounds.useContents { size.height } * 0.5
+        }
+        val ty = (visual.slideYFraction.toDouble() * estH).let { if (it.isFinite()) it else 0.0 }
+        surfaceStack.transform = if (ty != 0.0) {
+            CGAffineTransformConcat(
+                CGAffineTransformMakeScale(sx, sx),
+                CGAffineTransformMakeTranslation(0.0, ty),
+            )
+        } else {
+            CGAffineTransformMakeScale(sx, sx)
+        }
+    }
+
+    internal fun syncFromTree(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+
+    internal fun ensureMountedIfAttached() {
+        val node = ownerNode ?: return
+        if (mountedRoot == null && !isDisposed && !deactivated && (node.presented || node.animationProgress > 0f)) {
+            sync(node, BirchPropFlags.ALL)
+        }
+    }
+
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || deactivated) return
+        ownerNode = node
+        if (changedMask == BirchPropFlags.CALLBACK) return
+        val active = node.presented || node.animationProgress > 0f
+        if (!active) {
+            mountedRoot?.unregisterOverlay(this)
+            rootHint?.get()?.unregisterOverlay(this)
+            detachFromRoot()
+            return
+        }
+        val root = mountedRoot ?: findAncestorRoot(node)
+        if (root == null) {
+            rootHint?.get()?.markOverlayPending(this)
+            return
+        }
+        if (changedMask == BirchPropFlags.OVERLAY_ANIM &&
+            mountedRoot === root &&
+            scrimView.superview === root.view &&
+            surfaceStack.superview === root.view
+        ) {
+            applyVisualAndScrim(node, root, updateScrimConfig = false)
+            return
+        }
+        ensureMounted(node, root)
+        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(surfaceStack, node.style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applySizeConstraintsTo(surfaceStack)
+            node.applyMarginsAndSafeArea(surfaceStack)
+        }
+        applyVisualAndScrim(node, root, updateScrimConfig = true)
+    }
+
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) = stackInsert(surfaceStack, child, index)
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
+    }
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) =
+        stackRemove(surfaceStack, index, count)
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) =
+        stackMove(surfaceStack, from, to, count)
+
+    override fun onDeactivate(node: BirchNode) {
+        deactivated = true
+        mountedRoot?.unregisterOverlay(this)
+        rootHint?.get()?.unregisterOverlay(this)
+        detachFromRoot()
+    }
+
+    override fun onReuse(node: BirchNode) {
+        deactivated = false
+        sync(node, BirchPropFlags.ALL)
+    }
+
+    override fun disposePeer() = markDisposed {
+        mountedRoot?.unregisterOverlay(this)
+        rootHint?.get()?.unregisterOverlay(this)
+        detachFromRoot()
+        scrimView.removeGestureRecognizer(tapGesture)
+        tapSink?.let { sink ->
+            tapGesture.removeTarget(target = sink, action = sel_registerName("fire"))
+            sink.handler = null
+        }
+        tapSink = null
+        ownerNode?.onDismissRequest = null
+        ownerNode = null
+    }
+}
+
+private class UIKitLazySlotPeer : UIKitPeer() {
+    val stack: UIStackView = stackOf(vertical = true).apply {
         layoutMarginsRelativeArrangement = false
         translatesAutoresizingMaskIntoConstraints = true
     }
+    override val view: UIView get() = stack
+
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) = stackInsert(stack, child, index)
+    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+        if (changedMask and BirchPropFlags.MODIFIER != 0) syncStackChild(child)
+    }
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) =
+        stackRemove(stack, index, count)
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) =
+        stackMove(stack, from, to, count)
+}
+
+internal class UIKitLazySlotNode private constructor(
+    private val slotPeer: UIKitLazySlotPeer,
+    private val onContentChanged: () -> Unit,
+) : BirchLazySlotNode(peer = slotPeer) {
+    constructor(onContentChanged: () -> Unit) : this(UIKitLazySlotPeer(), onContentChanged)
+
+    internal val stack: UIStackView get() = slotPeer.stack
+    val view: UIView get() = slotPeer.view
+    val isDisposed: Boolean get() = slotPeer.isDisposed
+
     internal var needsMeasure: Boolean = true
     internal var lastMeasuredCross: Float = -1f
     internal var lastMeasuredVertical: Boolean? = null
@@ -957,13 +1693,6 @@ internal class UIKitLazySlotNode(
     internal var lastFrameW: Double = Double.NaN
     internal var lastFrameH: Double = Double.NaN
 
-    override val view: UIView get() = stack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    internal fun invalidateMeasurement() {
-        needsMeasure = true
-    }
-
     override fun onSlotContentChanged() {
         needsMeasure = true
         onContentChanged()
@@ -971,25 +1700,21 @@ internal class UIKitLazySlotNode(
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         needsMeasure = true
-        stackInsert(stack, child, index)
         super.onChildInserted(index, child)
     }
 
-    override fun onChildUpdated(child: BirchNode) {
+    override fun onChildUpdated(child: BirchNode, changedMask: Int) {
         needsMeasure = true
-        syncStackChild(child)
-        super.onChildUpdated(child)
+        super.onChildUpdated(child, changedMask)
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) {
+    override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) {
         needsMeasure = true
-        stackRemove(stack, index, count)
-        super.onChildrenRemoved(index, count)
+        super.onChildrenRemoved(index, count, removed)
     }
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) {
         needsMeasure = true
-        stackMove(stack, from, to, count)
         super.onChildrenMoved(from, to, count)
     }
 
@@ -998,36 +1723,50 @@ internal class UIKitLazySlotNode(
         lastFrameX = Double.NaN
         super.onReuse()
     }
-
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
 }
 
 private class BirchLazyScrollView(
     var onLayout: (() -> Unit)? = null,
-) : UIScrollView(frame = kotlinx.cinterop.cValue<CGRect> {}) {
+) : UIScrollView(frame = cValue<CGRect> {}) {
     override fun layoutSubviews() {
         super.layoutSubviews()
         onLayout?.invoke()
     }
 }
 
-internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
+private class UIKitLazyListPeer(
+    override val view: BirchLazyScrollView,
+) : UIKitPeer() {
+    private var disposeCallback: (() -> Unit)? = null
+
+    fun bindDispose(onDispose: () -> Unit) {
+        disposeCallback = onDispose
+    }
+
+    fun markLazyDisposed(): Boolean {
+        if (isDisposed) return false
+        markDisposed { disposeCallback = null }
+        return true
+    }
+
+    override fun disposePeer() {
+        disposeCallback?.invoke()
+    }
+}
+
+internal class UIKitLazyListNode private constructor(
+    private val scrollView: BirchLazyScrollView,
+    private val lazyPeer: UIKitLazyListPeer,
+) : BirchLazyListNode(peer = lazyPeer) {
+    constructor() : this(BirchLazyScrollView())
+    private constructor(sv: BirchLazyScrollView) : this(sv, UIKitLazyListPeer(sv))
+
     private val contentView = UIView()
-    private val scrollView = BirchLazyScrollView()
 
     @Suppress("CONFLICTING_OVERLOADS")
     private inner class ScrollDelegate : NSObject(), UIScrollViewDelegateProtocol {
         override fun scrollViewDidScroll(scrollView: UIScrollView) {
-            if (!disposed && !applyingProgrammaticScroll) {
+            if (!isDisposed && !applyingProgrammaticScroll) {
                 val raw = scrollView.contentOffset.useContents {
                     if (orientation == Orientation.Vertical) y.toFloat() else x.toFloat()
                 }
@@ -1041,7 +1780,6 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     internal val viewport = LazyViewportWindow()
     private var scrollDriver: LazyScrollDriver? = null
     private var attachedState: LazyListState? = null
-    private var disposed = false
     private var applyingProgrammaticScroll = false
     private var isSyncingSlots = false
     private var needsRelayoutAfterSync = false
@@ -1051,10 +1789,11 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     private var lastContentH = -1.0
     private var lastIsRtl: Boolean? = null
 
-    override val view: UIView get() = scrollView
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
+    val view: UIView get() = scrollView
+    val isDisposed: Boolean get() = lazyPeer.isDisposed
 
     init {
+        lazyPeer.bindDispose { disposeLazyPeer() }
         val weakSelf = WeakReference(this)
         scrollView.onLayout = { weakSelf.get()?.onViewportLayoutChanged() }
         scrollView.addSubview(contentView)
@@ -1062,9 +1801,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     }
 
     override fun createSlotNode(): BirchLazySlotNode = UIKitLazySlotNode {
-        if (!disposed) {
-            bindAndLayout()
-        }
+        if (!isDisposed) bindAndLayout()
     }
 
     override fun onSlotAttached(slot: LazyItemSlot) {
@@ -1080,15 +1817,15 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     }
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
-        (slot.root as? UIKitLazySlotNode)?.disposePeer()
+        slot.root.disposeUIKitPeer()
     }
 
-    override fun onInserted() = syncContainer()
-    override fun onUpdated() = syncContainer()
+    override fun onInserted() = syncContainer(BirchPropFlags.ALL)
+    override fun onUpdated(changedMask: Int) = syncContainer(changedMask)
 
     override fun onCommitted() {
-        if (disposed) return
-        syncContainer()
+        if (isDisposed) return
+        syncContainer(BirchPropFlags.ALL)
         configureViewport()
         ensureDriverBound()
         bindAndLayout()
@@ -1102,28 +1839,29 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
         }
     }
 
-    override fun disposePeer() = lifecycle.dispose {
-        disposed = true
-        scrollView.onLayout = null
-        scrollView.delegate = null
-        attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
-        attachedState = null
-        scrollDriver = null
-        slotManager.disposeAll()
+    internal fun disposeLazyPeer() {
+        if (lazyPeer.markLazyDisposed()) {
+            scrollView.onLayout = null
+            scrollView.delegate = null
+            attachedState?.let { st -> scrollDriver?.let { st.detachDriver(it) } }
+            attachedState = null
+            scrollDriver = null
+            slotManager.disposeAll()
+        }
     }
 
     override fun onRelease() {
-        disposePeer()
+        disposeLazyPeer()
         super.onRelease()
     }
 
     override fun onRemoved() {
-        disposePeer()
+        disposeLazyPeer()
         super.onRemoved()
     }
 
     private fun onViewportLayoutChanged() {
-        if (disposed) return
+        if (isDisposed) return
         val (w, h) = scrollView.bounds.useContents { size.width to size.height }
         val isRtl = scrollView.resolveIsRtl()
         val dirChanged = lastIsRtl != isRtl
@@ -1138,16 +1876,21 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     }
 
     internal fun refreshInsets() {
-        if (!disposed) syncInsets(scrollView.resolveIsRtl())
+        if (!isDisposed) syncInsets(scrollView.resolveIsRtl())
     }
 
-    private fun syncContainer() {
-        applyStyle(scrollView, style)
-        applySizeConstraints()
-        applyScale(scrollView, this)
-        syncInsets(scrollView.resolveIsRtl())
-        scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
-        scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
+    private fun syncContainer(changedMask: Int) {
+        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(scrollView, style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            applySizeConstraintsTo(scrollView)
+            applyScale(scrollView, this)
+            syncInsets(scrollView.resolveIsRtl())
+        }
+        if (changedMask and BirchPropFlags.LAZY != 0) {
+            scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
+            scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
+        }
     }
 
     private fun syncInsets(isRtl: Boolean) {
@@ -1205,7 +1948,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     }
 
     private fun bindAndLayout() {
-        if (disposed) return
+        if (isDisposed) return
         if (isSyncingSlots) {
             needsRelayoutAfterSync = true
             return
@@ -1215,14 +1958,14 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
             do {
                 needsRelayoutAfterSync = false
                 performBindAndLayout()
-            } while (needsRelayoutAfterSync && !disposed)
+            } while (needsRelayoutAfterSync && !isDisposed)
         } finally {
             isSyncingSlots = false
         }
     }
 
     private fun performBindAndLayout() {
-        if (disposed) return
+        if (isDisposed) return
         val isVertical = orientation == Orientation.Vertical
         val (vw, vh) = scrollView.bounds.useContents { size.width.toFloat() to size.height.toFloat() }
         val resolved = resolvedModifier
@@ -1279,7 +2022,7 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
             measureSlots()
         }
 
-        if (kotlin.math.abs(scrollDelta) >= 0.5f) {
+        if (abs(scrollDelta) >= 0.5f) {
             applyScrollViewOffset(viewport.scrollOffset)
         }
 
@@ -1350,1021 +2093,38 @@ internal class UIKitLazyListNode : BirchLazyListNode(), UIKitPeer {
     }
 }
 
-internal class UIKitRowNode : BirchRowNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val stack: UIStackView = stackOf(vertical = false)
-    override val view: UIView get() = stack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-/**
- * Box is a real overlay container: children are anchored with autolayout
- * constraints per [BirchBoxNode.alignment]; a child with a positive
- * `Modifier.grow` fills both axes. Container padding and safe area inset `layoutMarginsGuide`.
- * Declaration order is the z-order (subview order).
- */
-internal class UIKitBoxNode : BirchBoxNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    override val view: UIView = UIView()
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    /** Anchor constraints per child, replaced per child on update or container alignment change. */
-    private val childConstraints = mutableMapOf<BirchNode, List<NSLayoutConstraint>>()
-    private var lastAlignment: Alignment2D? = null
-
-    private fun sync() {
-        applyStyle(view, style)
-        applySizeConstraints()
-        applyScale(view, this)
-        applyMarginsAndSafeArea(view)
-        if (lastAlignment != alignment) {
-            lastAlignment = alignment
-            layoutChildren()
-        }
-    }
-
-    private fun attachChildConstraints(child: BirchNode) {
-        childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
-        if (child is UIKitOverlayNode) return
-        child.applySizeConstraints()
-        val v = child.peerView()
-        v.translatesAutoresizingMaskIntoConstraints = false
-        val resolved = child.resolvedModifier
-        val fills = resolved.growWeight > 0f
-        // A child's AlignElement (BoxScope.align) overrides the Box's default anchor.
-        val childAnchor = resolved.alignment ?: alignment
-        val guide = view.layoutMarginsGuide
-        val cons = mutableListOf<NSLayoutConstraint>()
-        if (fills) {
-            cons += v.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
-            cons += v.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
-            cons += v.topAnchor.constraintEqualToAnchor(guide.topAnchor)
-            cons += v.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
-        } else {
-            when (childAnchor.horizontalRank) {
-                0 -> cons += v.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
-                1 -> cons += v.centerXAnchor.constraintEqualToAnchor(guide.centerXAnchor)
-                else -> cons += v.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
-            }
-            when (childAnchor.verticalRank) {
-                0 -> cons += v.topAnchor.constraintEqualToAnchor(guide.topAnchor)
-                1 -> cons += v.centerYAnchor.constraintEqualToAnchor(guide.centerYAnchor)
-                else -> cons += v.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
-            }
-        }
-        childConstraints[child] = cons
-        NSLayoutConstraint.activateConstraints(cons)
-    }
-
-    private fun layoutChildren() {
-        for (child in children) {
-            attachChildConstraints(child)
-        }
-        // Declaration order is the z-order.
-        for (child in children) view.bringSubviewToFront(child.peerView())
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-    override fun onChildUpdated(child: BirchNode) = attachChildConstraints(child)
-
-    override fun onChildInserted(index: Int, child: BirchNode) {
-        view.insertSubview(child.peerView(), atIndex = index.toLong())
-        child.refreshInsetsAfterAttach(view)
-        attachChildConstraints(child)
-    }
-
-    override fun onChildrenRemoved(index: Int, count: Int) {
-        // Fires after the tree mutation: remove every subview that is no longer a
-        // child and drop its constraints.
-        val kept = children.map { it.peerView() }.toSet()
-        for (sub in view.subviews.toList()) {
-            if (sub !is UIView || sub in kept) continue
-            childConstraints.entries.removeAll { (_, cons) ->
-                if (cons.firstOrNull()?.firstItem == sub) {
-                    cons.forEach { it.active = false }
-                    true
-                } else {
-                    false
-                }
-            }
-            sub.removeFromSuperview()
-        }
-    }
-
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        // Only z-order changes; anchors are independent of sibling order.
-        for (child in children) view.bringSubviewToFront(child.peerView())
-    }
-
-    override fun disposePeer() = lifecycle.dispose {
-        for ((_, old) in childConstraints) old.forEach { it.active = false }
-        childConstraints.clear()
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-internal class UIKitTextNode : BirchTextNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val container = UIView()
-    internal val label = UILabel().apply {
-        numberOfLines = 0
-        translatesAutoresizingMaskIntoConstraints = false
-    }
-
-    override val view: UIView get() = container
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    init {
-        container.addSubview(label)
-        val guide = container.layoutMarginsGuide
-        NSLayoutConstraint.activateConstraints(
-            listOf(
-                label.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
-                label.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
-                label.topAnchor.constraintEqualToAnchor(guide.topAnchor),
-                label.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
-            ),
-        )
-    }
-
-    private fun sync() {
-        val mergedTextStyle = style.textStyle?.merge(textStyle) ?: textStyle
-        applyStyle(container, style)
-        applySizeConstraints()
-        label.text = text
-        label.textColor = resolveTextColor(textStyle, style)?.toUIColor() ?: UIColor.labelColor
-        label.font = uiFont(mergedTextStyle)
-        label.textAlignment = (mergedTextStyle.textAlign ?: TextAlign.Start).uiKitAlignment()
-        applyScale(container, this)
-        applyMarginsAndSafeArea(container)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-/** Native `UIButton` with arbitrary Birch content in a non-interactive stack. */
-internal class UIKitButtonNode : BirchButtonNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    internal val button: UIButton = UIButton.buttonWithType(UIButtonTypeSystem)
-    private val contentStack = UIStackView().apply {
-        axis = UILayoutConstraintAxisHorizontal
-        distribution = UIStackViewDistributionFill
-        alignment = UIStackViewAlignmentFill
-        layoutMarginsRelativeArrangement = true
-        userInteractionEnabled = false
-        translatesAutoresizingMaskIntoConstraints = false
-    }
-    internal val tapSink = TapSink()
-
-    inner class TapSink : NSObject() {
-        @ObjCAction
-        fun tap() {
-            if (!lifecycle.isDisposed && enabled) onClick()
-        }
-    }
-
-    init {
-        button.addSubview(contentStack)
-        val guide = button.layoutMarginsGuide
-        NSLayoutConstraint.activateConstraints(
-            listOf(
-                contentStack.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
-                contentStack.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
-                contentStack.topAnchor.constraintEqualToAnchor(guide.topAnchor),
-                contentStack.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
-            ),
-        )
-        button.addTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-    }
-
-    override val view: UIView get() = button
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private fun sync() {
-        button.setTitle("", forState = UIControlStateNormal)
-        button.setTitleColor(
-            style.foreground?.toUIColor() ?: button.tintColor ?: UIColor.systemBlueColor,
-            forState = UIControlStateNormal,
-        )
-        applyStyle(button, style)
-        applySizeConstraints()
-        button.setEnabled(enabled)
-        applyScale(button, this)
-        applyMarginsAndSafeArea(button)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(contentStack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(contentStack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(contentStack, from, to, count)
-
-    override fun disposePeer() = lifecycle.dispose {
-        button.removeTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-        onClick = {}
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-
-/** Native `UIImageView`. */
-internal class UIKitImageNode : dev.babananick.birch.core.image.BirchImageNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val imageView = UIImageView()
-
-    override val view: UIView get() = imageView
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
-    private var generation = 0
-    private var deactivated = false
-    private var lastAppliedSource: ImageSource? = null
-    private var lastAppliedEngine: ImageNetworkEngine? = null
-    private var sourceLoaded = false
-    private var pendingReloadOnReuse = false
-
-    private fun sync() {
-        if (lifecycle.isDisposed || deactivated) return
-        applyStyle(imageView, style)
-        imageView.clipsToBounds = (contentScale == ContentScale.Crop) || ((style.cornerRadius?.value ?: 0f) > 0f)
-        applySizeConstraints()
-        imageView.contentMode = contentMode(contentScale)
-        // Accessibility
-        imageView.isAccessibilityElement = !contentDescription.isNullOrEmpty()
-        imageView.accessibilityLabel = contentDescription
-        applyScale(imageView, this)
-        applyMarginsAndSafeArea(imageView)
-        applySource(force = false)
-    }
-
-    private fun contentMode(scale: ContentScale): UIViewContentMode = when (scale) {
-        ContentScale.Fit -> UIViewContentMode.UIViewContentModeScaleAspectFit
-        ContentScale.Crop -> UIViewContentMode.UIViewContentModeScaleAspectFill
-        ContentScale.FillBounds -> UIViewContentMode.UIViewContentModeScaleToFill
-        ContentScale.Inside -> UIViewContentMode.UIViewContentModeScaleAspectFit
-        ContentScale.None -> UIViewContentMode.UIViewContentModeCenter
-    }
-
-    private fun applySource(force: Boolean) {
-        val src = source
-        val engine = if (src is ImageSource.Remote) resolveImageNetworkEngine(networkEngine) else null
-        if (!force && src == lastAppliedSource && engine === lastAppliedEngine) {
-            return
-        }
-        lastAppliedSource = src
-        lastAppliedEngine = engine
-        sourceLoaded = false
-        pendingReloadOnReuse = false
-        val myGen = ++generation
-        when (src) {
-            is ImageSource.LocalFile -> {
-                imageView.image = UIImage.imageWithContentsOfFile(src.path)
-                sourceLoaded = true
-            }
-            is ImageSource.Bytes -> {
-                imageView.image = nsDataFromBytes(src.bytes)?.let { UIImage.imageWithData(it) }
-                sourceLoaded = true
-            }
-            is ImageSource.Remote -> {
-                scope.launch {
-                    try {
-                        val decoded = withContext(Dispatchers.Default) {
-                            val bytes = fetchRemoteImageBytes(src, engine)
-                            nsDataFromBytes(bytes)?.let { UIImage.imageWithData(it) }
-                        }
-                        if (lifecycle.isDisposed || deactivated || myGen != generation) return@launch
-                        imageView.image = decoded
-                        sourceLoaded = true
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (_: Throwable) {
-                        if (!lifecycle.isDisposed && !deactivated && myGen == generation) imageView.image = null
-                    }
-                }
-            }
-            is ImageSource.PlatformHandle -> {
-                imageView.image = when (val handle = src.handle) {
-                    is UIImage -> handle
-                    is String -> UIImage.imageNamed(handle)
-                        ?: imageNamedInLoadedBundles(handle)
-                        ?: UIImage.imageWithContentsOfFile(handle)
-                    else -> null
-                }
-                sourceLoaded = imageView.image != null
-            }
-        }
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun onDeactivate() {
-        deactivated = true
-        generation++
-        scope.coroutineContext.cancelChildren()
-        pendingReloadOnReuse = !sourceLoaded
-        super.onDeactivate()
-    }
-
-    override fun onReuse() {
-        deactivated = false
-        if (!lifecycle.isDisposed) {
-            sync()
-            if (pendingReloadOnReuse) {
-                applySource(force = true)
-            }
-        }
-        super.onReuse()
-    }
-
-    override fun disposePeer() = lifecycle.dispose {
-        generation++
-        scope.cancel()
-        imageView.image = null
-        lastAppliedSource = null
-        lastAppliedEngine = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-internal class UIKitSpacerNode : BirchSpacerNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    override val view: UIView = UIView()
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private fun sync() {
-        applyStyle(view, style)
-        applySizeConstraints()
-        applyScale(view, this)
-        applyMarginsAndSafeArea(view)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-    override fun disposePeer() = lifecycle.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-internal class UIKitSwitchNode : BirchSwitchNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val uiSwitch = UISwitch()
-    private val changeSink = ChangeSink()
-    private var syncing = false
-    private var hasSynced = false
-
-    inner class ChangeSink : NSObject() {
-        @ObjCAction
-        fun valueChanged() {
-            if (lifecycle.isDisposed || syncing) return
-            val next = uiSwitch.isOn()
-            syncing = true
-            try {
-                uiSwitch.setOn(checked, animated = false)
-            } finally {
-                syncing = false
-            }
-            if (enabled) {
-                onCheckedChange?.invoke(next)
-            }
-        }
-    }
-
-    init {
-        uiSwitch.addTarget(
-            target = changeSink,
-            action = sel_registerName("valueChanged"),
-            forControlEvents = UIControlEventValueChanged,
-        )
-    }
-
-    override val view: UIView get() = uiSwitch
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private fun sync() {
-        if (lifecycle.isDisposed) return
-        applyStyle(uiSwitch, style)
-        uiSwitch.onTintColor = style.foreground?.toUIColor()
-        applySizeConstraints()
-        uiSwitch.setEnabled(enabled)
-        if (!hasSynced || uiSwitch.isOn() != checked) {
-            syncing = true
-            try {
-                uiSwitch.setOn(checked, animated = hasSynced)
-            } finally {
-                syncing = false
-            }
-        }
-        hasSynced = true
-        applyScale(uiSwitch, this)
-        applyMarginsAndSafeArea(uiSwitch)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun disposePeer() = lifecycle.dispose {
-        uiSwitch.removeTarget(
-            target = changeSink,
-            action = sel_registerName("valueChanged"),
-            forControlEvents = UIControlEventValueChanged,
-        )
-        onCheckedChange = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-private val symbolConfig: UIImageSymbolConfiguration by lazy {
-    UIImageSymbolConfiguration.configurationWithPointSize(22.0)
-}
-
-internal class UIKitCheckboxNode : BirchCheckboxNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val button = UIButton.buttonWithType(UIButtonTypeSystem)
-    private val tapSink = TapSink()
-
-    inner class TapSink : NSObject() {
-        @ObjCAction
-        fun tap() {
-            if (!lifecycle.isDisposed && enabled) onCheckedChange?.invoke(!checked)
-        }
-    }
-
-    init {
-        button.addTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-    }
-
-    override val view: UIView get() = button
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private fun sync() {
-        if (lifecycle.isDisposed) return
-        val symbol = if (checked) "checkmark.square.fill" else "square"
-        button.setImage(UIImage.systemImageNamed(symbol, withConfiguration = symbolConfig), forState = UIControlStateNormal)
-        button.tintColor = if (checked) {
-            style.foreground?.toUIColor() ?: UIColor.systemBlueColor
-        } else {
-            UIColor.secondaryLabelColor
-        }
-        applyStyle(button, style)
-        applySizeConstraints()
-        button.setSelected(checked)
-        button.setEnabled(enabled)
-        applyScale(button, this)
-        applyMarginsAndSafeArea(button)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun disposePeer() = lifecycle.dispose {
-        button.removeTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-        onCheckedChange = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-internal class UIKitRadioButtonNode : BirchRadioButtonNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
-    private val button = UIButton.buttonWithType(UIButtonTypeSystem)
-    private val tapSink = TapSink()
-
-    inner class TapSink : NSObject() {
-        @ObjCAction
-        fun tap() {
-            if (!lifecycle.isDisposed && enabled) onClick?.invoke()
-        }
-    }
-
-    init {
-        button.addTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-    }
-
-    override val view: UIView get() = button
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    private fun sync() {
-        if (lifecycle.isDisposed) return
-        val symbol = if (selected) "largecircle.fill.circle" else "circle"
-        button.setImage(UIImage.systemImageNamed(symbol, withConfiguration = symbolConfig), forState = UIControlStateNormal)
-        button.tintColor = if (selected) {
-            style.foreground?.toUIColor() ?: UIColor.systemBlueColor
-        } else {
-            UIColor.secondaryLabelColor
-        }
-        applyStyle(button, style)
-        applySizeConstraints()
-        button.setSelected(selected)
-        button.setEnabled(enabled)
-        applyScale(button, this)
-        applyMarginsAndSafeArea(button)
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun disposePeer() = lifecycle.dispose {
-        button.removeTarget(
-            target = tapSink,
-            action = sel_registerName("tap"),
-            forControlEvents = UIControlEventTouchUpInside,
-        )
-        onClick = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-}
-
-internal interface UIKitOverlayNode : UIKitPeer {
-    fun syncFromTree()
-    fun ensureMountedIfAttached()
-    fun bringToFrontIn(rootView: UIView)
-    fun detachFromRoot()
-}
-
-internal class UIKitOverlaySupport(
-    private val node: BirchOverlayNode,
-    private val lifecycle: IosLifecycleState,
-    private val rootHint: WeakReference<UIKitRootNode>? = null,
-) {
-    val placeholderView: UIView = UIView(frame = kotlinx.cinterop.cValue<CGRect> {}).apply {
-        hidden = true
-        userInteractionEnabled = false
-    }
-    val scrimView: UIView = UIView(frame = kotlinx.cinterop.cValue<CGRect> {}).apply {
-        translatesAutoresizingMaskIntoConstraints = false
-    }
-    val surfaceStack: UIStackView = stackOf(vertical = true).apply {
-        translatesAutoresizingMaskIntoConstraints = false
-    }
-    val tapSink = TapSink()
-    private val tapGesture = UITapGestureRecognizer().apply {
-        addTarget(target = tapSink, action = sel_registerName("onScrimTap"))
-    }
-    private val attachedConstraints = mutableListOf<NSLayoutConstraint>()
-    private var mountedRoot: UIKitRootNode? = null
-    private var deactivated: Boolean = false
-    private var lastConstraintRoot: UIView? = null
-    private var lastAlignmentOrdinal: Int = -1
-    private var lastDetentOrdinal: Int = -1
-    private var lastOffsetX: Double = Double.NaN
-    private var lastOffsetY: Double = Double.NaN
-
-    inner class TapSink : NSObject() {
-        @ObjCAction
-        fun onScrimTap() {
-            if (!lifecycle.isDisposed && !deactivated && node.dismissOnOutsideClick) {
-                node.onDismissRequest?.invoke(OverlayDismissReason.OutsideClick)
-            }
-        }
-    }
-
-    init {
-        scrimView.addGestureRecognizer(tapGesture)
-    }
-
-    private fun isModal(): Boolean = when (node) {
-        is BirchDialogNode -> node.modal
-        is BirchBottomSheetNode -> true
-        is BirchPopupNode -> node.focusable
-        else -> true
-    }
-
-    private fun findAncestorRoot(): UIKitRootNode? {
-        var p = node.parent
-        while (p != null && p !is UIKitRootNode) {
-            p = p.parent
-        }
-        return p as? UIKitRootNode
-    }
-
-    fun detachFromRoot() {
-        if (attachedConstraints.isNotEmpty()) {
-            NSLayoutConstraint.deactivateConstraints(attachedConstraints)
-            attachedConstraints.clear()
-        }
-        lastConstraintRoot = null
-        surfaceStack.removeFromSuperview()
-        scrimView.removeFromSuperview()
-        mountedRoot = null
-    }
-
-    fun bringToFrontIn(rootView: UIView) {
-        if (scrimView.superview == rootView) {
-            rootView.bringSubviewToFront(scrimView)
-        }
-        if (surfaceStack.superview == rootView) {
-            rootView.bringSubviewToFront(surfaceStack)
-        }
-    }
-
-    private fun ensureMounted(owner: UIKitOverlayNode, root: UIKitRootNode) {
-        val rootView = root.view
-        val newlyMounted = mountedRoot !== root || scrimView.superview != rootView || surfaceStack.superview != rootView
-        if (newlyMounted) {
-            mountedRoot?.unregisterOverlay(owner)
-            detachFromRoot()
-            mountedRoot = root
-            rootView.addSubview(scrimView)
-            rootView.addSubview(surfaceStack)
-            node.refreshInsetsAfterAttach(rootView)
-            root.registerOverlay(owner)
-        }
-        val alignOrd = when (node) {
-            is BirchPopupNode -> node.alignment.ordinal
-            is BirchDialogNode -> node.alignment.ordinal
-            else -> -1
-        }
-        val detentOrd = if (node is BirchBottomSheetNode) node.detent.ordinal else -1
-        val ox = if (node is BirchPopupNode && node.offsetX.isSpecified && node.offsetX.value.isFinite()) {
-            node.offsetX.value.toDouble()
-        } else {
-            0.0
-        }
-        val oy = if (node is BirchPopupNode && node.offsetY.isSpecified && node.offsetY.value.isFinite()) {
-            node.offsetY.value.toDouble()
-        } else {
-            0.0
-        }
-        if (newlyMounted ||
-            lastConstraintRoot !== rootView ||
-            lastAlignmentOrdinal != alignOrd ||
-            lastDetentOrdinal != detentOrd ||
-            lastOffsetX != ox ||
-            lastOffsetY != oy
-        ) {
-            lastConstraintRoot = rootView
-            lastAlignmentOrdinal = alignOrd
-            lastDetentOrdinal = detentOrd
-            lastOffsetX = ox
-            lastOffsetY = oy
-            rebuildPlacementConstraints(rootView, ox, oy)
-        }
-        if (newlyMounted) bringToFrontIn(rootView)
-    }
-
-    private fun rebuildPlacementConstraints(rootView: UIView, ox: Double, oy: Double) {
-        if (attachedConstraints.isNotEmpty()) {
-            NSLayoutConstraint.deactivateConstraints(attachedConstraints)
-            attachedConstraints.clear()
-        }
-        val cons = mutableListOf<NSLayoutConstraint>()
-        cons += scrimView.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor)
-        cons += scrimView.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor)
-        cons += scrimView.topAnchor.constraintEqualToAnchor(rootView.topAnchor)
-        cons += scrimView.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor)
-
-        when (node) {
-            is BirchBottomSheetNode -> {
-                cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor)
-                cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor)
-                cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor)
-                when (node.detent) {
-                    BottomSheetDetent.Expanded ->
-                        cons += surfaceStack.heightAnchor.constraintEqualToAnchor(rootView.heightAnchor, multiplier = 0.9)
-                    BottomSheetDetent.Half ->
-                        cons += surfaceStack.heightAnchor.constraintEqualToAnchor(rootView.heightAnchor, multiplier = 0.5)
-                    BottomSheetDetent.FitContent ->
-                        cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor, multiplier = 0.95)
-                }
-            }
-            is BirchPopupNode -> {
-                cons += surfaceStack.widthAnchor.constraintLessThanOrEqualToAnchor(rootView.widthAnchor)
-                cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor)
-                when (node.alignment.horizontalRank) {
-                    0 -> cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(rootView.leadingAnchor, constant = ox)
-                    1 -> cons += surfaceStack.centerXAnchor.constraintEqualToAnchor(rootView.centerXAnchor, constant = ox)
-                    else -> cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(rootView.trailingAnchor, constant = ox)
-                }
-                when (node.alignment.verticalRank) {
-                    0 -> cons += surfaceStack.topAnchor.constraintEqualToAnchor(rootView.topAnchor, constant = oy)
-                    1 -> cons += surfaceStack.centerYAnchor.constraintEqualToAnchor(rootView.centerYAnchor, constant = oy)
-                    else -> cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(rootView.bottomAnchor, constant = oy)
-                }
-            }
-            is BirchDialogNode -> {
-                cons += surfaceStack.widthAnchor.constraintLessThanOrEqualToAnchor(rootView.widthAnchor, multiplier = 0.9)
-                cons += surfaceStack.heightAnchor.constraintLessThanOrEqualToAnchor(rootView.heightAnchor, multiplier = 0.9)
-                val guide = rootView.layoutMarginsGuide
-                when (node.alignment.horizontalRank) {
-                    0 -> cons += surfaceStack.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor)
-                    1 -> cons += surfaceStack.centerXAnchor.constraintEqualToAnchor(rootView.centerXAnchor)
-                    else -> cons += surfaceStack.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor)
-                }
-                when (node.alignment.verticalRank) {
-                    0 -> cons += surfaceStack.topAnchor.constraintEqualToAnchor(guide.topAnchor)
-                    1 -> cons += surfaceStack.centerYAnchor.constraintEqualToAnchor(rootView.centerYAnchor)
-                    else -> cons += surfaceStack.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
-                }
-            }
-        }
-        attachedConstraints.addAll(cons)
-        NSLayoutConstraint.activateConstraints(cons)
-    }
-
-    fun sync(owner: UIKitOverlayNode) {
-        if (lifecycle.isDisposed || deactivated) return
-        val active = node.presented || node.animationProgress > 0f
-        if (!active) {
-            mountedRoot?.unregisterOverlay(owner)
-            rootHint?.get()?.unregisterOverlay(owner)
-            detachFromRoot()
-            return
-        }
-        val root = mountedRoot ?: findAncestorRoot()
-        if (root == null) {
-            rootHint?.get()?.markOverlayPending(owner)
-            return
-        }
-        ensureMounted(owner, root)
-
-        val visual = node.animation.resolveVisualTransform(
-            progress = node.animationProgress,
-            defaultSlideYFraction = if (node is BirchBottomSheetNode) 1f else 0f,
-            defaultInitialScale = if (node is BirchDialogNode) 0.92f else 1f,
-        )
-        val modal = isModal()
-        val theme = if (root.view.traitCollection.userInterfaceStyle == UIUserInterfaceStyle.UIUserInterfaceStyleDark) {
-            DeviceTheme.Dark
-        } else {
-            DeviceTheme.Light
-        }
-        val explicitScrim = node.scrimColor
-        val scrimBase = explicitScrim ?: if (modal) OverlayDefaults.scrimColor(theme) else Color.Transparent
-        val scrimAlpha = if (modal || explicitScrim != null) {
-            (scrimBase.alpha * visual.alpha).safeOpacityDouble()
-        } else {
-            0.0
-        }
-        scrimView.backgroundColor = scrimBase.copy(alpha = 1f).toUIColor()
-        scrimView.alpha = scrimAlpha
-        scrimView.userInteractionEnabled = modal || node.dismissOnOutsideClick
-
-        applyStyle(surfaceStack, node.style)
-        node.applySizeConstraintsTo(surfaceStack)
-        node.applyMarginsAndSafeArea(surfaceStack)
-        val styleAlpha = (node.style.opacity ?: 1f).safeOpacityDouble()
-        surfaceStack.alpha = (visual.alpha.toDouble() * styleAlpha).coerceIn(0.0, 1.0)
-        val sx = visual.scale.toDouble().let { if (it.isFinite() && it > 0.0) it else 1.0 }
-        val estH = surfaceStack.bounds.useContents { size.height }.let { h ->
-            if (h > 0.0) h else root.view.bounds.useContents { size.height } * 0.5
-        }
-        val ty = (visual.slideYFraction.toDouble() * estH).let { if (it.isFinite()) it else 0.0 }
-        surfaceStack.transform = if (ty != 0.0) {
-            CGAffineTransformConcat(
-                CGAffineTransformMakeScale(sx, sx),
-                CGAffineTransformMakeTranslation(0.0, ty),
-            )
-        } else {
-            CGAffineTransformMakeScale(sx, sx)
-        }
-    }
-
-    fun ensureMountedIfAttached(owner: UIKitOverlayNode) {
-        if (mountedRoot == null &&
-            !lifecycle.isDisposed &&
-            !deactivated &&
-            (node.presented || node.animationProgress > 0f)
-        ) {
-            sync(owner)
-        }
-    }
-
-    fun onDeactivate(owner: UIKitOverlayNode) {
-        deactivated = true
-        mountedRoot?.unregisterOverlay(owner)
-        rootHint?.get()?.unregisterOverlay(owner)
-        detachFromRoot()
-    }
-
-    fun onReuse(owner: UIKitOverlayNode) {
-        deactivated = false
-        sync(owner)
-    }
-
-    fun disposePeer(owner: UIKitOverlayNode) {
-        if (lifecycle.isDisposed) return
-        mountedRoot?.unregisterOverlay(owner)
-        rootHint?.get()?.unregisterOverlay(owner)
-        detachFromRoot()
-        scrimView.removeGestureRecognizer(tapGesture)
-        tapGesture.removeTarget(target = tapSink, action = sel_registerName("onScrimTap"))
-        lifecycle.dispose {
-            node.onDismissRequest = null
-        }
-    }
-}
-
-internal class UIKitDialogNode(
-    rootHint: WeakReference<UIKitRootNode>? = null,
-) : BirchDialogNode(), UIKitOverlayNode {
-    private val lifecycle = IosLifecycleState()
-    internal val support = UIKitOverlaySupport(this, lifecycle, rootHint)
-    override val view: UIView get() = support.placeholderView
-    override val marginView: UIView get() = support.surfaceStack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun syncFromTree() = support.sync(this)
-    override fun ensureMountedIfAttached() = support.ensureMountedIfAttached(this)
-    override fun bringToFrontIn(rootView: UIView) = support.bringToFrontIn(rootView)
-    override fun detachFromRoot() = support.detachFromRoot()
-    override fun onInserted() = support.sync(this)
-    override fun onUpdated() = support.sync(this)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(support.surfaceStack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(support.surfaceStack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(support.surfaceStack, from, to, count)
-    override fun onDeactivate() { support.onDeactivate(this); super.onDeactivate() }
-    override fun onReuse() { support.onReuse(this); super.onReuse() }
-    override fun disposePeer() = support.disposePeer(this)
-    override fun onRelease() { disposePeer(); super.onRelease() }
-    override fun onRemoved() { disposePeer(); super.onRemoved() }
-}
-
-internal class UIKitBottomSheetNode(
-    rootHint: WeakReference<UIKitRootNode>? = null,
-) : BirchBottomSheetNode(), UIKitOverlayNode {
-    private val lifecycle = IosLifecycleState()
-    internal val support = UIKitOverlaySupport(this, lifecycle, rootHint)
-    override val view: UIView get() = support.placeholderView
-    override val marginView: UIView get() = support.surfaceStack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun syncFromTree() = support.sync(this)
-    override fun ensureMountedIfAttached() = support.ensureMountedIfAttached(this)
-    override fun bringToFrontIn(rootView: UIView) = support.bringToFrontIn(rootView)
-    override fun detachFromRoot() = support.detachFromRoot()
-    override fun onInserted() = support.sync(this)
-    override fun onUpdated() = support.sync(this)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(support.surfaceStack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(support.surfaceStack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(support.surfaceStack, from, to, count)
-    override fun onDeactivate() { support.onDeactivate(this); super.onDeactivate() }
-    override fun onReuse() { support.onReuse(this); super.onReuse() }
-    override fun disposePeer() = support.disposePeer(this)
-    override fun onRelease() { disposePeer(); super.onRelease() }
-    override fun onRemoved() { disposePeer(); super.onRemoved() }
-}
-
-internal class UIKitPopupNode(
-    rootHint: WeakReference<UIKitRootNode>? = null,
-) : BirchPopupNode(), UIKitOverlayNode {
-    private val lifecycle = IosLifecycleState()
-    internal val support = UIKitOverlaySupport(this, lifecycle, rootHint)
-    override val view: UIView get() = support.placeholderView
-    override val marginView: UIView get() = support.surfaceStack
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
-
-    override fun syncFromTree() = support.sync(this)
-    override fun ensureMountedIfAttached() = support.ensureMountedIfAttached(this)
-    override fun bringToFrontIn(rootView: UIView) = support.bringToFrontIn(rootView)
-    override fun detachFromRoot() = support.detachFromRoot()
-    override fun onInserted() = support.sync(this)
-    override fun onUpdated() = support.sync(this)
-    override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(support.surfaceStack, child, index)
-    override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
-    override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(support.surfaceStack, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(support.surfaceStack, from, to, count)
-    override fun onDeactivate() { support.onDeactivate(this); super.onDeactivate() }
-    override fun onReuse() { support.onReuse(this); super.onReuse() }
-    override fun disposePeer() = support.disposePeer(this)
-    override fun onRelease() { disposePeer(); super.onRelease() }
-    override fun onRemoved() { disposePeer(); super.onRemoved() }
-}
-
 internal class UIKitWidgetFactory(
     internal val slotRegistry: UIKitSlotRegistry = UIKitSlotRegistry(),
 ) : WidgetFactory {
-    internal val rootNode = UIKitRootNode()
-    private val weakRoot = WeakReference(rootNode)
+    private val rootPeer = UIKitRootPeer()
+    internal val rootNode: BirchRootNode = BirchRootNode(peer = rootPeer).also { rootPeer.bindRoot(it) }
+    private val weakRoot = WeakReference(rootPeer)
 
-    override fun root(): BirchRootNode = rootNode
-    override fun box(): BirchBoxNode = UIKitBoxNode()
-    override fun column(): BirchColumnNode = UIKitColumnNode()
-    override fun row(): BirchRowNode = UIKitRowNode()
-    override fun scrollColumn(): BirchScrollNode = UIKitScrollNode()
-    override fun flowRow(): BirchFlowRowNode = UIKitFlowRowNode()
-    override fun flowColumn(): BirchFlowColumnNode = UIKitFlowColumnNode()
-    override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
-    override fun text(): BirchTextNode = UIKitTextNode()
-    override fun image(): dev.babananick.birch.core.image.BirchImageNode = UIKitImageNode()
-    override fun button(): BirchButtonNode = UIKitButtonNode()
-    override fun switch(): BirchSwitchNode = UIKitSwitchNode()
-    override fun checkbox(): BirchCheckboxNode = UIKitCheckboxNode()
-    override fun radioButton(): BirchRadioButtonNode = UIKitRadioButtonNode()
-    override fun spacer(): BirchSpacerNode = UIKitSpacerNode()
-    override fun host(): BirchHostNode = UIKitHostNode(slotRegistry)
-    override fun dialog(): BirchDialogNode = UIKitDialogNode(weakRoot)
-    override fun bottomSheet(): BirchBottomSheetNode = UIKitBottomSheetNode(weakRoot)
-    override fun popup(): BirchPopupNode = UIKitPopupNode(weakRoot)
+    override fun createRoot(): BirchRootNode = rootNode
+    override fun createLazyList(): BirchLazyListNode = UIKitLazyListNode()
+
+    override fun createPeer(kind: BirchNodeKind): BirchPeer = when (kind) {
+        BirchNodeKind.Root -> rootPeer
+        BirchNodeKind.Box -> UIKitBoxPeer()
+        BirchNodeKind.Column, BirchNodeKind.FlowColumn -> UIKitStackPeer(vertical = true)
+        BirchNodeKind.Row, BirchNodeKind.FlowRow -> UIKitStackPeer(vertical = false)
+        BirchNodeKind.Scroll -> UIKitScrollPeer()
+        BirchNodeKind.Layout -> throw UnsupportedOperationException("UIKit renderer does not support BirchNodeKind.Layout")
+        BirchNodeKind.Text,
+        BirchNodeKind.Spacer,
+        BirchNodeKind.Button,
+        BirchNodeKind.Switch,
+        BirchNodeKind.Checkbox,
+        BirchNodeKind.RadioButton,
+        -> UIKitControlPeer(kind)
+        BirchNodeKind.Image -> UIKitImagePeer()
+        BirchNodeKind.Host -> UIKitHostPeer(slotRegistry)
+        BirchNodeKind.Dialog,
+        BirchNodeKind.BottomSheet,
+        BirchNodeKind.Popup,
+        -> UIKitOverlayPeer(kind, weakRoot)
+        BirchNodeKind.LazyList -> UIKitLazyListPeer(BirchLazyScrollView())
+    }
 }
 
 /**
@@ -2386,7 +2146,7 @@ public class UIKitEmbeddedRoot internal constructor(
 /** Creates a fresh [UIKitWidgetFactory] and exposes its root [UIView] for embedding. */
 public fun createUIKitEmbeddedRoot(): UIKitEmbeddedRoot {
     val factory = UIKitWidgetFactory()
-    return UIKitEmbeddedRoot(factory, factory.rootNode.view, factory.slotRegistry)
+    return UIKitEmbeddedRoot(factory, factory.rootNode.uiKitView, factory.slotRegistry)
 }
 
 internal fun nsDataFromBytes(bytes: ByteArray): NSData? {

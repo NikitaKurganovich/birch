@@ -33,7 +33,7 @@ internal class LinkedBirchComposition(
     initialDeviceTheme: DeviceTheme = DeviceTheme.Light,
     initialThemeOverride: BirchTheme? = null,
 ) : RememberObserver {
-    public val rootNode: BirchRootNode = factory.root()
+    public val rootNode: BirchRootNode = factory.createRoot()
     private val applier = BirchApplier(rootNode)
     private var composition: Composition? = null
     private var disposed = false

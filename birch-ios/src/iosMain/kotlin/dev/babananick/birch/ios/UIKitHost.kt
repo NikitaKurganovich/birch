@@ -2,7 +2,8 @@
 
 package dev.babananick.birch.ios
 
-import dev.babananick.birch.core.BirchHostNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchPropFlags
 import dev.babananick.birch.interop.BirchNativeSlotSpec
 import kotlinx.cinterop.CValue
 import kotlinx.cinterop.cValue
@@ -23,17 +24,17 @@ import kotlin.math.abs
 import kotlin.reflect.KClass
 
 /**
- * Imperative lifecycle delegate for foreign UI mounted inside a [BirchHostNode]
+ * Imperative lifecycle delegate for foreign UI mounted inside a `Host` [BirchNode]
  * on iOS (`UIKit` or `SwiftUI` host backends).
  */
 public interface UIKitHostDelegate {
-    public fun mount(container: BirchHostContainerView, node: BirchHostNode)
-    public fun update(container: BirchHostContainerView, node: BirchHostNode)
-    public fun unmount(container: BirchHostContainerView, node: BirchHostNode)
+    public fun mount(container: BirchHostContainerView, node: BirchNode)
+    public fun update(container: BirchHostContainerView, node: BirchNode)
+    public fun unmount(container: BirchHostContainerView, node: BirchNode)
 }
 
 /**
- * Payload assigned to [BirchHostNode.spec] on iOS hosts.
+ * Payload assigned to [BirchNode.spec] on iOS hosts.
  * Provides a factory for the [UIKitHostDelegate] managing the embedded view/VC.
  */
 public interface UIKitHostSpec {
@@ -213,48 +214,49 @@ public class BirchHostContainerView : UIView(frame = cValue<CGRect> {}) {
     }
 }
 
-internal class UIKitHostNode(
+internal class UIKitHostPeer(
     private val slotRegistry: UIKitSlotRegistry? = null,
-) : BirchHostNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
+) : UIKitPeer() {
     private val container = BirchHostContainerView()
     override val view: UIView get() = container
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
+    private var ownerNode: BirchNode? = null
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
     private var activeSlotName: String? = null
     private var activeSlotUnsubscribe: (() -> Unit)? = null
     private var mountedSlotView: UIView? = null
-    private var disposed: Boolean = false
 
-    private fun sync() {
-        if (disposed) return
-        applyStyle(container, style)
-        applySizeConstraints()
-        applyScale(container, this)
-        applyMarginsAndSafeArea(container)
+    private fun sync(node: BirchNode, changedMask: Int) {
+        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        ownerNode = node
+        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(container, node.style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+            node.applySizeConstraintsTo(container)
+            applyScale(container, node)
+            node.applyMarginsAndSafeArea(container)
+        }
 
-        when (val currentSpec = spec) {
+        when (val currentSpec = node.spec) {
             is BirchNativeSlotSpec -> {
-                unmountActiveDelegate()
+                unmountActiveDelegate(node)
                 syncNativeSlot(currentSpec.name)
             }
             is UIKitHostSpec -> {
                 unmountActiveSlot()
                 val active = delegate
                 if (active == null || mountedSpecClass != currentSpec::class) {
-                    unmountActiveDelegate()
+                    unmountActiveDelegate(node)
                     val created = currentSpec.createDelegate()
                     delegate = created
                     mountedSpecClass = currentSpec::class
-                    created.mount(container, this)
+                    created.mount(container, node)
                 } else {
-                    active.update(container, this)
+                    active.update(container, node)
                 }
             }
             else -> {
-                unmountActiveDelegate()
+                unmountActiveDelegate(node)
                 unmountActiveSlot()
             }
         }
@@ -265,7 +267,7 @@ internal class UIKitHostNode(
             unmountActiveSlot()
             activeSlotName = slotName
             activeSlotUnsubscribe = slotRegistry?.addListener(slotName) {
-                if (!disposed && activeSlotName == slotName) {
+                if (!isDisposed && activeSlotName == slotName) {
                     refreshSlotView(slotName)
                 }
             }
@@ -288,11 +290,11 @@ internal class UIKitHostNode(
         }
     }
 
-    private fun unmountActiveDelegate() {
+    private fun unmountActiveDelegate(node: BirchNode?) {
         val active = delegate ?: return
         delegate = null
         mountedSpecClass = null
-        active.unmount(container, this)
+        if (node != null) active.unmount(container, node)
         container.detachHosted()
     }
 
@@ -306,35 +308,23 @@ internal class UIKitHostNode(
         activeSlotName = null
     }
 
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+    override fun onUpdated(node: BirchNode, changedMask: Int) = sync(node, changedMask)
 
-    override fun onDeactivate() {
-        unmountActiveDelegate()
+    override fun onDeactivate(node: BirchNode) {
+        unmountActiveDelegate(node)
         unmountActiveSlot()
-        super.onDeactivate()
     }
 
-    override fun onReuse() {
-        super.onReuse()
-        if (!disposed && (spec is UIKitHostSpec || spec is BirchNativeSlotSpec)) {
-            sync()
+    override fun onReuse(node: BirchNode) {
+        if (!isDisposed && (node.spec is UIKitHostSpec || node.spec is BirchNativeSlotSpec)) {
+            sync(node, BirchPropFlags.ALL)
         }
     }
 
-    override fun disposePeer() = lifecycle.dispose {
-        disposed = true
-        unmountActiveDelegate()
+    override fun disposePeer() = markDisposed {
+        unmountActiveDelegate(ownerNode)
+        ownerNode = null
         unmountActiveSlot()
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
     }
 }

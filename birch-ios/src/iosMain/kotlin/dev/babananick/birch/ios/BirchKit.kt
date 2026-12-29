@@ -19,6 +19,7 @@ import dev.babananick.birch.interop.BirchScreenHandle
 import dev.babananick.birch.interop.mountScreen
 import dev.babananick.birch.ios.swiftui.SwiftUIBridge
 import dev.babananick.birch.ios.swiftui.SwiftUIKitWidgetFactory
+import dev.babananick.birch.ios.swiftui.disposeSwiftUIPeer
 import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.cValue
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +92,7 @@ public object BirchKit {
         val factory = UIKitWidgetFactory()
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
-        factory.rootNode.view.addSubview(traitObserver)
+        factory.rootNode.uiKitView.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
 
         val mount: BirchMount = try {
@@ -99,7 +100,7 @@ public object BirchKit {
                 widgetFactory = factory,
                 onDispose = {
                     traitObserver.removeFromSuperview()
-                    factory.rootNode.disposePeer()
+                    factory.rootNode.disposeUIKitPeer()
                 },
             ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
@@ -108,10 +109,10 @@ public object BirchKit {
             }
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
-            factory.rootNode.disposePeer()
+            factory.rootNode.disposeUIKitPeer()
             throw t
         }
-        return BirchKitHost(factory.rootNode.view) {
+        return BirchKitHost(factory.rootNode.uiKitView) {
             mount.dispose()
         }
     }
@@ -132,7 +133,7 @@ public object BirchKit {
         val factory = UIKitWidgetFactory(slotRegistry)
         val traitTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(traitTheme)
-        factory.rootNode.view.addSubview(traitObserver)
+        factory.rootNode.uiKitView.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
 
         var retired = false
@@ -148,7 +149,7 @@ public object BirchKit {
                     retired = true
                     traitObserver.removeFromSuperview()
                     slotRegistry.clear()
-                    factory.rootNode.disposePeer()
+                    factory.rootNode.disposeUIKitPeer()
                 },
                 wrapContent = { body ->
                     if (deviceTheme == null) {
@@ -163,11 +164,11 @@ public object BirchKit {
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
             slotRegistry.clear()
-            factory.rootNode.disposePeer()
+            factory.rootNode.disposeUIKitPeer()
             throw t
         }
         return BirchIosHost(
-            view = factory.rootNode.view,
+            view = factory.rootNode.uiKitView,
             handle = mounted.handle,
             slotRegistry = slotRegistry,
             isRetired = { retired },
@@ -194,7 +195,7 @@ public object BirchKit {
                 widgetFactory = factory,
                 onDispose = {
                     traitObserver.removeFromSuperview()
-                    factory.rootNode.disposePeer()
+                    factory.rootNode.disposeSwiftUIPeer()
                 },
             ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
@@ -203,7 +204,7 @@ public object BirchKit {
             }
         } catch (t: Throwable) {
             traitObserver.removeFromSuperview()
-            factory.rootNode.disposePeer()
+            factory.rootNode.disposeSwiftUIPeer()
             throw t
         }
         return BirchKitHost(containerView) {
@@ -231,7 +232,7 @@ public object BirchKit {
             events = events,
             initialTheme = theme,
             initialDeviceTheme = deviceTheme,
-            onDispose = { factory.rootNode.disposePeer() },
+            onDispose = { factory.rootNode.disposeSwiftUIPeer() },
         )
         return mounted.handle
     }

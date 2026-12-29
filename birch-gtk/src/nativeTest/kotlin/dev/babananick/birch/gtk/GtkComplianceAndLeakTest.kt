@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.devtools.DevOverlay
 import dev.babananick.birch.core.image.ImageNetworkEngine
@@ -78,32 +79,32 @@ internal class GtkContractHarness(
 ) : StandaloneRendererHarness(
     factory = trackingFactory,
     onClickButton = { btn ->
-        birch_gtk_button_emit_clicked((btn as GtkWidgetNode).widget)
+        birch_gtk_button_emit_clicked(btn.gtkWidget)
     },
     dispatcher = GlibMainDispatcher(),
     beforePump = { drainGtkLoop() },
     afterPulse = { drainGtkLoop() },
-    nodeDisposedState = { (it as? GtkWidgetNode)?.isDisposed },
-    extraDisposeNode = { (it as? GtkWidgetNode)?.disposePeer() },
+    nodeDisposedState = { it.gtkPeerOrNull?.isDisposed },
+    extraDisposeNode = { it.disposeGtkPeer() },
     nativeChildTextsVerifier = { container, expectedTexts ->
         expectedTexts.forEachIndexed { idx, expected ->
             val child = container.childAt(idx)
-            if (child is GtkTextNode) {
-                assertEquals(expected, birch_gtk_label_get_text(child.widget)?.toKString())
+            if (child.kind == BirchNodeKind.Text) {
+                assertEquals(expected, birch_gtk_label_get_text(child.gtkWidget)?.toKString())
             }
         }
     },
     detachedVerifier = { node ->
-        val gtkNode = node as GtkWidgetNode
-        assertTrue(gtkNode.isDisposed)
-        assertNull(birch_gtk_widget_get_parent(gtkNode.widget))
+        val gtkPeer = node.gtkPeer
+        assertTrue(gtkPeer.isDisposed)
+        assertNull(birch_gtk_widget_get_parent(gtkPeer.widget))
     },
     extremeLayoutHook = {
         hostContext.flushPendingUpdates()
         drainGtkLoop()
     },
     onDisposeRoot = { root ->
-        (root as GtkRootNode).disposePeer()
+        root.disposeGtkPeer()
         styleSheets.dispose()
         drainGtkLoop()
     },
@@ -233,10 +234,10 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
 
         show = false
         clock.pump()
-        assertTrue((row as GtkWidgetNode).isDisposed)
-        assertTrue((btn as GtkWidgetNode).isDisposed)
-        assertTrue((txt as GtkWidgetNode).isDisposed)
-        assertTrue((spacer as GtkWidgetNode).isDisposed)
+        assertTrue(row.isGtkDisposed)
+        assertTrue(btn.isGtkDisposed)
+        assertTrue(txt.isGtkDisposed)
+        assertTrue(spacer.isGtkDisposed)
         return refs
     }
 
@@ -332,30 +333,32 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             hostContext.flushPendingUpdates()
             drainGtkLoop()
 
-            val root = harness.root as GtkRootNode
-            birch_gtk_widget_allocate_child(root.widget, 0f, 0f, 400f, 300f, 1f, 1f)
+            val root = harness.root
+            val rootPeer = root.peer as GtkContainerPeer
+            birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
             drainGtkLoop()
 
             val col = root.childAt(0)
-            val dialog = col.childAt(1) as GtkDialogNode
+            val dialog = col.childAt(1)
+            val dialogPeer = dialog.peer as GtkOverlayPeer
             val dialogText = dialog.childAt(0)
-            assertTrue(dialog.isActiveOverlay)
-            assertTrue(birch_gtk_widget_get_width(dialog.widget) > 0)
-            assertTrue(birch_gtk_widget_get_height(dialog.widget) > 0)
-            assertEquals(400, birch_gtk_widget_get_width(dialog.scrimWidget))
-            assertEquals(300, birch_gtk_widget_get_height(dialog.scrimWidget))
-            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.scrimWidget))
-            assertEquals(root.widget, birch_gtk_widget_get_parent(dialog.widget))
+            assertTrue(dialogPeer.isActiveOverlay)
+            assertTrue(birch_gtk_widget_get_width(dialogPeer.widget) > 0)
+            assertTrue(birch_gtk_widget_get_height(dialogPeer.widget) > 0)
+            assertEquals(400, birch_gtk_widget_get_width(dialogPeer.scrimWidget))
+            assertEquals(300, birch_gtk_widget_get_height(dialogPeer.scrimWidget))
+            assertEquals(root.gtkWidget, birch_gtk_widget_get_parent(dialogPeer.scrimWidget))
+            assertEquals(root.gtkWidget, birch_gtk_widget_get_parent(dialogPeer.widget))
 
-            dialog.handleScrimClick()
+            dialogPeer.handleScrimClick()
             assertEquals(OverlayDismissReason.OutsideClick, reasons.last())
-            assertTrue(root.dispatchEscapeKey())
+            assertTrue(rootPeer.dispatchEscapeKey())
             assertEquals(OverlayDismissReason.EscapeOrBack, reasons.last())
 
             val refs = listOf(
                 WeakReference<BirchNode>(root),
                 WeakReference(col),
-                WeakReference<BirchNode>(dialog),
+                WeakReference(dialog),
                 WeakReference(dialogText),
             )
             harness.dispose()
@@ -425,7 +428,7 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
 
                 var started = 0
                 var cancellations = 0
-                val directImage = trackingFactory.image() as GtkImageNode
+                val directImage = trackingFactory.createNode(BirchNodeKind.Image)
                 try {
                     directImage.networkEngine = ImageNetworkEngine { _, _ ->
                         started++
@@ -566,14 +569,14 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             hostContext.flushPendingUpdates()
             drainGtkLoop()
 
-            val gtkRoot = harness.root as GtkRootNode
-            assertTrue(!gtkRoot.isDisposed, "Root must stay alive on initial mount")
+            val gtkRoot = harness.root
+            assertTrue(!gtkRoot.isGtkDisposed, "Root must stay alive on initial mount")
 
             showDev = false
             harness.pump()
             hostContext.flushPendingUpdates()
             drainGtkLoop()
-            assertTrue(!gtkRoot.isDisposed, "Hiding DevOverlay must not dispose GtkRootNode")
+            assertTrue(!gtkRoot.isGtkDisposed, "Hiding DevOverlay must not dispose root")
 
             showDev = true
             harness.pump()
@@ -585,11 +588,11 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             hostContext.flushPendingUpdates()
             drainGtkLoop()
 
-            assertTrue(!gtkRoot.isDisposed, "Switching away from DevOverlay tab must not dispose GtkRootNode")
+            assertTrue(!gtkRoot.isGtkDisposed, "Switching away from DevOverlay tab must not dispose root")
             assertEquals(1, harness.root.childCount)
-            val labelNode = harness.root.childAt(0) as GtkTextNode
-            assertEquals("Tab B", birch_gtk_label_get_text(labelNode.widget)?.toKString())
-            assertEquals(gtkRoot.widget, birch_gtk_widget_get_parent(labelNode.widget))
+            val labelNode = harness.root.childAt(0)
+            assertEquals("Tab B", birch_gtk_label_get_text(labelNode.gtkWidget)?.toKString())
+            assertEquals(gtkRoot.gtkWidget, birch_gtk_widget_get_parent(labelNode.gtkWidget))
 
             harness.dispose()
             harness.afterDisposeVerify()
@@ -647,8 +650,8 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
                 }
             }
             val col = harness.root.childAt(0)
-            val localImg = col.childAt(0) as GtkImageNode
-            val remoteImg = col.childAt(1) as GtkImageNode
+            val localImg = col.childAt(0)
+            val remoteImg = col.childAt(1)
 
             repeat(500) {
                 harness.pump()
@@ -657,7 +660,7 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
                 val loaded = memScoped {
                     val w = alloc<IntVar>()
                     val h = alloc<IntVar>()
-                    birch_gtk_image_get_texture_size(remoteImg.widget, w.ptr, h.ptr) == 1 &&
+                    birch_gtk_image_get_texture_size(remoteImg.gtkWidget, w.ptr, h.ptr) == 1 &&
                         w.value == 4 && h.value == 2
                 }
                 if (loaded) return@repeat
@@ -667,10 +670,10 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             memScoped {
                 val w = alloc<IntVar>()
                 val h = alloc<IntVar>()
-                assertEquals(1, birch_gtk_image_get_texture_size(localImg.widget, w.ptr, h.ptr), "LocalFile webp did not decode")
+                assertEquals(1, birch_gtk_image_get_texture_size(localImg.gtkWidget, w.ptr, h.ptr), "LocalFile webp did not decode")
                 assertEquals(4, w.value)
                 assertEquals(2, h.value)
-                assertEquals(1, birch_gtk_image_get_texture_size(remoteImg.widget, w.ptr, h.ptr), "Remote URI webp did not decode")
+                assertEquals(1, birch_gtk_image_get_texture_size(remoteImg.gtkWidget, w.ptr, h.ptr), "Remote URI webp did not decode")
                 assertEquals(4, w.value)
                 assertEquals(2, h.value)
             }
@@ -717,9 +720,9 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
 
             val col = harness.root.childAt(0)
             assertEquals(8, col.childCount)
-            val nodes = (0 until col.childCount).map { col.childAt(it) as GtkTextNode }
+            val nodes = (0 until col.childCount).map { col.childAt(it) }
             weakRefs = nodes.map { WeakReference<BirchNode>(it) }
-            val classes = nodes.map { styleSheets.pooledClassName(it.nodeId) }.toSet()
+            val classes = nodes.map { styleSheets.pooledClassName(it.gtkPeer.nodeId) }.toSet()
             assertEquals(1, classes.size, "Identical styled widgets must share a single pooled CSS class: $classes")
             assertTrue(classes.single() != null)
             assertEquals(1, styleSheets.pooledRuleCount)
@@ -730,7 +733,7 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             hostContext.flushPendingUpdates()
             drainGtkLoop()
             assertEquals(1, styleSheets.pooledRuleCount)
-            assertEquals("Row 0 (1)", birch_gtk_label_get_text(nodes[0].widget)?.toKString())
+            assertEquals("Row 0 (1)", birch_gtk_label_get_text(nodes[0].gtkWidget)?.toKString())
 
             // Unmount subtree and verify deterministic disposal.
             mounted = false
@@ -738,7 +741,7 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             hostContext.flushPendingUpdates()
             drainGtkLoop()
             assertEquals(0, harness.root.childCount)
-            assertTrue(nodes.all { it.isDisposed })
+            assertTrue(nodes.all { it.isGtkDisposed })
 
             harness.dispose()
             harness.afterDisposeVerify()

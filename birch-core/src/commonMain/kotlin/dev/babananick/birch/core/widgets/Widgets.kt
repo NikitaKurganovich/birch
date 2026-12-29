@@ -9,22 +9,9 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchFlowColumnNode
-import dev.babananick.birch.core.BirchFlowRowNode
-import dev.babananick.birch.core.BirchHostNode
-import dev.babananick.birch.core.BirchLayoutNode
-import dev.babananick.birch.core.image.BirchImageNode
-import dev.babananick.birch.core.BirchRadioButtonNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.image.ContentScale
 import dev.babananick.birch.core.image.ImageNetworkEngine
@@ -156,10 +143,10 @@ public fun Box(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchBoxNode, BirchApplier>(
-        factory = { factory.box() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Box) },
         update = {
-            set(alignment) { this.alignment = it }
+            set(alignment) { this.alignment2D = it }
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
@@ -219,8 +206,8 @@ public fun Layout(
     }
     if (scrollable == Orientation.Vertical) {
         val (viewportModifier, contentPaddingModifier) = splitScrollableModifiers(modifier.withoutScrollableElements())
-        ReusableComposeNode<BirchScrollNode, BirchApplier>(
-            factory = { factory.scrollColumn() },
+        ReusableComposeNode<BirchNode, BirchApplier>(
+            factory = { factory.createNode(BirchNodeKind.Scroll) },
             update = {
                 set(viewportModifier) { this.modifier = it }
                 set(effective) { this.style = it }
@@ -255,8 +242,8 @@ private fun emitCustomLayoutNode(
     content: @Composable @BirchComposable () -> Unit,
     factory: dev.babananick.birch.core.WidgetFactory,
 ) {
-    ReusableComposeNode<BirchLayoutNode, BirchApplier>(
-        factory = { factory.layout() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Layout) },
         update = {
             set(measurePolicy) { this.layoutPolicy = it }
             set(modifier) { this.modifier = it }
@@ -313,8 +300,8 @@ public fun Column(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchColumnNode, BirchApplier>(
-        factory = { factory.column() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Column) },
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -350,8 +337,8 @@ public fun FlowRow(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchFlowRowNode, BirchApplier>(
-        factory = { factory.flowRow() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.FlowRow) },
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -387,8 +374,8 @@ public fun FlowColumn(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchFlowColumnNode, BirchApplier>(
-        factory = { factory.flowColumn() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.FlowColumn) },
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -422,8 +409,8 @@ public fun ScrollableColumn(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchScrollNode, BirchApplier>(
-        factory = { factory.scrollColumn() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Scroll) },
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -456,8 +443,8 @@ public fun Row(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchRowNode, BirchApplier>(
-        factory = { factory.row() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Row) },
         update = {
             set(arrangement) { this.arrangement = it }
             set(alignment) { this.alignment = it }
@@ -507,8 +494,8 @@ public fun Text(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchTextNode, BirchApplier>(
-        factory = { factory.text() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Text) },
         update = {
             set(text) { this.text = it }
             set(modifier) { this.modifier = it }
@@ -535,8 +522,8 @@ public fun Button(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchButtonNode, BirchApplier>(
-        factory = { factory.button() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Button) },
         update = {
             set(onClick) { this.onClick = it }
             set(enabled) { this.enabled = it }
@@ -568,8 +555,8 @@ public fun Switch(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchSwitchNode, BirchApplier>(
-        factory = { factory.switch() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Switch) },
         update = {
             set(checked) { this.checked = it }
             set(onCheckedChange) { this.onCheckedChange = it }
@@ -601,8 +588,8 @@ public fun Checkbox(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchCheckboxNode, BirchApplier>(
-        factory = { factory.checkbox() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Checkbox) },
         update = {
             set(checked) { this.checked = it }
             set(onCheckedChange) { this.onCheckedChange = it }
@@ -633,8 +620,8 @@ public fun RadioButton(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchRadioButtonNode, BirchApplier>(
-        factory = { factory.radioButton() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.RadioButton) },
         update = {
             set(selected) { this.selected = it }
             set(onClick) { this.onClick = it }
@@ -654,8 +641,8 @@ public fun Spacer(modifier: Modifier = Modifier) {
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchSpacerNode, BirchApplier>(
-        factory = { factory.spacer() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Spacer) },
         update = {
             set(modifier) { this.modifier = it }
         },
@@ -692,8 +679,8 @@ public fun Image(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchImageNode, BirchApplier>(
-        factory = { factory.image() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Image) },
         update = {
             set(source) { this.source = it }
             set(contentScale) { this.contentScale = it }
@@ -724,8 +711,8 @@ public fun Host(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchHostNode, BirchApplier>(
-        factory = { factory.host() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Host) },
         update = {
             set(spec) { this.spec = it }
             set(modifier) { this.modifier = it }

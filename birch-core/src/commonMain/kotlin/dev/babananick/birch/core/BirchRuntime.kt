@@ -142,7 +142,7 @@ public class BirchRuntime(
     ): BirchMount {
         val acquired = acquireEngine()
         val root = try {
-            widgetFactory.root()
+            widgetFactory.createRoot()
         } catch (t: Throwable) {
             releaseReservation(acquired)
             throw t

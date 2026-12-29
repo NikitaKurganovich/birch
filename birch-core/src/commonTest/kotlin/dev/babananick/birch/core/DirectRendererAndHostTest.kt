@@ -45,9 +45,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private class RecordingHostNode : BirchHostNode() {
+private class RecordingHostNode : BirchNode(BirchNodeKind.Host) {
     var updatedCount = 0
-    override fun onUpdated() {
+    override fun onUpdated(changedMask: Int) {
         updatedCount++
     }
 }
@@ -212,7 +212,7 @@ class DirectRendererAndHostTest {
     private val factory = TestWidgetFactory()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    private val root = factory.root()
+    private val root = factory.createRoot()
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
 
@@ -229,9 +229,15 @@ class DirectRendererAndHostTest {
     }
 
     @Test
-    fun widgetFactoryHostThrowsUnsupportedByDefault() {
+    fun widgetFactoryRejectingHostThrowsUnsupported() {
+        val noHostFactory = object : WidgetFactory {
+            override fun createPeer(kind: BirchNodeKind): BirchPeer? {
+                if (kind == BirchNodeKind.Host) throw UnsupportedOperationException("No Host")
+                return null
+            }
+        }
         assertFailsWith<UnsupportedOperationException> {
-            factory.host()
+            noHostFactory.createNode(BirchNodeKind.Host)
         }
     }
 
@@ -271,7 +277,8 @@ class DirectRendererAndHostTest {
     @Test
     fun hostComposableEmitsBirchHostNodeWhenWidgetFactorySupportsHost() = runTest {
         val hostFactory = object : WidgetFactory by factory {
-            override fun host(): BirchHostNode = RecordingHostNode()
+            override fun createNode(kind: BirchNodeKind): BirchNode =
+                if (kind == BirchNodeKind.Host) RecordingHostNode() else factory.createNode(kind)
         }
         var payload by mutableStateOf("first")
         composition.setContent {

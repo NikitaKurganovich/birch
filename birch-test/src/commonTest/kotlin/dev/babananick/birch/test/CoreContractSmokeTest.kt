@@ -1,18 +1,9 @@
 package dev.babananick.birch.test
 
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
@@ -36,13 +27,15 @@ class CoreContractSmokeTest : RendererContractTest() {
         val tracker = SmokeTracker()
         return StandaloneRendererHarness(
             factory = InMemorySmokeFactory(tracker),
-            onClickButton = { (it as SmokeButtonNode).simulateClick() },
+            onClickButton = { button ->
+                if (!tracker.isDisposed(button) && button.enabled) button.onClick?.invoke()
+            },
             nodeDisposedState = { tracker.isDisposed(it) },
             nativeChildTextsVerifier = { container, expected ->
                 assertEquals(expected.size, container.childCount)
                 expected.forEachIndexed { idx, txt ->
                     val child = container.childAt(idx)
-                    if (child is BirchTextNode) {
+                    if (child.kind == BirchNodeKind.Text) {
                         assertEquals(txt, child.text)
                     }
                 }
@@ -80,26 +73,19 @@ private class SmokeTracker {
     }
 }
 
-private class SmokeButtonNode(private val tracker: SmokeTracker) : BirchButtonNode() {
-    fun simulateClick() {
-        if (!tracker.isDisposed(this) && enabled) onClick()
-    }
-
-    override fun onRemoved() {
-        tracker.dispose(this) { onClick = {} }
-        super.onRemoved()
+private class SmokePeer(private val tracker: SmokeTracker) : BirchPeer {
+    override fun onRemoved(node: BirchNode) {
+        tracker.dispose(node) {
+            node.onClick = null
+            node.onCheckedChange = null
+            node.spec = null
+        }
     }
 }
 
 private class SmokeLazyListNode(private val tracker: SmokeTracker) : BirchLazyListNode() {
-    override fun createSlotNode(): BirchLazySlotNode = tracker.track(
-        object : BirchLazySlotNode() {
-            override fun onRemoved() {
-                tracker.dispose(this)
-                super.onRemoved()
-            }
-        },
-    )
+    override fun createSlotNode(): BirchLazySlotNode =
+        tracker.track(BirchLazySlotNode(peer = SmokePeer(tracker)))
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
         slot.root.onRemoved()
@@ -112,91 +98,11 @@ private class SmokeLazyListNode(private val tracker: SmokeTracker) : BirchLazyLi
 }
 
 private class InMemorySmokeFactory(private val tracker: SmokeTracker) : WidgetFactory {
-    override fun root(): BirchRootNode = tracker.track(
-        object : BirchRootNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
+    override fun createPeer(kind: BirchNodeKind): BirchPeer = SmokePeer(tracker)
 
-    override fun box(): BirchBoxNode = tracker.track(
-        object : BirchBoxNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
+    override fun createRoot(): BirchRootNode = tracker.track(super.createRoot())
 
-    override fun column(): BirchColumnNode = tracker.track(
-        object : BirchColumnNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
+    override fun createNode(kind: BirchNodeKind): BirchNode = tracker.track(super.createNode(kind))
 
-    override fun row(): BirchRowNode = tracker.track(
-        object : BirchRowNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
-
-    override fun scrollColumn(): BirchScrollNode = tracker.track(
-        object : BirchScrollNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
-
-    override fun lazyList(): BirchLazyListNode = tracker.track(SmokeLazyListNode(tracker))
-
-    override fun text(): BirchTextNode = tracker.track(
-        object : BirchTextNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
-
-    override fun button(): BirchButtonNode = tracker.track(SmokeButtonNode(tracker))
-
-    override fun switch(): BirchSwitchNode = tracker.track(
-        object : BirchSwitchNode() {
-            override fun onRemoved() = tracker.dispose(this) {
-                onCheckedChange = null
-                super.onRemoved()
-            }
-        },
-    )
-
-    override fun checkbox(): BirchCheckboxNode = tracker.track(
-        object : BirchCheckboxNode() {
-            override fun onRemoved() = tracker.dispose(this) {
-                onCheckedChange = null
-                super.onRemoved()
-            }
-        },
-    )
-
-    override fun radioButton(): BirchRadioButtonNode = tracker.track(
-        object : BirchRadioButtonNode() {
-            override fun onRemoved() = tracker.dispose(this) {
-                onClick = null
-                super.onRemoved()
-            }
-        },
-    )
-
-    override fun spacer(): BirchSpacerNode = tracker.track(
-        object : BirchSpacerNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
-
-    override fun host(): BirchHostNode = tracker.track(
-        object : BirchHostNode() {
-            override fun onRemoved() {
-                tracker.dispose(this) { spec = null }
-                super.onRemoved()
-            }
-        },
-    )
-
-    override fun image(): dev.babananick.birch.core.image.BirchImageNode = tracker.track(
-        object : dev.babananick.birch.core.image.BirchImageNode() {
-            override fun onRemoved() = tracker.dispose(this) { super.onRemoved() }
-        },
-    )
+    override fun createLazyList(): BirchLazyListNode = tracker.track(SmokeLazyListNode(tracker))
 }

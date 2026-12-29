@@ -1,27 +1,13 @@
 package dev.babananick.birch.showcase.views
 
 import androidx.compose.runtime.snapshots.Snapshot
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchContainerNode
-import dev.babananick.birch.core.BirchFlowColumnNode
-import dev.babananick.birch.core.BirchFlowRowNode
-import dev.babananick.birch.core.BirchLayoutNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchRuntime
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.image.BirchImageNode
-import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.ui.Color
@@ -202,29 +188,22 @@ private fun clickButtonLabeled(root: BirchNode, label: String) {
     val match = buttons.firstOrNull { btn ->
         collectTexts(btn).any { it == label }
     } ?: error("Button with label '$label' not found; texts=${collectTexts(root)}")
-    val click = match.onClick
-    click()
+    match.onClick?.invoke()
 }
 
-private fun collectButtons(node: BirchNode): List<BirchButtonNode> = buildList {
-    if (node is BirchButtonNode) add(node)
-    if (node is BirchContainerNode) {
-        for (child in node.children) addAll(collectButtons(child))
-    }
+private fun collectButtons(node: BirchNode): List<BirchNode> = buildList {
+    if (node.kind == BirchNodeKind.Button) add(node)
+    for (child in node.children) addAll(collectButtons(child))
 }
 
 private fun collectTexts(node: BirchNode): List<String> = buildList {
-    if (node is BirchTextNode) add(node.text)
-    if (node is BirchContainerNode) {
-        for (child in node.children) addAll(collectTexts(child))
-    }
+    if (node.kind == BirchNodeKind.Text) add(node.text)
+    for (child in node.children) addAll(collectTexts(child))
 }
 
-private fun collectImages(node: BirchNode): List<BirchImageNode> = buildList {
-    if (node is BirchImageNode) add(node)
-    if (node is BirchContainerNode) {
-        for (child in node.children) addAll(collectImages(child))
-    }
+private fun collectImages(node: BirchNode): List<BirchNode> = buildList {
+    if (node.kind == BirchNodeKind.Image) add(node)
+    for (child in node.children) addAll(collectImages(child))
 }
 
 private class TestPulseClock : FramePulseClock() {
@@ -254,169 +233,14 @@ private class RecordingWidgetFactory : WidgetFactory {
     lateinit var rootNode: BirchRootNode
         private set
 
-    override fun root(): BirchRootNode = object : BirchRootNode() {}.also { rootNode = it }
-    override fun box(): BirchBoxNode = trackedBox()
-    override fun column(): BirchColumnNode = trackedColumn()
-    override fun row(): BirchRowNode = trackedRow()
-    override fun flowRow(): BirchFlowRowNode = trackedFlowRow()
-    override fun flowColumn(): BirchFlowColumnNode = trackedFlowColumn()
-    override fun layout(): BirchLayoutNode = trackedLayout()
-    override fun scrollColumn(): BirchScrollNode = trackedScroll()
-    override fun lazyList(): BirchLazyListNode = trackedLazy()
-    override fun text(): BirchTextNode = trackedText()
-    override fun button(): BirchButtonNode = trackedButton()
-    override fun switch(): BirchSwitchNode = trackedSwitch()
-    override fun checkbox(): BirchCheckboxNode = trackedCheckbox()
-    override fun radioButton(): BirchRadioButtonNode = trackedRadio()
-    override fun spacer(): BirchSpacerNode = trackedSpacer()
-    override fun image(): BirchImageNode = trackedImage()
+    override fun createRoot(): BirchRootNode = BirchRootNode().also { rootNode = it }
 
-    private fun trackedBox(): BirchBoxNode {
+    override fun createPeer(kind: BirchNodeKind): BirchPeer? {
+        if (kind == BirchNodeKind.Root) return null
         val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchBoxNode() {
-            override fun onRemoved() {
+        return object : BirchPeer {
+            override fun onRemoved(node: BirchNode) {
                 state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedColumn(): BirchColumnNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchColumnNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedRow(): BirchRowNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchRowNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedFlowRow(): BirchFlowRowNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchFlowRowNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedFlowColumn(): BirchFlowColumnNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchFlowColumnNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedLayout(): BirchLayoutNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchLayoutNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedScroll(): BirchScrollNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchScrollNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedLazy(): BirchLazyListNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchLazyListNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedText(): BirchTextNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchTextNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedButton(): BirchButtonNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchButtonNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedSwitch(): BirchSwitchNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchSwitchNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedCheckbox(): BirchCheckboxNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchCheckboxNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedRadio(): BirchRadioButtonNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchRadioButtonNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedSpacer(): BirchSpacerNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchSpacerNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
-            }
-        }
-    }
-
-    private fun trackedImage(): BirchImageNode {
-        val state = TrackedDisposals().also { createdNodes += it }
-        return object : BirchImageNode() {
-            override fun onRemoved() {
-                state.disposed = true
-                super.onRemoved()
             }
         }
     }

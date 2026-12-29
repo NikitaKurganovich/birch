@@ -1,8 +1,7 @@
 package dev.babananick.birch.web
 
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -65,13 +64,13 @@ class DomRendererTest : RendererContractTest() {
                 }
             }
             harness.pump()
-            val column = harness.root.childAt(0) as DomColumnNode
-            val child = column.childAt(0).childAt(0) as DomWidgetNode
-            val css = kotlinx.browser.window.getComputedStyle(child.el)
+            val column = harness.root.childAt(0)
+            val child = column.childAt(0).childAt(0)
+            val css = kotlinx.browser.window.getComputedStyle(child.domEl)
             assertEquals("17px", css.getPropertyValue("left"))
-            column.el.setAttribute("dir", "rtl")
+            column.domEl.setAttribute("dir", "rtl")
             assertEquals("5px", css.getPropertyValue("left"))
-            column.el.setAttribute("dir", "ltr")
+            column.domEl.setAttribute("dir", "ltr")
             assertEquals("17px", css.getPropertyValue("left"))
         } finally {
             harness.dispose()
@@ -87,19 +86,19 @@ class DomRendererTest : RendererContractTest() {
                     Text("rtl", modifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp))
                 }
             }
-            val column = harness.root.childAt(0) as DomColumnNode
-            val text = column.childAt(0) as DomTextNode
-            val css = kotlinx.browser.window.getComputedStyle(text.el)
+            val column = harness.root.childAt(0)
+            val text = column.childAt(0)
+            val css = kotlinx.browser.window.getComputedStyle(text.domEl)
             assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
 
-            text.el.setAttribute("dir", "rtl")
+            text.domEl.setAttribute("dir", "rtl")
             assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
 
-            text.el.setAttribute("dir", "ltr")
+            text.domEl.setAttribute("dir", "ltr")
             assertEquals("17px / 0px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
 
-            text.el.removeAttribute("dir")
-            column.el.setAttribute("dir", "rtl")
+            text.domEl.removeAttribute("dir")
+            column.domEl.setAttribute("dir", "rtl")
             assertEquals("5px / 12px", css.getPropertyValue("padding-left") + " / " + css.getPropertyValue("padding-right"))
         } finally {
             harness.dispose()
@@ -143,8 +142,8 @@ class DomRendererTest : RendererContractTest() {
             harness.setContent {
                 Column { Text("growing", modifier = Modifier.grow(1f).grow(3f)) }
             }
-            val text = harness.root.childAt(0).childAt(0) as DomTextNode
-            assertEquals("3", text.el.style.getPropertyValue("flex-grow"))
+            val text = harness.root.childAt(0).childAt(0)
+            assertEquals("3", text.domEl.style.getPropertyValue("flex-grow"))
         } finally {
             harness.dispose()
         }
@@ -159,9 +158,9 @@ class DomRendererTest : RendererContractTest() {
                     Text("anchored", modifier = Modifier.align(Alignment2D.TopStart).align(Alignment2D.BottomEnd))
                 }
             }
-            val text = harness.root.childAt(0).childAt(0) as DomTextNode
-            assertEquals("end", text.el.style.getPropertyValue("justify-self"))
-            assertEquals("end", text.el.style.getPropertyValue("align-self"))
+            val text = harness.root.childAt(0).childAt(0)
+            assertEquals("end", text.domEl.style.getPropertyValue("justify-self"))
+            assertEquals("end", text.domEl.style.getPropertyValue("align-self"))
         } finally {
             harness.dispose()
         }
@@ -176,12 +175,12 @@ class DomRendererTest : RendererContractTest() {
                 val scaled = Modifier.scale(2f)
                 Text("scaled", modifier = if (resetScale.value) scaled.scale(1f) else scaled)
             }
-            val text = harness.root.childAt(0) as DomTextNode
-            assertTrue(text.el.style.getPropertyValue("scale").isNotEmpty())
+            val text = harness.root.childAt(0)
+            assertTrue(text.domEl.style.getPropertyValue("scale").isNotEmpty())
 
             resetScale.value = true
             harness.pump()
-            assertEquals("", text.el.style.getPropertyValue("scale"))
+            assertEquals("", text.domEl.style.getPropertyValue("scale"))
         } finally {
             harness.dispose()
         }
@@ -193,15 +192,15 @@ class DomRendererTest : RendererContractTest() {
         val padding = mutableStateOf(Modifier.padding(start = 12.dp, top = 4.dp, end = 6.dp, bottom = 8.dp))
         try {
             harness.setContent { Text("padded", modifier = padding.value) }
-            val text = harness.root.childAt(0) as DomTextNode
-            val css = text.el.style
+            val text = harness.root.childAt(0)
+            val css = text.domEl.style
             assertEquals("12px", css.getPropertyValue("padding-inline-start"))
             assertEquals("6px", css.getPropertyValue("padding-inline-end"))
             assertEquals("4px", css.getPropertyValue("padding-top"))
             assertEquals("8px", css.getPropertyValue("padding-bottom"))
 
-            text.el.setAttribute("dir", "rtl")
-            val computed = kotlinx.browser.window.getComputedStyle(text.el)
+            text.domEl.setAttribute("dir", "rtl")
+            val computed = kotlinx.browser.window.getComputedStyle(text.domEl)
             assertEquals("12px", computed.getPropertyValue("padding-right"))
             assertEquals("6px", computed.getPropertyValue("padding-left"))
 
@@ -230,9 +229,9 @@ class DomRendererTest : RendererContractTest() {
                     }
                 }
             }
-            val text = harness.root.childAt(0).childAt(0).childAt(0) as DomTextNode
-            assertEquals("700", text.el.style.getPropertyValue("font-weight"))
-            assertEquals("18px", text.el.style.getPropertyValue("font-size"))
+            val text = harness.root.childAt(0).childAt(0).childAt(0)
+            assertEquals("700", text.domEl.style.getPropertyValue("font-weight"))
+            assertEquals("18px", text.domEl.style.getPropertyValue("font-size"))
         } finally {
             harness.dispose()
         }
@@ -276,22 +275,22 @@ class DomRendererTest : RendererContractTest() {
         }
         return StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as DomButtonNode).el.click() },
+            onClickButton = { it.domEl.click() },
             nativeChildTextsVerifier = { containerNode, expectedTexts ->
-                val el = (containerNode as DomWidgetNode).el
+                val el = containerNode.domEl
                 val actualTexts = (0 until el.children.length).map { idx ->
                     el.children.item(idx)?.textContent
                 }
                 assertEquals(expectedTexts, actualTexts)
             },
             nativeChildOrderVerifier = { containerNode, expectedChildren ->
-                val el = (containerNode as DomWidgetNode).el
+                val el = containerNode.domEl
                 expectedChildren.forEachIndexed { idx, child ->
-                    assertSame((child as DomWidgetNode).el, el.children.item(idx))
+                    assertSame(child.domEl, el.children.item(idx))
                 }
             },
             detachedVerifier = { node ->
-                val el = (node as DomWidgetNode).el
+                val el = node.domEl
                 assertFalse(rootEl.contains(el))
                 assertFalse(document.body?.contains(el) == true)
             },
@@ -307,11 +306,11 @@ class DomRendererTest : RendererContractTest() {
         var mountCount = 0
         var unmountCount = 0
         val delegate = object : DomHostDelegate {
-            override fun mount(container: HTMLElement, node: BirchHostNode) {
+            override fun mount(container: HTMLElement, node: BirchNode) {
                 mountCount++
             }
-            override fun update(container: HTMLElement, node: BirchHostNode) = Unit
-            override fun unmount(container: HTMLElement, node: BirchHostNode) {
+            override fun update(container: HTMLElement, node: BirchNode) = Unit
+            override fun unmount(container: HTMLElement, node: BirchNode) {
                 unmountCount++
             }
         }
@@ -446,31 +445,31 @@ class DomRendererTest : RendererContractTest() {
             }
             harness.pump()
 
-            val scrollNode = harness.root.childAt(0) as DomScrollNode
-            val layoutNode = scrollNode.childAt(0) as DomLayoutNode
-            layoutNode.flushRelayoutIfPending()
+            val scrollNode = harness.root.childAt(0)
+            val layoutNode = scrollNode.childAt(0)
+            layoutNode.flushDomLayout()
 
             assertEquals(280f, lastMaxWidth)
             assertEquals(Float.POSITIVE_INFINITY, lastMaxHeight)
-            assertTrue(layoutNode.el.offsetWidth > 0)
-            assertTrue(layoutNode.el.offsetHeight > 0)
+            assertTrue(layoutNode.domEl.offsetWidth > 0)
+            assertTrue(layoutNode.domEl.offsetHeight > 0)
 
-            val fifthEl = (layoutNode.childAt(4) as DomWidgetNode).el
+            val fifthEl = layoutNode.childAt(4).domEl
             assertTrue(fifthEl.classList.contains("birch-unplaced"))
             assertEquals("none", kotlinx.browser.window.getComputedStyle(fifthEl).display)
 
             placedState.value = 5
             harness.pump()
-            layoutNode.flushRelayoutIfPending()
+            layoutNode.flushDomLayout()
             assertFalse(fifthEl.classList.contains("birch-unplaced"))
 
             widthState.value = 360.dp
             harness.pump()
-            layoutNode.flushRelayoutIfPending()
+            layoutNode.flushDomLayout()
             assertEquals(340f, lastMaxWidth)
 
             harness.dispose()
-            layoutNode.flushRelayoutIfPending()
+            layoutNode.flushDomLayout()
         } finally {
             harness.dispose()
             mountContainer.remove()
@@ -488,17 +487,17 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(1)
+        layout.flushDomLayout()
         // 160 - 30 - 20 - 2*10 gap = 90
         assertEquals(240f, policy.maxWidth)
         assertEquals(90f, policy.maxHeight)
         // Placement scope reports the policy's own result, unclamped.
         assertEquals(320f, policy.scopeWidth)
         assertEquals(210f, policy.scopeHeight)
-        assertEquals(240, layout.el.offsetWidth)
-        assertEquals(90, layout.el.offsetHeight)
-        assertFalse(layout.el.style.getPropertyValue("overflow") == "hidden")
+        assertEquals(240, layout.domEl.offsetWidth)
+        assertEquals(90, layout.domEl.offsetHeight)
+        assertFalse(layout.domEl.style.getPropertyValue("overflow") == "hidden")
     }
 
     @Test
@@ -512,13 +511,13 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(1)
+        layout.flushDomLayout()
         assertEquals(240f, policy.maxWidth)
         assertEquals(0f, policy.maxHeight)
         assertEquals(210f, policy.scopeHeight)
-        assertEquals(0, layout.el.offsetHeight)
-        assertEquals("0px", layout.el.style.height)
+        assertEquals(0, layout.domEl.offsetHeight)
+        assertEquals("0px", layout.domEl.style.height)
     }
 
     @Test
@@ -534,23 +533,23 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val column = f.harness.root.childAt(0) as DomColumnNode
-        val autoLayout = column.childAt(0) as DomLayoutNode
-        val explicitLayout = column.childAt(1) as DomLayoutNode
-        autoLayout.flushRelayoutIfPending()
-        explicitLayout.flushRelayoutIfPending()
+        val column = f.harness.root.childAt(0)
+        val autoLayout = column.childAt(0)
+        val explicitLayout = column.childAt(1)
+        autoLayout.flushDomLayout()
+        explicitLayout.flushDomLayout()
         assertEquals(240f, autoPolicy.maxWidth)
         assertEquals(Float.POSITIVE_INFINITY, autoPolicy.maxHeight)
-        assertEquals(210, autoLayout.el.offsetHeight)
+        assertEquals(210, autoLayout.domEl.offsetHeight)
         // Explicit width is preferred (300) but capped by the 240px parent;
         // the content-driven auto parent keeps explicit height (160).
         assertEquals(240f, explicitPolicy.maxWidth)
         assertEquals(160f, explicitPolicy.maxHeight)
         assertEquals(300f, explicitPolicy.scopeWidth)
-        assertEquals("240px", explicitLayout.el.style.width)
-        assertEquals("160px", explicitLayout.el.style.height)
-        assertEquals(240, explicitLayout.el.offsetWidth)
-        assertEquals(160, explicitLayout.el.offsetHeight)
+        assertEquals("240px", explicitLayout.domEl.style.width)
+        assertEquals("160px", explicitLayout.domEl.style.height)
+        assertEquals(240, explicitLayout.domEl.offsetWidth)
+        assertEquals(160, explicitLayout.domEl.offsetHeight)
     }
 
     @Test
@@ -564,17 +563,17 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(1) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(1)
+        layout.flushDomLayout()
         assertEquals(130f, policy.maxHeight)
-        assertEquals(100, layout.el.offsetHeight)
+        assertEquals(100, layout.domEl.offsetHeight)
         // Parent/layout box sizes stay identical; only the previous sibling changes.
         siblingHeight.value = 80.dp
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         assertEquals(80f, policy.maxHeight)
-        assertEquals(80, layout.el.offsetHeight)
-        assertEquals("80px", layout.el.style.height)
+        assertEquals(80, layout.domEl.offsetHeight)
+        assertEquals("80px", layout.domEl.style.height)
     }
 
     @Test
@@ -589,19 +588,19 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val column = f.harness.root.childAt(0) as DomColumnNode
-        val layout = column.children.filterIsInstance<DomLayoutNode>().single()
-        layout.flushRelayoutIfPending()
+        val column = f.harness.root.childAt(0)
+        val layout = column.children.single { it.kind == BirchNodeKind.Layout }
+        layout.flushDomLayout()
         // 160 - 30 - 10 gap = 120
         assertEquals(120f, policy.maxHeight)
         extra.value = true
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         // 160 - 30 - 40 - 2*10 gap = 70
         assertEquals(70f, policy.maxHeight)
         extra.value = false
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         assertEquals(120f, policy.maxHeight)
     }
 
@@ -616,17 +615,17 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val column = f.harness.root.childAt(0) as DomColumnNode
-        val header = column.childAt(0) as DomSpacerNode
-        val growSpacer = column.childAt(1) as DomSpacerNode
-        val layout = column.childAt(2) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val column = f.harness.root.childAt(0)
+        val header = column.childAt(0)
+        val growSpacer = column.childAt(1)
+        val layout = column.childAt(2)
+        layout.flushDomLayout()
         // 160 - 30 header - 0 baseline for growing Spacer = 130.
         assertEquals(130f, policy.maxHeight)
-        assertEquals(30, header.el.offsetHeight)
-        assertEquals(30, growSpacer.el.offsetHeight)
-        assertEquals("1", growSpacer.el.style.getPropertyValue("flex-grow"))
-        assertEquals("", growSpacer.el.style.getPropertyValue("flex-shrink"))
+        assertEquals(30, header.domEl.offsetHeight)
+        assertEquals(30, growSpacer.domEl.offsetHeight)
+        assertEquals("1", growSpacer.domEl.style.getPropertyValue("flex-grow"))
+        assertEquals("", growSpacer.domEl.style.getPropertyValue("flex-shrink"))
     }
 
     @Test
@@ -641,16 +640,16 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val row = f.harness.root.childAt(0) as DomRowNode
-        val layout = row.childAt(2) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val row = f.harness.root.childAt(0)
+        val layout = row.childAt(2)
+        layout.flushDomLayout()
         // 240 - 50 - 0 grow-Spacer base - 2*10 gaps = 170.
         assertEquals(170f, policy.maxWidth)
         assertEquals(80f, policy.maxHeight)
-        assertEquals(30, layout.el.offsetHeight)
+        assertEquals(30, layout.domEl.offsetHeight)
         rowWidth.value = 400.dp
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         assertEquals(330f, policy.maxWidth)
     }
 
@@ -665,24 +664,24 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(0)
+        layout.flushDomLayout()
         assertEquals(240f, policy.maxWidth)
         assertEquals(160f, policy.maxHeight)
         assertEquals(320f, policy.scopeWidth)
         assertEquals(210f, policy.scopeHeight)
-        assertEquals("240px", layout.el.style.width)
-        assertEquals("160px", layout.el.style.height)
+        assertEquals("240px", layout.domEl.style.width)
+        assertEquals("160px", layout.domEl.style.height)
         parentWidth.value = 400.dp
         parentHeight.value = 220.dp
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         assertEquals(300f, policy.maxWidth)
         assertEquals(200f, policy.maxHeight)
-        assertEquals("300px", layout.el.style.width)
-        assertEquals("200px", layout.el.style.height)
-        assertEquals(300, layout.el.offsetWidth)
-        assertEquals(200, layout.el.offsetHeight)
+        assertEquals("300px", layout.domEl.style.width)
+        assertEquals("200px", layout.domEl.style.height)
+        assertEquals(300, layout.domEl.offsetWidth)
+        assertEquals(200, layout.domEl.offsetHeight)
     }
 
     @Test
@@ -696,12 +695,12 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(0)
+        layout.flushDomLayout()
         assertEquals(200f, policy.maxWidth)
         // Block text measured under the capped 200px layout, not stale 300px.
         assertEquals(200f, policy.firstIntrinsicWidth)
-        assertEquals(200, layout.el.offsetWidth)
+        assertEquals(200, layout.domEl.offsetWidth)
     }
 
     @Test
@@ -713,14 +712,14 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(0)
+        layout.flushDomLayout()
         // An auto-height parent does not bound the main axis, so the policy size
         // must be published instead of leaving the grow child with no intrinsic box.
         assertEquals(Float.POSITIVE_INFINITY, policy.maxHeight)
-        assertEquals("100px", layout.el.style.height)
-        assertEquals(100, layout.el.offsetHeight)
-        assertEquals("1", layout.el.style.getPropertyValue("flex-grow"))
+        assertEquals("100px", layout.domEl.style.height)
+        assertEquals(100, layout.domEl.offsetHeight)
+        assertEquals("1", layout.domEl.style.getPropertyValue("flex-grow"))
     }
 
     @Test
@@ -733,21 +732,21 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0).childAt(0)
+        layout.flushDomLayout()
         // The explicit 200px preferred height is capped to the 160px parent, and
         // the bound comes from the parent, not this layout's old used size.
         assertEquals(240f, policy.maxWidth)
         assertEquals(160f, policy.maxHeight)
-        assertEquals("160px", layout.el.style.height)
-        assertEquals(160, layout.el.offsetHeight)
+        assertEquals("160px", layout.domEl.style.height)
+        assertEquals(160, layout.domEl.offsetHeight)
         parentHeight.value = 400.dp
         f.harness.pump()
-        layout.flushRelayoutIfPending()
+        layout.flushDomLayout()
         assertEquals(200f, policy.maxHeight)
-        assertEquals("200px", layout.el.style.height)
+        assertEquals("200px", layout.domEl.style.height)
         // CSS flex-grow then takes the published 200px base up to the parent height.
-        assertEquals(400, layout.el.offsetHeight)
+        assertEquals(400, layout.domEl.offsetHeight)
     }
 
     @Test
@@ -759,9 +758,9 @@ class DomRendererTest : RendererContractTest() {
             }
         }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
-        assertEquals("1", layout.el.style.getPropertyValue("flex-grow"))
+        val layout = f.harness.root.childAt(0).childAt(0)
+        layout.flushDomLayout()
+        assertEquals("1", layout.domEl.style.getPropertyValue("flex-grow"))
         assertTrue(policy.maxWidth > 0f)
     }
 
@@ -771,12 +770,12 @@ class DomRendererTest : RendererContractTest() {
         val policy = f.policy(200f, 210f)
         f.harness.setContent { Layout(measurePolicy = policy) {} }
         f.harness.pump()
-        val layout = f.harness.root.childAt(0) as DomLayoutNode
-        layout.flushRelayoutIfPending()
+        val layout = f.harness.root.childAt(0)
+        layout.flushDomLayout()
         assertEquals(240f, policy.maxWidth)
         assertEquals(Float.POSITIVE_INFINITY, policy.maxHeight)
-        assertEquals("210px", layout.el.style.height)
-        assertEquals(210, layout.el.offsetHeight)
+        assertEquals("210px", layout.domEl.style.height)
+        assertEquals(210, layout.domEl.offsetHeight)
     }
 
     @Test
@@ -826,7 +825,7 @@ class DomRendererTest : RendererContractTest() {
 
             var started = 0
             var cancellations = 0
-            val imageNode = factory.image() as DomImageNode
+            val imageNode = factory.createNode(BirchNodeKind.Image)
             imageNode.networkEngine = dev.babananick.birch.core.image.ImageNetworkEngine { _, _ ->
                 started++
                 try {
@@ -909,8 +908,8 @@ class DomRendererTest : RendererContractTest() {
             }
 
             val rootCol = harness.root.childAt(0)
-            val dialogNode = rootCol.childAt(0) as DomDialogNode
-            assertTrue(dialogNode.el.hasAttribute("open"))
+            val dialogNode = rootCol.childAt(0)
+            assertTrue(dialogNode.domEl.hasAttribute("open"))
 
             // Shrink -> pool -> grow back -> reuse -> dispose
             itemsState.value = emptyList()
@@ -918,7 +917,7 @@ class DomRendererTest : RendererContractTest() {
             itemsState.value = listOf(0, 1)
             harness.pump()
             harness.dispose()
-            assertFalse(dialogNode.el.hasAttribute("open"))
+            assertFalse(dialogNode.domEl.hasAttribute("open"))
         } finally {
             harness.dispose()
             mountContainer.remove()
@@ -968,30 +967,30 @@ class DomRendererTest : RendererContractTest() {
             }
             harness.pump()
 
-            val column = harness.root.childAt(0) as DomColumnNode
-            val header = column.childAt(0) as DomWidgetNode
-            val scrollNode = column.childAt(1) as DomScrollNode
-            val layoutNode = scrollNode.childAt(0) as DomLayoutNode
-            layoutNode.flushRelayoutIfPending()
+            val column = harness.root.childAt(0)
+            val header = column.childAt(0)
+            val scrollNode = column.childAt(1)
+            val layoutNode = scrollNode.childAt(0)
+            layoutNode.flushDomLayout()
 
             // The custom layout must keep its relative containing block.
-            val layoutEl = layoutNode.el
+            val layoutEl = layoutNode.domEl
             assertEquals("relative", kotlinx.browser.window.getComputedStyle(layoutEl).position)
 
             // The viewport must overflow and scroll.
-            val scrollEl = scrollNode.el
+            val scrollEl = scrollNode.domEl
             assertTrue(scrollEl.scrollHeight > scrollEl.clientHeight)
             assertEquals("auto", kotlinx.browser.window.getComputedStyle(scrollEl).overflowY)
 
             // Deep cells must be absolutely positioned against the custom layout,
             // which is the scrollable content, not against an outer/initial containing block.
-            val deepCell = (layoutNode.childAt(59) as DomWidgetNode).el
+            val deepCell = layoutNode.childAt(59).domEl
             assertEquals("absolute", kotlinx.browser.window.getComputedStyle(deepCell).position)
             assertSame(layoutEl, deepCell.offsetParent)
 
             // First cell must start at the viewport top (within 1px).
             val viewportRect = scrollEl.getBoundingClientRect()
-            val firstCell = (layoutNode.childAt(0) as DomWidgetNode).el
+            val firstCell = layoutNode.childAt(0).domEl
             val firstRectBefore = firstCell.getBoundingClientRect()
             assertTrue(kotlin.math.abs(firstRectBefore.top - viewportRect.top) <= 1.0,
                 "first cell top=${firstRectBefore.top} viewport top=${viewportRect.top}")
@@ -1006,7 +1005,7 @@ class DomRendererTest : RendererContractTest() {
             assertTrue(kotlin.math.abs(delta - 150.0) <= 5.0, "cell moved by $delta after 150px scroll")
 
             // A point inside the header region (above the viewport) must not land inside the layout.
-            val headerRect = header.el.getBoundingClientRect()
+            val headerRect = header.domEl.getBoundingClientRect()
             val pointX = headerRect.left + 10.0
             val pointY = headerRect.top + 10.0
             val hit = document.elementFromPoint(pointX, pointY)
@@ -1064,19 +1063,19 @@ class DomRendererTest : RendererContractTest() {
             }
             harness.pump()
 
-            val outer = harness.root.childAt(0) as DomLayoutNode
-            val nested = outer.childAt(0) as DomLayoutNode
-            outer.flushRelayoutIfPending()
-            nested.flushRelayoutIfPending()
+            val outer = harness.root.childAt(0)
+            val nested = outer.childAt(0)
+            outer.flushDomLayout()
+            nested.flushDomLayout()
 
             // The nested layout is absolutely placed by the outer layout (intentional).
-            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.domEl).position)
 
             // The nested layout's grandchild must resolve its containing block to the
             // nested layout element, not to an outer ancestor.
-            val grandchild = (nested.childAt(0) as DomWidgetNode).el
+            val grandchild = nested.childAt(0).domEl
             assertEquals("absolute", kotlinx.browser.window.getComputedStyle(grandchild).position)
-            assertSame(nested.el, grandchild.offsetParent)
+            assertSame(nested.domEl, grandchild.offsetParent)
         } finally {
             harness.dispose()
             mountContainer.remove()
@@ -1129,28 +1128,28 @@ class DomRendererTest : RendererContractTest() {
             }
             harness.pump()
 
-            val outer = harness.root.childAt(0) as DomLayoutNode
-            val nested = outer.childAt(0) as DomLayoutNode
-            outer.flushRelayoutIfPending()
-            nested.flushRelayoutIfPending()
+            val outer = harness.root.childAt(0)
+            val nested = outer.childAt(0)
+            outer.flushDomLayout()
+            nested.flushDomLayout()
 
             // The nested layout is absolutely placed by the outer layout (intentional).
-            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.domEl).position)
 
             // Resetting placement (e.g. the nested layout moving into a Column) must
             // clear the stale absolute position AND leave the relative containing block.
             resetChildPlacement(nested)
-            assertEquals("relative", kotlinx.browser.window.getComputedStyle(nested.el).position)
+            assertEquals("relative", kotlinx.browser.window.getComputedStyle(nested.domEl).position)
 
             // The nested layout's grandchild must still resolve its containing block
             // to the nested layout element, not to an outer ancestor.
-            val grandchild = (nested.childAt(0) as DomWidgetNode).el
-            assertSame(nested.el, grandchild.offsetParent)
+            val grandchild = nested.childAt(0).domEl
+            assertSame(nested.domEl, grandchild.offsetParent)
 
             // A subsequent outer relayout places the nested layout absolute again.
             outer.onUpdated()
-            outer.flushRelayoutIfPending()
-            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.el).position)
+            outer.flushDomLayout()
+            assertEquals("absolute", kotlinx.browser.window.getComputedStyle(nested.domEl).position)
         } finally {
             harness.dispose()
             mountContainer.remove()
@@ -1188,7 +1187,7 @@ class DomRendererTest : RendererContractTest() {
                 }
             }
             harness.pump()
-            val col = harness.root.childAt(0) as DomColumnNode
+            val col = harness.root.childAt(0)
             assertEquals(4, col.childCount)
 
             // Reorder list + update captured state -> verify DOM order & fresh closure.
@@ -1196,8 +1195,8 @@ class DomRendererTest : RendererContractTest() {
             version.value = 2
             showOverlay.value = true
             harness.pump()
-            assertEquals(listOf("D-2", "B-2", "A-2", "C-2"), (0 until 4).map { col.el.children.item(it)?.textContent })
-            (col.childAt(0) as DomButtonNode).el.click()
+            assertEquals(listOf("D-2", "B-2", "A-2", "C-2"), (0 until 4).map { col.domEl.children.item(it)?.textContent })
+            col.childAt(0).domEl.click()
             assertEquals(listOf("D:2"), clicks)
 
             // Toggle overlay off and shrink list cleanly.
@@ -1206,13 +1205,17 @@ class DomRendererTest : RendererContractTest() {
             version.value = 3
             harness.pump()
             assertEquals(2, col.childCount)
-            (col.childAt(1) as DomButtonNode).el.click()
+            col.childAt(1).domEl.click()
             assertEquals(listOf("D:2", "C:3"), clicks)
         } finally {
             harness.dispose()
         }
     }
 
+}
+
+private fun BirchNode.flushDomLayout() {
+    (peer as DomLayoutPeer).flushRelayoutIfPending(this)
 }
 
 private class RecordingPolicy(

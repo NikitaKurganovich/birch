@@ -56,33 +56,33 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val col = harness.root.childAt(0) as RecordingColumnFake
-            val nodeA = col.childAt(0) as RecordingTextFake
-            val nodeB = col.childAt(1) as RecordingTextFake
-            val nodeC = col.childAt(2) as RecordingTextFake
-            val nodeD = col.childAt(3) as RecordingTextFake
+            val col = harness.root.childAt(0)
+            val nodeA = col.childAt(0)
+            val nodeB = col.childAt(1)
+            val nodeC = col.childAt(2)
+            val nodeD = col.childAt(3)
             assertEquals(6, harness.backend.activeNativeHandles)
 
             // Reorder [A, B, C, D] -> [D, B, A, C] without teardown/recreation.
             harness.backend.clearOps()
             items = listOf("D", "B", "A", "C")
             assertEquals(1, harness.pumpFrames())
-            assertEquals(listOf("D", "B", "A", "C"), col.children.map { (it as BirchTextNode).text })
+            assertEquals(listOf("D", "B", "A", "C"), col.children.map { it.text })
             assertSame(nodeD, col.childAt(0))
             assertSame(nodeB, col.childAt(1))
             assertSame(nodeA, col.childAt(2))
             assertSame(nodeC, col.childAt(3))
             assertTrue(harness.backend.ops.none { it.startsWith("insert:") || it.startsWith("remove:") })
-            assertTrue(harness.backend.ops.any { it.startsWith("move:${col.tag}") })
+            assertTrue(harness.backend.ops.any { it.startsWith("move:${col.recording.tag}") })
             assertEquals(6, harness.backend.activeNativeHandles)
 
             // Middle insertion: [D, B, A, C] -> [D, B, X, A, C]
             harness.backend.clearOps()
             items = listOf("D", "B", "X", "A", "C")
             assertEquals(1, harness.pumpFrames())
-            val nodeX = col.childAt(2) as RecordingTextFake
+            val nodeX = col.childAt(2)
             assertEquals("X", nodeX.text)
-            assertEquals(listOf("attach:${nodeX.tag}", "insert:${col.tag}@2->${nodeX.tag}"), harness.backend.ops)
+            assertEquals(listOf("attach:${nodeX.recording.tag}", "insert:${col.recording.tag}@2->${nodeX.recording.tag}"), harness.backend.ops)
             assertSame(nodeD, col.childAt(0))
             assertSame(nodeB, col.childAt(1))
             assertSame(nodeA, col.childAt(3))
@@ -93,33 +93,33 @@ class ApplierInvariantsAndLifecycleTest {
             harness.backend.clearOps()
             items = listOf("B", "X", "A", "C")
             assertEquals(1, harness.pumpFrames())
-            assertEquals(listOf("remove:${col.tag}@0:1"), harness.backend.ops)
-            assertTrue(nodeD.isDisposed)
-            assertEquals(1, nodeD.disposeCount)
+            assertEquals(listOf("remove:${col.recording.tag}@0:1"), harness.backend.ops)
+            assertTrue(nodeD.recording.isDisposed)
+            assertEquals(1, nodeD.recording.disposeCount)
 
             // Remove from middle: [B, X, A, C] -> [B, A, C]
             harness.backend.clearOps()
             items = listOf("B", "A", "C")
             assertEquals(1, harness.pumpFrames())
-            assertEquals(listOf("remove:${col.tag}@1:1"), harness.backend.ops)
-            assertTrue(nodeX.isDisposed)
-            assertEquals(1, nodeX.disposeCount)
+            assertEquals(listOf("remove:${col.recording.tag}@1:1"), harness.backend.ops)
+            assertTrue(nodeX.recording.isDisposed)
+            assertEquals(1, nodeX.recording.disposeCount)
 
             // Remove from end: [B, A, C] -> [B, A]
             harness.backend.clearOps()
             items = listOf("B", "A")
             assertEquals(1, harness.pumpFrames())
-            assertEquals(listOf("remove:${col.tag}@2:1"), harness.backend.ops)
-            assertTrue(nodeC.isDisposed)
-            assertEquals(1, nodeC.disposeCount)
-            assertFalse(nodeB.isDisposed)
-            assertFalse(nodeA.isDisposed)
-            assertEquals(listOf("B", "A"), col.children.map { (it as BirchTextNode).text })
+            assertEquals(listOf("remove:${col.recording.tag}@2:1"), harness.backend.ops)
+            assertTrue(nodeC.recording.isDisposed)
+            assertEquals(1, nodeC.recording.disposeCount)
+            assertFalse(nodeB.recording.isDisposed)
+            assertFalse(nodeA.recording.isDisposed)
+            assertEquals(listOf("B", "A"), col.children.map { it.text })
 
             harness.dispose()
-            assertEquals(1, nodeA.disposeCount)
-            assertEquals(1, nodeB.disposeCount)
-            assertEquals(1, col.disposeCount)
+            assertEquals(1, nodeA.recording.disposeCount)
+            assertEquals(1, nodeB.recording.disposeCount)
+            assertEquals(1, col.recording.disposeCount)
             assertEquals(0, harness.backend.activeNativeHandles)
         } finally {
             harness.dispose()
@@ -147,24 +147,24 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val outer = harness.root.childAt(0) as RecordingColumnFake
+            val outer = harness.root.childAt(0)
             val seenNodes = mutableListOf<RecordingBirchNode>()
 
             for (cycle in 0 until 8) {
                 assertEquals(1, outer.childCount, "cycle=$cycle")
                 if (showA) {
-                    val branchCol = outer.childAt(0) as RecordingColumnFake
-                    val branchText = branchCol.childAt(0) as RecordingTextFake
-                    seenNodes += listOf(branchCol, branchText)
+                    val branchCol = outer.childAt(0)
+                    val branchText = branchCol.childAt(0)
+                    seenNodes += listOf(branchCol.recording, branchText.recording)
                     assertEquals("Branch A", branchText.text)
                     // Root + outer Column + branch Column + branch Text = 4 handles
                     assertEquals(4, harness.backend.activeNativeHandles)
                 } else {
-                    val branchRow = outer.childAt(0) as RecordingRowFake
-                    val branchButton = branchRow.childAt(0) as RecordingButtonFake
-                    val branchText = branchButton.childAt(0) as RecordingTextFake
-                    seenNodes += listOf(branchRow, branchButton, branchText)
-                    assertTrue(branchButton.listenersConnected)
+                    val branchRow = outer.childAt(0)
+                    val branchButton = branchRow.childAt(0)
+                    val branchText = branchButton.childAt(0)
+                    seenNodes += listOf(branchRow.recording, branchButton.recording, branchText.recording)
+                    assertTrue(branchButton.recording.listenersConnected)
                     assertEquals("Branch B", branchText.text)
                     // Root + outer Column + branch Row + Button + Text = 5 handles
                     assertEquals(5, harness.backend.activeNativeHandles)
@@ -176,7 +176,7 @@ class ApplierInvariantsAndLifecycleTest {
             // Every exited branch node must have been disposed exactly once and disconnected.
             val currentLive = mutableSetOf<RecordingBirchNode>()
             fun collectLive(node: BirchNode) {
-                if (node is RecordingBirchNode) currentLive += node
+                node.recordingOrNull?.let { currentLive += it }
                 for (child in node.children) collectLive(child)
             }
             collectLive(harness.root)
@@ -212,7 +212,7 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val button = harness.root.childAt(0) as RecordingButtonFake
+            val button = harness.root.childAt(0)
             count = 1
             assertEquals(1, harness.pumpFrames())
             count = 2
@@ -245,11 +245,11 @@ class ApplierInvariantsAndLifecycleTest {
 
             val lazyNode = lazyHarness.root.childAt(0) as RecordingLazyListFake
             lazyNode.bindWindow(0..2)
-            val originalButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0) as RecordingButtonFake
+            val originalButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0)
 
             // Scroll far forward so slot 0 is pooled and reused for item 10, then mutate state.
             lazyNode.bindWindow(10..12)
-            val reusedButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0) as RecordingButtonFake
+            val reusedButton = lazyNode.activeSlotsInOrder()[0].root.childAt(0)
             assertSame(originalButton, reusedButton)
 
             multiplier = 3
@@ -340,29 +340,32 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val col = harness.root.childAt(0) as RecordingColumnFake
-            val row = col.childAt(0) as RecordingRowFake
-            val btn = row.childAt(0) as RecordingButtonFake
-            val txt = btn.childAt(0) as RecordingTextFake
+            val col = harness.root.childAt(0)
+            val row = col.childAt(0)
+            val btn = row.childAt(0)
+            val txt = btn.childAt(0)
             assertTrue(btn.simulateNativeClick())
             assertEquals(1, leafClicked)
 
             harness.dispose()
             // Double dispose on nodes and harness must remain idempotent.
-            txt.dispose()
-            btn.dispose()
-            row.dispose()
-            col.dispose()
-            harness.root.dispose()
+            txt.recording.dispose()
+            btn.recording.dispose()
+            row.recording.dispose()
+            col.recording.dispose()
+            harness.root.recording.dispose()
             harness.dispose()
 
-            assertEquals(listOf(txt.tag, btn.tag, row.tag, col.tag, harness.root.tag), harness.backend.disposalOrder)
-            assertEquals(1, txt.disposeCount)
-            assertEquals(1, btn.disposeCount)
-            assertEquals(1, row.disposeCount)
-            assertEquals(1, col.disposeCount)
-            assertEquals(1, harness.root.disposeCount)
-            assertFalse(btn.listenersConnected)
+            assertEquals(
+                listOf(txt.recording.tag, btn.recording.tag, row.recording.tag, col.recording.tag, harness.root.recording.tag),
+                harness.backend.disposalOrder,
+            )
+            assertEquals(1, txt.recording.disposeCount)
+            assertEquals(1, btn.recording.disposeCount)
+            assertEquals(1, row.recording.disposeCount)
+            assertEquals(1, col.recording.disposeCount)
+            assertEquals(1, harness.root.recording.disposeCount)
+            assertFalse(btn.recording.listenersConnected)
             assertFalse(btn.simulateNativeClick())
             assertEquals(1, leafClicked)
             assertEquals(0, harness.backend.activeNativeHandles)
@@ -390,13 +393,13 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val box = navHarness.root.childAt(0) as RecordingBoxFake
-            fun currentScreenNodes(): List<RecordingBirchNode> {
-                val col = box.childAt(0) as RecordingColumnFake
-                val title = col.childAt(0) as RecordingTextFake
-                val btn = col.childAt(1) as RecordingButtonFake
-                val label = btn.childAt(0) as RecordingTextFake
-                val host = col.childAt(2) as RecordingHostFake
+            val box = navHarness.root.childAt(0)
+            fun currentScreenNodes(): List<BirchNode> {
+                val col = box.childAt(0)
+                val title = col.childAt(0)
+                val btn = col.childAt(1)
+                val label = btn.childAt(0)
+                val host = col.childAt(2)
                 return listOf(col, title, btn, label, host)
             }
 
@@ -406,14 +409,14 @@ class ApplierInvariantsAndLifecycleTest {
             assertEquals(1, navHarness.pumpFrames())
             val detailsNodes = currentScreenNodes()
             for (n in homeNodes) {
-                assertTrue(n.isDisposed)
-                assertEquals(1, n.disposeCount)
-                assertFalse(n.listenersConnected)
+                assertTrue(n.recording.isDisposed)
+                assertEquals(1, n.recording.disposeCount)
+                assertFalse(n.recording.listenersConnected)
             }
             for (n in detailsNodes) {
-                assertFalse(n.isDisposed)
+                assertFalse(n.recording.isDisposed)
             }
-            assertTrue((detailsNodes[2] as RecordingButtonFake).simulateNativeClick())
+            assertTrue(detailsNodes[2].simulateNativeClick())
             assertEquals(1, activeClicks)
 
             // Replace Settings
@@ -421,21 +424,21 @@ class ApplierInvariantsAndLifecycleTest {
             assertEquals(1, navHarness.pumpFrames())
             val settingsNodes = currentScreenNodes()
             for (n in detailsNodes) {
-                assertTrue(n.isDisposed)
-                assertEquals(1, n.disposeCount)
+                assertTrue(n.recording.isDisposed)
+                assertEquals(1, n.recording.disposeCount)
             }
-            assertTrue((settingsNodes[2] as RecordingButtonFake).simulateNativeClick())
+            assertTrue(settingsNodes[2].simulateNativeClick())
             assertEquals(2, activeClicks)
 
             // Pop back to Home
             stack = listOf("Home")
             assertEquals(1, navHarness.pumpFrames())
             for (n in settingsNodes) {
-                assertTrue(n.isDisposed)
-                assertEquals(1, n.disposeCount)
+                assertTrue(n.recording.isDisposed)
+                assertEquals(1, n.recording.disposeCount)
             }
             val newHomeNodes = currentScreenNodes()
-            assertTrue((newHomeNodes[2] as RecordingButtonFake).simulateNativeClick())
+            assertTrue(newHomeNodes[2].simulateNativeClick())
             assertEquals(3, activeClicks)
 
             navHarness.dispose()
@@ -452,29 +455,28 @@ class ApplierInvariantsAndLifecycleTest {
         var textUpdated = 0
         var boxInserted = 0
         var textInserted = 0
+        val observedTextMasks = mutableListOf<Int>()
+        val observedChildMasks = mutableListOf<Int>()
 
         val countingFactory = object : WidgetFactory {
-            private val delegate = TestWidgetFactory()
-            override fun root(): BirchRootNode = delegate.root()
-            override fun box(): BirchBoxNode = object : BirchBoxNode() {
-                override fun onInserted() { boxInserted++ }
-                override fun onUpdated() { boxUpdated++ }
-                override fun onChildUpdated(child: BirchNode) { boxChildUpdated++ }
+            override fun createPeer(kind: BirchNodeKind): BirchPeer? = when (kind) {
+                BirchNodeKind.Box -> object : BirchPeer {
+                    override fun onInserted(node: BirchNode) { boxInserted++ }
+                    override fun onUpdated(node: BirchNode, changedMask: Int) { boxUpdated++ }
+                    override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
+                        boxChildUpdated++
+                        observedChildMasks += changedMask
+                    }
+                }
+                BirchNodeKind.Text -> object : BirchPeer {
+                    override fun onInserted(node: BirchNode) { textInserted++ }
+                    override fun onUpdated(node: BirchNode, changedMask: Int) {
+                        textUpdated++
+                        observedTextMasks += changedMask
+                    }
+                }
+                else -> null
             }
-            override fun column(): BirchColumnNode = delegate.column()
-            override fun row(): BirchRowNode = delegate.row()
-            override fun scrollColumn(): BirchScrollNode = delegate.scrollColumn()
-            override fun lazyList(): dev.babananick.birch.core.lazy.BirchLazyListNode = delegate.lazyList()
-            override fun text(): BirchTextNode = object : BirchTextNode() {
-                override fun onInserted() { textInserted++ }
-                override fun onUpdated() { textUpdated++ }
-            }
-            override fun button(): BirchButtonNode = delegate.button()
-            override fun switch(): BirchSwitchNode = delegate.switch()
-            override fun checkbox(): BirchCheckboxNode = delegate.checkbox()
-            override fun radioButton(): BirchRadioButtonNode = delegate.radioButton()
-            override fun spacer(): BirchSpacerNode = delegate.spacer()
-            override fun host(): BirchHostNode = delegate.host()
         }
 
         val clock = BudgetFrameClock()
@@ -500,12 +502,20 @@ class ApplierInvariantsAndLifecycleTest {
             assertEquals(0, textUpdated)
             assertEquals(0, boxChildUpdated)
 
-            // Updating two properties in one recomposition pass must flush <= 1 onUpdated / onChildUpdated.
+            // Updating two properties in one recomposition pass coalesces into 1 update with exact bitmask.
             label = "bye"
             pad = 8.dp
             clock.pulseNextFrame()
             assertEquals(1, textUpdated)
             assertEquals(1, boxChildUpdated)
+            assertEquals(listOf(BirchPropFlags.TEXT or BirchPropFlags.MODIFIER), observedTextMasks)
+            assertEquals(listOf(BirchPropFlags.TEXT or BirchPropFlags.MODIFIER), observedChildMasks)
+
+            // Updating text alone emits ONLY BirchPropFlags.TEXT.
+            label = "only-text"
+            clock.pulseNextFrame()
+            assertEquals(2, textUpdated)
+            assertEquals(BirchPropFlags.TEXT, observedTextMasks.last())
         } finally {
             mount.dispose()
         }
@@ -513,71 +523,61 @@ class ApplierInvariantsAndLifecycleTest {
 
     @Test
     fun onReleaseOfStillAttachedNodeUnparentsThroughContainerHookAndTearsDownOnce() {
-        // Compose's default path detaches nodes before onRelease, but a runtime path may
-        // release a node while it is still attached. The parent must be notified through
-        // onChildrenRemoved (so native peers unparent) instead of a silent list mutation.
         val backend = RecordingFakeBackend()
-        val parent = RecordingColumnFake(backend)
-        val child = RecordingTextFake(backend)
+        val factory = RecordingWidgetFactory(backend)
+        val parent = factory.createNode(BirchNodeKind.Column)
+        val child = factory.createNode(BirchNodeKind.Text)
         parent.insertChildAt(0, child)
-        parent.insertChildAt(1, RecordingTextFake(backend))
+        parent.insertChildAt(1, factory.createNode(BirchNodeKind.Text))
 
         child.onRelease()
 
         assertEquals(1, parent.childCount, "released child must leave the parent's list")
-        assertTrue("remove:${parent.tag}@0:1" in backend.ops, "container hook must fire, ops=${backend.ops}")
-        assertTrue(child.isDisposed)
-        assertEquals(1, child.disposeCount)
+        assertTrue("remove:${parent.recording.tag}@0:1" in backend.ops, "container hook must fire, ops=${backend.ops}")
+        assertTrue(child.recording.isDisposed)
+        assertEquals(1, child.recording.disposeCount)
 
-        // A second release dispatch (Compose dispatches per node; guards must hold).
         child.onRelease()
-        assertEquals(1, child.disposeCount)
+        assertEquals(1, child.recording.disposeCount)
     }
 
     @Test
     fun releaseDispatchTearsDownDeadSubtreeBottomUpExactlyOnce() {
-        // Mirrors the real Compose release flow: the applier detaches the subtree root
-        // from its live parent, then onRelease fires for every node of the dead subtree
-        // bottom-up. Containers inside the dead subtree must still be notified so peers
-        // unparent, and each node must tear down exactly once.
         val backend = RecordingFakeBackend()
-        val root = RecordingRootFake(backend)
-        val col = RecordingColumnFake(backend)
-        val a = RecordingTextFake(backend)
-        val b = RecordingTextFake(backend)
+        val factory = RecordingWidgetFactory(backend)
+        val root = factory.createRoot()
+        val col = factory.createNode(BirchNodeKind.Column)
+        val a = factory.createNode(BirchNodeKind.Text)
+        val b = factory.createNode(BirchNodeKind.Text)
         root.insertChildAt(0, col)
         col.insertChildAt(0, a)
         col.insertChildAt(1, b)
 
-        // Applier removal: detach only, subtree stays intact for movable-content reuse.
         root.detachChildrenForComposition(0, 1)
-        assertTrue("remove:${root.tag}@0:1" in backend.ops, "ops=${backend.ops}")
+        assertTrue("remove:${root.recording.tag}@0:1" in backend.ops, "ops=${backend.ops}")
         assertEquals(2, col.childCount)
         assertEquals(0, backend.totalDisposals, "detach must not dispose")
 
-        // Bottom-up release dispatch: b, a, then the subtree root.
         b.onRelease()
         a.onRelease()
         col.onRelease()
 
-        assertEquals(listOf(b.tag, a.tag, col.tag), backend.disposalOrder)
-        assertEquals(1, a.disposeCount)
-        assertEquals(1, b.disposeCount)
-        assertEquals(1, col.disposeCount)
+        assertEquals(listOf(b.recording.tag, a.recording.tag, col.recording.tag), backend.disposalOrder)
+        assertEquals(1, a.recording.disposeCount)
+        assertEquals(1, b.recording.disposeCount)
+        assertEquals(1, col.recording.disposeCount)
         assertEquals(1, a.removals)
         assertEquals(1, b.removals)
         assertEquals(1, col.removals)
         assertEquals(0, col.childCount)
-        assertTrue(col.isDisposed)
-        // Dead-subtree containers were notified per child (native unparenting contract).
-        assertTrue("remove:${col.tag}@1:1" in backend.ops, "ops=${backend.ops}")
-        assertTrue("remove:${col.tag}@0:1" in backend.ops, "ops=${backend.ops}")
+        assertTrue(col.recording.isDisposed)
+        assertTrue("remove:${col.recording.tag}@1:1" in backend.ops, "ops=${backend.ops}")
+        assertTrue("remove:${col.recording.tag}@0:1" in backend.ops, "ops=${backend.ops}")
 
-        // Late duplicate dispatches (e.g. a stray second onRelease) change nothing.
         a.onRelease()
         col.onRelease()
-        assertEquals(1, a.disposeCount)
-        assertEquals(1, col.disposeCount)
+        assertEquals(1, a.recording.disposeCount)
+        assertEquals(1, col.recording.disposeCount)
         assertEquals(3, backend.totalDisposals)
     }
 
@@ -595,24 +595,23 @@ class ApplierInvariantsAndLifecycleTest {
                 }
             }
 
-            val col = harness.root.childAt(0) as RecordingColumnFake
-            val first = col.childAt(0) as RecordingTextFake
-            val second = col.childAt(1) as RecordingTextFake
+            val col = harness.root.childAt(0)
+            val first = col.childAt(0)
+            val second = col.childAt(1)
 
             showSecond = false
             harness.pumpFrames()
-            assertTrue(second.isDisposed)
-            assertEquals(1, second.disposeCount)
+            assertTrue(second.recording.isDisposed)
+            assertEquals(1, second.recording.disposeCount)
             assertEquals(1, second.removals)
-            assertFalse(first.isDisposed)
-            assertEquals(0, first.disposeCount)
+            assertFalse(first.recording.isDisposed)
+            assertEquals(0, first.recording.disposeCount)
             assertEquals(1, col.childCount)
 
-            // Unmount the whole harness: every remaining node disposes exactly once.
             harness.dispose()
-            assertEquals(1, first.disposeCount)
-            assertEquals(1, col.disposeCount)
-            assertEquals(1, harness.root.disposeCount)
+            assertEquals(1, first.recording.disposeCount)
+            assertEquals(1, col.recording.disposeCount)
+            assertEquals(1, harness.root.recording.disposeCount)
             assertEquals(0, harness.backend.activeNativeHandles)
         } finally {
             harness.dispose()

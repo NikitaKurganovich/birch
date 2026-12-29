@@ -6,10 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBottomSheetNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchDialogNode
-import dev.babananick.birch.core.BirchPopupNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.style.DefaultStyleKeys
@@ -200,8 +199,8 @@ public fun BasicDialog(
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchDialogNode, BirchApplier>(
-        factory = { factory.dialog() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Dialog) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
@@ -210,7 +209,7 @@ public fun BasicDialog(
             set(properties.dismissOnOutsideClick) { this.dismissOnOutsideClick = it }
             set(properties.dismissOnEscape) { this.dismissOnEscape = it }
             set(properties.scrimColor) { this.scrimColor = it }
-            set(properties.alignment) { this.alignment = it }
+            set(properties.alignment) { this.alignment2D = it }
             set(properties.modal) { this.modal = it }
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
@@ -423,8 +422,8 @@ public fun BasicBottomSheet(
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchBottomSheetNode, BirchApplier>(
-        factory = { factory.bottomSheet() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.BottomSheet) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
@@ -643,13 +642,13 @@ public fun BasicPopup(
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchPopupNode, BirchApplier>(
-        factory = { factory.popup() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Popup) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
             set(effectiveAnimation) { this.animation = it }
-            set(alignment) { this.alignment = it }
+            set(alignment) { this.alignment2D = it }
             set(offsetX) { this.offsetX = it }
             set(offsetY) { this.offsetY = it }
             set(properties.focusable) { this.focusable = it }

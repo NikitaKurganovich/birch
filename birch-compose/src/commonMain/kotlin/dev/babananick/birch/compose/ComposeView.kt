@@ -9,7 +9,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchHostNode
+import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.LocalWidgetFactory
@@ -25,7 +25,7 @@ import dev.babananick.birch.core.widgets.Host
  *
  * Inside [BirchView] with [BirchRenderMode.ComposeDirect], emits directly into the
  * enclosing CMP `UiApplier` with zero extra surface allocation. On native hosts
- * (`startBirchWeb`, `BirchKit`), mounts a CMP root inside a [dev.babananick.birch.core.BirchHostNode]
+ * (`startBirchWeb`, `BirchKit`), mounts a CMP root inside a [BirchNode] (`BirchNodeKind.Host`)
  * and bridges individual Birch `CompositionLocal`s without clobbering CMP's own
  * platform locals (`LocalDensity`, `LocalLifecycleOwner`, etc.).
  */
@@ -83,7 +83,7 @@ internal class ComposeHostBridgeState {
     fun sync(
         content: @Composable @UiComposable () -> Unit,
         locals: Array<ProvidedValue<*>>,
-        node: BirchHostNode,
+        node: BirchNode,
     ) {
         contentState.value = content
         localsState.value = locals
