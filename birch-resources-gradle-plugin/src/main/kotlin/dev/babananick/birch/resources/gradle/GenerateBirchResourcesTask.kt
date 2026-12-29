@@ -2,9 +2,7 @@ package dev.babananick.birch.resources.gradle
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.stream.Collectors
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -52,52 +50,62 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
-        // Asset-scan diagnostics (unsupported drawable extension, duplicate font,
-        // unresolved @color/, night-only color, ...) must fail the build exactly
-        // like the Web/Apple/Desktop generators instead of being dropped.
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+        val fallback = fallbackLocale.get()
+        val scan = scanAndValidateResources(input, fallback)
+        val pkg = packageName.get()
+        val obj = objectName.get()
+        val vis = visibility.get()
 
         val output = outputDir.asFile.get().toPath()
-        cleanGeneratedKotlin(output)
-        val outputFile = output.resolve(objectName.get() + ".kt")
+        cleanGeneratedKotlinFiles(output)
         Files.createDirectories(output)
-        val source = BirchResourcesGenerator.generateKotlin(
-            scanResult = scan,
-            packageName = packageName.get(),
-            objectName = objectName.get(),
-            visibility = visibility.get(),
-            fallbackLocale = fallbackLocale.get(),
+        Files.writeString(
+            output.resolve("$obj.kt"),
+            BirchResourcesGenerator.generateKotlin(
+                scanResult = scan,
+                packageName = pkg,
+                objectName = obj,
+                visibility = vis,
+                fallbackLocale = fallback,
+            ),
+            StandardCharsets.UTF_8,
         )
-        Files.writeString(outputFile, source, StandardCharsets.UTF_8)
 
         // Split variants: the common `Res` object references a per-source-set
         // `actual` data object so web targets inline only selected locales and
         // every platform wires its native `ResourceMediaCatalog` handles.
-        val catalogDataObject = objectName.get() + "CatalogData"
+        val catalogDataObject = "${obj}CatalogData"
         val expectOutput = catalogExpectOutputDir.asFile.get().toPath()
-        cleanGeneratedKotlin(expectOutput)
+        cleanGeneratedKotlinFiles(expectOutput)
         Files.createDirectories(expectOutput)
         Files.writeString(
-            expectOutput.resolve(objectName.get() + ".kt"),
+            expectOutput.resolve("$obj.kt"),
             BirchResourcesGenerator.generateKotlin(
                 scanResult = scan,
-                packageName = packageName.get(),
-                objectName = objectName.get(),
-                visibility = visibility.get(),
-                fallbackLocale = fallbackLocale.get(),
+                packageName = pkg,
+                objectName = obj,
+                visibility = vis,
+                fallbackLocale = fallback,
                 catalogDataObjectName = catalogDataObject,
             ),
             StandardCharsets.UTF_8,
         )
 
-        writeCatalogActual(scan, catalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Common)
-        writeCatalogActual(scan, androidCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Android)
-        writeCatalogActual(scan, iosCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Ios)
-        writeCatalogActual(scan, desktopCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Desktop)
-        writeCatalogActual(scan, jvmCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Jvm)
+        // Pre-render the shared ResourceCatalog + chunk helpers once and reuse
+        // across all 5 non-Web platform actuals instead of re-emitting 5×.
+        val preRenderedCatalog = BirchResourcesGenerator.renderCatalogMembers(
+            strings = scan.strings,
+            plurals = scan.plurals,
+            stringArrays = scan.stringArrays,
+            packageName = pkg,
+            fallbackLocale = fallback,
+        )
+
+        writeCatalogActual(scan, catalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Common, preRenderedCatalog)
+        writeCatalogActual(scan, androidCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Android, preRenderedCatalog)
+        writeCatalogActual(scan, iosCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Ios, preRenderedCatalog)
+        writeCatalogActual(scan, desktopCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Desktop, preRenderedCatalog)
+        writeCatalogActual(scan, jvmCatalogDataOutputDir, catalogDataObject, BirchResourcesGenerator.MediaBackend.Jvm, preRenderedCatalog)
     }
 
     private fun writeCatalogActual(
@@ -105,9 +113,10 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
         targetDir: DirectoryProperty,
         catalogDataObject: String,
         mediaBackend: BirchResourcesGenerator.MediaBackend,
+        preRenderedCatalog: BirchResourcesGenerator.RenderedCatalogMembers,
     ) {
         val dir = targetDir.asFile.get().toPath()
-        cleanGeneratedKotlin(dir)
+        cleanGeneratedKotlinFiles(dir)
         Files.createDirectories(dir)
         Files.writeString(
             dir.resolve("$catalogDataObject.kt"),
@@ -121,16 +130,9 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
                 resObjectName = objectName.get(),
                 androidNamespace = androidNamespace.orNull,
                 androidResourcesEnabled = androidResourcesEnabled.getOrElse(false),
+                preRenderedCatalog = preRenderedCatalog,
             ),
             StandardCharsets.UTF_8,
         )
-    }
-
-    private fun cleanGeneratedKotlin(directory: java.nio.file.Path) {
-        if (!Files.isDirectory(directory)) return
-        Files.list(directory).use { stream ->
-            val staleFiles = stream.filter { it.fileName.toString().endsWith(".kt") }.collect(Collectors.toList())
-            for (stale in staleFiles) Files.deleteIfExists(stale)
-        }
     }
 }

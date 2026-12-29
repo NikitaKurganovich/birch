@@ -69,7 +69,7 @@ private fun selectLocale(
     fallbackLocale: String?,
 ): String? = bestLocaleMatch(
     preferredTags = preferredLocales,
-    availableTags = availableLocales.toList(),
+    availableTags = availableLocales,
     fallbackTag = fallbackLocale,
 )
 
@@ -79,6 +79,6 @@ private fun matchLocales(
     fallbackLocale: String?,
 ): List<String> = bestLocaleMatches(
     preferredTags = preferredLocales,
-    availableTags = availableLocales.toList(),
+    availableTags = availableLocales,
     fallbackTag = fallbackLocale,
 )

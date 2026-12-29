@@ -97,4 +97,24 @@ class LocaleMatcherTest {
         )
         assertEquals(emptyList(), bestLocaleMatches(listOf("fr"), emptyList()))
     }
+
+    @Test
+    fun bestMatchFastPathAndLargeAvailableSetMatchIdentically() {
+        // First-provided spelling wins when duplicate normalized keys appear in small fast path (<=16).
+        assertEquals("en_US", bestLocaleMatch(listOf("en-US"), listOf("fr", "en_US", "en-us")))
+        assertEquals("en", bestLocaleMatch(listOf("en"), listOf("de", "en", "fr")))
+
+        // >16 available locales exercises the map-backed fallback path with identical semantics.
+        val largeAvailable = listOf(
+            "ar", "bg", "cs", "da", "de", "el", "es", "fi",
+            "fr", "he", "hi", "hu", "id", "it", "ja", "ko",
+            "nb", "nl", "pl", "pt-BR", "ro", "ru", "zh-Hans", "zh-Hant", "EN_us",
+        )
+        assertEquals("EN_us", bestLocaleMatch(listOf("en-US"), largeAvailable))
+        assertEquals("zh-Hant", bestLocaleMatch(listOf("zh-TW"), largeAvailable))
+        assertEquals("zh-Hans", bestLocaleMatch(listOf("zh-CN"), largeAvailable))
+        assertEquals("pt-BR", bestLocaleMatch(listOf("pt-BR"), largeAvailable))
+        assertEquals("de", bestLocaleMatch(listOf("de-AT"), largeAvailable))
+        assertEquals("EN_us", bestLocaleMatch(listOf("sv-SE"), largeAvailable, fallbackTag = "en-US"))
+    }
 }

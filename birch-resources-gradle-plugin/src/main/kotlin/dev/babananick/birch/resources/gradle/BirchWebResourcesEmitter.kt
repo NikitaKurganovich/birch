@@ -57,11 +57,7 @@ internal object BirchWebResourcesEmitter {
      */
     fun hybridSplit(scan: BirchResourcesGenerator.ScanResult, options: WebOptions, fallbackLocale: String): HybridSplit {
         val explicit = options.inlineLocales
-        val available = (
-            scan.strings.values.flatMap { it.keys } +
-                scan.plurals.values.flatMap { it.keys } +
-                scan.stringArrays.values.flatMap { it.keys }
-            ).toSet()
+        val available = collectScanLocales(scan)
         return when (options.localizationMode) {
             "inline-all" -> HybridSplit(inlinedLocales = available, asyncLocales = emptySet())
             "async-all" -> HybridSplit(
@@ -805,22 +801,7 @@ internal object BirchWebResourcesEmitter {
     }
 
     /** lowerCamelCase facade name for a resource key (`welcome_message` → `welcomeMessage`). */
-    fun tsFunctionName(key: String): String {
-        val parts = key.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-        val out = StringBuilder()
-        for (part in parts) {
-            if (out.isEmpty()) {
-                out.append(part.first().lowercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            } else {
-                out.append(part.first().uppercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            }
-        }
-        if (out.isEmpty()) out.append("_")
-        if (out.first().isDigit()) out.insert(0, '_')
-        return out.toString()
-    }
+    fun tsFunctionName(key: String): String = lowerCamelCase(key)
 
     // ---------- Kotlin web source set ----------
 
@@ -872,7 +853,7 @@ internal object BirchWebResourcesEmitter {
         append("        BirchAsyncResources.markInlinedLocales(inlinedLocales)\n")
         append("        BirchAsyncResources.registerLocaleChunkUrls(")
             .append(kt(packageName)).append(", asyncLocaleChunkUrls, ").append(kt(fallbackLocale)).append(")\n")
-        append("        BirchAsyncResources.registerFileUrls(\"").append(escapeKotlinString(packageName)).append("\", fileAssetUrls)\n")
+        append("        BirchAsyncResources.registerFileUrls(").append(kt(packageName)).append(", fileAssetUrls)\n")
         append("    }\n\n")
 
         append("    /** CSS custom property (`var(--res-color-<name>)`) for a color resource. */\n")
@@ -966,9 +947,6 @@ internal object BirchWebResourcesEmitter {
         append("}\n")
     }
 
-    private fun escapeKotlinString(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
-
     /** Prefixes every candidate URL in a distribution-relative `srcset` with the distribution root. */
     fun rootSrcSet(srcSet: String): String = srcSet.split(", ").joinToString(", ") { candidate ->
         val space = candidate.indexOf(' ')
@@ -976,17 +954,5 @@ internal object BirchWebResourcesEmitter {
             "$DISTRIBUTION_DIRECTORY/${candidate.substring(0, space)}${candidate.substring(space)}"
     }
 
-    private fun kt(value: String): String = buildString {
-        append('"')
-        for (c in value) when (c) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '$' -> append("\\$")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> append(c)
-        }
-        append('"')
-    }
+    private fun kt(value: String): String = ktString(value)
 }

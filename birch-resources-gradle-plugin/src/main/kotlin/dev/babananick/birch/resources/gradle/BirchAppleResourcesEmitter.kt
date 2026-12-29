@@ -184,17 +184,6 @@ internal object BirchAppleResourcesEmitter {
         return sanitized.takeIf { it.any { c -> c.isLetterOrDigit() } } ?: "items"
     }
 
-    private fun xmlEscape(value: String): String = buildString {
-        for (c in value) when (c) {
-            '&' -> append("&amp;")
-            '<' -> append("&lt;")
-            '>' -> append("&gt;")
-            '"' -> append("&quot;")
-            '\'' -> append("&apos;")
-            else -> append(c)
-        }
-    }
-
     // ---------- Assets.xcassets ----------
 
     fun buildRootContentsJson(): String =
@@ -499,12 +488,7 @@ internal object BirchAppleResourcesEmitter {
 
     /** Every locale carrying strings, plurals, or string arrays; always contains [fallbackLocale]. */
     fun resourceLocales(scan: BirchResourcesGenerator.ScanResult, fallbackLocale: String): Set<String> =
-        (
-            scan.strings.values.flatMap { it.keys } +
-                scan.plurals.values.flatMap { it.keys } +
-                scan.stringArrays.values.flatMap { it.keys } +
-                fallbackLocale
-            ).toSet()
+        collectScanLocales(scan, includeFallback = fallbackLocale)
 
     const val MANIFEST_NAME = "birch-resources.json"
 
@@ -858,14 +842,7 @@ internal object BirchAppleResourcesEmitter {
     private fun swiftMemberName(rawCamel: String): String =
         if (rawCamel in SWIFT_KEYWORDS) "`$rawCamel`" else rawCamel
 
-    private fun swiftIdentifier(value: String): String {
-        val parts = value.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-        val out = parts.joinToString("") { part ->
-            part.first().uppercaseChar() + part.drop(1)
-        }
-        val candidate = out.ifEmpty { "Res" }
-        return if (candidate.first().isDigit()) "_$candidate" else candidate
-    }
+    private fun swiftIdentifier(value: String): String = upperCamelCase(value, fallback = "Res")
 
     private val SWIFT_KEYWORDS = setOf(
         "class", "deinit", "enum", "extension", "func", "import", "init", "inout", "internal", "let", "operator",
@@ -1091,19 +1068,7 @@ internal object BirchAppleResourcesEmitter {
         append("}\n")
     }
 
-    internal fun kt(value: String): String = buildString {
-        append('"')
-        for (c in value) when (c) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '$' -> append("\\$")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> append(c)
-        }
-        append('"')
-    }
+    internal fun kt(value: String): String = ktString(value)
 
     // ---------- actool ----------
 

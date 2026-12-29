@@ -1,24 +1,24 @@
 package dev.babananick.birch.resources.cldr
 
-import dev.babananick.birch.resources.GeneratedCldrCardinalPlurals
-import dev.babananick.birch.resources.GeneratedCldrOrdinalPlurals
-import dev.babananick.birch.resources.GeneratedCldrPluralRanges
 import dev.babananick.birch.resources.PluralCategory
 import dev.babananick.birch.resources.ordinalCategory
 import dev.babananick.birch.resources.parseJson
 import dev.babananick.birch.resources.pluralCategory
 import dev.babananick.birch.resources.pluralCategoryCompact
+import dev.babananick.birch.resources.pluralRangeCategory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Reproducibility guard for the checked-in CLDR tables.
+ * Reproducibility and behavioral oracle guard for the compiled CLDR tables.
  *
  * The pinned snapshot in `src/cldr` is the single source of truth: these
- * tests verify its provenance and fail when the generated Kotlin drifts from
- * it. Regenerate with `./gradlew :birch-resources-core:cldrGenerate`.
+ * tests verify its provenance, fail when the generated Kotlin drifts from
+ * it, and cross-check every compiled locale against an independent reference
+ * interpreter over the raw CLDR 49 rule expressions.
+ * Regenerate with `./gradlew :birch-resources-core:cldrGenerate`.
  */
 class CldrTableGenerationTest {
     private val cldrDirectory: Path = Path.of(System.getProperty("birch.cldr.dir", "src/cldr"))
@@ -37,7 +37,6 @@ class CldrTableGenerationTest {
     @Test
     fun checkedInCardinalTableMatchesSnapshot() {
         val tables = readCldrTables(cldrDirectory)
-        assertEquals(GeneratedCldrCardinalPlurals.rules, tables.cardinal)
         assertEquals(
             Files.readString(outputDirectory.resolve("GeneratedCldrCardinalPlurals.kt")),
             renderCardinal(tables),
@@ -47,7 +46,6 @@ class CldrTableGenerationTest {
     @Test
     fun checkedInOrdinalTableMatchesSnapshot() {
         val tables = readCldrTables(cldrDirectory)
-        assertEquals(GeneratedCldrOrdinalPlurals.rules, tables.ordinal)
         assertEquals(
             Files.readString(outputDirectory.resolve("GeneratedCldrOrdinalPlurals.kt")),
             renderOrdinal(tables),
@@ -57,7 +55,6 @@ class CldrTableGenerationTest {
     @Test
     fun checkedInPluralRangeTableMatchesSnapshot() {
         val tables = readCldrTables(cldrDirectory)
-        assertEquals(GeneratedCldrPluralRanges.rules, tables.ranges)
         assertEquals(
             Files.readString(outputDirectory.resolve("GeneratedCldrPluralRanges.kt")),
             renderRanges(tables),
@@ -90,6 +87,119 @@ class CldrTableGenerationTest {
         )
     }
 
+    @Test
+    fun compiledTablesMatchReferenceInterpreterExhaustively() {
+        val tables = readCldrTables(cldrDirectory)
+        val intInputs = listOf(
+            Int.MIN_VALUE, -21, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+            19, 20, 21, 22, 23, 24, 25, 40, 41, 80, 81, 99, 100, 101, 102, 103, 104, 110, 111,
+            112, 113, 114, 120, 121, 200, 1000, 1000000, 2000000, Int.MAX_VALUE,
+        )
+        val decimalInputs = listOf(
+            "0.0", "0.00", "0.1", "0.5", "1.0", "1.00", "1.1", "1.5", "2.0", "2.5",
+            "3.0", "10.0", "11.0", "100.0", "1000000.0",
+        )
+        val compactInputs = listOf("1" to 3, "1" to 6, "1.1" to 6, "2" to 6, "0.5" to 6)
+
+        for ((locale, rules) in tables.cardinal) {
+            for (n in intInputs) {
+                val i = kotlin.math.abs(n.toLong())
+                val expected = referenceEval(rules, i = i, v = 0, w = 0, f = 0L, t = 0L, c = 0)
+                assertEquals(expected, pluralCategory(locale, n), "Cardinal Int mismatch: locale=$locale n=$n")
+            }
+            for (raw in decimalInputs) {
+                val dot = raw.indexOf('.')
+                val i = raw.substring(0, dot).toLong()
+                val frac = raw.substring(dot + 1)
+                val trimmed = frac.trimEnd('0')
+                val expected = referenceEval(
+                    rules,
+                    i = i,
+                    v = frac.length,
+                    w = trimmed.length,
+                    f = frac.ifEmpty { "0" }.toLong(),
+                    t = trimmed.ifEmpty { "0" }.toLong(),
+                    c = 0,
+                )
+                assertEquals(expected, pluralCategory(locale, raw), "Cardinal decimal mismatch: locale=$locale raw=$raw")
+            }
+            for ((mantissa, exp) in compactInputs) {
+                val dot = mantissa.indexOf('.')
+                val intRaw = if (dot >= 0) mantissa.substring(0, dot) else mantissa
+                val fracRaw = if (dot >= 0) mantissa.substring(dot + 1) else ""
+                val shiftedInt = if (exp >= fracRaw.length) intRaw + fracRaw + "0".repeat(exp - fracRaw.length) else intRaw + fracRaw.take(exp)
+                val shiftedFrac = if (exp >= fracRaw.length) "" else fracRaw.substring(exp)
+                val trimmed = shiftedFrac.trimEnd('0')
+                val expected = referenceEval(
+                    rules,
+                    i = shiftedInt.trimStart('0').ifEmpty { "0" }.toLong(),
+                    v = shiftedFrac.length,
+                    w = trimmed.length,
+                    f = shiftedFrac.ifEmpty { "0" }.toLong(),
+                    t = trimmed.ifEmpty { "0" }.toLong(),
+                    c = exp,
+                )
+                assertEquals(expected, pluralCategoryCompact(locale, mantissa, exp), "Compact mismatch: locale=$locale ${mantissa}c$exp")
+            }
+        }
+
+        for ((locale, rules) in tables.ordinal) {
+            for (n in intInputs) {
+                val i = kotlin.math.abs(n.toLong())
+                val expected = referenceEval(rules, i = i, v = 0, w = 0, f = 0L, t = 0L, c = 0)
+                assertEquals(expected, ordinalCategory(locale, n), "Ordinal mismatch: locale=$locale n=$n")
+            }
+        }
+
+        for ((locale, ranges) in tables.ranges) {
+            for (start in PluralCategory.entries) {
+                for (end in PluralCategory.entries) {
+                    val expected = ranges[start to end] ?: PluralCategory.Other
+                    assertEquals(
+                        expected,
+                        pluralRangeCategory(locale, start, end),
+                        "Range mismatch: locale=$locale $start..$end",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun referenceEval(
+        rules: List<Pair<PluralCategory, String>>,
+        i: Long,
+        v: Int,
+        w: Int,
+        f: Long,
+        t: Long,
+        c: Int,
+    ): PluralCategory {
+        for ((category, condition) in rules) {
+            val matched = parseCldrCondition(condition).any { andList ->
+                andList.all { rel ->
+                    val hit = if (rel.operand == 'n' && t != 0L) {
+                        false
+                    } else {
+                        var actual = when (rel.operand) {
+                            'n', 'i' -> i
+                            'v' -> v.toLong()
+                            'w' -> w.toLong()
+                            'f' -> f
+                            't' -> t
+                            'c', 'e' -> c.toLong()
+                            else -> error("Unknown operand ${rel.operand}")
+                        }
+                        if (rel.modulo != null && rel.modulo != 0L) actual %= rel.modulo
+                        rel.ranges.any { actual in it }
+                    }
+                    if (rel.negated) !hit else hit
+                }
+            }
+            if (matched) return category
+        }
+        return PluralCategory.Other
+    }
+
     private fun verifyCldrSamples(
         fileName: String,
         rootKey: String,
@@ -113,15 +223,9 @@ class CldrTableGenerationTest {
         }
     }
 
-    private fun categoryFromRuleKey(ruleKey: String): PluralCategory = when (ruleKey.removePrefix("pluralRule-count-")) {
-        "zero" -> PluralCategory.Zero
-        "one" -> PluralCategory.One
-        "two" -> PluralCategory.Two
-        "few" -> PluralCategory.Few
-        "many" -> PluralCategory.Many
-        "other" -> PluralCategory.Other
-        else -> error("Unknown CLDR rule key: $ruleKey")
-    }
+    private fun categoryFromRuleKey(ruleKey: String): PluralCategory =
+        PluralCategory.fromNameOrNull(ruleKey.removePrefix("pluralRule-count-"))
+            ?: error("Unknown CLDR rule key: $ruleKey")
 
     private fun extractSamples(ruleText: String): List<String> {
         val atIdx = ruleText.indexOf('@')
@@ -151,7 +255,6 @@ class CldrTableGenerationTest {
         assertEquals(225, tables.cardinal.size)
         assertEquals(109, tables.ordinal.size)
         assertEquals(92, tables.ranges.size)
-        // Spot-check locales the evaluator resolves through the generated map.
         assertEquals(true, tables.cardinal.containsKey("ru"))
         assertEquals(true, tables.cardinal.containsKey("ar"))
         assertEquals(true, tables.cardinal.containsKey("ja"))

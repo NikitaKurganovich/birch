@@ -15,7 +15,6 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -41,21 +40,11 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
         val output = outputDir.asFile.get().toPath()
-        if (output.isDirectory()) {
-            val stale = Files.walk(output).use { stream ->
-                stream.sorted(Comparator.reverseOrder()).collect(java.util.stream.Collectors.toList())
-            }
-            for (path in stale) if (path != output) Files.deleteIfExists(path)
-        }
+        cleanDirectoryContents(output)
         Files.createDirectories(output)
         if (input == null || !input.isDirectory()) return
 
-        // Surface asset-scan + placeholder diagnostics like the other generators;
-        // silently dropping them shipped broken res/ output.
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
         writeValues(scan, output, fallbackLocale.get())
         writeColors(scan, output)
         copyDrawables(input, output)
@@ -100,13 +89,10 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
     }
 
     private fun writeValues(scan: BirchResourcesGenerator.ScanResult, outputRoot: Path, fallbackLocale: String) {
-        val locales = mutableListOf<String>()
-        for (translations in scan.strings.values) locales += translations.keys
-        for (translations in scan.plurals.values) locales += translations.keys
-        for (translations in scan.stringArrays.values) locales += translations.keys
-        locales.sort()
-        val outputLocales = mutableListOf(fallbackLocale)
-        for (locale in locales) if (locale !in outputLocales) outputLocales += locale
+        val outputLocales = buildList {
+            add(fallbackLocale)
+            for (locale in collectScanLocales(scan).sorted()) if (locale != fallbackLocale) add(locale)
+        }
 
         for (locale in outputLocales) {
             val base = locale == fallbackLocale
@@ -315,13 +301,6 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         val others = parts.filter { it != "night" && it != "notnight" }
         return "drawable-" + (night + others).joinToString("-")
     }
-
-    private fun xmlEscape(value: String): String = value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
 }
 
 /**
@@ -343,10 +322,7 @@ abstract class GenerateBirchResourcesAndroidAssetsTask : DefaultTask() {
     fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
         val output = outputDir.asFile.get().toPath()
-        if (output.isDirectory()) {
-            val stale = Files.walk(output).use { stream -> stream.sorted(Comparator.reverseOrder()).collect(Collectors.toList()) }
-            for (path in stale) if (path != output) Files.deleteIfExists(path)
-        }
+        cleanDirectoryContents(output)
         val filesRoot = input?.resolve("files") ?: return
         if (!Files.isDirectory(filesRoot)) return
         val baseDir = output.resolve("birchResources")

@@ -155,6 +155,42 @@ class AsyncChunkMergeTest {
         BirchAsyncResources.reset()
     }
 
+    @Test
+    fun stringResourceReattachesAcrossRegistryResetWithoutPerCallDisposableEffect() = runTest {
+        val runtime = testRuntime()
+        val inlined = ResourceCatalog(strings = mapOf("greeting" to mapOf("en" to "Hello")))
+        var rendered = ""
+        val mount = runtime.mount(ChunkMergeNoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides inlined,
+                LocalResourceEnvironment provides ResourceEnvironment(localeTags = listOf("es")),
+            ) {
+                rendered = stringResource(StringResource("greeting"))
+            }
+        }
+        assertEquals("Hello", rendered)
+
+        // Reset clears listeners; subsequent chunk installs must still update active compositions
+        // after recomposition or new mount re-ensures the shared bridge listener.
+        BirchAsyncResources.reset()
+        val mount2 = runtime.mount(ChunkMergeNoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides inlined,
+                LocalResourceEnvironment provides ResourceEnvironment(localeTags = listOf("es")),
+            ) {
+                rendered = stringResource(StringResource("greeting"))
+            }
+        }
+        BirchAsyncResources.installLoadedCatalog(
+            "es",
+            ResourceCatalog(strings = mapOf("greeting" to mapOf("es" to "Hola"))),
+        )
+        testScheduler.runCurrent()
+        assertEquals("Hola", rendered)
+        mount2.dispose()
+        mount.dispose()
+    }
+
     /** Mirror of the stringResource merge: inlined catalog + installed chunk locales. */
     private fun mergedGreetingTranslations(inlined: ResourceCatalog): Map<String, String> {
         val strings = LinkedHashMap(inlined.strings)

@@ -22,8 +22,10 @@ internal object BirchDesktopResourcesEmitter {
         val embedded: Boolean = packagingMode == "embedded"
     }
 
+    private val SANITIZE_REGEX = Regex("[^a-z0-9]+")
+
     fun sanitize(value: String): String {
-        val result = value.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").trim('_')
+        val result = value.lowercase(Locale.ROOT).replace(SANITIZE_REGEX, "_").trim('_')
         return (if (result.firstOrNull()?.isDigit() == true) "_$result" else result).ifEmpty { "resources" }
     }
 
@@ -57,7 +59,7 @@ internal object BirchDesktopResourcesEmitter {
         append("  <gresource prefix=\"/").append(packageName.replace('.', '/')).append("\">\n")
         for (asset in allAssets(scan)) {
             val target = assetTarget(asset)
-            append("    <file alias=\"").append(xml(target)).append("\">").append(xml(target)).append("</file>\n")
+            append("    <file alias=\"").append(xmlEscape(target)).append("\">").append(xmlEscape(target)).append("</file>\n")
         }
         append("  </gresource>\n</gresources>\n")
     }
@@ -113,6 +115,35 @@ internal object BirchDesktopResourcesEmitter {
 
     private fun assetTarget(asset: NativeAsset): String = "${asset.kind}/${asset.targetName}"
 
+    private fun writeDistributionAssets(
+        scan: BirchResourcesGenerator.ScanResult,
+        assets: List<NativeAsset>,
+        resourceRoot: Path?,
+        outputRoot: Path,
+        rasterizeSvg: (source: Path, destination: Path, density: Float) -> Unit,
+    ) {
+        val variantDensityByPath = if (resourceRoot != null) {
+            buildMap {
+                for (img in scan.images.values) {
+                    for (v in img.variants) put(v.relativePath, v.density ?: 1f)
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        for (asset in assets) {
+            val target = outputRoot.resolve(assetTarget(asset))
+            Files.createDirectories(target.parent)
+            if (resourceRoot == null) continue
+            val source = resourceRoot.resolve(asset.source.relativePath)
+            if (asset.source.relativePath.endsWith(".svg", ignoreCase = true)) {
+                rasterizeSvg(source, target, variantDensityByPath[asset.source.relativePath] ?: 1f)
+            } else {
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
     fun writeDistribution(
         scan: BirchResourcesGenerator.ScanResult,
         options: DesktopOptions,
@@ -121,28 +152,17 @@ internal object BirchDesktopResourcesEmitter {
         fallbackLocale: String,
         rasterizeSvg: (source: Path, destination: Path, density: Float) -> Unit,
     ) {
+        val assets = allAssets(scan)
         Files.createDirectories(outputRoot)
         Files.writeString(outputRoot.resolve("birch-resources-gtk.css"), gtkCss(scan), StandardCharsets.UTF_8)
         Files.writeString(outputRoot.resolve("birch-resources-gtk-dark.css"), gtkDarkCss(scan), StandardCharsets.UTF_8)
         if (options.emitGResource) {
             Files.writeString(outputRoot.resolve("birch-resources.gresource.xml"), gresourceXml(scan, options.packageName), StandardCharsets.UTF_8)
         }
-        for (asset in allAssets(scan)) {
-            val target = outputRoot.resolve(assetTarget(asset))
-            Files.createDirectories(target.parent)
-            if (resourceRoot == null) continue
-            val source = resourceRoot.resolve(asset.source.relativePath)
-            if (asset.source.relativePath.endsWith(".svg", ignoreCase = true)) {
-                val density = scan.images.values.asSequence().flatMap { it.variants }
-                    .firstOrNull { it.relativePath == asset.source.relativePath }?.density ?: 1f
-                rasterizeSvg(source, target, density)
-            } else {
-                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
-            }
-        }
-        Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.c"), cSource(scan, options, fallbackLocale), StandardCharsets.UTF_8)
+        writeDistributionAssets(scan, assets, resourceRoot, outputRoot, rasterizeSvg)
+        Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.c"), cSource(scan, options, fallbackLocale, assets), StandardCharsets.UTF_8)
         if (options.emitCHeader) {
-            Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.h"), cHeader(scan, options, fallbackLocale), StandardCharsets.UTF_8)
+            Files.writeString(outputRoot.resolve("${sanitize(options.moduleName)}_res.h"), cHeader(scan, options, fallbackLocale, assets), StandardCharsets.UTF_8)
         }
     }
 
@@ -163,7 +183,18 @@ internal object BirchDesktopResourcesEmitter {
         }
     }
 
-    fun cHeader(scan: BirchResourcesGenerator.ScanResult, options: DesktopOptions, fallbackLocale: String): String {
+    fun cHeader(
+        scan: BirchResourcesGenerator.ScanResult,
+        options: DesktopOptions,
+        fallbackLocale: String,
+    ): String = cHeader(scan, options, fallbackLocale, allAssets(scan))
+
+    private fun cHeader(
+        scan: BirchResourcesGenerator.ScanResult,
+        options: DesktopOptions,
+        fallbackLocale: String,
+        assets: List<NativeAsset>,
+    ): String {
         val p = options.symbolPrefix
         return buildString {
             append("#ifndef ${p.uppercase(Locale.ROOT)}_H\n#define ${p.uppercase(Locale.ROOT)}_H\n\n")
@@ -184,7 +215,7 @@ internal object BirchDesktopResourcesEmitter {
             for (image in scan.images.values.sortedBy { it.key }) {
                 append("const char *${p}_uri_").append(sanitize(image.key)).append("(int is_dark);\n")
             }
-            for (asset in allAssets(scan)) {
+            for (asset in assets) {
                 append("const uint8_t *${p}_bytes_").append(asset.key).append("(size_t *out_len);\n")
             }
             append("\n#ifdef __cplusplus\n}\n#endif\n#endif\n")
@@ -238,7 +269,12 @@ internal object BirchDesktopResourcesEmitter {
             }
         }
 
-    private fun cSource(scan: BirchResourcesGenerator.ScanResult, options: DesktopOptions, fallbackLocale: String): String {
+    private fun cSource(
+        scan: BirchResourcesGenerator.ScanResult,
+        options: DesktopOptions,
+        fallbackLocale: String,
+        assets: List<NativeAsset>,
+    ): String {
         val p = options.symbolPrefix
         return buildString {
             append("/* GENERATED by dev.babananick.birch.resources; DO NOT EDIT. */\n")
@@ -326,16 +362,16 @@ internal object BirchDesktopResourcesEmitter {
                 val selected = selectImage(image, dark = false)
                 val dark = selectImage(image, dark = true)
                 append("const char *${p}_uri_").append(sanitize(image.key)).append("(int is_dark) { return is_dark ? ")
-                    .append(cQuoted("resource:///${options.packageName.replace('.', '/')}/${assetTarget(selectedAsset(image, dark))}"))
-                    .append(" : ").append(cQuoted("resource:///${options.packageName.replace('.', '/')}/${assetTarget(selectedAsset(image, selected))}"))
+                    .append(cQuoted("resource:///${options.packageName.replace('.', '/')}/${imageRelativePath(image.key, dark)}"))
+                    .append(" : ").append(cQuoted("resource:///${options.packageName.replace('.', '/')}/${imageRelativePath(image.key, selected)}"))
                     .append("; }\n")
             }
-            if (options.embedded) for (asset in allAssets(scan)) {
+            if (options.embedded) for (asset in assets) {
                 val bytes = readAssetPlaceholder(asset)
                 append("static const uint8_t asset_").append(asset.key).append("[] = {").append(bytes).append("};\n")
                 append("const uint8_t *${p}_bytes_").append(asset.key).append("(size_t *out_len) { if (out_len) *out_len = sizeof(asset_")
                     .append(asset.key).append(") - __BIRCH_EMPTY_").append(asset.key).append("__; return asset_").append(asset.key).append("; }\n")
-            } else for (asset in allAssets(scan)) {
+            } else for (asset in assets) {
                 append("const uint8_t *${p}_bytes_").append(asset.key).append("(size_t *out_len) { if (out_len) *out_len = 0; return NULL; /* external directory mode: read birch-resources/")
                     .append(assetTarget(asset)).append(" */ }\n")
             }
@@ -374,16 +410,10 @@ internal object BirchDesktopResourcesEmitter {
         Files.writeString(cFile, source, StandardCharsets.UTF_8)
     }
 
-    private fun selectedAsset(image: ImageAsset, variant: ImageVariant): NativeAsset =
-        allAssets(BirchResourcesGenerator.ScanResult(images = linkedMapOf(image.key to image))).first { it.source.relativePath == variant.relativePath }
-
     private fun selectImage(image: ImageAsset, dark: Boolean): ImageVariant = image.variants
         .filter { it.dark == dark }.minByOrNull { it.density ?: 1f } ?: image.variants.first()
 
-    private fun argb(hex: String): String {
-        val value = hex.removePrefix("#")
-        return "0x" + if (value.length == 8) value else "FF$value"
-    }
+    private fun argb(hex: String): String = "0x${toArgbHex8(hex)}"
 
     private fun cArguments(template: String, plan: CArgumentPlan): String = try {
         parsePlaceholders(template).filterIsInstance<PlaceholderPart.Argument>()
@@ -420,6 +450,4 @@ internal object BirchDesktopResourcesEmitter {
         }
         append('"')
     }
-
-    private fun xml(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
 }

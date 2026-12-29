@@ -63,6 +63,9 @@ private const val PARSED_TEMPLATE_CACHE_LIMIT = 512
  * keeps returning a fresh list.
  */
 internal fun parsePlaceholdersCached(template: String): List<PlaceholderPart> {
+    if ('%' !in template) {
+        return if (template.isEmpty()) emptyList() else listOf(PlaceholderPart.Literal(template, 0))
+    }
     parsedTemplateCache.load()[template]?.let { return it }
     val parsed = parsePlaceholdersUncached(template)
     while (true) {

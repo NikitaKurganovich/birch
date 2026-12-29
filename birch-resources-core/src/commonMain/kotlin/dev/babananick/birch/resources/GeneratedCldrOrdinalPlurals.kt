@@ -11,312 +11,154 @@ package dev.babananick.birch.resources
  * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
  * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
  */
+@Suppress("ComplexCondition", "CyclomaticComplexMethod")
 internal object GeneratedCldrOrdinalPlurals {
-    val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(
-        "af" to listOf(
-            PluralCategory.Few to "i % 100 = 2..19",
-        ),
-        "am" to listOf(
-        ),
-        "an" to listOf(
-        ),
-        "ar" to listOf(
-        ),
-        "as" to listOf(
-            PluralCategory.One to "n = 1,5,7,8,9,10",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-            PluralCategory.Many to "n = 6",
-        ),
-        "ast" to listOf(
-        ),
-        "az" to listOf(
-            PluralCategory.One to "i % 10 = 1,2,5,7,8 or i % 100 = 20,50,70,80",
-            PluralCategory.Few to "i % 10 = 3,4 or i % 1000 = 100,200,300,400,500,600,700,800,900",
-            PluralCategory.Many to "i = 0 or i % 10 = 6 or i % 100 = 40,60,90",
-        ),
-        "bal" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "be" to listOf(
-            PluralCategory.Few to "n % 10 = 2,3 and n % 100 != 12,13",
-        ),
-        "bg" to listOf(
-            PluralCategory.One to "i % 10 = 1 and i % 100 != 11",
-            PluralCategory.Two to "i % 10 = 2 and i % 100 != 12",
-            PluralCategory.Few to "i % 10 = 3,4 and i % 100 != 13,14",
-        ),
-        "blo" to listOf(
-            PluralCategory.Zero to "i = 0",
-            PluralCategory.One to "i = 1",
-            PluralCategory.Few to "i = 2,3,4,5,6",
-        ),
-        "bn" to listOf(
-            PluralCategory.One to "n = 1,5,7,8,9,10",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-            PluralCategory.Many to "n = 6",
-        ),
-        "bs" to listOf(
-        ),
-        "ca" to listOf(
-            PluralCategory.One to "n = 1,3",
-            PluralCategory.Two to "n = 2",
-            PluralCategory.Few to "n = 4",
-        ),
-        "ce" to listOf(
-        ),
-        "cs" to listOf(
-        ),
-        "cv" to listOf(
-        ),
-        "cy" to listOf(
-            PluralCategory.Zero to "n = 0,7,8,9",
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2",
-            PluralCategory.Few to "n = 3,4",
-            PluralCategory.Many to "n = 5,6",
-        ),
-        "da" to listOf(
-        ),
-        "de" to listOf(
-        ),
-        "dsb" to listOf(
-        ),
-        "el" to listOf(
-        ),
-        "en" to listOf(
-            PluralCategory.One to "n % 10 = 1 and n % 100 != 11",
-            PluralCategory.Two to "n % 10 = 2 and n % 100 != 12",
-            PluralCategory.Few to "n % 10 = 3 and n % 100 != 13",
-        ),
-        "es" to listOf(
-            PluralCategory.One to "n % 10 = 1,3 and n % 100 != 11",
-        ),
-        "et" to listOf(
-        ),
-        "eu" to listOf(
-        ),
-        "fa" to listOf(
-        ),
-        "fi" to listOf(
-        ),
-        "fil" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "fr" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "fy" to listOf(
-        ),
-        "ga" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "gd" to listOf(
-            PluralCategory.One to "n = 1,11",
-            PluralCategory.Two to "n = 2,12",
-            PluralCategory.Few to "n = 3,13",
-        ),
-        "gl" to listOf(
-        ),
-        "gsw" to listOf(
-        ),
-        "gu" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-            PluralCategory.Many to "n = 6",
-        ),
-        "he" to listOf(
-        ),
-        "hi" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-            PluralCategory.Many to "n = 6",
-        ),
-        "hr" to listOf(
-        ),
-        "hsb" to listOf(
-        ),
-        "hu" to listOf(
-            PluralCategory.One to "n = 1,5",
-        ),
-        "hy" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "ia" to listOf(
-        ),
-        "id" to listOf(
-        ),
-        "ie" to listOf(
-        ),
-        "is" to listOf(
-        ),
-        "it" to listOf(
-            PluralCategory.Many to "n = 11,8,80,800",
-        ),
-        "ja" to listOf(
-        ),
-        "ka" to listOf(
-            PluralCategory.One to "i = 1",
-            PluralCategory.Many to "i = 0 or i % 100 = 2..20,40,60,80",
-        ),
-        "kk" to listOf(
-            PluralCategory.Many to "n % 10 = 6 or n % 10 = 9 or n % 10 = 0 and n != 0",
-        ),
-        "km" to listOf(
-        ),
-        "kn" to listOf(
-        ),
-        "ko" to listOf(
-        ),
-        "kok" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-        ),
-        "kok-Latn" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-        ),
-        "kw" to listOf(
-            PluralCategory.One to "n = 1..4 or n % 100 = 1..4,21..24,41..44,61..64,81..84",
-            PluralCategory.Many to "n = 5 or n % 100 = 5",
-        ),
-        "ky" to listOf(
-        ),
-        "lij" to listOf(
-            PluralCategory.Many to "n = 11,8,80..89,800..899",
-        ),
-        "lld" to listOf(
-            PluralCategory.Many to "n = 11,8,80,800",
-        ),
-        "lo" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "lt" to listOf(
-        ),
-        "lv" to listOf(
-        ),
-        "mk" to listOf(
-            PluralCategory.One to "i % 10 = 1 and i % 100 != 11",
-            PluralCategory.Two to "i % 10 = 2 and i % 100 != 12",
-            PluralCategory.Many to "i % 10 = 7,8 and i % 100 != 17,18",
-        ),
-        "ml" to listOf(
-        ),
-        "mn" to listOf(
-        ),
-        "mo" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "mr" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-        ),
-        "ms" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "my" to listOf(
-        ),
-        "nb" to listOf(
-        ),
-        "ne" to listOf(
-            PluralCategory.One to "n = 1..4",
-        ),
-        "nl" to listOf(
-        ),
-        "no" to listOf(
-        ),
-        "or" to listOf(
-            PluralCategory.One to "n = 1,5,7..9",
-            PluralCategory.Two to "n = 2,3",
-            PluralCategory.Few to "n = 4",
-            PluralCategory.Many to "n = 6",
-        ),
-        "pa" to listOf(
-        ),
-        "pl" to listOf(
-        ),
-        "prg" to listOf(
-        ),
-        "ps" to listOf(
-        ),
-        "pt" to listOf(
-        ),
-        "ro" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "ru" to listOf(
-        ),
-        "sc" to listOf(
-            PluralCategory.Many to "n = 11,8,80,800",
-        ),
-        "scn" to listOf(
-            PluralCategory.Many to "n = 11,8,80..89,800..899",
-        ),
-        "sd" to listOf(
-        ),
-        "sh" to listOf(
-        ),
-        "si" to listOf(
-        ),
-        "sk" to listOf(
-        ),
-        "sl" to listOf(
-        ),
-        "sq" to listOf(
-            PluralCategory.One to "n = 1",
-            PluralCategory.Many to "n % 10 = 4 and n % 100 != 14",
-        ),
-        "sr" to listOf(
-        ),
-        "sv" to listOf(
-            PluralCategory.One to "n % 10 = 1,2 and n % 100 != 11,12",
-        ),
-        "sw" to listOf(
-        ),
-        "ta" to listOf(
-        ),
-        "te" to listOf(
-        ),
-        "tg" to listOf(
-        ),
-        "th" to listOf(
-        ),
-        "tk" to listOf(
-            PluralCategory.Few to "n % 10 = 6,9 or n = 10",
-        ),
-        "tl" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "tpi" to listOf(
-        ),
-        "tr" to listOf(
-        ),
-        "uk" to listOf(
-            PluralCategory.Few to "n % 10 = 3 and n % 100 != 13",
-        ),
-        "und" to listOf(
-        ),
-        "ur" to listOf(
-        ),
-        "uz" to listOf(
-        ),
-        "vec" to listOf(
-            PluralCategory.Many to "n = 11,8,80,800",
-        ),
-        "vi" to listOf(
-            PluralCategory.One to "n = 1",
-        ),
-        "yue" to listOf(
-        ),
-        "zh" to listOf(
-        ),
-        "zu" to listOf(
-        ),
-    )
+    fun evaluate(locale: String, i: Long): PluralCategory? = when (locale) {
+        "af" -> when {
+            (i % 100L) in 2L..19L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "am", "an", "ar", "ast", "bs", "ce", "cs", "cv", "da", "de", "dsb", "el", "et", "eu", "fa",
+        "fi", "fy", "gl", "gsw", "he", "hr", "hsb", "ia", "id", "ie", "is", "ja", "km", "kn", "ko",
+        "ky", "lt", "lv", "ml", "mn", "my", "nb", "nl", "no", "pa", "pl", "prg", "ps", "pt", "ru",
+        "sd", "sh", "si", "sk", "sl", "sr", "sw", "ta", "te", "tg", "th", "tpi", "tr", "und", "ur",
+        "uz", "yue", "zh", "zu" -> PluralCategory.Other
+        "as", "bn" -> when {
+            when (i) { 1L, 5L, 7L, 8L, 9L, 10L -> true; else -> false } -> PluralCategory.One
+            when (i) { 2L, 3L -> true; else -> false } -> PluralCategory.Two
+            i == 4L -> PluralCategory.Few
+            i == 6L -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "az" -> when {
+            when ((i % 10L)) { 1L, 2L, 5L, 7L, 8L -> true; else -> false } || when ((i % 100L)) { 20L, 50L, 70L, 80L -> true; else -> false } -> PluralCategory.One
+            when ((i % 10L)) { 3L, 4L -> true; else -> false } || when ((i % 1000L)) { 100L, 200L, 300L, 400L, 500L, 600L, 700L, 800L, 900L -> true; else -> false } -> PluralCategory.Few
+            i == 0L || (i % 10L) == 6L || when ((i % 100L)) { 40L, 60L, 90L -> true; else -> false } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "bal", "fil", "fr", "ga", "hy", "lo", "mo", "ms", "ro", "tl", "vi" -> when {
+            i == 1L -> PluralCategory.One
+            else -> PluralCategory.Other
+        }
+        "be" -> when {
+            when ((i % 10L)) { 2L, 3L -> true; else -> false } && when ((i % 100L)) { 12L, 13L -> false; else -> true } -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "bg" -> when {
+            (i % 10L) == 1L && (i % 100L) != 11L -> PluralCategory.One
+            (i % 10L) == 2L && (i % 100L) != 12L -> PluralCategory.Two
+            when ((i % 10L)) { 3L, 4L -> true; else -> false } && when ((i % 100L)) { 13L, 14L -> false; else -> true } -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "blo" -> when {
+            i == 0L -> PluralCategory.Zero
+            i == 1L -> PluralCategory.One
+            when (i) { 2L, 3L, 4L, 5L, 6L -> true; else -> false } -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "ca" -> when {
+            when (i) { 1L, 3L -> true; else -> false } -> PluralCategory.One
+            i == 2L -> PluralCategory.Two
+            i == 4L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "cy" -> when {
+            when (i) { 0L, 7L, 8L, 9L -> true; else -> false } -> PluralCategory.Zero
+            i == 1L -> PluralCategory.One
+            i == 2L -> PluralCategory.Two
+            when (i) { 3L, 4L -> true; else -> false } -> PluralCategory.Few
+            when (i) { 5L, 6L -> true; else -> false } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "en" -> when {
+            (i % 10L) == 1L && (i % 100L) != 11L -> PluralCategory.One
+            (i % 10L) == 2L && (i % 100L) != 12L -> PluralCategory.Two
+            (i % 10L) == 3L && (i % 100L) != 13L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "es" -> when {
+            when ((i % 10L)) { 1L, 3L -> true; else -> false } && (i % 100L) != 11L -> PluralCategory.One
+            else -> PluralCategory.Other
+        }
+        "gd" -> when {
+            when (i) { 1L, 11L -> true; else -> false } -> PluralCategory.One
+            when (i) { 2L, 12L -> true; else -> false } -> PluralCategory.Two
+            when (i) { 3L, 13L -> true; else -> false } -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "gu", "hi" -> when {
+            i == 1L -> PluralCategory.One
+            when (i) { 2L, 3L -> true; else -> false } -> PluralCategory.Two
+            i == 4L -> PluralCategory.Few
+            i == 6L -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "hu" -> when {
+            when (i) { 1L, 5L -> true; else -> false } -> PluralCategory.One
+            else -> PluralCategory.Other
+        }
+        "it", "lld", "sc", "vec" -> when {
+            when (i) { 11L, 8L, 80L, 800L -> true; else -> false } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "ka" -> when {
+            i == 1L -> PluralCategory.One
+            i == 0L || when ((i % 100L)) { in 2L..20L, 40L, 60L, 80L -> true; else -> false } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "kk" -> when {
+            (i % 10L) == 6L || (i % 10L) == 9L || ((i % 10L) == 0L && i != 0L) -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "kok", "kok-Latn", "mr" -> when {
+            i == 1L -> PluralCategory.One
+            when (i) { 2L, 3L -> true; else -> false } -> PluralCategory.Two
+            i == 4L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "kw" -> when {
+            i in 1L..4L || when ((i % 100L)) { in 1L..4L, in 21L..24L, in 41L..44L, in 61L..64L, in 81L..84L -> true; else -> false } -> PluralCategory.One
+            i == 5L || (i % 100L) == 5L -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "lij", "scn" -> when {
+            when (i) { 11L, 8L, in 80L..89L, in 800L..899L -> true; else -> false } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "mk" -> when {
+            (i % 10L) == 1L && (i % 100L) != 11L -> PluralCategory.One
+            (i % 10L) == 2L && (i % 100L) != 12L -> PluralCategory.Two
+            when ((i % 10L)) { 7L, 8L -> true; else -> false } && when ((i % 100L)) { 17L, 18L -> false; else -> true } -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "ne" -> when {
+            i in 1L..4L -> PluralCategory.One
+            else -> PluralCategory.Other
+        }
+        "or" -> when {
+            when (i) { 1L, 5L, in 7L..9L -> true; else -> false } -> PluralCategory.One
+            when (i) { 2L, 3L -> true; else -> false } -> PluralCategory.Two
+            i == 4L -> PluralCategory.Few
+            i == 6L -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "sq" -> when {
+            i == 1L -> PluralCategory.One
+            (i % 10L) == 4L && (i % 100L) != 14L -> PluralCategory.Many
+            else -> PluralCategory.Other
+        }
+        "sv" -> when {
+            when ((i % 10L)) { 1L, 2L -> true; else -> false } && when ((i % 100L)) { 11L, 12L -> false; else -> true } -> PluralCategory.One
+            else -> PluralCategory.Other
+        }
+        "tk" -> when {
+            when ((i % 10L)) { 6L, 9L -> true; else -> false } || i == 10L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        "uk" -> when {
+            (i % 10L) == 3L && (i % 100L) != 13L -> PluralCategory.Few
+            else -> PluralCategory.Other
+        }
+        else -> null
+    }
 }

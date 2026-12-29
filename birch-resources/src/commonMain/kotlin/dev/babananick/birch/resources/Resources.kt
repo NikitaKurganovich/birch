@@ -3,18 +3,16 @@
 package dev.babananick.birch.resources
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalDeviceLocale
 import dev.babananick.birch.core.style.LocalDeviceTheme
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.incrementAndFetch
@@ -38,7 +36,7 @@ public val LocalResourceDensityScale: ProvidableCompositionLocal<Float> =
 
 /** In-memory localized resources consumed by [stringResource], [pluralStringResource], [stringArrayResource]. */
 public val LocalResourceCatalog: ProvidableCompositionLocal<ResourceCatalog> =
-    compositionLocalOf { ResourceCatalog.Empty }
+    staticCompositionLocalOf { ResourceCatalog.Empty }
 
 /** What [stringResource], [pluralStringResource] and [stringArrayResource] do when nothing matches. */
 public enum class ResourceMissingPolicy {
@@ -55,7 +53,7 @@ public enum class ResourceMissingPolicy {
 
 /** Overrides the missing-resource behavior for the composition (default [ResourceMissingPolicy.Strict]). */
 public val LocalResourceMissingPolicy: ProvidableCompositionLocal<ResourceMissingPolicy> =
-    compositionLocalOf { ResourceMissingPolicy.Strict }
+    staticCompositionLocalOf { ResourceMissingPolicy.Strict }
 
 private const val MAX_LOGGED_MISSING_RESOURCES = 512
 
@@ -102,22 +100,27 @@ private fun missingResourceException(type: String, resource: BirchResource): Ill
             resource.moduleAnchor.takeIf { it.isNotEmpty() }?.let { " in module '$it'" }.orEmpty(),
     )
 
+private val DEFAULT_LOCALE_TAGS: List<String> = listOf("en")
+
 /** Effective [ResourceEnvironment]: explicit override or Birch device locals. */
 @Composable
 public fun currentResourceEnvironment(): ResourceEnvironment {
     LocalResourceEnvironment.current?.let { return it }
     val deviceTags = LocalDeviceLocale.current.preferredTags
     return ResourceEnvironment(
-        localeTags = deviceTags.ifEmpty { listOf("en") },
+        localeTags = deviceTags.ifEmpty { DEFAULT_LOCALE_TAGS },
         darkMode = LocalDeviceTheme.current == DeviceTheme.Dark,
         densityScale = LocalResourceDensityScale.current,
     )
 }
 
 @Composable
-private fun currentLocaleTags(): List<String> {
-    LocalResourceEnvironment.current?.let { return it.localeTags }
-    return LocalDeviceLocale.current.preferredTags.ifEmpty { listOf("en") }
+private fun currentLocaleEnvironment(): ResourceEnvironment {
+    LocalResourceEnvironment.current?.let { return it }
+    val deviceTags = LocalDeviceLocale.current.preferredTags
+    return remember(deviceTags) {
+        ResourceEnvironment(localeTags = deviceTags.ifEmpty { DEFAULT_LOCALE_TAGS })
+    }
 }
 
 @Composable
@@ -142,59 +145,41 @@ internal fun currentDensityScale(): Float {
  * async chunk locales are disjoint from them by construction, so merging is a
  * lossless overlay.
  */
-@Composable
-public fun rememberMergedResourceCatalog(): ResourceCatalog {
-    val asyncRevision by rememberAsyncRevision()
-    val provided = LocalResourceCatalog.current
-    return remember(provided, asyncRevision) { mergeAsyncCatalogs(provided) }
-}
-
 private object AsyncRevisionBridge {
     private val generation = AtomicLong(0L)
     private val lastObservedRevision = AtomicLong(BirchAsyncResources.revision)
     val state = mutableLongStateOf(0L)
-    private val subscriberCount = AtomicInt(0)
-    private val removeListener = AtomicReference<(() -> Unit)?>(null)
     private val listener: () -> Unit = {
         lastObservedRevision.store(BirchAsyncResources.revision)
         state.longValue = generation.incrementAndFetch()
     }
 
-    fun subscribe(): () -> Unit {
-        subscriberCount.incrementAndFetch()
-        val remover = BirchAsyncResources.addListener(listener)
-        removeListener.store(remover)
+    fun ensureSubscribed(): Long {
+        BirchAsyncResources.ensureListener(listener)
         val currentRevision = BirchAsyncResources.revision
-        val previousRevision = lastObservedRevision.exchange(currentRevision)
-        if (currentRevision != 0L && currentRevision != previousRevision) {
-            state.longValue = generation.incrementAndFetch()
-        }
-        if (subscriberCount.load() == 0) {
-            removeListener.exchange(null)?.invoke()
-        }
-        val disposed = AtomicBoolean(false)
-        return {
-            if (disposed.compareAndSet(false, true)) {
-                if (subscriberCount.addAndFetch(-1) == 0) {
-                    removeListener.exchange(null)?.invoke()
-                }
+        if (currentRevision != lastObservedRevision.load()) {
+            val previousRevision = lastObservedRevision.exchange(currentRevision)
+            if (currentRevision != 0L && currentRevision != previousRevision) {
+                state.longValue = generation.incrementAndFetch()
             }
         }
+        return state.longValue
     }
 }
 
 /**
- * Snapshot [State] of the async-locale revision. Reads subscribe the current
- * composition to locale-chunk installs; a single process-wide listener is
- * shared across all active subscribers and removed when the last subscriber disposes.
+ * Reads the process-wide async-locale revision [State] without allocating a
+ * per-widget `DisposableEffect`, subscribing the current composition scope to
+ * locale-chunk installs.
  */
 @Composable
-private fun rememberAsyncRevision(): State<Long> {
-    DisposableEffect(Unit) {
-        val unsubscribe = AsyncRevisionBridge.subscribe()
-        onDispose(unsubscribe)
-    }
-    return AsyncRevisionBridge.state
+private fun currentAsyncRevision(): Long = AsyncRevisionBridge.ensureSubscribed()
+
+@Composable
+public fun rememberMergedResourceCatalog(): ResourceCatalog {
+    val asyncRevision = currentAsyncRevision()
+    val provided = LocalResourceCatalog.current
+    return remember(provided, asyncRevision) { mergeAsyncCatalogs(provided) }
 }
 
 private fun mergeAsyncCatalogs(provided: ResourceCatalog): ResourceCatalog {
@@ -274,8 +259,8 @@ private inline fun <V> lookupMergedTranslations(
  */
 @Composable
 public fun stringResource(resource: StringResource, vararg args: Any?): String {
-    val environment = ResourceEnvironment(localeTags = currentLocaleTags())
-    rememberAsyncRevision().value
+    val environment = currentLocaleEnvironment()
+    currentAsyncRevision()
     val provided = LocalResourceCatalog.current
     val policy = LocalResourceMissingPolicy.current
     val (translations, fallbackLocale) = lookupMergedTranslations(
@@ -289,7 +274,7 @@ public fun stringResource(resource: StringResource, vararg args: Any?): String {
     return resolveString(
         translations,
         environment,
-        args.toList(),
+        if (args.isEmpty()) emptyList() else args.asList(),
         fallbackLocale = fallbackLocale,
     ) ?: return missingResourceFallback(policy, "string", resource)
 }
@@ -301,8 +286,8 @@ public fun pluralStringResource(
     quantity: Int,
     vararg args: Any?,
 ): String {
-    val environment = ResourceEnvironment(localeTags = currentLocaleTags())
-    rememberAsyncRevision().value
+    val environment = currentLocaleEnvironment()
+    currentAsyncRevision()
     val provided = LocalResourceCatalog.current
     val policy = LocalResourceMissingPolicy.current
     val (translations, fallbackLocale) = lookupMergedTranslations(
@@ -317,7 +302,7 @@ public fun pluralStringResource(
         translations = translations,
         quantity = quantity,
         environment = environment,
-        args = args.toList(),
+        args = if (args.isEmpty()) emptyList() else args.asList(),
         fallbackLocale = fallbackLocale,
     ) ?: return missingResourceFallback(policy, "plural", resource)
 }
@@ -325,8 +310,8 @@ public fun pluralStringResource(
 /** Open-target localized string array. */
 @Composable
 public fun stringArrayResource(resource: StringArrayResource): List<String> {
-    val environment = ResourceEnvironment(localeTags = currentLocaleTags())
-    rememberAsyncRevision().value
+    val environment = currentLocaleEnvironment()
+    currentAsyncRevision()
     val provided = LocalResourceCatalog.current
     val policy = LocalResourceMissingPolicy.current
     val (translations, fallbackLocale) = lookupMergedTranslations(

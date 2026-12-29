@@ -3,7 +3,6 @@ package dev.babananick.birch.resources.gradle
 import java.nio.file.Files
 import kotlin.io.path.deleteRecursively
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -53,12 +52,7 @@ abstract class GenerateBirchResourcesAppleTask : DefaultTask() {
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) {
-            throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
-        }
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
 
         val options = BirchAppleResourcesEmitter.AppleOptions(
             bundleName = bundleName.get(),

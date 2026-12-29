@@ -96,4 +96,17 @@ class PlaceholderFormatterTest {
         // Carry propagation through the digit string.
         assertEquals("100000000000000000000.00", formatFixed(99999999999999999999.99, 2))
     }
+
+    @Test
+    fun plainStringsWithoutPercentUseFastPathWithoutPollutingTemplateCache() {
+        // Formatting >512 unique plain labels (larger than the 512-entry AST cache) must
+        // return the original string directly and leave subsequent formatted templates working.
+        for (i in 0 until 600) {
+            val label = "Plain label number $i"
+            assertEquals(label, formatPlaceholders(label, emptyList()))
+            assertEquals(label, formatPlaceholders(label, listOf("ignored")))
+        }
+        assertEquals("Hello, Alice! (7)", formatPlaceholders("Hello, %1\$s! (%2\$d)", listOf("Alice", 7)))
+        assertEquals("100%", formatPlaceholders("100%%", emptyList()))
+    }
 }

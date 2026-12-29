@@ -118,7 +118,7 @@ private fun parseCategoryRules(root: JsonValue): Map<String, List<Pair<PluralCat
         for ((ruleKey, rawRule) in rules.asObject()) {
             if (!ruleKey.startsWith("pluralRule-count-")) continue
             val categoryName = ruleKey.removePrefix("pluralRule-count-")
-            val category = categoryName.toPluralCategoryOrNull() ?: continue
+            val category = PluralCategory.fromNameOrNull(categoryName) ?: continue
             // `other` is the evaluator default, so it is not stored as a rule.
             if (category == PluralCategory.Other) continue
             // CLDR appends `@integer ... @decimal ...` samples; only the
@@ -142,9 +142,9 @@ private fun parsePluralRanges(
         val pairs = linkedMapOf<Pair<PluralCategory, PluralCategory>, PluralCategory>()
         for ((key, value) in rules.asObject()) {
             val match = rangeKey.matchEntire(key) ?: continue
-            val start = match.groupValues[1].toPluralCategoryOrNull() ?: continue
-            val end = match.groupValues[2].toPluralCategoryOrNull() ?: continue
-            val result = value.asString().toPluralCategoryOrNull() ?: continue
+            val start = PluralCategory.fromNameOrNull(match.groupValues[1]) ?: continue
+            val end = PluralCategory.fromNameOrNull(match.groupValues[2]) ?: continue
+            val result = PluralCategory.fromNameOrNull(value.asString()) ?: continue
             pairs[start to end] = result
         }
         locales[locale] = pairs
@@ -152,14 +152,147 @@ private fun parsePluralRanges(
     return locales
 }
 
-private fun String.toPluralCategoryOrNull(): PluralCategory? = when (this) {
-    "zero" -> PluralCategory.Zero
-    "one" -> PluralCategory.One
-    "two" -> PluralCategory.Two
-    "few" -> PluralCategory.Few
-    "many" -> PluralCategory.Many
-    "other" -> PluralCategory.Other
-    else -> null
+// ---------- CLDR condition compiler ----------
+
+private val OR_SPLIT = Regex("""\s+or\s+""")
+private val AND_SPLIT = Regex("""\s+and\s+""")
+private val RELATION = Regex("""^([nivwftce])(?:\s*%\s*(\d+))?\s*(=|!=)\s*(.+)$""")
+
+internal data class CompiledRelation(
+    val operand: Char,
+    val modulo: Long?,
+    val negated: Boolean,
+    val ranges: List<LongRange>,
+)
+
+internal fun parseCldrCondition(condition: String): List<List<CompiledRelation>> {
+    val trimmed = condition.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    return trimmed.split(OR_SPLIT).map { orPart ->
+        orPart.trim().split(AND_SPLIT).map { parseCldrRelation(it.trim()) }
+    }
+}
+
+private fun parseCldrRelation(relation: String): CompiledRelation {
+    val match = RELATION.matchEntire(relation)
+        ?: error("Unsupported CLDR plural relation: '$relation'")
+    val operand = match.groupValues[1].first()
+    val modulo = match.groupValues[2].takeIf { it.isNotEmpty() }?.toLongOrNull()
+    val negated = match.groupValues[3] == "!="
+    val ranges = match.groupValues[4].trim().split(',').mapNotNull { rawPart ->
+        val part = rawPart.trim()
+        if (part.isEmpty()) return@mapNotNull null
+        val sep = part.indexOf("..")
+        if (sep >= 0) {
+            val lo = part.substring(0, sep).trim().toLongOrNull()
+                ?: error("Bad CLDR range lower bound: '$part'")
+            val hi = part.substring(sep + 2).trim().toLongOrNull()
+                ?: error("Bad CLDR range upper bound: '$part'")
+            lo..hi
+        } else {
+            val v = part.toLongOrNull() ?: error("Bad CLDR value list entry: '$part'")
+            v..v
+        }
+    }
+    return CompiledRelation(operand, modulo, negated, ranges)
+}
+
+private fun compileCondition(condition: String, integerOnly: Boolean): String {
+    val orGroups = parseCldrCondition(condition)
+    if (orGroups.isEmpty()) return "true"
+    val compiledOrs = orGroups.map { andList ->
+        val compiledAnds = andList.map { rel -> compileRelation(rel, integerOnly, inAnd = andList.size > 1) }
+        val joined = compiledAnds.joinToString(" && ")
+        if (orGroups.size > 1 && andList.size > 1) "($joined)" else joined
+    }
+    return compiledOrs.joinToString(" || ")
+}
+
+private fun compileRelation(rel: CompiledRelation, integerOnly: Boolean, inAnd: Boolean): String {
+    if (integerOnly) {
+        require(rel.operand == 'n' || rel.operand == 'i') {
+            "Unexpected non-integer operand '${rel.operand}' in ordinal CLDR rule"
+        }
+        return compileRangeExpr("i", isLong = true, modulo = rel.modulo, ranges = rel.ranges, negated = rel.negated)
+    }
+    if (rel.operand == 'n') {
+        val check = compileRangeExpr("i", isLong = true, modulo = rel.modulo, ranges = rel.ranges, negated = rel.negated)
+        val expr = if (rel.negated) "t != 0L || $check" else "t == 0L && $check"
+        return if (inAnd && rel.negated) "($expr)" else expr
+    }
+    val isLong = rel.operand == 'i' || rel.operand == 'f' || rel.operand == 't'
+    val varName = if (rel.operand == 'e') "c" else rel.operand.toString()
+    return compileRangeExpr(varName, isLong = isLong, modulo = rel.modulo, ranges = rel.ranges, negated = rel.negated)
+}
+
+private fun compileRangeExpr(
+    varName: String,
+    isLong: Boolean,
+    modulo: Long?,
+    ranges: List<LongRange>,
+    negated: Boolean,
+): String {
+    val suffix = if (isLong) "L" else ""
+    val lhs = if (modulo != null) "($varName % $modulo$suffix)" else varName
+    if (ranges.size == 1) {
+        val r = ranges[0]
+        return if (r.first == r.last) {
+            if (negated) "$lhs != ${r.first}$suffix" else "$lhs == ${r.first}$suffix"
+        } else {
+            if (negated) "$lhs !in ${r.first}$suffix..${r.last}$suffix" else "$lhs in ${r.first}$suffix..${r.last}$suffix"
+        }
+    }
+    val branches = ranges.joinToString(", ") { r ->
+        if (r.first == r.last) "${r.first}$suffix" else "in ${r.first}$suffix..${r.last}$suffix"
+    }
+    val hit = if (negated) "false" else "true"
+    val miss = if (negated) "true" else "false"
+    return "when ($lhs) { $branches -> $hit; else -> $miss }"
+}
+
+private fun StringBuilder.appendLocaleKeys(locales: List<String>, indent: String) {
+    var col = indent.length
+    append(indent)
+    for ((idx, locale) in locales.withIndex()) {
+        val token = locale.quoted()
+        val sep = if (idx < locales.lastIndex) "," else ""
+        if (idx > 0 && col + 1 + token.length + sep.length > 100) {
+            append('\n').append(indent)
+            col = indent.length
+        } else if (idx > 0) {
+            append(' ')
+            col++
+        }
+        append(token).append(sep)
+        col += token.length + sep.length
+    }
+}
+
+private fun StringBuilder.appendCompiledCategorySwitch(
+    table: Map<String, List<Pair<PluralCategory, String>>>,
+    integerOnly: Boolean,
+) {
+    val grouped = linkedMapOf<List<Pair<PluralCategory, String>>, MutableList<String>>()
+    for ((locale, pairs) in table) {
+        grouped.getOrPut(pairs) { mutableListOf() }.add(locale)
+    }
+    for ((pairs, locales) in grouped) {
+        appendLocaleKeys(locales, "        ")
+        if (pairs.isEmpty()) {
+            append(" -> PluralCategory.Other\n")
+        } else {
+            append(" -> when {\n")
+            for ((category, condition) in pairs) {
+                append("            ")
+                    .append(compileCondition(condition, integerOnly))
+                    .append(" -> PluralCategory.")
+                    .append(category.name)
+                    .append('\n')
+            }
+            append("            else -> PluralCategory.Other\n")
+            append("        }\n")
+        }
+    }
 }
 
 internal fun renderCardinal(tables: CldrTables): String = buildString {
@@ -178,13 +311,22 @@ internal fun renderCardinal(tables: CldrTables): String = buildString {
          * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
          * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
+        @Suppress("UNUSED_PARAMETER", "ComplexCondition", "CyclomaticComplexMethod")
         internal object GeneratedCldrCardinalPlurals {
-            val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(
+            fun evaluate(
+                locale: String,
+                i: Long,
+                v: Int,
+                w: Int,
+                f: Long,
+                t: Long,
+                c: Int,
+            ): PluralCategory? = when (locale) {
         """.trimIndent(),
     )
     append('\n')
-    appendCategoryRules(tables.cardinal)
-    append("    )\n}\n")
+    appendCompiledCategorySwitch(tables.cardinal, integerOnly = false)
+    append("        else -> null\n    }\n}\n")
 }
 
 internal fun renderOrdinal(tables: CldrTables): String = buildString {
@@ -203,27 +345,14 @@ internal fun renderOrdinal(tables: CldrTables): String = buildString {
          * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
          * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
+        @Suppress("ComplexCondition", "CyclomaticComplexMethod")
         internal object GeneratedCldrOrdinalPlurals {
-            val rules: Map<String, List<Pair<PluralCategory, String>>> = mapOf(
+            fun evaluate(locale: String, i: Long): PluralCategory? = when (locale) {
         """.trimIndent(),
     )
     append('\n')
-    appendCategoryRules(tables.ordinal)
-    append("    )\n}\n")
-}
-
-private fun StringBuilder.appendCategoryRules(table: Map<String, List<Pair<PluralCategory, String>>>) {
-    for ((locale, pairs) in table) {
-        append("        ").append(locale.quoted()).append(" to listOf(\n")
-        for ((category, condition) in pairs) {
-            append("            PluralCategory.")
-                .append(category.name)
-                .append(" to ")
-                .append(condition.quoted())
-                .append(",\n")
-        }
-        append("        ),\n")
-    }
+    appendCompiledCategorySwitch(tables.ordinal, integerOnly = true)
+    append("        else -> null\n    }\n}\n")
 }
 
 internal fun renderRanges(tables: CldrTables): String = buildString {
@@ -236,32 +365,66 @@ internal fun renderRanges(tables: CldrTables): String = buildString {
          * `pluralRanges` (Unicode ${PinnedCldr.UNICODE_VERSION}); DO NOT EDIT.
          * Source: unicode-org/cldr-json `cldr-core/supplemental/${PinnedCldr.RANGES_FILE}`
          * at `${PinnedCldr.RELEASE_TAG}` (SHA-256 `${PinnedCldr.sha256.getValue(PinnedCldr.RANGES_FILE)}`).
-         * Missing range keys fall back to [PluralCategory.Other].
+         * Missing range keys return `null` so the caller continues the locale fallback chain.
          *
          * Copyright © 1991-2026 Unicode, Inc. All rights reserved.
          * Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
          * Licensed under the Unicode License v3 (https://www.unicode.org/license.txt).
          */
+        @Suppress("CyclomaticComplexMethod")
         internal object GeneratedCldrPluralRanges {
-            val rules: Map<String, Map<Pair<PluralCategory, PluralCategory>, PluralCategory>> = mapOf(
+            fun evaluate(
+                locale: String,
+                start: PluralCategory,
+                end: PluralCategory,
+            ): PluralCategory? = when (locale) {
         """.trimIndent(),
     )
     append('\n')
+    val grouped = linkedMapOf<Map<Pair<PluralCategory, PluralCategory>, PluralCategory>, MutableList<String>>()
     for ((locale, pairs) in tables.ranges) {
-        append("        ").append(locale.quoted()).append(" to mapOf(\n")
-        for ((range, result) in pairs) {
-            val (start, end) = range
-            append("            (PluralCategory.")
-                .append(start.name)
-                .append(" to PluralCategory.")
-                .append(end.name)
-                .append(") to PluralCategory.")
-                .append(result.name)
-                .append(",\n")
-        }
-        append("        ),\n")
+        if (pairs.isEmpty()) continue
+        grouped.getOrPut(pairs) { mutableListOf() }.add(locale)
     }
-    append("    )\n}\n")
+    for ((pairs, locales) in grouped) {
+        appendLocaleKeys(locales, "        ")
+        append(" -> when (start) {\n")
+        val byStart = linkedMapOf<PluralCategory, LinkedHashMap<PluralCategory, PluralCategory>>()
+        for ((range, result) in pairs) {
+            byStart.getOrPut(range.first) { linkedMapOf() }[range.second] = result
+        }
+        val groupedStarts = linkedMapOf<Map<PluralCategory, PluralCategory>, MutableList<PluralCategory>>()
+        for ((startCat, endMap) in byStart) {
+            groupedStarts.getOrPut(endMap) { mutableListOf() }.add(startCat)
+        }
+        for ((endMap, startCats) in groupedStarts) {
+            val startKeys = startCats.joinToString(", ") { "PluralCategory.${it.name}" }
+            val byResult = linkedMapOf<PluralCategory, MutableList<PluralCategory>>()
+            for ((endCat, resCat) in endMap) {
+                byResult.getOrPut(resCat) { mutableListOf() }.add(endCat)
+            }
+            if (byResult.size == 1) {
+                val (resCat, endCats) = byResult.entries.first()
+                val cond = endCats.joinToString(" || ") { "end == PluralCategory.${it.name}" }
+                append("            ").append(startKeys).append(" -> if (").append(cond)
+                    .append(") PluralCategory.").append(resCat.name).append(" else null\n")
+            } else {
+                append("            ").append(startKeys).append(" -> when (end) {\n")
+                for ((resCat, endCats) in byResult) {
+                    append("                ")
+                    append(endCats.joinToString(", ") { "PluralCategory.${it.name}" })
+                    append(" -> PluralCategory.").append(resCat.name).append('\n')
+                }
+                append("                else -> null\n")
+                append("            }\n")
+            }
+        }
+        if (byStart.size < PluralCategory.entries.size) {
+            append("            else -> null\n")
+        }
+        append("        }\n")
+    }
+    append("        else -> null\n    }\n}\n")
 }
 
 private fun String.quoted(): String = buildString(length + 2) {
