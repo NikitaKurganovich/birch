@@ -31,7 +31,6 @@ import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.effectiveAlignment
-import dev.babananick.birch.core.ui.resolve
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -188,7 +187,7 @@ internal fun ComposeDirectLazyList(
         }
     }
 
-    val resolved = modifier.resolve()
+    val resolved = rememberResolvedModifier(modifier)
     val containerModifier = ComposeModifier
         .birchChildLayoutData(resolved)
         .then(visualLayer(resolved, style))

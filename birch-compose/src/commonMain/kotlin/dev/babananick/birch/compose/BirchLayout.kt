@@ -34,12 +34,13 @@ import kotlin.math.roundToInt
  * CMP's own `ColumnScope`/`RowScope` so intermediate CMP containers inside
  * `ComposeView` never corrupt parent-data types.
  */
+@androidx.compose.runtime.Immutable
 internal data class BirchChildLayoutData(
-    var growWeight: Float = 0f,
-    var boxAlign: Alignment2D? = null,
-    var hasExplicitWidth: Boolean = false,
-    var hasExplicitHeight: Boolean = false,
-    var isForeignHost: Boolean = false,
+    val growWeight: Float = 0f,
+    val boxAlign: Alignment2D? = null,
+    val hasExplicitWidth: Boolean = false,
+    val hasExplicitHeight: Boolean = false,
+    val isForeignHost: Boolean = false,
 )
 
 internal fun ResolvedModifier.toChildLayoutData(isForeignHost: Boolean = false): BirchChildLayoutData =
@@ -106,14 +107,13 @@ internal fun BirchBoxLayout(
                 if (measurables.isEmpty()) {
                     return layout(constraints.minWidth, constraints.minHeight) {}
                 }
-                val datas = measurables.map { it.parentData as? BirchChildLayoutData }
                 val placeables = arrayOfNulls<Placeable>(measurables.size)
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
                 var maxNonGrowW = 0
                 var maxNonGrowH = 0
 
                 for (i in measurables.indices) {
-                    val grow = datas[i]?.growWeight ?: 0f
+                    val grow = (measurables[i].parentData as? BirchChildLayoutData)?.growWeight ?: 0f
                     if (grow <= 0f) {
                         val p = measurables[i].measure(loose)
                         placeables[i] = p
@@ -156,7 +156,7 @@ internal fun BirchBoxLayout(
                 return layout(boxW, boxH) {
                     for (i in placeables.indices) {
                         val p = placeables[i] ?: continue
-                        val data = datas[i]
+                        val data = measurables[i].parentData as? BirchChildLayoutData
                         if ((data?.growWeight ?: 0f) > 0f) {
                             p.placeRelative(0, 0)
                         } else {
@@ -235,9 +235,8 @@ internal fun BirchLinearLayout(
                 val gapPx = gapPx(arrangement)
                 val totalGap = saturatingGapTotal(gapPx, measurables.size)
 
-                val datas = measurables.map { it.parentData as? BirchChildLayoutData }
                 val weights = FloatArray(measurables.size) { i ->
-                    if (isScrollable) 0f else (datas[i]?.growWeight ?: 0f).coerceAtLeast(0f)
+                    if (isScrollable) 0f else ((measurables[i].parentData as? BirchChildLayoutData)?.growWeight ?: 0f).coerceAtLeast(0f)
                 }
                 var totalWeight = 0f
                 for (w in weights) totalWeight += w
@@ -283,7 +282,7 @@ internal fun BirchLinearLayout(
                 if (fillCross && !hasFixedCross) {
                     for (i in measurables.indices) {
                         if (weights[i] > 0f) continue
-                        val d = datas[i]
+                        val d = measurables[i].parentData as? BirchChildLayoutData
                         if (d?.isForeignHost == true || childHasExplicitCross(d)) {
                             val availMain = if (mainMax == Constraints.Infinity) {
                                 Constraints.Infinity
@@ -302,7 +301,7 @@ internal fun BirchLinearLayout(
                     var intrinsicMaxCross = 0
                     for (i in measurables.indices) {
                         if (placeables[i] != null) continue
-                        val d = datas[i]
+                        val d = measurables[i].parentData as? BirchChildLayoutData
                         if (d?.isForeignHost == true) continue
                         val est = runCatching {
                             if (isVertical) {
@@ -325,7 +324,7 @@ internal fun BirchLinearLayout(
                 // Phase 2: Measure all remaining unweighted children once each.
                 for (i in measurables.indices) {
                     if (placeables[i] != null || weights[i] > 0f) continue
-                    val d = datas[i]
+                    val d = measurables[i].parentData as? BirchChildLayoutData
                     val childCrossMin = if (fillCross && !childHasExplicitCross(d)) {
                         fillCrossTarget
                     } else {
@@ -361,7 +360,7 @@ internal fun BirchLinearLayout(
                 for (i in measurables.indices) {
                     val weight = weights[i]
                     if (placeables[i] != null || weight <= 0f) continue
-                    val d = datas[i]
+                    val d = measurables[i].parentData as? BirchChildLayoutData
                     val childCrossMin = if (fillCross && !childHasExplicitCross(d)) {
                         weightedCrossMinBase
                     } else {
@@ -401,24 +400,51 @@ internal fun BirchLinearLayout(
                 val outWidth = if (isVertical) containerCross else containerMain
                 val outHeight = if (isVertical) containerMain else containerCross
 
-                val mainPositions = computeMainAxisPositions(
-                    count = placeables.size,
-                    mainSizes = IntArray(placeables.size) { placeables[it]?.mainSize() ?: 0 },
-                    containerMain = containerMain,
-                    arrangement = arrangement,
-                    gapPx = gapPx,
-                )
-
                 return layout(outWidth, outHeight) {
+                    val count = placeables.size
+                    val free = (containerMain - childrenMainTotal).coerceAtLeast(0)
+                    var intCursor = when (arrangement) {
+                        is Arrangement.End -> free
+                        is Arrangement.Center -> (free / 2f).roundToInt()
+                        else -> 0
+                    }
+                    val floatStep = when (arrangement) {
+                        is Arrangement.SpaceBetween -> if (count > 1) free.toFloat() / (count - 1) else 0f
+                        is Arrangement.SpaceAround -> free.toFloat() / count
+                        is Arrangement.SpaceEvenly -> free.toFloat() / (count + 1)
+                        else -> 0f
+                    }
+                    var floatCursor = when (arrangement) {
+                        is Arrangement.SpaceAround -> floatStep / 2f
+                        is Arrangement.SpaceEvenly -> floatStep
+                        else -> 0f
+                    }
+                    val usesFloat = arrangement is Arrangement.SpaceBetween ||
+                        arrangement is Arrangement.SpaceAround ||
+                        arrangement is Arrangement.SpaceEvenly
+
                     for (i in placeables.indices) {
                         val p = placeables[i] ?: continue
+                        val mainExtent = p.mainSize()
+                        val pos = if (usesFloat) {
+                            val current = floatCursor.roundToInt()
+                            floatCursor += mainExtent + floatStep
+                            current
+                        } else {
+                            val current = intCursor
+                            intCursor = if (arrangement is Arrangement.SpacedBy) {
+                                intCursor.saturatingPlus(mainExtent).saturatingPlus(gapPx)
+                            } else {
+                                intCursor + mainExtent
+                            }
+                            current
+                        }
                         val crossExtent = p.crossSize()
                         val crossOffset = when (effAlign) {
                             Alignment.Fill, Alignment.Start -> 0
                             Alignment.Center -> ((containerCross - crossExtent) / 2f).roundToInt()
                             Alignment.End -> containerCross - crossExtent
                         }
-                        val pos = mainPositions[i]
                         if (isVertical) {
                             p.placeRelative(crossOffset, pos)
                         } else {
@@ -431,30 +457,30 @@ internal fun BirchLinearLayout(
             override fun IntrinsicMeasureScope.minIntrinsicWidth(
                 measurables: List<IntrinsicMeasurable>,
                 height: Int,
-            ): Int = linearIntrinsic(isVertical, queryingWidth = true, gapPx = gapPx(arrangement)) { m ->
+            ): Int = linearIntrinsic(measurables, isVertical, queryingWidth = true, gapPx = gapPx(arrangement)) { m ->
                 m.minIntrinsicWidth(height)
-            }(measurables)
+            }
 
             override fun IntrinsicMeasureScope.maxIntrinsicWidth(
                 measurables: List<IntrinsicMeasurable>,
                 height: Int,
-            ): Int = linearIntrinsic(isVertical, queryingWidth = true, gapPx = gapPx(arrangement)) { m ->
+            ): Int = linearIntrinsic(measurables, isVertical, queryingWidth = true, gapPx = gapPx(arrangement)) { m ->
                 m.maxIntrinsicWidth(height)
-            }(measurables)
+            }
 
             override fun IntrinsicMeasureScope.minIntrinsicHeight(
                 measurables: List<IntrinsicMeasurable>,
                 width: Int,
-            ): Int = linearIntrinsic(isVertical, queryingWidth = false, gapPx = gapPx(arrangement)) { m ->
+            ): Int = linearIntrinsic(measurables, isVertical, queryingWidth = false, gapPx = gapPx(arrangement)) { m ->
                 m.minIntrinsicHeight(width)
-            }(measurables)
+            }
 
             override fun IntrinsicMeasureScope.maxIntrinsicHeight(
                 measurables: List<IntrinsicMeasurable>,
                 width: Int,
-            ): Int = linearIntrinsic(isVertical, queryingWidth = false, gapPx = gapPx(arrangement)) { m ->
+            ): Int = linearIntrinsic(measurables, isVertical, queryingWidth = false, gapPx = gapPx(arrangement)) { m ->
                 m.maxIntrinsicHeight(width)
-            }(measurables)
+            }
         } },
     )
 }
@@ -494,11 +520,12 @@ private inline fun safeMaxIntrinsic(
 }
 
 private inline fun linearIntrinsic(
+    measurables: List<IntrinsicMeasurable>,
     isVertical: Boolean,
     queryingWidth: Boolean,
     gapPx: Int,
-    crossinline query: (IntrinsicMeasurable) -> Int,
-): (List<IntrinsicMeasurable>) -> Int = { measurables ->
+    query: (IntrinsicMeasurable) -> Int,
+): Int {
     val summingMain = (isVertical && !queryingWidth) || (!isVertical && queryingWidth)
     var acc = 0
     for (m in measurables) {
@@ -510,80 +537,5 @@ private inline fun linearIntrinsic(
     if (summingMain && measurables.size > 1) {
         acc = acc.saturatingPlus(saturatingGapTotal(gapPx, measurables.size))
     }
-    acc
-}
-
-private fun computeMainAxisPositions(
-    count: Int,
-    mainSizes: IntArray,
-    containerMain: Int,
-    arrangement: Arrangement,
-    gapPx: Int,
-): IntArray {
-    val positions = IntArray(count)
-    if (count == 0) return positions
-
-    var sumSizes = 0
-    for (s in mainSizes) sumSizes += s
-    val free = (containerMain - sumSizes).coerceAtLeast(0)
-
-    when (arrangement) {
-        is Arrangement.SpacedBy -> {
-            var cursor = 0
-            for (i in 0 until count) {
-                positions[i] = cursor
-                cursor = cursor.saturatingPlus(mainSizes[i]).saturatingPlus(gapPx)
-            }
-        }
-        is Arrangement.Start -> {
-            var cursor = 0
-            for (i in 0 until count) {
-                positions[i] = cursor
-                cursor += mainSizes[i]
-            }
-        }
-        is Arrangement.End -> {
-            var cursor = free
-            for (i in 0 until count) {
-                positions[i] = cursor
-                cursor += mainSizes[i]
-            }
-        }
-        is Arrangement.Center -> {
-            var cursor = (free / 2f).roundToInt()
-            for (i in 0 until count) {
-                positions[i] = cursor
-                cursor += mainSizes[i]
-            }
-        }
-        is Arrangement.SpaceBetween -> {
-            if (count == 1) {
-                positions[0] = 0
-            } else {
-                val step = free.toFloat() / (count - 1)
-                var cursor = 0f
-                for (i in 0 until count) {
-                    positions[i] = cursor.roundToInt()
-                    cursor += mainSizes[i] + step
-                }
-            }
-        }
-        is Arrangement.SpaceAround -> {
-            val slot = free.toFloat() / count
-            var cursor = slot / 2f
-            for (i in 0 until count) {
-                positions[i] = cursor.roundToInt()
-                cursor += mainSizes[i] + slot
-            }
-        }
-        is Arrangement.SpaceEvenly -> {
-            val slot = free.toFloat() / (count + 1)
-            var cursor = slot
-            for (i in 0 until count) {
-                positions[i] = cursor.roundToInt()
-                cursor += mainSizes[i] + slot
-            }
-        }
-    }
-    return positions
+    return acc
 }

@@ -3,19 +3,14 @@
 package dev.babananick.birch.compose
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
@@ -39,23 +34,19 @@ internal actual fun BirchNativeView(
     slots: Map<String, @Composable @UiComposable () -> Unit>,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val parentContext = rememberCompositionContext()
     val embedded = remember { createUIKitEmbeddedRoot() }
-    val linked = remember(parentContext, embedded) {
-        LinkedBirchComposition(
-            factory = embedded.factory,
-            parentContext = parentContext,
-            initialContent = content,
-            initialDeviceTheme = deviceTheme,
-            initialThemeOverride = theme,
-        )
-    }
+    val linked = rememberLinkedBirchComposition(
+        key = embedded,
+        factory = { embedded.factory },
+        content = content,
+        theme = theme,
+        deviceTheme = deviceTheme,
+    )
     val slotStates = remember(embedded) {
         mutableMapOf<String, MutableState<(@Composable @UiComposable () -> Unit)?>>()
     }
 
     SideEffect {
-        linked.update(content, theme, deviceTheme)
         val removedKeys = slotStates.keys - slots.keys
         for (removed in removedKeys) {
             slotStates.remove(removed)?.value = null
@@ -84,19 +75,10 @@ internal actual fun BirchNativeView(
         }
     }
 
-    DisposableEffect(linked) {
-        linked.ensureStarted()
-        onDispose {
-            linked.dispose()
-        }
-    }
-
     UIKitView(
         factory = { embedded.view },
         modifier = modifier,
-        onRelease = {
-            linked.dispose()
-        },
+        onRelease = { linked.dispose() },
         properties = UIKitInteropProperties(
             interactionMode = UIKitInteropInteractionMode.NonCooperative,
         ),
@@ -116,55 +98,18 @@ private class ComposeIosHostSpec(
 }
 
 private class ComposeIosHostDelegate : UIKitHostDelegate {
-    private val contentState = mutableStateOf<(@Composable @UiComposable () -> Unit)?>(null)
-    private val localsState = mutableStateOf<Array<ProvidedValue<*>>>(emptyArray())
-    private val wrapWidthState = mutableStateOf(false)
-    private val wrapHeightState = mutableStateOf(false)
+    private val bridge = ComposeHostBridgeState()
     private var mounted = false
 
     override fun mount(container: BirchHostContainerView, node: BirchHostNode) {
         mounted = true
         syncFromNode(node)
-        val composeView = ComposeUIView(
-            configure = {
-                opaque = false
-            },
-        ) {
-            val activeContent = contentState.value
-            if (activeContent != null) {
-                val wrapW = wrapWidthState.value
-                val wrapH = wrapHeightState.value
-                val density = LocalDensity.current.density
-                CompositionLocalProvider(*localsState.value) {
-                    if (wrapW || wrapH) {
-                        Layout(content = { activeContent() }) { measurables, constraints ->
-                            val childConstraints = Constraints(
-                                minWidth = if (wrapW) 0 else constraints.minWidth,
-                                maxWidth = if (wrapW) Constraints.Infinity else constraints.maxWidth,
-                                minHeight = if (wrapH) 0 else constraints.minHeight,
-                                maxHeight = if (wrapH) Constraints.Infinity else constraints.maxHeight,
-                            )
-                            val placeables = measurables.map { it.measure(childConstraints) }
-                            val measuredW = placeables.maxOfOrNull { it.width } ?: 0
-                            val measuredH = placeables.maxOfOrNull { it.height } ?: 0
-
-                            container.updateMeasuredSize(
-                                widthPt = if (wrapW && measuredW > 0) measuredW.toDouble() / density else -1.0,
-                                heightPt = if (wrapH && measuredH > 0) measuredH.toDouble() / density else -1.0,
-                            )
-
-                            val layoutW = if (wrapW) measuredW.coerceIn(constraints.minWidth, constraints.maxWidth) else constraints.maxWidth
-                            val layoutH = if (wrapH) measuredH.coerceIn(constraints.minHeight, constraints.maxHeight) else constraints.maxHeight
-                            layout(layoutW, layoutH) {
-                                for (p in placeables) {
-                                    p.placeRelative(0, 0)
-                                }
-                            }
-                        }
-                    } else {
-                        activeContent()
-                    }
-                }
+        val composeView = ComposeUIView(configure = { opaque = false }) {
+            bridge.Render { measuredW, measuredH, density, wrapW, wrapH ->
+                container.updateMeasuredSize(
+                    widthPt = if (wrapW && measuredW > 0) measuredW.toDouble() / density else -1.0,
+                    heightPt = if (wrapH && measuredH > 0) measuredH.toDouble() / density else -1.0,
+                )
             }
         }
         composeView.backgroundColor = UIColor.clearColor
@@ -180,18 +125,12 @@ private class ComposeIosHostDelegate : UIKitHostDelegate {
     override fun unmount(container: BirchHostContainerView, node: BirchHostNode) {
         if (!mounted) return
         mounted = false
-        contentState.value = null
-        localsState.value = emptyArray()
+        bridge.clear()
         container.detachHosted()
     }
 
     private fun syncFromNode(node: BirchHostNode) {
         val spec = node.spec as? ComposeIosHostSpec ?: return
-        contentState.value = spec.content
-        localsState.value = spec.bridgedLocals
-
-        val resolved = node.resolvedModifier
-        wrapWidthState.value = !resolved.hasExplicitWidth && resolved.growWeight <= 0f
-        wrapHeightState.value = !resolved.hasExplicitHeight && resolved.growWeight <= 0f
+        bridge.sync(spec.content, spec.bridgedLocals, node)
     }
 }

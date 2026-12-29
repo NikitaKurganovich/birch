@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.babananick.birch.compose
 
 import androidx.compose.runtime.Composable
@@ -9,6 +11,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.browser.document
 import org.jetbrains.skia.Image
 
 @Composable
@@ -68,6 +71,18 @@ internal suspend fun decodeFetchedImageBitmap(
 }
 
 internal expect suspend fun decodeSvgBytesToPng(bytes: ByteArray): ByteArray
+
+private val IMAGE_URL_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:")
+
+internal fun resolveImageUrl(url: String): String {
+    if (url.isBlank() || url.startsWith("//") || url.startsWith("/") || IMAGE_URL_SCHEME_REGEX.containsMatchIn(url)) {
+        return url
+    }
+    val base = document.baseURI.takeIf { it.isNotBlank() } ?: return url
+    return resolveUrlJs(url, base)
+}
+
+private fun resolveUrlJs(url: String, base: String): String = js("new URL(url, base).toString()")
 
 private fun looksLikeSvg(bytes: ByteArray): Boolean {
     val prefix = bytes.copyOfRange(0, minOf(bytes.size, 1024)).decodeToString(throwOnInvalidSequence = false)

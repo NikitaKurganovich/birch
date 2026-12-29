@@ -4,7 +4,6 @@ package dev.babananick.birch.compose
 
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.await
-import kotlinx.browser.document
 import kotlinx.browser.window
 import org.khronos.webgl.Int8Array
 import org.w3c.fetch.RequestInit
@@ -63,14 +62,3 @@ private fun svgDataUrlToPngBase64(dataUrl: String): kotlin.js.Promise<String> =
     svgDataUrlToPngBase64Fn(dataUrl)
 
 private fun undefinedRequestInit(): RequestInit = js("undefined")
-
-private fun resolveImageUrl(url: String): String {
-    if (url.isBlank() || isAbsoluteImageUrl(url)) return url
-    val base = document.baseURI.takeIf { it.isNotBlank() } ?: return url
-    return resolveUrlJs(url, base)
-}
-
-private fun resolveUrlJs(url: String, base: String): String = js("new URL(url, base).toString()")
-
-private fun isAbsoluteImageUrl(url: String): Boolean =
-    url.startsWith("//") || url.startsWith("/") || url.contains(Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:"))

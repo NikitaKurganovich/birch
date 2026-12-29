@@ -1,19 +1,13 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.babananick.birch.compose
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.HtmlElementView
 import androidx.compose.ui.window.ComposeViewport
 import dev.babananick.birch.core.BirchComposable
@@ -51,40 +45,20 @@ internal actual fun BirchNativeView(
         return
     }
     ensureBirchWebBaseStyles(injectGlobalBodyStyles = false)
-    val parentContext = rememberCompositionContext()
     val hostDiv = remember { document.createElement("div") as HTMLElement }
-    val linked = remember(parentContext, hostDiv) {
-        LinkedBirchComposition(
-            factory = createEmbeddedDomWidgetFactory(hostDiv),
-            parentContext = parentContext,
-            wrapContent = { inner ->
-                ThemeCssSync(targetElement = hostDiv) {
-                    inner()
-                }
-            },
-            initialContent = content,
-            initialDeviceTheme = deviceTheme,
-            initialThemeOverride = theme,
-        )
-    }
-
-    SideEffect {
-        linked.update(content, theme, deviceTheme)
-    }
-
-    DisposableEffect(linked) {
-        linked.ensureStarted()
-        onDispose {
-            linked.dispose()
-        }
-    }
+    val linked = rememberLinkedBirchComposition(
+        key = hostDiv,
+        factory = { createEmbeddedDomWidgetFactory(hostDiv) },
+        content = content,
+        theme = theme,
+        deviceTheme = deviceTheme,
+        wrapContent = { inner -> ThemeCssSync(targetElement = hostDiv) { inner() } },
+    )
 
     HtmlElementView(
         factory = { hostDiv },
         modifier = modifier,
-        onRelease = {
-            linked.dispose()
-        },
+        onRelease = { linked.dispose() },
     )
 }
 
@@ -103,13 +77,29 @@ private class ComposeWebHostSpec(
 private var activeWebViewports = 0
 private var warnedWebViewportCap = false
 
-internal expect fun releaseWebGlContexts(container: HTMLElement)
+internal fun releaseWebGlContexts(root: HTMLElement): Unit = js(
+    """{
+        const visit = (node) => {
+            if (!node) return;
+            if (node.tagName === 'CANVAS' && typeof node.getContext === 'function') {
+                const gl = node.getContext('webgl2') || node.getContext('webgl') || node.getContext('experimental-webgl');
+                const ext = gl && gl.getExtension('WEBGL_lose_context');
+                if (ext) ext.loseContext();
+            }
+            if (node.shadowRoot) visit(node.shadowRoot);
+            const children = node.children;
+            if (children) {
+                for (let i = 0; i < children.length; i++) {
+                    visit(children[i]);
+                }
+            }
+        };
+        visit(root);
+    }"""
+)
 
 private class ComposeWebHostDelegate : DomHostDelegate {
-    private val contentState = mutableStateOf<(@Composable @UiComposable () -> Unit)?>(null)
-    private val localsState = mutableStateOf<Array<ProvidedValue<*>>>(emptyArray())
-    private val wrapWidthState = mutableStateOf(false)
-    private val wrapHeightState = mutableStateOf(false)
+    private val bridge = ComposeHostBridgeState()
     private var lastSyncedWidthPx = -1f
     private var lastSyncedHeightPx = -1f
     private var mounted = false
@@ -128,49 +118,19 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         syncFromNode(container, node)
 
         ComposeViewport(container) {
-            val activeContent = contentState.value
-            if (activeContent != null) {
-                val wrapW = wrapWidthState.value
-                val wrapH = wrapHeightState.value
-                val density = LocalDensity.current.density
-                CompositionLocalProvider(*localsState.value) {
-                    if (wrapW || wrapH) {
-                        Layout(content = { activeContent() }) { measurables, constraints ->
-                            val childConstraints = Constraints(
-                                minWidth = if (wrapW) 0 else constraints.minWidth,
-                                maxWidth = if (wrapW) Constraints.Infinity else constraints.maxWidth,
-                                minHeight = if (wrapH) 0 else constraints.minHeight,
-                                maxHeight = if (wrapH) Constraints.Infinity else constraints.maxHeight,
-                            )
-                            val placeables = measurables.map { it.measure(childConstraints) }
-                            val measuredW = placeables.maxOfOrNull { it.width } ?: 0
-                            val measuredH = placeables.maxOfOrNull { it.height } ?: 0
-
-                            if (wrapW && measuredW > 0) {
-                                val cssW = measuredW / density
-                                if (abs(cssW - lastSyncedWidthPx) >= 1f) {
-                                    lastSyncedWidthPx = cssW
-                                    container.style.setProperty("width", "${cssW}px")
-                                }
-                            }
-                            if (wrapH && measuredH > 0) {
-                                val cssH = measuredH / density
-                                if (abs(cssH - lastSyncedHeightPx) >= 1f) {
-                                    lastSyncedHeightPx = cssH
-                                    container.style.setProperty("height", "${cssH}px")
-                                }
-                            }
-
-                            val layoutW = if (wrapW) measuredW.coerceIn(constraints.minWidth, constraints.maxWidth) else constraints.maxWidth
-                            val layoutH = if (wrapH) measuredH.coerceIn(constraints.minHeight, constraints.maxHeight) else constraints.maxHeight
-                            layout(layoutW, layoutH) {
-                                for (p in placeables) {
-                                    p.placeRelative(0, 0)
-                                }
-                            }
-                        }
-                    } else {
-                        activeContent()
+            bridge.Render { measuredW, measuredH, density, wrapW, wrapH ->
+                if (wrapW && measuredW > 0) {
+                    val cssW = measuredW / density
+                    if (abs(cssW - lastSyncedWidthPx) >= 1f) {
+                        lastSyncedWidthPx = cssW
+                        container.style.setProperty("width", "${cssW}px")
+                    }
+                }
+                if (wrapH && measuredH > 0) {
+                    val cssH = measuredH / density
+                    if (abs(cssH - lastSyncedHeightPx) >= 1f) {
+                        lastSyncedHeightPx = cssH
+                        container.style.setProperty("height", "${cssH}px")
                     }
                 }
             }
@@ -189,8 +149,7 @@ private class ComposeWebHostDelegate : DomHostDelegate {
         // CMP 1.11.1 ComposeViewport returns Unit and keeps ComposeWindow internal (upstream TODO
         // for window disposal), so clearing contentState + releasing WebGL contexts + clearing
         // container children is all that can be torn down through public API today.
-        contentState.value = null
-        localsState.value = emptyArray()
+        bridge.clear()
         releaseWebGlContexts(container)
         while (container.firstChild != null) {
             container.removeChild(container.firstChild!!)
@@ -201,21 +160,13 @@ private class ComposeWebHostDelegate : DomHostDelegate {
 
     private fun syncFromNode(container: HTMLElement, node: BirchHostNode) {
         val spec = node.spec as? ComposeWebHostSpec ?: return
-        contentState.value = spec.content
-        localsState.value = spec.bridgedLocals
-
-        val resolved = node.resolvedModifier
-        val wrapW = !resolved.hasExplicitWidth && resolved.growWeight <= 0f
-        val wrapH = !resolved.hasExplicitHeight && resolved.growWeight <= 0f
-        wrapWidthState.value = wrapW
-        wrapHeightState.value = wrapH
-
-        if (wrapW) {
+        bridge.sync(spec.content, spec.bridgedLocals, node)
+        if (bridge.wrapWidth) {
             container.style.setProperty("min-width", "1px")
         } else {
             container.style.removeProperty("min-width")
         }
-        if (wrapH) {
+        if (bridge.wrapHeight) {
             container.style.setProperty("min-height", "1px")
         } else {
             container.style.removeProperty("min-height")

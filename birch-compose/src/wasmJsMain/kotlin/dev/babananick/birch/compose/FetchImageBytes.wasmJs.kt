@@ -58,14 +58,3 @@ private fun svgDataUrlToPngBase64(dataUrl: JsString): kotlin.js.Promise<JsAny?> 
 )
 
 private fun emptyRequestInit(): RequestInit = js("({})")
-
-private fun resolveImageUrl(url: String): String {
-    if (url.isBlank() || isAbsoluteImageUrl(url)) return url
-    val base = kotlinx.browser.document.baseURI.takeIf { it.isNotBlank() } ?: return url
-    return newUrl(url.toJsString(), base.toJsString()).toString()
-}
-
-private fun newUrl(url: JsString, base: JsString): JsString = js("new URL(url, base).toString()")
-
-private fun isAbsoluteImageUrl(url: String): Boolean =
-    url.startsWith("//") || url.startsWith("/") || url.contains(Regex("^[a-zA-Z][a-zA-Z0-9+.\\-]*:"))
