@@ -19,16 +19,23 @@ import kotlin.math.abs
 
 internal class DomLazySlotNode(
     override val el: HTMLElement,
+    private val postApplyQueue: DomPostApplyQueue? = null,
     private val onContentChanged: () -> Unit,
 ) : BirchLazySlotNode(), DomWidgetNode {
     override fun onSlotContentChanged() = onContentChanged()
+
+    override fun onChangesApplied() {
+        postApplyQueue?.flush(connectedRoot = isElementConnected(el))
+    }
 
     override fun onChildInserted(index: Int, child: BirchNode) {
         val childWidget = child as DomWidgetNode
         val childEl = childWidget.el
         resetChildPlacement(childWidget)
         el.insertBefore(childEl, el.children.item(index) as? Node)
-        if (isElementConnected(el)) notifyDomSubtreeAttached(child)
+        if ((postApplyQueue == null || postApplyQueue.liveSpecialNodes > 0) && isElementConnected(el)) {
+            notifyDomSubtreeAttached(child)
+        }
         super.onChildInserted(index, child)
     }
 
@@ -51,7 +58,10 @@ internal class DomLazySlotNode(
     }
 }
 
-internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(), DomWidgetNode {
+internal class DomLazyListNode(
+    private val peer: DomPeer,
+    private val postApplyQueue: DomPostApplyQueue? = null,
+) : BirchLazyListNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
     override val domPeer: DomPeer get() = peer
 
@@ -109,7 +119,7 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
         val slotEl = (document.createElement("div") as HTMLElement).apply {
             classList.add("birch-lazy-item")
         }
-        return DomLazySlotNode(slotEl) {
+        return DomLazySlotNode(slotEl, postApplyQueue) {
             if (!disposed) {
                 scheduleMeasure(passes = 1)
             }

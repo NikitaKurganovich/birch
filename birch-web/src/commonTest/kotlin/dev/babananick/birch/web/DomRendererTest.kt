@@ -1157,6 +1157,62 @@ class DomRendererTest : RendererContractTest() {
         }
     }
 
+    @Test
+    fun domPostApplyAndStyleCachingHandleReorderToggleAndFreshClosures() = runTest {
+        val harness = createHarness()
+        val items = mutableStateOf(listOf("A", "B", "C", "D"))
+        val showOverlay = mutableStateOf(false)
+        val version = mutableStateOf(1)
+        val clicks = mutableListOf<String>()
+        try {
+            harness.setContent {
+                val v = version.value
+                Column {
+                    items.value.forEach { label ->
+                        androidx.compose.runtime.key(label) {
+                            Button(
+                                onClick = { clicks += "$label:$v" },
+                                modifier = Modifier.padding(4.dp),
+                            ) {
+                                Text("$label-$v")
+                            }
+                        }
+                    }
+                    dev.babananick.birch.core.widgets.BasicDialog(
+                        visible = showOverlay.value,
+                        onDismissRequest = { clicks += "dismiss:$v" },
+                        animation = dev.babananick.birch.core.widgets.OverlayAnimation.None,
+                    ) {
+                        Text("dialog-$v")
+                    }
+                }
+            }
+            harness.pump()
+            val col = harness.root.childAt(0) as DomColumnNode
+            assertEquals(4, col.childCount)
+
+            // Reorder list + update captured state -> verify DOM order & fresh closure.
+            items.value = listOf("D", "B", "A", "C")
+            version.value = 2
+            showOverlay.value = true
+            harness.pump()
+            assertEquals(listOf("D-2", "B-2", "A-2", "C-2"), (0 until 4).map { col.el.children.item(it)?.textContent })
+            (col.childAt(0) as DomButtonNode).el.click()
+            assertEquals(listOf("D:2"), clicks)
+
+            // Toggle overlay off and shrink list cleanly.
+            showOverlay.value = false
+            items.value = listOf("B", "C")
+            version.value = 3
+            harness.pump()
+            assertEquals(2, col.childCount)
+            (col.childAt(1) as DomButtonNode).el.click()
+            assertEquals(listOf("D:2", "C:3"), clicks)
+        } finally {
+            harness.dispose()
+        }
+    }
+
 }
 
 private class RecordingPolicy(

@@ -64,6 +64,7 @@ internal class DomHostNode(
     private val peer: DomPeer,
     private val slotRegistry: WebSlotRegistry? = null,
     private val useShadowSlotProjection: Boolean = false,
+    private val postApplyQueue: DomPostApplyQueue? = null,
 ) : BirchHostNode(), DomWidgetNode {
     override val el: HTMLElement get() = peer.el
     override val domPeer: DomPeer get() = peer
@@ -77,15 +78,21 @@ internal class DomHostNode(
     private var deactivated: Boolean = false
     private var needsSync: Boolean = false
 
+    init {
+        postApplyQueue?.registerSpecialNode()
+    }
+
     private fun sync(forceConnectedCheck: Boolean = true) {
         if (disposed || deactivated) return
         peer.applyStyle(style)
         peer.applyModifier(resolvedModifier)
         if (forceConnectedCheck && !isElementConnected(el)) {
             needsSync = true
+            postApplyQueue?.enqueueHost(this)
             return
         }
         needsSync = false
+        postApplyQueue?.removeHost(this)
 
         when (val currentSpec = spec) {
             is BirchNativeSlotSpec -> {
@@ -187,6 +194,8 @@ internal class DomHostNode(
         if (disposed) return
         disposed = true
         needsSync = false
+        postApplyQueue?.removeHost(this)
+        postApplyQueue?.unregisterSpecialNode()
         unmountDelegate()
         unmountNativeSlot()
     }
@@ -197,6 +206,7 @@ internal class DomHostNode(
     override fun onDeactivate() {
         deactivated = true
         needsSync = false
+        postApplyQueue?.removeHost(this)
         unmountDelegate()
         unmountNativeSlot()
         super.onDeactivate()
@@ -205,6 +215,7 @@ internal class DomHostNode(
     override fun onReuse() {
         deactivated = false
         needsSync = (spec is DomHostSpec || spec is BirchNativeSlotSpec)
+        if (needsSync) postApplyQueue?.enqueueHost(this)
         super.onReuse()
     }
 
