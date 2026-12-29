@@ -12,8 +12,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.style.BirchPresetThemes
+import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.BirchThemeSync
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.LocalBirchTheme
+import dev.babananick.birch.core.style.LocalBirchThemeSync
+import dev.babananick.birch.core.style.LocalBirchThemeSyncController
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.SolidColor
 import dev.babananick.birch.core.style.birchTheme
@@ -209,5 +213,58 @@ class TreeCompositionTest {
             theme.style(DefaultStyleKeys.Button)?.background,
         )
         assertEquals(Color(0xFF3D5AFEu), theme[BirchPresetThemes.Accent])
+    }
+
+    @Test
+    fun themeSyncControllerShortCircuitsAcrossManyWidgetsAndResyncsOnChange() = runTest {
+        var activeTheme by mutableStateOf(BirchPresetThemes.light())
+        var syncedTheme: BirchTheme? = null
+        var syncCalls = 0
+        val controller = object : BirchThemeSync {
+            override fun needsSync(theme: BirchTheme): Boolean = theme !== syncedTheme
+            override fun sync(theme: BirchTheme) {
+                syncedTheme = theme
+                syncCalls++
+            }
+        }
+        compose {
+            CompositionLocalProvider(
+                LocalBirchThemeSyncController provides controller,
+                LocalBirchTheme provides activeTheme,
+            ) {
+                Column {
+                    repeat(20) { Text("item-$it") }
+                }
+            }
+        }
+        assertEquals(1, syncCalls, "Identical theme across 20 widgets must sync once")
+        assertSame(activeTheme, syncedTheme)
+
+        // Switching theme triggers exactly one additional sync.
+        activeTheme = BirchPresetThemes.dark()
+        clock.sendFrame()
+        assertEquals(2, syncCalls, "Theme change must trigger exactly one resync")
+        assertSame(activeTheme, syncedTheme)
+    }
+
+    @Test
+    fun legacyLocalBirchThemeSyncCallbackStillFires() = runTest {
+        val seen = mutableListOf<BirchTheme>()
+        var activeTheme by mutableStateOf(BirchPresetThemes.light())
+        compose {
+            CompositionLocalProvider(
+                LocalBirchThemeSync provides { seen += it },
+                LocalBirchTheme provides activeTheme,
+            ) {
+                Text("legacy")
+            }
+        }
+        assertEquals(1, seen.size)
+        assertSame(activeTheme, seen.last())
+
+        activeTheme = BirchPresetThemes.dark()
+        clock.sendFrame()
+        assertEquals(2, seen.size)
+        assertSame(activeTheme, seen.last())
     }
 }

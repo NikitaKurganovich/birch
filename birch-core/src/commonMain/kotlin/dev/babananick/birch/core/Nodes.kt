@@ -116,7 +116,7 @@ public abstract class BirchTextNode : BirchNode() {
             }
         }
 
-    public open var textStyle: TextStyle = TextStyle()
+    public open var textStyle: TextStyle = TextStyle.Default
         set(value) {
             if (field != value) {
                 field = value

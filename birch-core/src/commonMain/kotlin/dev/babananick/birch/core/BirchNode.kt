@@ -22,6 +22,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     public var parent: BirchNode? = null
         internal set
     internal var applier: BirchApplier? = null
+    public val isApplyingChanges: Boolean get() = applier?.applyingChanges == true
     internal var isAttached: Boolean = false
     private var detachedOwner: BirchRootNode? = null
 
@@ -48,7 +49,7 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         }
 
     /** Paint spec (background, border, radius, opacity, textStyle, ...). */
-    public open var style: StyleSpec = StyleSpec()
+    public open var style: StyleSpec = StyleSpec.Empty
         set(value) {
             if (field != value) {
                 field = value

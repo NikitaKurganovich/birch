@@ -344,4 +344,79 @@ class OverlayCompositionTest {
         val popup = findOverlays(h.root).filterIsInstance<BirchPopupNode>().single()
         assertEquals(listOf("header", "content", "footer"), textsOf(popup))
     }
+
+    @Test
+    fun declarativeVisibleOverloadsToggleCleanlyAcrossCyclesWithoutStaleClosures() = runTest {
+        var visible by mutableStateOf(false)
+        var cycle by mutableStateOf(0)
+        val dismissLog = mutableListOf<String>()
+
+        h.setContent {
+            val currentCycle = cycle
+            BasicDialog(
+                visible = visible,
+                onDismissRequest = { dismissLog += "basic-dialog:$currentCycle" },
+                animation = OverlayAnimation.None,
+            ) { Text("bd-$currentCycle") }
+            AlertDialog(
+                visible = visible,
+                onDismissRequest = { dismissLog += "alert-dialog:$currentCycle" },
+                animation = OverlayAnimation.None,
+                title = { Text("ad-title-$currentCycle") },
+                confirmButton = { Text("ok") },
+            )
+            BasicBottomSheet(
+                visible = visible,
+                onDismissRequest = { dismissLog += "basic-sheet:$currentCycle" },
+                animation = OverlayAnimation.None,
+            ) { Text("bs-$currentCycle") }
+            BottomSheet(
+                visible = visible,
+                onDismissRequest = { dismissLog += "sheet:$currentCycle" },
+                animation = OverlayAnimation.None,
+                header = { Text("sh-$currentCycle") },
+            ) { Text("sc-$currentCycle") }
+            BasicPopup(
+                visible = visible,
+                onDismissRequest = { dismissLog += "basic-popup:$currentCycle" },
+                animation = OverlayAnimation.None,
+            ) { Text("bp-$currentCycle") }
+            Popup(
+                visible = visible,
+                onDismissRequest = { dismissLog += "popup:$currentCycle" },
+                animation = OverlayAnimation.None,
+            ) { Text("p-$currentCycle") }
+        }
+        h.pumpFrames()
+        assertEquals(0, findOverlays(h.root).size)
+
+        for (i in 1..5) {
+            cycle = i
+            visible = true
+            h.pumpFrames()
+            val overlays = findOverlays(h.root)
+            assertEquals(6, overlays.size, "cycle $i should mount all 6 overlays")
+
+            // Mutate captured state while mounted to verify fresh onDismissRequest closures.
+            cycle = i * 10
+            h.pumpFrames()
+            dismissLog.clear()
+            overlays.forEach { it.onDismissRequest?.invoke(OverlayDismissReason.OutsideClick) }
+            assertEquals(
+                listOf(
+                    "basic-dialog:${i * 10}",
+                    "alert-dialog:${i * 10}",
+                    "basic-sheet:${i * 10}",
+                    "sheet:${i * 10}",
+                    "basic-popup:${i * 10}",
+                    "popup:${i * 10}",
+                ),
+                dismissLog,
+            )
+
+            visible = false
+            h.pumpFrames()
+            assertEquals(0, findOverlays(h.root).size, "cycle $i hide must unmount all 6 overlays")
+        }
+    }
 }

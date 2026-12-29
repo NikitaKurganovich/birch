@@ -111,9 +111,28 @@ public val LocalBirchTheme: ProvidableCompositionLocal<BirchTheme> =
     staticCompositionLocalOf { BirchTheme.Empty }
 
 /**
+ * Optional fast-path controller for host theme synchronization (such as Web's
+ * `ThemeCssSync` and GTK's `ThemeGtkCssSync`). When provided via
+ * [LocalBirchThemeSyncController], widget style resolution checks [needsSync]
+ * before scheduling a `SideEffect`, avoiding per-widget effects and slot-table
+ * allocations once a theme is already applied.
+ */
+public interface BirchThemeSync {
+    public fun needsSync(theme: BirchTheme): Boolean
+    public fun sync(theme: BirchTheme)
+}
+
+/**
+ * Fast-path host controller checked before [LocalBirchThemeSync] when a widget
+ * resolves its theme from [LocalBirchTheme].
+ */
+public val LocalBirchThemeSyncController: ProvidableCompositionLocal<BirchThemeSync?> =
+    staticCompositionLocalOf { null }
+
+/**
  * Host hook invoked when a widget resolves its theme from [LocalBirchTheme]
- * inside composition — allows the web host (`ThemeCssSync`) to observe themes
- * provided inside `content()` via `CompositionLocalProvider(LocalBirchTheme provides ...)`.
+ * inside composition — allows hosts to observe themes provided inside
+ * `content()` via `CompositionLocalProvider(LocalBirchTheme provides ...)`.
  */
 public val LocalBirchThemeSync: ProvidableCompositionLocal<((BirchTheme) -> Unit)?> =
     staticCompositionLocalOf { null }

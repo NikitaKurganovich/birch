@@ -1,30 +1,19 @@
 package dev.babananick.birch.core
 
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.State
 import androidx.compose.runtime.snapshots.ObserverHandle
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.babananick.birch.core.style.DeviceTheme
-import dev.babananick.birch.core.style.LocalDeviceTheme
 import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
 
 /** Maps recomposition failures to [onError], rethrowing when no handler is installed. */
 internal fun birchCoroutineExceptionHandler(onError: ((Throwable) -> Unit)?): CoroutineExceptionHandler =
@@ -84,45 +73,24 @@ public fun BirchMount.asBirchRoot(): BirchRoot = BirchRoot(this)
 /**
  * Base for host frame clocks: hosts keep their own frame source (rAF, CADisplayLink,
  * GdkFrameClock) and call [pulse] once per frame with a monotonic frame timestamp.
- * Waiter registration, resume-all and cancellation cleanup live here so every host
- * shares one correct implementation.
+ * Delegates waiter registration, resume-all, and cancellation cleanup to Compose's
+ * [BroadcastFrameClock] so every host shares one zero-copy-churn implementation.
  */
-@OptIn(ExperimentalAtomicApi::class)
 public abstract class FramePulseClock : MonotonicFrameClock {
 
-    private val waiters = AtomicReference<List<CancellableContinuation<Long>>>(emptyList())
+    private val delegate = BroadcastFrameClock(onNewAwaiters = { onWaiterRegistered() })
 
     /** True when at least one coroutine is suspended in [withFrameNanos]. */
     protected val hasWaiters: Boolean
-        get() = waiters.load().isNotEmpty()
+        get() = delegate.hasAwaiters
 
     /** Resumes every pending [withFrameNanos] call with [frameNanos] (monotonic, NOT a per-frame delta). */
     protected fun pulse(frameNanos: Long) {
-        val toResume = waiters.exchange(emptyList())
-        for (cont in toResume) {
-            if (cont.isActive) cont.resume(frameNanos)
-        }
+        delegate.sendFrame(frameNanos)
     }
 
-    final override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R {
-        val frameNanos = suspendCancellableCoroutine<Long> { cont ->
-            while (true) {
-                val cur = waiters.load()
-                if (waiters.compareAndSet(cur, cur + cont)) break
-            }
-            cont.invokeOnCancellation {
-                while (true) {
-                    val cur = waiters.load()
-                    if (cont !in cur) break
-                    if (waiters.compareAndSet(cur, cur - cont)) break
-                }
-            }
-            // Notify the host AFTER registering in `waiters`, so a synchronous
-            // pulse inside `onWaiterRegistered()` finds and resumes `cont`.
-            onWaiterRegistered()
-        }
-        return onFrame(frameNanos)
-    }
+    final override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
+        delegate.withFrameNanos(onFrame)
 
     /** Called after a waiter registers; hosts guarantee their frame source is scheduled here. */
     protected open fun onWaiterRegistered() {}
@@ -146,54 +114,17 @@ public fun BirchComposition(
     onDispose: (() -> Unit)? = null,
     onError: ((Throwable) -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
-): BirchRoot {
-    val root = widgetFactory.root()
-    val errorHandler = birchCoroutineExceptionHandler(onError)
-    val scope = CoroutineScope(
-        SupervisorJob() + mainDispatcher + frameClock + errorHandler + CoroutineName("birch-recomposer"),
-    )
-    val notifications = startGlobalSnapshotNotifications(scope)
-    val devObserver = dev.babananick.birch.core.devtools.BirchDevTools.installObserver()
-    val recomposer = Recomposer(scope.coroutineContext)
-    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        recomposer.runRecomposeAndApplyChanges()
-    }
-    val composition = Composition(BirchApplier(root), recomposer)
-    // Single owner of all standalone disposal resources, reused by the initial-failure
-    // unwind and by BirchRoot.dispose(). Every cleanup stage runs, with later failures
-    // suppressed onto the first instead of masking it.
-    val disposeResources: () -> Unit = {
-        val failures = CleanupFailureCollector()
-        failures.attempt { notifications.dispose() }
-        failures.attempt { devObserver.dispose() }
-        failures.attempt { composition.dispose() }
-        failures.attempt { recomposer.cancel() }
-        failures.attempt { scope.cancel() }
-        failures.attempt { root.clearChildrenAndDetached() }
-        failures.attempt { onDispose?.invoke() }
-        failures.throwIfAny()
-    }
-    try {
-        composition.setContent {
-            CompositionLocalProvider(
-                LocalWidgetFactory provides widgetFactory,
-                LocalBirchRoot provides root,
-            ) {
-                content()
-            }
-        }
-    } catch (t: Throwable) {
-        t.captureCleanup { disposeResources() }
-        throw t
-    }
-    return BirchRoot(root, disposeResources)
-}
+): BirchRoot = BirchRuntime(
+    mainDispatcher = mainDispatcher,
+    frameClock = frameClock,
+    onError = onError,
+).mount(widgetFactory, onDispose, content).asBirchRoot()
 
 /**
  * Host convenience overload: the host supplies an observable [deviceTheme] state
  * (rAF-driven `prefers-color-scheme` on web, trait observation on iOS, `GtkSettings`
- * observation on GTK4) and this composes it into [LocalDeviceTheme] for the content.
- * The host entry points stay per-platform; only this glue is shared.
+ * observation on GTK4) and this composes it into [dev.babananick.birch.core.style.LocalDeviceTheme]
+ * for the content. The host entry points stay per-platform; only this glue is shared.
  */
 public fun BirchComposition(
     widgetFactory: WidgetFactory,
@@ -203,8 +134,9 @@ public fun BirchComposition(
     onDispose: (() -> Unit)? = null,
     onError: ((Throwable) -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
-): BirchRoot = BirchComposition(widgetFactory, mainDispatcher, frameClock, onDispose, onError) {
-    CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-        content()
-    }
-}
+): BirchRoot = BirchRuntime(
+    mainDispatcher = mainDispatcher,
+    frameClock = frameClock,
+    deviceTheme = deviceTheme,
+    onError = onError,
+).mount(widgetFactory, onDispose, content).asBirchRoot()

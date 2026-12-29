@@ -15,8 +15,9 @@ private fun Double.safeFiniteFloat(): Float =
     if (isFinite()) coerceIn(0.0, Float.MAX_VALUE.toDouble()).toFloat() else Float.MAX_VALUE
 
 /**
- * Dual Fenwick-tree (Binary Indexed Tree) extent store supporting O(log N) prefix
- * offsets and dynamic running-average size estimation for unmeasured items.
+ * Sparse sorted-array extent store supporting O(log M) prefix offsets, O(log M)
+ * offset-to-index lookup, O(M) memory (where M is the number of measured items,
+ * not total itemCount), and dynamic running-average estimation for unmeasured items.
  */
 internal class ItemExtentStore(
     initialItemCount: Int = 0,
@@ -30,9 +31,12 @@ internal class ItemExtentStore(
     var defaultEstimate: Float = defaultEstimate.safeEstimate()
         set(value) { field = value.safeEstimate() }
 
-    private var measuredSizes = FloatArray(itemCount) { Float.NaN }
-    private var countTree = IntArray(itemCount + 1)
-    private var sizeTree = DoubleArray(itemCount + 1)
+    // Sorted measured item indices [0 until measuredCount] and their sizes, plus
+    // lazily refreshed prefix sums [0..measuredCount].
+    private var measuredIndices = IntArray(0)
+    private var measuredSizes = FloatArray(0)
+    private var prefixSums = DoubleArray(1)
+    private var dirtyPrefixFrom: Int = 0
 
     var measuredCount: Int = 0
         private set
@@ -47,19 +51,19 @@ internal class ItemExtentStore(
 
     fun sizeOf(index: Int): Float {
         if (index !in 0 until itemCount) return estimatedSize
-        val measured = measuredSizes[index]
-        return if (!measured.isNaN()) measured else estimatedSize
+        val pos = binarySearchIndex(index)
+        return if (pos >= 0) measuredSizes[pos] else estimatedSize
     }
 
     fun isMeasured(index: Int): Boolean =
-        index in 0 until itemCount && !measuredSizes[index].isNaN()
+        index in 0 until itemCount && binarySearchIndex(index) >= 0
 
-    /** Start offset in dp of item [index] along the main axis. Runs in O(log N). */
+    /** Start offset in dp of item [index] along the main axis. Runs in O(log M). */
     fun offsetOf(index: Int): Float {
         if (itemCount == 0 || index <= 0) return 0f
         val clamped = index.coerceAtMost(itemCount)
-        val mCount = prefixCount(clamped)
-        val mSum = prefixSum(clamped)
+        val mCount = if (measuredCount == 0) 0 else lowerBound(clamped)
+        val mSum = if (mCount == 0) 0.0 else prefixSum(mCount)
         val unmeasured = clamped - mCount
         val totalGaps = min(clamped, (itemCount - 1).coerceAtLeast(0))
         return (mSum + unmeasured.toDouble() * estimatedSize.toDouble() + totalGaps.toDouble() * gap.toDouble())
@@ -76,98 +80,197 @@ internal class ItemExtentStore(
 
     /**
      * Finds the largest item index whose start offset is <= [offset] (or 0 if
-     * [offset] <= 0, or `itemCount - 1` if past the end). Runs in O(log^2 N).
+     * [offset] <= 0, or `itemCount - 1` if past the end). Runs in O(log M).
      */
     fun indexAtOffset(offset: Float): Int {
         if (itemCount <= 1 || !offset.isFinite() || offset <= 0f) return 0
+        if (offsetOf(itemCount - 1) <= offset) return itemCount - 1
+
+        if (measuredCount == 0) {
+            return uniformIndexInRange(offset, 0, itemCount - 1)
+        }
+
+        // Find largest measured slot k with offsetOf(measuredIndices[k]) <= offset.
         var lo = 0
-        var hi = itemCount - 1
-        var best = 0
+        var hi = measuredCount - 1
+        var bestK = -1
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
-            if (offsetOf(mid) <= offset) {
-                best = mid
+            if (offsetOf(measuredIndices[mid]) <= offset) {
+                bestK = mid
                 lo = mid + 1
             } else {
                 hi = mid - 1
             }
         }
-        return best
+
+        if (bestK < 0) {
+            val end = (measuredIndices[0] - 1).coerceAtLeast(0)
+            return uniformIndexInRange(offset, 0, end)
+        }
+
+        val rangeStart = measuredIndices[bestK]
+        val rangeEnd = if (bestK + 1 < measuredCount) measuredIndices[bestK + 1] - 1 else itemCount - 1
+        if (rangeStart >= rangeEnd || offsetOf(rangeStart + 1) > offset) {
+            return rangeStart
+        }
+        return uniformIndexInRange(offset, rangeStart + 1, rangeEnd)
     }
 
-    /** Records an observed extent for item [index] in O(log N). Returns true if changed. */
+    /**
+     * Locates the largest index in `[start, end]` with `offsetOf(idx) <= offset`,
+     * given that every item in `[start, end)` is unmeasured (uniform stride).
+     */
+    private fun uniformIndexInRange(offset: Float, start: Int, end: Int): Int {
+        if (start >= end) return start
+        if (offsetOf(end) <= offset) return end
+        val baseOffset = offsetOf(start).toDouble()
+        val stride = estimatedSize.toDouble() + gap.toDouble()
+        val maxStep = (end - start).toLong()
+        val step = if (stride > 0.0) {
+            val raw = (offset.toDouble() - baseOffset) / stride
+            when {
+                !raw.isFinite() || raw <= 0.0 -> 0L
+                raw >= maxStep.toDouble() -> maxStep
+                else -> raw.toLong()
+            }
+        } else {
+            0L
+        }
+        var cand = start + step.toInt()
+        var steps = 0
+        while (cand < end && offsetOf(cand + 1) <= offset && steps < 4) {
+            cand++
+            steps++
+        }
+        if (cand < end && offsetOf(cand + 1) <= offset) {
+            var lo = cand
+            var hi = end
+            while (lo < hi) {
+                val mid = (lo + hi + 1) ushr 1
+                if (offsetOf(mid) <= offset) lo = mid else hi = mid - 1
+            }
+            return lo
+        }
+        steps = 0
+        while (cand > start && offsetOf(cand) > offset && steps < 4) {
+            cand--
+            steps++
+        }
+        if (cand > start && offsetOf(cand) > offset) {
+            var lo = start
+            var hi = cand - 1
+            while (lo < hi) {
+                val mid = (lo + hi + 1) ushr 1
+                if (offsetOf(mid) <= offset) lo = mid else hi = mid - 1
+            }
+            return lo
+        }
+        return cand
+    }
+
+    /** Records an observed extent for item [index]. Returns true if changed. */
     fun recordMeasurement(index: Int, size: Float): Boolean {
         if (index !in 0 until itemCount || !size.isFinite() || size < 0f) return false
-        val old = measuredSizes[index]
-        if (!old.isNaN() && abs(old - size) < 0.5f) return false
-
-        if (old.isNaN()) {
-            measuredSizes[index] = size
-            measuredCount++
-            measuredSum += size.toDouble()
-            addCount(index, 1)
-            addSize(index, size.toDouble())
-        } else {
-            val delta = size.toDouble() - old.toDouble()
-            measuredSizes[index] = size
-            measuredSum += delta
-            addSize(index, delta)
+        val pos = binarySearchIndex(index)
+        if (pos >= 0) {
+            val old = measuredSizes[pos]
+            if (abs(old - size) < 0.5f) return false
+            measuredSizes[pos] = size
+            measuredSum += size.toDouble() - old.toDouble()
+            if (pos < dirtyPrefixFrom) dirtyPrefixFrom = pos
+            return true
         }
+
+        val insertPos = -pos - 1
+        ensureCapacity(measuredCount + 1)
+        if (insertPos < measuredCount) {
+            measuredIndices.copyInto(measuredIndices, insertPos + 1, insertPos, measuredCount)
+            measuredSizes.copyInto(measuredSizes, insertPos + 1, insertPos, measuredCount)
+        }
+        measuredIndices[insertPos] = index
+        measuredSizes[insertPos] = size
+        measuredCount++
+        measuredSum += size.toDouble()
+        if (insertPos < dirtyPrefixFrom) dirtyPrefixFrom = insertPos
         return true
     }
 
-    /** Rebuilds the store for [newItemCount], optionally seeding [preservedSizesByIndex]. */
+    /** Rebuilds the store for [newItemCount] in O(M), optionally seeding [preservedSizesByIndex]. */
     fun resize(newItemCount: Int, preservedSizesByIndex: Map<Int, Float>? = null) {
         val n = newItemCount.coerceAtLeast(0)
         itemCount = n
-        measuredSizes = FloatArray(n) { Float.NaN }
-        countTree = IntArray(n + 1)
-        sizeTree = DoubleArray(n + 1)
         measuredCount = 0
         measuredSum = 0.0
-        if (preservedSizesByIndex != null && n > 0) {
-            for ((idx, sz) in preservedSizesByIndex) {
-                if (idx in 0 until n && sz.isFinite() && sz >= 0f) {
-                    recordMeasurement(idx, sz)
-                }
+        dirtyPrefixFrom = 0
+        if (preservedSizesByIndex.isNullOrEmpty() || n == 0) return
+
+        val valid = ArrayList<Pair<Int, Float>>(preservedSizesByIndex.size)
+        for ((idx, sz) in preservedSizesByIndex) {
+            if (idx in 0 until n && sz.isFinite() && sz >= 0f) {
+                valid += idx to sz
             }
         }
-    }
-
-    private fun addCount(index: Int, delta: Int) {
-        var i = index + 1
-        while (i <= itemCount) {
-            countTree[i] += delta
-            i += i and -i
-        }
-    }
-
-    private fun addSize(index: Int, delta: Double) {
-        var i = index + 1
-        while (i <= itemCount) {
-            sizeTree[i] += delta
-            i += i and -i
-        }
-    }
-
-    private fun prefixCount(endExclusive: Int): Int {
-        var sum = 0
-        var i = endExclusive.coerceIn(0, itemCount)
-        while (i > 0) {
-            sum += countTree[i]
-            i -= i and -i
-        }
-        return sum
-    }
-
-    private fun prefixSum(endExclusive: Int): Double {
+        if (valid.isEmpty()) return
+        valid.sortBy { it.first }
+        ensureCapacity(valid.size)
         var sum = 0.0
-        var i = endExclusive.coerceIn(0, itemCount)
-        while (i > 0) {
-            sum += sizeTree[i]
-            i -= i and -i
+        for (i in valid.indices) {
+            val (idx, sz) = valid[i]
+            measuredIndices[i] = idx
+            measuredSizes[i] = sz
+            sum += sz.toDouble()
+            prefixSums[i + 1] = sum
         }
-        return sum
+        measuredCount = valid.size
+        measuredSum = sum
+        dirtyPrefixFrom = valid.size
+    }
+
+    private fun ensureCapacity(required: Int) {
+        if (required <= measuredIndices.size) return
+        val nextCap = max(16, max(required, measuredIndices.size * 2))
+        measuredIndices = measuredIndices.copyOf(nextCap)
+        measuredSizes = measuredSizes.copyOf(nextCap)
+        prefixSums = prefixSums.copyOf(nextCap + 1)
+    }
+
+    private fun binarySearchIndex(target: Int): Int {
+        var lo = 0
+        var hi = measuredCount - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val value = measuredIndices[mid]
+            when {
+                value < target -> lo = mid + 1
+                value > target -> hi = mid - 1
+                else -> return mid
+            }
+        }
+        return -(lo + 1)
+    }
+
+    /** Number of measured entries with index strictly less than [target]. */
+    private fun lowerBound(target: Int): Int {
+        var lo = 0
+        var hi = measuredCount
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (measuredIndices[mid] < target) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    private fun prefixSum(count: Int): Double {
+        if (dirtyPrefixFrom < count) {
+            var acc = prefixSums[dirtyPrefixFrom]
+            for (i in dirtyPrefixFrom until count) {
+                acc += measuredSizes[i].toDouble()
+                prefixSums[i + 1] = acc
+            }
+            dirtyPrefixFrom = count
+        }
+        return prefixSums[count]
     }
 }
 

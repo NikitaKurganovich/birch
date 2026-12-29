@@ -2,8 +2,9 @@ package dev.babananick.birch.core.widgets
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
@@ -30,9 +31,11 @@ import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.LocalBirchImageNetworkEngine
 import dev.babananick.birch.core.LocalWidgetFactory
+import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalBirchThemeSync
+import dev.babananick.birch.core.style.LocalBirchThemeSyncController
 import dev.babananick.birch.core.style.StyleKey
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Arrangement
@@ -52,8 +55,17 @@ import dev.babananick.birch.core.ui.forEachElement
 import dev.babananick.birch.core.ui.scrollable
 import dev.babananick.birch.core.ui.withoutScrollableElements
 
-internal val LocalContentForeground = compositionLocalOf<Color?> { null }
-internal val LocalContentTextStyle = compositionLocalOf<TextStyle?> { null }
+@Immutable
+internal data class ContainerContentStyle(
+    val foreground: Color? = null,
+    val textStyle: TextStyle? = null,
+) {
+    companion object {
+        val Empty: ContainerContentStyle = ContainerContentStyle()
+    }
+}
+
+internal val LocalContainerContentStyle = compositionLocalOf { ContainerContentStyle.Empty }
 
 @Composable
 @BirchComposable
@@ -62,35 +74,59 @@ internal fun ProvideContainerContentStyle(
     textStyle: TextStyle?,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val inheritedForeground = LocalContentForeground.current
-    val inheritedText = LocalContentTextStyle.current
-    val mergedText = when {
-        textStyle == null -> inheritedText
-        inheritedText == null -> textStyle
-        else -> inheritedText.merge(textStyle)
+    val inherited = LocalContainerContentStyle.current
+    val next = if (foreground == null && textStyle == null) {
+        inherited
+    } else {
+        val mergedText = when {
+            textStyle == null -> inherited.textStyle
+            inherited.textStyle == null -> textStyle
+            else -> inherited.textStyle.merge(textStyle)
+        }
+        val nextFg = foreground ?: inherited.foreground
+        if (nextFg == inherited.foreground && mergedText == inherited.textStyle) {
+            inherited
+        } else {
+            ContainerContentStyle(foreground = nextFg, textStyle = mergedText)
+        }
     }
     CompositionLocalProvider(
-        LocalContentForeground provides (foreground ?: inheritedForeground),
-        LocalContentTextStyle provides mergedText,
-    ) {
-        content()
+        LocalContainerContentStyle provides next,
+        content = content,
+    )
+}
+
+private fun wrapContainerContent(
+    foreground: Color?,
+    textStyle: TextStyle?,
+    content: @Composable @BirchComposable () -> Unit,
+): @Composable @BirchComposable () -> Unit = {
+    ProvideContainerContentStyle(foreground = foreground, textStyle = textStyle, content = content)
+}
+
+@Composable
+internal fun syncResolvedTheme(theme: BirchTheme) {
+    val controller = LocalBirchThemeSyncController.current
+    if (controller != null) {
+        if (controller.needsSync(theme)) {
+            SideEffect {
+                if (controller.needsSync(theme)) controller.sync(theme)
+            }
+        }
+        return
     }
+    val sync = LocalBirchThemeSync.current ?: return
+    SideEffect { sync(theme) }
 }
 
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
 internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
     val theme = LocalBirchTheme.current
-    val sync = LocalBirchThemeSync.current
-    if (sync != null) {
-        DisposableEffect(sync, theme) {
-            sync(theme)
-            onDispose {}
-        }
-    }
+    syncResolvedTheme(theme)
     val base = theme.style(key)
     return when {
-        base == null -> inline ?: StyleSpec()
+        base == null -> inline ?: StyleSpec.Empty
         inline == null -> base
         else -> base.merge(inline)
     }
@@ -164,9 +200,7 @@ public fun Layout(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Layout(modifier, measurePolicy, effective, wrappedContent)
@@ -192,7 +226,7 @@ public fun Layout(
                 set(effective) { this.style = it }
             },
         ) {
-            emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec(), { movableBody(wrappedContent) }, factory)
+            emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec.Empty, { movableBody(wrappedContent) }, factory)
         }
         return
     }
@@ -272,9 +306,7 @@ public fun Column(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Column(modifier, arrangement, alignment, effective, wrappedContent)
@@ -311,9 +343,7 @@ public fun FlowRow(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.FlowRow(modifier, arrangement, alignment, crossAxisSpacing, effective, wrappedContent)
@@ -350,9 +380,7 @@ public fun FlowColumn(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.FlowColumn(modifier, arrangement, alignment, crossAxisSpacing, effective, wrappedContent)
@@ -387,9 +415,7 @@ public fun ScrollableColumn(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.ScrollableColumn(modifier, arrangement, alignment, effective, wrappedContent)
@@ -423,9 +449,7 @@ public fun Row(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
+    val wrappedContent = wrapContainerContent(style?.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Row(modifier, arrangement, alignment, effective, wrappedContent)
@@ -449,12 +473,13 @@ public fun Row(
 public fun Text(
     text: String,
     modifier: Modifier = Modifier,
-    textStyle: TextStyle = TextStyle(),
+    textStyle: TextStyle = TextStyle.Default,
     style: StyleSpec? = null,
 ) {
     val resolvedStyle = componentStyle(DefaultStyleKeys.Text, style)
-    val contentFg = LocalContentForeground.current
-    val inheritedTextStyle = LocalContentTextStyle.current
+    val inheritedContent = LocalContainerContentStyle.current
+    val contentFg = inheritedContent.foreground
+    val inheritedTextStyle = inheritedContent.textStyle
     val mergedBaseTextStyle = when {
         inheritedTextStyle != null && resolvedStyle.textStyle != null ->
             inheritedTextStyle.merge(resolvedStyle.textStyle)
@@ -468,10 +493,14 @@ public fun Text(
         ?: inheritedTextStyle?.color
         ?: resolvedStyle.foreground
         ?: resolvedStyle.textStyle?.color
-    val effective = resolvedStyle.copy(
-        foreground = effectiveForeground,
-        textStyle = mergedBaseTextStyle,
-    )
+    val effective = if (effectiveForeground == resolvedStyle.foreground && mergedBaseTextStyle == resolvedStyle.textStyle) {
+        resolvedStyle
+    } else {
+        resolvedStyle.copy(
+            foreground = effectiveForeground,
+            textStyle = mergedBaseTextStyle,
+        )
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Text(text, modifier, textStyle, effective)
@@ -499,9 +528,7 @@ public fun Button(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Button, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = effective.foreground, textStyle = effective.textStyle, content = content)
-    }
+    val wrappedContent = wrapContainerContent(effective.foreground, effective.textStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Button(onClick, modifier, enabled, effective, wrappedContent)
