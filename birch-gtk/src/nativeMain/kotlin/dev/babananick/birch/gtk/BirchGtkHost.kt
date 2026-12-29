@@ -41,11 +41,6 @@ import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.staticCFunction
 
-private val hostDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    ptr?.asStableRef<Any>()?.dispose()
-    Unit
-}
-
 private val activateCallback = staticCFunction { ptr: COpaquePointer? ->
     ptr?.asStableRef<() -> Unit>()?.get()?.invoke()
     Unit
@@ -62,7 +57,7 @@ private val closeRequestCallback = staticCFunction { ptr: COpaquePointer? ->
  * `GtkDeviceThemeObserver`, one `Recomposer`, and one global snapshot observer.
  */
 internal object BirchGtkRuntime {
-    private val dispatcher = GlibMainDispatcher()
+    private val dispatcher = SharedGlibMainDispatcher
     val clock = SharedGtkFrameClock()
     private val deviceThemeState = mutableStateOf(DeviceTheme.Light)
     private val deviceLocaleState = mutableStateOf(readDesktopDeviceLocale())
@@ -249,7 +244,7 @@ public object BirchGtk {
                 window,
                 closeRequestCallback,
                 onCloseRef.asCPointer(),
-                hostDisposeCallback,
+                gtkDisposeStableRefCallback,
             )
 
             birch_gtk_window_present(window)
@@ -260,7 +255,7 @@ public object BirchGtk {
             app,
             activateCallback,
             activateRef.asCPointer(),
-            hostDisposeCallback,
+            gtkDisposeStableRefCallback,
         )
 
         return try {
@@ -382,7 +377,7 @@ internal class GtkHostSession(
     val context: GtkHostContext,
     val factory: GtkWidgetFactory,
     val styleSheets: GtkStyleSheetManager,
-    val frameClock: GtkFrameClock?,
+    val frameClock: SharedGtkFrameClock?,
     val dispatcher: GlibMainDispatcher,
 )
 
@@ -421,19 +416,26 @@ internal fun startWindowSession(
             scopedTokens = false,
         )
 
-        var frameClock: GtkFrameClock? = null
+        var frameClock: SharedGtkFrameClock? = null
+        var clockEntry: SharedGtkFrameClock.WidgetEntry? = null
         val hostContext = GtkHostContext(
             styleSheets = styleSheets,
-            onTreeDirty = { frameClock?.requestUpdate() },
+            onTreeDirty = {
+                val clk = frameClock
+                val entry = clockEntry
+                if (clk != null && entry != null) clk.requestUpdate(entry)
+            },
         )
         val factory = GtkWidgetFactory(hostContext)
         if (hostWidget != null && externalClock == null) {
-            frameClock = GtkFrameClock(hostWidget) {
+            val clk = SharedGtkFrameClock()
+            frameClock = clk
+            clockEntry = clk.registerWidget(hostWidget) {
                 hostContext.flushPendingUpdates()
             }
         }
         val clock: MonotonicFrameClock = externalClock ?: frameClock!!
-        val dispatcher = GlibMainDispatcher()
+        val dispatcher = SharedGlibMainDispatcher
         val themeState = themeObserver?.state ?: mutableStateOf(initialDeviceTheme)
 
         val root = BirchComposition(

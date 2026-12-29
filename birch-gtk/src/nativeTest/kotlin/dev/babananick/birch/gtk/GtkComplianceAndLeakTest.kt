@@ -20,6 +20,7 @@ import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.StyleSpec
+import dev.babananick.birch.core.style.style
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.scale
@@ -680,5 +681,77 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
             harness.dispose()
             remove(tmpPath)
         }
+    }
+
+    private fun mountPooledCssNodesAndDisposeWeakRefs(): List<WeakReference<BirchNode>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+
+        var mounted by mutableStateOf(true)
+        var count by mutableStateOf(0)
+        val sharedStyle = style {
+            background(dev.babananick.birch.core.ui.Color(0xFF123456u))
+            cornerRadius = 6.dp
+        }
+        val weakRefs: List<WeakReference<BirchNode>>
+        try {
+            harness.setContent {
+                if (mounted) {
+                    Column {
+                        repeat(8) { idx ->
+                            Text("Row $idx ($count)", style = sharedStyle)
+                        }
+                    }
+                }
+            }
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val col = harness.root.childAt(0)
+            assertEquals(8, col.childCount)
+            val nodes = (0 until col.childCount).map { col.childAt(it) as GtkTextNode }
+            weakRefs = nodes.map { WeakReference<BirchNode>(it) }
+            val classes = nodes.map { styleSheets.pooledClassName(it.nodeId) }.toSet()
+            assertEquals(1, classes.size, "Identical styled widgets must share a single pooled CSS class: $classes")
+            assertTrue(classes.single() != null)
+            assertEquals(1, styleSheets.pooledRuleCount)
+
+            // Changing text only must not allocate a new CSS rule or flush the stylesheet.
+            count = 1
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+            assertEquals(1, styleSheets.pooledRuleCount)
+            assertEquals("Row 0 (1)", birch_gtk_label_get_text(nodes[0].widget)?.toKString())
+
+            // Unmount subtree and verify deterministic disposal.
+            mounted = false
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+            assertEquals(0, harness.root.childCount)
+            assertTrue(nodes.all { it.isDisposed })
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+        } finally {
+            harness.dispose()
+        }
+        return weakRefs
+    }
+
+    @Test
+    fun pooledCssRulesReuseClassesAcrossIdenticalNodesAndCollectCleanlyAfterUnmount() {
+        if (!requireGtkDisplay()) return
+        val weakRefs = mountPooledCssNodesAndDisposeWeakRefs()
+        awaitCollectedSinglePass(weakRefs, "pooled CSS GtkTextNodes")
     }
 }

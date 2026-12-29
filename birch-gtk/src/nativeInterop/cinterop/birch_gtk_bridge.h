@@ -41,14 +41,12 @@ uint64_t birch_gtk_application_on_activate(
     BirchGtkDestroyFn destroy
 );
 int birch_gtk_application_run(GtkApplication *app);
-void birch_gtk_application_quit(GtkApplication *app);
 
 GtkWidget *birch_gtk_application_window_new(GtkApplication *app);
 void birch_gtk_window_set_title(GtkWidget *window, const char *title);
 void birch_gtk_window_set_default_size(GtkWidget *window, int width, int height);
 void birch_gtk_window_set_child(GtkWidget *window, GtkWidget *child);
 void birch_gtk_window_present(GtkWidget *window);
-void birch_gtk_window_close(GtkWidget *window);
 uint64_t birch_gtk_window_on_close_request(
     GtkWidget *window,
     BirchGtkBoolFn cb,
@@ -85,6 +83,7 @@ GtkWidget *birch_gtk_container_new(
     BirchGtkAllocateFn allocate_cb,
     void *user_data
 );
+void birch_gtk_container_set_zero_min_size(GtkWidget *container, int zero_min_size);
 void birch_gtk_container_clear_callbacks(GtkWidget *container);
 void birch_gtk_widget_insert_after(GtkWidget *child, GtkWidget *parent, GtkWidget *previous_sibling);
 void birch_gtk_widget_unparent(GtkWidget *child);
@@ -127,8 +126,6 @@ int birch_gtk_widget_compute_bounds(
 );
 void birch_gtk_widget_set_visible(GtkWidget *widget, int visible);
 void birch_gtk_widget_set_can_target(GtkWidget *widget, int can_target);
-void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable);
-void birch_gtk_widget_grab_focus(GtkWidget *widget);
 void *birch_gtk_widget_add_click_controller(
     GtkWidget *widget,
     BirchGtkClickFn cb,
@@ -156,20 +153,22 @@ void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data,
 void birch_gtk_image_clear(GtkWidget *image);
 void birch_gtk_image_set_content_fit(GtkWidget *image, int fit);
 void birch_gtk_image_set_alternative_text(GtkWidget *image, const char *text);
-int birch_gtk_fetch_uri_bytes(
+void *birch_gtk_fetch_uri_texture(
     const char *uri,
     const char *const *headers,
-    size_t header_count,
-    unsigned char **out_data,
-    size_t *out_len
+    size_t header_count
 );
-void birch_gtk_free_bytes(unsigned char *data);
 int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out);
 void birch_gtk_image_set_from_texture(GtkWidget *image, void *texture);
 
 /* Font registration via Fontconfig (weak-linked; no-ops when unavailable) */
 char *birch_gtk_font_register_file(const char *path, const char *family_hint);
-char *birch_gtk_font_register_bytes(const unsigned char *data, size_t len, const char *family_hint);
+char *birch_gtk_font_register_bytes(
+    const unsigned char *data,
+    size_t len,
+    uint64_t content_hash,
+    const char *family_hint
+);
 char *birch_gtk_font_family_from_pango_font(void *font);
 void birch_gtk_free_string(char *s);
 void birch_gtk_label_set_text(GtkWidget *label, const char *text);
@@ -189,7 +188,6 @@ void birch_gtk_button_emit_clicked(GtkWidget *button);
 
 GtkWidget *birch_gtk_switch_new(void);
 void birch_gtk_switch_set_active(GtkWidget *sw, int active);
-int birch_gtk_switch_get_active(GtkWidget *sw);
 uint64_t birch_gtk_switch_on_state_set(
     GtkWidget *sw,
     BirchGtkBoolArgFn cb,
@@ -209,7 +207,6 @@ uint64_t birch_gtk_check_button_on_toggled(
 );
 
 GtkWidget *birch_gtk_hbox_new(int spacing);
-void birch_gtk_box_append(GtkWidget *box, GtkWidget *child);
 void birch_gtk_box_insert_after(GtkWidget *box, GtkWidget *child, GtkWidget *previous_sibling);
 void birch_gtk_box_remove(GtkWidget *box, GtkWidget *child);
 void birch_gtk_box_reorder_after(GtkWidget *box, GtkWidget *child, GtkWidget *previous_sibling);

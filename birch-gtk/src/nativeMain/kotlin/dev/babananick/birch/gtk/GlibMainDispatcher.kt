@@ -28,42 +28,36 @@ import kotlin.coroutines.resume
 
 private const val G_SOURCE_REMOVE = 0
 
-private val disposeStableRefCallback = staticCFunction { ptr: COpaquePointer? ->
+internal val gtkDisposeStableRefCallback = staticCFunction { ptr: COpaquePointer? ->
     ptr?.asStableRef<Any>()?.dispose()
     Unit
 }
 
 private val runRunnableIdleCallback = staticCFunction { ptr: COpaquePointer? ->
-    val runnable = ptr?.asStableRef<Runnable>()?.get()
-    runnable?.run()
+    ptr?.asStableRef<Runnable>()?.get()?.run()
     G_SOURCE_REMOVE
 }
 
-private class ResumeDelayState(val continuation: CancellableContinuation<Unit>) {
+private class DelayedSourceState(private val action: () -> Unit) {
     val sourceId = AtomicInt(0)
     val completed = AtomicBoolean(false)
-}
 
-private val runResumeDelayCallback = staticCFunction { ptr: COpaquePointer? ->
-    val state = ptr?.asStableRef<ResumeDelayState>()?.get()
-    if (state != null && state.completed.compareAndSet(expectedValue = false, newValue = true)) {
-        if (state.continuation.isActive) {
-            state.continuation.resume(Unit)
+    fun fire() {
+        if (completed.compareAndSet(expectedValue = false, newValue = true)) {
+            action()
         }
     }
-    G_SOURCE_REMOVE
-}
 
-private class TimeoutRunnableState(val block: Runnable) {
-    val sourceId = AtomicInt(0)
-    val completed = AtomicBoolean(false)
-}
-
-private val runTimeoutRunnableCallback = staticCFunction { ptr: COpaquePointer? ->
-    val state = ptr?.asStableRef<TimeoutRunnableState>()?.get()
-    if (state != null && state.completed.compareAndSet(expectedValue = false, newValue = true)) {
-        state.block.run()
+    fun cancel() {
+        if (completed.compareAndSet(expectedValue = false, newValue = true)) {
+            val id = sourceId.load().toUInt()
+            if (id != 0u) birch_gtk_source_remove(id)
+        }
     }
+}
+
+private val runDelayedSourceCallback = staticCFunction { ptr: COpaquePointer? ->
+    ptr?.asStableRef<DelayedSourceState>()?.get()?.fire()
     G_SOURCE_REMOVE
 }
 
@@ -73,9 +67,22 @@ private val runTimeoutRunnableCallback = staticCFunction { ptr: COpaquePointer? 
  */
 internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
 
+    private fun scheduleDelayedSource(timeMillis: Long, action: () -> Unit): DelayedSourceState {
+        val state = DelayedSourceState(action)
+        val ref = StableRef.create(state)
+        val sourceId = if (timeMillis <= 0L) {
+            birch_gtk_idle_add(runDelayedSourceCallback, ref.asCPointer(), gtkDisposeStableRefCallback)
+        } else {
+            val clamped = timeMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toUInt()
+            birch_gtk_timeout_add(clamped, runDelayedSourceCallback, ref.asCPointer(), gtkDisposeStableRefCallback)
+        }
+        state.sourceId.store(sourceId.toInt())
+        return state
+    }
+
     override fun dispatch(context: CoroutineContext, block: Runnable) {
         val ref = StableRef.create(block)
-        birch_gtk_idle_add(runRunnableIdleCallback, ref.asCPointer(), disposeStableRefCallback)
+        birch_gtk_idle_add(runRunnableIdleCallback, ref.asCPointer(), gtkDisposeStableRefCallback)
     }
 
     override fun scheduleResumeAfterDelay(
@@ -83,23 +90,10 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
         continuation: CancellableContinuation<Unit>,
     ) {
         if (!continuation.isActive) return
-        val state = ResumeDelayState(continuation)
-        val ref = StableRef.create(state)
-        val sourceId = if (timeMillis <= 0L) {
-            birch_gtk_idle_add(runResumeDelayCallback, ref.asCPointer(), disposeStableRefCallback)
-        } else {
-            val clamped = timeMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toUInt()
-            birch_gtk_timeout_add(clamped, runResumeDelayCallback, ref.asCPointer(), disposeStableRefCallback)
+        val state = scheduleDelayedSource(timeMillis) {
+            if (continuation.isActive) continuation.resume(Unit)
         }
-        state.sourceId.store(sourceId.toInt())
-        continuation.invokeOnCancellation {
-            if (state.completed.compareAndSet(expectedValue = false, newValue = true)) {
-                val id = state.sourceId.load().toUInt()
-                if (id != 0u) {
-                    birch_gtk_source_remove(id)
-                }
-            }
-        }
+        continuation.invokeOnCancellation { state.cancel() }
     }
 
     override fun invokeOnTimeout(
@@ -107,22 +101,9 @@ internal class GlibMainDispatcher : CoroutineDispatcher(), Delay {
         block: Runnable,
         context: CoroutineContext,
     ): DisposableHandle {
-        val state = TimeoutRunnableState(block)
-        val ref = StableRef.create(state)
-        val sourceId = if (timeMillis <= 0L) {
-            birch_gtk_idle_add(runTimeoutRunnableCallback, ref.asCPointer(), disposeStableRefCallback)
-        } else {
-            val clamped = timeMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toUInt()
-            birch_gtk_timeout_add(clamped, runTimeoutRunnableCallback, ref.asCPointer(), disposeStableRefCallback)
-        }
-        state.sourceId.store(sourceId.toInt())
-        return DisposableHandle {
-            if (state.completed.compareAndSet(expectedValue = false, newValue = true)) {
-                val id = state.sourceId.load().toUInt()
-                if (id != 0u) {
-                    birch_gtk_source_remove(id)
-                }
-            }
-        }
+        val state = scheduleDelayedSource(timeMillis) { block.run() }
+        return DisposableHandle { state.cancel() }
     }
 }
+
+internal val SharedGlibMainDispatcher: GlibMainDispatcher = GlibMainDispatcher()

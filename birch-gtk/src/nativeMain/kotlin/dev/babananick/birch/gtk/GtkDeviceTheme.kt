@@ -18,11 +18,6 @@ import kotlinx.cinterop.StableRef
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.staticCFunction
 
-private val themeChangeDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    ptr?.asStableRef<Any>()?.dispose()
-    Unit
-}
-
 private val themeChangedCallback = staticCFunction { ptr: COpaquePointer? ->
     val observer = ptr?.asStableRef<GtkDeviceThemeObserver>()?.get()
     observer?.refresh()
@@ -58,7 +53,7 @@ internal class GtkDeviceThemeObserver(
                     prop,
                     themeChangedCallback,
                     ref.asCPointer(),
-                    themeChangeDisposeCallback,
+                    gtkDisposeStableRefCallback,
                 )
                 if (id != 0uL) {
                     handlerIds.add(id)

@@ -28,26 +28,6 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 private const val G_SOURCE_REMOVE = 0
 private const val G_SOURCE_CONTINUE = 1
 
-private val tickDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    ptr?.asStableRef<Any>()?.dispose()
-    Unit
-}
-
-private val frameTickCallback = staticCFunction {
-    _: CPointer<GtkWidget>?,
-    frameClock: CPointer<GdkFrameClock>?,
-    userData: COpaquePointer?,
-    ->
-    val clock = userData?.asStableRef<GtkFrameClock>()?.get() ?: return@staticCFunction G_SOURCE_REMOVE
-    if (clock.onTick(frameClock)) G_SOURCE_CONTINUE else G_SOURCE_REMOVE
-}
-
-private val ensureTickIdleCallback = staticCFunction { ptr: COpaquePointer? ->
-    val clock = ptr?.asStableRef<GtkFrameClock>()?.get()
-    clock?.ensureTickScheduledOnMain()
-    G_SOURCE_REMOVE
-}
-
 private val sharedTickCallback = staticCFunction {
     _: CPointer<GtkWidget>?,
     frameClock: CPointer<GdkFrameClock>?,
@@ -76,112 +56,10 @@ private val sharedWidgetUnmapCallback = staticCFunction { ptr: COpaquePointer? -
 }
 
 /**
- * On-demand GTK4 [FramePulseClock] driven by `gtk_widget_add_tick_callback`.
- */
-internal class GtkFrameClock(
-    private val widget: CPointer<GtkWidget>,
-    private val onAfterPulse: () -> Unit,
-) : FramePulseClock() {
-
-    private var tickId: UInt = 0u
-    private var idleSourceId: UInt = 0u
-    private var lastFrameNanos: Long = -1L
-    private val stopped = AtomicBoolean(false)
-    private val tickActive = AtomicBoolean(false)
-    private val dirtyRequested = AtomicBoolean(false)
-    private val idleScheduled = AtomicBoolean(false)
-
-    fun requestUpdate() {
-        if (stopped.load()) return
-        dirtyRequested.store(true)
-        scheduleEnsureOnMain()
-    }
-
-    override fun onWaiterRegistered() {
-        if (stopped.load()) return
-        scheduleEnsureOnMain()
-    }
-
-    private fun scheduleEnsureOnMain() {
-        if (stopped.load() || tickActive.load()) return
-        if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
-        val ref = StableRef.create(this)
-        idleSourceId = birch_gtk_idle_add(ensureTickIdleCallback, ref.asCPointer(), tickDisposeCallback)
-    }
-
-    internal fun ensureTickScheduledOnMain() {
-        idleSourceId = 0u
-        idleScheduled.store(false)
-        if (stopped.load() || tickId != 0u) return
-        if (!hasWaiters && !dirtyRequested.load()) return
-        tickActive.store(true)
-        val ref = StableRef.create(this)
-        val id = birch_gtk_widget_add_tick_callback(
-            widget,
-            frameTickCallback,
-            ref.asCPointer(),
-            tickDisposeCallback,
-        )
-        tickId = id
-        if (id == 0u) {
-            tickActive.store(false)
-        }
-    }
-
-    internal fun onTick(frameClock: CPointer<GdkFrameClock>?): Boolean {
-        if (stopped.load()) {
-            tickId = 0u
-            tickActive.store(false)
-            return false
-        }
-        val nowNanos = if (frameClock != null) {
-            birch_gtk_frame_clock_get_frame_time_nanos(frameClock)
-        } else {
-            birch_gtk_monotonic_time_nanos()
-        }
-        if (lastFrameNanos >= 0L) {
-            FrameMonitor.recordFrame(nowNanos - lastFrameNanos)
-        }
-        lastFrameNanos = nowNanos
-
-        dirtyRequested.store(false)
-        pulse(nowNanos)
-        onAfterPulse()
-
-        val keepGoing = !stopped.load() && (hasWaiters || dirtyRequested.load())
-        if (!keepGoing) {
-            tickId = 0u
-            lastFrameNanos = -1L
-            tickActive.store(false)
-            if (!stopped.load() && (hasWaiters || dirtyRequested.load())) {
-                scheduleEnsureOnMain()
-            }
-        }
-        return keepGoing
-    }
-
-    fun stop() {
-        stopped.store(true)
-        dirtyRequested.store(false)
-        tickActive.store(false)
-        idleScheduled.store(false)
-        val pendingIdle = idleSourceId
-        idleSourceId = 0u
-        if (pendingIdle != 0u) {
-            birch_gtk_source_remove(pendingIdle)
-        }
-        if (tickId != 0u) {
-            val id = tickId
-            tickId = 0u
-            birch_gtk_widget_remove_tick_callback(widget, id)
-        }
-    }
-}
-
-/**
- * Shared map-aware [FramePulseClock] across all embedded `BirchGtk.mountWidget`
- * instances. Ticks via `gtk_widget_add_tick_callback` on an active mapped widget
- * and automatically pauses when all Birch widgets are unmapped (e.g. hidden tabs).
+ * Shared map-aware [FramePulseClock] across GTK4 windows and embedded
+ * `BirchGtk.mountWidget` instances. Ticks via `gtk_widget_add_tick_callback`
+ * on an active mapped widget and automatically pauses when all registered
+ * widgets are unmapped (e.g. hidden tabs).
  */
 internal class SharedGtkFrameClock : FramePulseClock() {
 
@@ -229,14 +107,14 @@ internal class SharedGtkFrameClock : FramePulseClock() {
             widget,
             sharedWidgetMapCallback,
             mapRef.asCPointer(),
-            tickDisposeCallback,
+            gtkDisposeStableRefCallback,
         )
         val unmapRef = StableRef.create(entry)
         entry.unmapHandlerId = birch_gtk_widget_on_unmap(
             widget,
             sharedWidgetUnmapCallback,
             unmapRef.asCPointer(),
-            tickDisposeCallback,
+            gtkDisposeStableRefCallback,
         )
         widgets.add(entry)
         return entry
@@ -299,7 +177,7 @@ internal class SharedGtkFrameClock : FramePulseClock() {
         if (stopped.load() || tickActive.load()) return
         if (!idleScheduled.compareAndSet(expectedValue = false, newValue = true)) return
         val ref = StableRef.create(this)
-        idleSourceId = birch_gtk_idle_add(sharedEnsureIdleCallback, ref.asCPointer(), tickDisposeCallback)
+        idleSourceId = birch_gtk_idle_add(sharedEnsureIdleCallback, ref.asCPointer(), gtkDisposeStableRefCallback)
     }
 
     internal fun ensureScheduledOnMain() {
@@ -318,7 +196,7 @@ internal class SharedGtkFrameClock : FramePulseClock() {
                 mappedTarget.widget,
                 sharedTickCallback,
                 ref.asCPointer(),
-                tickDisposeCallback,
+                gtkDisposeStableRefCallback,
             )
             tickId = id
             if (id == 0u) {
