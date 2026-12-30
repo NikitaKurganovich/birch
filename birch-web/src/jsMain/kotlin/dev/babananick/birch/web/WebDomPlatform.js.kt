@@ -228,3 +228,5 @@ private val observeResizeFn: (dynamic, () -> Unit) -> () -> Unit = js(
 
 internal actual fun observeElementResize(el: HTMLElement, onResize: () -> Unit): () -> Unit =
     observeResizeFn(el.asDynamic(), onResize)
+
+internal actual fun textInputType(event: Event): String = event.asDynamic().inputType as? String ?: ""

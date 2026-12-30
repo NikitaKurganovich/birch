@@ -54,3 +54,5 @@ internal expect fun getComputedPadding(el: HTMLElement): ComputedPadding
 internal expect fun scheduleMicrotask(block: () -> Unit)
 
 internal expect fun observeElementResize(el: HTMLElement, onResize: () -> Unit): () -> Unit
+
+internal expect fun textInputType(event: Event): String

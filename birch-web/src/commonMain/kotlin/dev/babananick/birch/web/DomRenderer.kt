@@ -23,6 +23,7 @@ import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
@@ -45,12 +46,15 @@ import dev.babananick.birch.core.ui.verticalRank
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.OverlayDefaults
 import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.hasTextFieldTapToFocus
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLImageElement
 import org.w3c.dom.HTMLInputElement
@@ -61,7 +65,18 @@ import kotlin.math.roundToInt
  * DOM renderer shared by js(IR) and wasmJs: kotlinx-browser exposes the same
  * `org.w3c.dom` surface on both targets, so the whole renderer is written once.
  */
-internal class DomPeer(val el: HTMLElement) {
+internal class DomPeer(el: HTMLElement) {
+    var el: HTMLElement = el
+        private set
+
+    /** Retains the inline style and its cache when a field changes native element kind. */
+    fun replaceElement(replacement: HTMLElement) {
+        replacement.className = el.className
+        replacement.style.cssText = el.style.cssText
+        if (hasDirectionalPadding) replacement.setAttribute("data-birch-pad", "")
+        el.parentNode?.replaceChild(replacement, el)
+        el = replacement
+    }
 
     /** Inline properties this peer last wrote; lets syncs clear what the current state no longer declares, and skip no-op writes. */
     private val applied = mutableMapOf<String, String>()
@@ -118,7 +133,7 @@ internal class DomPeer(val el: HTMLElement) {
             applyTextStyle(effectiveTextStyle)
         } else {
             clear("font-size"); clear("font-weight"); clear("font-family")
-            clear("text-align"); clear("line-height")
+            clear("text-align"); clear("line-height"); clear("letter-spacing")
         }
     }
 
@@ -129,6 +144,7 @@ internal class DomPeer(val el: HTMLElement) {
             ?: clear("font-family")
         ts.textAlign?.let { set("text-align", it.name.lowercase()) } ?: clear("text-align")
         if (ts.lineHeight.isSpecified) set("line-height", "${ts.lineHeight.value}px") else clear("line-height")
+        if (ts.letterSpacing.isSpecified) set("letter-spacing", "${ts.letterSpacing.value}px") else clear("letter-spacing")
     }
 
     fun applyModifier(resolved: ResolvedModifier) {
@@ -402,6 +418,7 @@ internal fun notifyDomSubtreeAttached(node: BirchNode) {
     when (node) {
         is DomOverlayNode -> node.syncPresentation()
         is DomHostNode -> node.ensureMountedIfDeferred(allowDisconnected = false)
+        is DomTextFieldNode -> node.syncFocusRequest()
         is DomLayoutNode -> node.scheduleRelayout()
     }
     if (node is BirchLazyListNode) {
@@ -418,6 +435,7 @@ private fun flushDomSubtreePostApply(node: BirchNode, connectedRoot: Boolean) {
     when (node) {
         is DomOverlayNode -> if (connectedRoot || isElementConnected(node.el)) node.syncPresentation()
         is DomHostNode -> node.ensureMountedIfDeferred(allowDisconnected = !connectedRoot)
+        is DomTextFieldNode -> node.syncFocusRequest()
         is DomLayoutNode -> node.flushRelayoutIfPending()
     }
     if (node is BirchLazyListNode) {
@@ -457,7 +475,52 @@ internal class DomColumnNode(private val peer: DomPeer) : BirchColumnNode(), Dom
     override val el: HTMLElement get() = peer.el
     override val domPeer: DomPeer get() = peer
 
+    private var tapListenerAttached = false
+    private var deactivated = false
+    private var disposed = false
+    private val fieldTapListener: (Event) -> Unit = { event ->
+        val target = eventTargetNode(event) as? Element
+        val control = target?.closest(
+            "button, input, textarea, select, option, a[href], label, [contenteditable], [role=button], [role=checkbox]",
+        )
+        if (!event.defaultPrevented && (control == null || !el.contains(control))) {
+            if (modifier.requestTextFieldFocusOnTap()) event.stopPropagation()
+        }
+    }
+
+    private fun syncTapListener(attach: Boolean) {
+        if (attach == tapListenerAttached) return
+        tapListenerAttached = attach
+        if (attach) el.addEventListener("click", fieldTapListener)
+        else el.removeEventListener("click", fieldTapListener)
+    }
+
+    override fun onDeactivate() {
+        deactivated = true
+        syncTapListener(false)
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        deactivated = false
+        syncTapListener(!disposed && modifier.hasTextFieldTapToFocus)
+        super.onReuse()
+    }
+
+    override fun onRemoved() {
+        disposed = true
+        syncTapListener(false)
+        super.onRemoved()
+    }
+
+    override fun onRelease() {
+        disposed = true
+        syncTapListener(false)
+        super.onRelease()
+    }
+
     private fun sync() {
+        syncTapListener(!disposed && !deactivated && modifier.hasTextFieldTapToFocus)
         peer.applyStyle(style)
         peer.applyModifier(resolvedModifier)
         peer.applyStackPlacement(vertical = true, arrangement, alignment)
@@ -2173,6 +2236,7 @@ internal class DomWidgetFactory(
     override fun flowRow(): BirchFlowRowNode = DomFlowRowNode(peer("div", "birch-flow-row", "birch-row"))
     override fun flowColumn(): BirchFlowColumnNode = DomFlowColumnNode(peer("div", "birch-flow-column", "birch-column"))
     override fun lazyList(): BirchLazyListNode = DomLazyListNode(peer("div", "birch-lazy-list"))
+    override fun textField(): BirchTextFieldNode = DomTextFieldNode(peer("textarea", "birch-textfield-basic"))
     override fun text(): BirchTextNode = DomTextNode(peer("div", "birch-text"))
     override fun image(): BirchImageNode = DomImageNode(peer("img", "birch-image"))
     override fun button(): BirchButtonNode = DomButtonNode(peer("button", "birch-button"))
