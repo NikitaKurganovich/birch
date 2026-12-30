@@ -17,21 +17,32 @@ import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.size
+import dev.babananick.birch.core.widgets.BasicTextField
 import dev.babananick.birch.core.widgets.Box
 import dev.babananick.birch.core.widgets.BoxScope
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Host
+import dev.babananick.birch.core.widgets.ImeAction
+import dev.babananick.birch.core.widgets.InputTransformation
+import dev.babananick.birch.core.widgets.KeyboardOptions
+import dev.babananick.birch.core.widgets.OutlinedTextField
 import dev.babananick.birch.core.widgets.Row
 import dev.babananick.birch.core.widgets.ScrollableColumn
 import dev.babananick.birch.core.widgets.Spacer
 import dev.babananick.birch.core.widgets.Text
+import dev.babananick.birch.core.widgets.TextField
+import dev.babananick.birch.core.widgets.TextFieldBuffer
+import dev.babananick.birch.core.widgets.TextRange
+import dev.babananick.birch.core.widgets.VisualTransformation
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -52,10 +63,11 @@ private class RecordingHostNode : BirchHostNode() {
     }
 }
 
-private class RecordingDirectRenderer : BirchDirectRenderer {
+private open class RecordingDirectRenderer : BirchDirectRenderer {
     val calls = mutableListOf<String>()
     val renderedTexts = mutableListOf<String>()
     val hostSpecs = mutableListOf<Any?>()
+    val containerModifiers = mutableListOf<Modifier>()
 
     @Composable
     @BirchComposable
@@ -66,6 +78,7 @@ private class RecordingDirectRenderer : BirchDirectRenderer {
         content: @Composable @BirchComposable BoxScope.() -> Unit,
     ) {
         calls += "Box"
+        containerModifiers += modifier
         BoxScope.Instance.content()
     }
 
@@ -79,6 +92,7 @@ private class RecordingDirectRenderer : BirchDirectRenderer {
         content: @Composable @BirchComposable () -> Unit,
     ) {
         calls += "Column"
+        containerModifiers += modifier
         content()
     }
 
@@ -233,6 +247,180 @@ class DirectRendererAndHostTest {
         assertFailsWith<UnsupportedOperationException> {
             factory.host()
         }
+    }
+
+
+    @Test
+    fun fieldSpisThrowUntilRendererOptsIn() {
+        assertFailsWith<UnsupportedOperationException> { factory.textField() }
+        val harness = RecompositionBudgetHarness(provideLocals = false)
+        try {
+            val direct = RecordingDirectRenderer()
+            assertFailsWith<UnsupportedOperationException> {
+                harness.setContent {
+                    CompositionLocalProvider(LocalBirchDirectRenderer provides direct) {
+                        BasicTextField("", {})
+                    }
+                }
+            }
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun directFieldSharesEditingFocusAndDecorationContract() = runTest {
+        verifyDirectField(FieldVariant.Basic)
+    }
+
+    @Test
+    fun directFilledFieldUsesTheSameEditingPrimitiveAndForwardsContainerTaps() = runTest {
+        verifyDirectField(FieldVariant.Filled)
+    }
+
+    @Test
+    fun directOutlinedFieldUsesTheSameEditingPrimitiveAndForwardsContainerTaps() = runTest {
+        verifyDirectField(FieldVariant.Outlined)
+    }
+
+    private enum class FieldVariant { Basic, Filled, Outlined }
+
+    private fun verifyDirectField(variant: FieldVariant) {
+        var modelValue by mutableStateOf("11")
+        var transforms = 0
+        val focusReports = mutableListOf<Boolean>()
+        val harness = RecompositionBudgetHarness(provideLocals = false)
+        lateinit var reportEdit: (String, TextRange) -> Unit
+        lateinit var reportFocus: (Boolean) -> Unit
+        var renderedValue = ""
+        var renderedSelection = TextRange.Zero
+        var foreground: Color? = null
+        var focusRequests = 0
+        val direct = object : RecordingDirectRenderer() {
+            @Composable
+            @BirchComposable
+            override fun TextField(
+                value: String,
+                onValueChange: (String) -> Unit,
+                modifier: Modifier,
+                style: StyleSpec,
+                enabled: Boolean,
+                readOnly: Boolean,
+                isError: Boolean,
+                singleLine: Boolean,
+                minLines: Int,
+                maxLines: Int,
+                textStyle: TextStyle,
+                keyboardOptions: KeyboardOptions,
+                onImeAction: (ImeAction) -> Boolean,
+                inputTransformation: InputTransformation?,
+                visualTransformation: VisualTransformation,
+                placeholder: String?,
+                placeholderColor: Color?,
+                cursorColor: Color?,
+                selectionColor: Color?,
+                contentDescription: String?,
+                selection: TextRange?,
+                onSelectionChange: ((TextRange) -> Unit)?,
+                onFocusChanged: (Boolean) -> Unit,
+                requestFocusVersion: Int,
+                clearFocusVersion: Int,
+            ) {
+                calls += "TextField"
+                if (renderedValue != value) {
+                    renderedValue = value
+                    renderedSelection = TextRange(value.length)
+                }
+                foreground = style.foreground
+                reportEdit = { proposedText, proposedSelection ->
+                    if (enabled && !readOnly) {
+                        val previousText = renderedValue
+                        val previousSelection = renderedSelection
+                        val (acceptedText, acceptedSelection) = TextFieldBuffer.prepareUserEdit(
+                            previousText,
+                            previousSelection,
+                            proposedText,
+                            proposedSelection,
+                            inputTransformation,
+                            singleLine,
+                        )
+                        renderedValue = acceptedText
+                        renderedSelection = acceptedSelection
+                        if (acceptedText != previousText) onValueChange(acceptedText)
+                        if (acceptedSelection != previousSelection) onSelectionChange?.invoke(acceptedSelection)
+                    }
+                }
+                reportFocus = onFocusChanged
+                focusRequests = requestFocusVersion
+                assertEquals(1, maxLines)
+                assertEquals(foreground, textStyle.color)
+            }
+        }
+        try {
+            harness.setContent {
+                CompositionLocalProvider(LocalBirchDirectRenderer provides direct) {
+                    val changed: (String) -> Unit = {
+                        assertEquals(it, renderedValue)
+                        assertEquals(if (it == "11") TextRange(2) else TextRange(2, 1), renderedSelection)
+                        modelValue = it
+                    }
+                    val focusChanged: (Boolean) -> Unit = { focusReports += it }
+                    val transformation = InputTransformation {
+                        transforms++
+                        if (asCharSequence().toString() != "11") append("!")
+                    }
+                    val style = StyleSpec(foreground = Color.White)
+                    when (variant) {
+                        FieldVariant.Basic -> BasicTextField(
+                            modelValue, changed, onFocusChanged = focusChanged, singleLine = true,
+                            inputTransformation = transformation, style = style,
+                            decorationBox = { inner -> Column { inner() } },
+                        )
+                        FieldVariant.Filled -> TextField(
+                            modelValue, changed, onFocusChanged = focusChanged, singleLine = true,
+                            inputTransformation = transformation, style = style,
+                            label = { Text("Filled label") },
+                        )
+                        FieldVariant.Outlined -> OutlinedTextField(
+                            modelValue, changed, onFocusChanged = focusChanged, singleLine = true,
+                            inputTransformation = transformation, style = style,
+                            label = { Text("Outlined label") },
+                        )
+                    }
+                }
+            }
+            assertEquals(0, harness.root.childCount)
+            assertEquals(1, direct.calls.count { it == "TextField" })
+            when (variant) {
+                FieldVariant.Basic -> assertEquals(listOf("Column", "TextField"), direct.calls)
+                FieldVariant.Filled -> assertEquals(listOf("Filled label"), direct.renderedTexts)
+                FieldVariant.Outlined -> assertEquals(listOf("Outlined label"), direct.renderedTexts)
+            }
+            assertEquals(Color.White, foreground)
+            if (variant != FieldVariant.Basic) {
+                assertEquals(0, focusRequests)
+                assertTrue(direct.containerModifiers.any { it.requestTextFieldFocusOnTap() })
+                harness.pumpFrames()
+                assertEquals(1, focusRequests)
+            }
+            assertEquals("11", renderedValue)
+            reportEdit("12\n3", TextRange(3, 1))
+            assertEquals("123!", modelValue)
+            assertEquals(1, transforms)
+            reportEdit("11", TextRange(2))
+            assertEquals("11", modelValue)
+            assertEquals(2, transforms)
+            reportEdit("12\n3", TextRange(3, 1))
+            harness.pumpFrames()
+            assertEquals("123!", renderedValue)
+            assertEquals(TextRange(2, 1), renderedSelection)
+            assertEquals(3, transforms)
+            reportFocus(true)
+            assertEquals(listOf(true), focusReports)
+        } finally {
+            harness.dispose()
+        }
+        assertEquals(listOf(true, false), focusReports)
     }
 
     @Test

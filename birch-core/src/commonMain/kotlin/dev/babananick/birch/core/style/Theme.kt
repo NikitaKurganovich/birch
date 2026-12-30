@@ -38,6 +38,9 @@ public object DefaultStyleKeys {
     public val Dialog: StyleKey = StyleKey("birch.dialog")
     public val BottomSheet: StyleKey = StyleKey("birch.bottomSheet")
     public val Popup: StyleKey = StyleKey("birch.popup")
+    public val BasicTextField: StyleKey = StyleKey("birch.basicTextField")
+    public val TextField: StyleKey = StyleKey("birch.textField")
+    public val OutlinedTextField: StyleKey = StyleKey("birch.outlinedTextField")
     public val Image: StyleKey = StyleKey("birch.image")
 }
 
@@ -126,6 +129,7 @@ public object BirchPresetThemes {
     public val Accent: TokenKey<Color> = tokenKey("accent")
     public val Surface: TokenKey<Color> = tokenKey("surface")
     public val OnSurface: TokenKey<Color> = tokenKey("onSurface")
+    public val Error: TokenKey<Color> = tokenKey("error")
     public val Radius: TokenKey<Dp> = tokenKey("radius")
 
     public val Light: BirchTheme = birchTheme {
@@ -133,6 +137,8 @@ public object BirchPresetThemes {
         token(Surface, Color(0xFFFFFFFFu))
         token(OnSurface, Color(0xFF1B1B1Fu))
         token(Radius, 12.dp)
+        token(Error, Color(0xFFB3261Eu))
+        textFieldStyles(Color(0xFFF1F1F2u))
 
         style(DefaultStyleKeys.Surface) {
             background = SolidColor(token(Surface))
@@ -175,6 +181,8 @@ public object BirchPresetThemes {
         token(Surface, Color(0xFF1B1D22u))
         token(OnSurface, Color(0xFFECEFF4u))
         token(Radius, 12.dp)
+        token(Error, Color(0xFFF2B8B5u))
+        textFieldStyles(Color(0xFF282A2Fu))
 
         style(DefaultStyleKeys.Surface) {
             background = SolidColor(token(Surface))
@@ -215,4 +223,26 @@ public object BirchPresetThemes {
     public fun light(): BirchTheme = Light
 
     public fun dark(): BirchTheme = Dark
+}
+
+private fun ThemeBuilder.textFieldStyles(filledBackground: Color) {
+    val textColor = token(BirchPresetThemes.OnSurface)
+    val indicatorColor = textColor.copy(alpha = 0.55f)
+    style(DefaultStyleKeys.BasicTextField) {
+        foreground = textColor
+    }
+    style(DefaultStyleKeys.TextField) {
+        background = SolidColor(filledBackground)
+        foreground = textColor
+        cornerRadius = 10.dp
+        borderWidth = 1.dp
+        borderColor = indicatorColor
+    }
+    style(DefaultStyleKeys.OutlinedTextField) {
+        background = SolidColor(Color.Transparent)
+        foreground = textColor
+        cornerRadius = 10.dp
+        borderWidth = 1.dp
+        borderColor = indicatorColor
+    }
 }

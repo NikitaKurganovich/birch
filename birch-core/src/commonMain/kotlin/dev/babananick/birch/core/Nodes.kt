@@ -4,9 +4,17 @@ import dev.babananick.birch.core.layout.LayoutPolicy
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
-import dev.babananick.birch.core.ui.effectiveAlignment
+import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.effectiveAlignment
+import dev.babananick.birch.core.widgets.ImeAction
+import dev.babananick.birch.core.widgets.InputTransformation
+import dev.babananick.birch.core.widgets.KeyboardOptions
+import dev.babananick.birch.core.widgets.TextFieldBuffer
+import dev.babananick.birch.core.widgets.TextRange
+import dev.babananick.birch.core.widgets.VisualTransformation
+import dev.babananick.birch.core.widgets.VisualTransformations
 
 /**
  * Widget node contracts. Platform renderer modules subclass these, holding their
@@ -255,6 +263,206 @@ public abstract class BirchSpacerNode : BirchNode()
  */
 public abstract class BirchHostNode : BirchNode() {
     public open var spec: Any? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+}
+
+/**
+ * Editing leaf for a native text control. For committed text edits while [enabled] and
+ * writable, use [TextFieldBuffer.prepareUserEdit] with [inputTransformation] and [singleLine].
+ * Reconcile the peer's display text and selection before invoking [onValueChange], then
+ * [onSelectionChange], for the respective changes in raw UTF-16 coordinates.
+ * Sync programmatic changes to [value] and [selection] without filtering or dispatching callbacks.
+ */
+public abstract class BirchTextFieldNode : BirchNode() {
+    internal fun reconcileControlledValue() {
+        notifyPropertyChanged()
+    }
+
+    public open var value: String = ""
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Reports changed text after the peer has applied input filters and reconciled its display. */
+    public open var onValueChange: (String) -> Unit = {}
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var enabled: Boolean = true
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var readOnly: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var isError: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var singleLine: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var minLines: Int = 1
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var maxLines: Int = Int.MAX_VALUE
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var textStyle: TextStyle = TextStyle()
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var keyboardOptions: KeyboardOptions = KeyboardOptions.Default
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onImeAction: ((ImeAction) -> Boolean)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Filter applied by the peer to committed user text edits. */
+    public open var inputTransformation: InputTransformation? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var visualTransformation: VisualTransformation = VisualTransformations.None
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var placeholder: String? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var placeholderColor: Color? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var cursorColor: Color? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var selectionColor: Color? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var contentDescription: String? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var selection: TextRange? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onSelectionChange: ((TextRange) -> Unit)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var onFocusChanged: ((Boolean) -> Unit)? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    /** Monotonic request counters triggered by TextFieldFocusRequester. */
+    public open var requestFocusVersion: Int = 0
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyPropertyChanged()
+            }
+        }
+
+    public open var clearFocusVersion: Int = 0
         set(value) {
             if (field != value) {
                 field = value

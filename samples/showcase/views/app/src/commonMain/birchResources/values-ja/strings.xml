@@ -8,6 +8,7 @@
     <string name="tab_overlays">オーバーレイ</string>
     <string name="tab_flow">フロー</string>
     <string name="tab_custom_layout">カスタム</string>
+    <string name="tab_text_fields">テキストフィールド</string>
 
     <string name="locale_bar_label">言語:</string>
     <string name="locale_auto">自動</string>

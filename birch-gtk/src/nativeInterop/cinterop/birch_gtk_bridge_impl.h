@@ -112,6 +112,7 @@ typedef struct {
     BirchGtkSourceFn source_fn;
     BirchGtkTickFn tick_fn;
     BirchGtkClickFn click_fn;
+    gboolean field_tap;
     BirchGtkKeyFn key_fn;
     BirchGtkDestroyFn destroy_fn;
     void *user_data;
@@ -192,6 +193,8 @@ static gboolean birch_tick_trampoline(GtkWidget *widget, GdkFrameClock *clock, g
     return G_SOURCE_REMOVE;
 }
 
+static gboolean birch_widget_is_field_tap(GtkWidget *container, double x, double y);
+
 static void birch_on_gesture_pressed_trampoline(
     GtkGestureClick *gesture,
     gint n_press,
@@ -200,9 +203,14 @@ static void birch_on_gesture_pressed_trampoline(
     gpointer user_data
 ) {
     (void)n_press;
-    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
     BirchClosure *c = (BirchClosure *)user_data;
-    if (c && c->click_fn) c->click_fn((double)x, (double)y, c->user_data);
+    if (!c || !c->click_fn) return;
+    if (c->field_tap &&
+        !birch_widget_is_field_tap(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture)), x, y)) {
+        return;
+    }
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    c->click_fn((double)x, (double)y, c->user_data);
 }
 
 static gboolean birch_on_key_pressed_trampoline(
@@ -266,6 +274,10 @@ int birch_gtk_application_run(GtkApplication *app) {
 
 void birch_gtk_application_quit(GtkApplication *app) {
     if (app) g_application_quit(G_APPLICATION(app));
+}
+
+GtkWidget *birch_gtk_window_new(void) {
+    return gtk_window_new();
 }
 
 GtkWidget *birch_gtk_application_window_new(GtkApplication *app) {
@@ -1263,6 +1275,576 @@ void birch_gtk_box_reorder_after(GtkWidget *box, GtkWidget *child, GtkWidget *pr
     if (box && child) gtk_box_reorder_child_after(GTK_BOX(box), child, previous_sibling);
 }
 
+static void birch_editor_set_text(GtkWidget *editor, const char *text);
+static GtkWidget *birch_editor_signal_widget(GtkWidget *editor);
+
+GtkWidget *birch_gtk_entry_new(void) {
+    return gtk_entry_new();
+}
+
+void birch_gtk_entry_set_text(GtkWidget *entry, const char *text) {
+    birch_editor_set_text(entry, text);
+}
+
+const char *birch_gtk_entry_get_text(GtkWidget *entry) {
+    return gtk_editable_get_text(GTK_EDITABLE(entry));
+}
+
+void birch_gtk_entry_set_placeholder(GtkWidget *entry, const char *text) {
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), text);
+}
+
+void birch_gtk_entry_set_visibility(GtkWidget *entry, int visible) {
+    gtk_entry_set_visibility(GTK_ENTRY(entry), visible);
+}
+
+int birch_gtk_entry_get_visibility(GtkWidget *entry) {
+    return gtk_entry_get_visibility(GTK_ENTRY(entry));
+}
+
+void birch_gtk_entry_set_editable(GtkWidget *entry, int editable) {
+    gtk_editable_set_editable(GTK_EDITABLE(entry), editable);
+}
+
+int birch_gtk_entry_get_editable(GtkWidget *entry) {
+    return gtk_editable_get_editable(GTK_EDITABLE(entry));
+}
+
+void birch_gtk_entry_set_alignment(GtkWidget *entry, float alignment) {
+    gtk_entry_set_alignment(GTK_ENTRY(entry), alignment);
+}
+
+void birch_gtk_entry_set_input_purpose(GtkWidget *entry, int purpose) {
+    gtk_entry_set_input_purpose(GTK_ENTRY(entry), (GtkInputPurpose)purpose);
+}
+
+int birch_gtk_entry_get_input_purpose(GtkWidget *entry) {
+    return gtk_entry_get_input_purpose(GTK_ENTRY(entry));
+}
+
+void birch_gtk_entry_set_input_hints(GtkWidget *entry, int hints) {
+    gtk_entry_set_input_hints(GTK_ENTRY(entry), (GtkInputHints)hints);
+}
+
+int birch_gtk_entry_get_input_hints(GtkWidget *entry) {
+    return gtk_entry_get_input_hints(GTK_ENTRY(entry));
+}
+
+void birch_gtk_entry_set_position(GtkWidget *entry, int position) {
+    gtk_editable_set_position(GTK_EDITABLE(entry), position);
+}
+
+void birch_gtk_entry_select_region(GtkWidget *entry, int anchor, int cursor) {
+    gtk_editable_select_region(GTK_EDITABLE(entry), anchor, cursor);
+}
+
+void birch_gtk_entry_emit_activate(GtkWidget *entry) {
+    g_signal_emit_by_name(entry, "activate");
+}
+
+static const char birch_text_view_placeholder_key[] = "birch-text-view-placeholder";
+static const char birch_text_view_wrap_mode_key[] = "birch-text-view-wrap-mode";
+static const char birch_editor_bundle_key[] = "birch-editor-bundle";
+static const char birch_click_controller_key[] = "birch-click-controller";
+
+static void birch_text_view_update_placeholder(GtkTextBuffer *buffer, GtkWidget *label) {
+    gtk_widget_set_visible(label,
+        gtk_text_buffer_get_char_count(buffer) == 0 &&
+        *gtk_label_get_text(GTK_LABEL(label)) != '\0' &&
+        !g_object_get_data(G_OBJECT(label), "birch-preediting"));
+}
+
+static void birch_text_view_apply_wrap_mode(GtkWidget *view, gpointer user_data) {
+    // Selection changes can synchronously lay out the paragraph at zero width before mapping.
+    GtkWrapMode mode = GTK_WRAP_NONE;
+    if (gtk_widget_get_mapped(view)) {
+        mode = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(view), birch_text_view_wrap_mode_key));
+    }
+    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(view), mode);
+}
+
+GtkWidget *birch_gtk_text_view_new(void) {
+    GtkWidget *view = gtk_text_view_new();
+    g_signal_connect(view, "map", G_CALLBACK(birch_text_view_apply_wrap_mode), NULL);
+    g_signal_connect(view, "unmap", G_CALLBACK(birch_text_view_apply_wrap_mode), NULL);
+    return view;
+}
+
+void birch_gtk_text_view_set_placeholder(GtkWidget *view, const char *text) {
+    GtkWidget *label = g_object_get_data(G_OBJECT(view), birch_text_view_placeholder_key);
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    if (!label) {
+        if (!text || !*text) return;
+        label = gtk_label_new(NULL);
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+        gtk_widget_set_can_target(label, FALSE);
+        gtk_widget_add_css_class(label, "birch-textfield-placeholder");
+        gtk_accessible_update_state(GTK_ACCESSIBLE(label), GTK_ACCESSIBLE_STATE_HIDDEN, TRUE, -1);
+        gtk_text_view_add_overlay(GTK_TEXT_VIEW(view), label, 0, 0);
+        g_object_set_data(G_OBJECT(view), birch_text_view_placeholder_key, label);
+        g_signal_connect_object(buffer, "changed", G_CALLBACK(birch_text_view_update_placeholder), label, 0);
+    }
+    gtk_label_set_text(GTK_LABEL(label), text ? text : "");
+    birch_text_view_update_placeholder(buffer, label);
+}
+
+void birch_gtk_text_view_set_text(GtkWidget *view, const char *text) {
+    birch_editor_set_text(view, text);
+}
+
+char *birch_gtk_text_view_get_text(GtkWidget *view) {
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buffer, &start, &end);
+    return gtk_text_buffer_get_text(buffer, &start, &end, TRUE);
+}
+
+void birch_gtk_text_free(char *text) {
+    g_free(text);
+}
+
+void birch_gtk_text_view_set_editable(GtkWidget *view, int editable) {
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(view), editable);
+}
+
+int birch_gtk_text_view_get_editable(GtkWidget *view) {
+    return gtk_text_view_get_editable(GTK_TEXT_VIEW(view));
+}
+
+void birch_gtk_text_view_set_alignment(GtkWidget *view, float alignment) {
+    GtkJustification justification = GTK_JUSTIFY_LEFT;
+    if (alignment >= 1.0f) justification = GTK_JUSTIFY_RIGHT;
+    else if (alignment > 0.0f) justification = GTK_JUSTIFY_CENTER;
+    gtk_text_view_set_justification(GTK_TEXT_VIEW(view), justification);
+}
+
+void birch_gtk_text_view_set_wrap_mode(GtkWidget *view, int mode) {
+    g_object_set_data(G_OBJECT(view), birch_text_view_wrap_mode_key, GINT_TO_POINTER(mode));
+    birch_text_view_apply_wrap_mode(view, NULL);
+}
+
+void birch_gtk_text_view_set_input_purpose(GtkWidget *view, int purpose) {
+    gtk_text_view_set_input_purpose(GTK_TEXT_VIEW(view), (GtkInputPurpose)purpose);
+}
+
+int birch_gtk_text_view_get_input_purpose(GtkWidget *view) {
+    return gtk_text_view_get_input_purpose(GTK_TEXT_VIEW(view));
+}
+
+void birch_gtk_text_view_set_input_hints(GtkWidget *view, int hints) {
+    gtk_text_view_set_input_hints(GTK_TEXT_VIEW(view), (GtkInputHints)hints);
+}
+
+int birch_gtk_text_view_get_input_hints(GtkWidget *view) {
+    return gtk_text_view_get_input_hints(GTK_TEXT_VIEW(view));
+}
+
+int birch_gtk_text_view_get_line_height(GtkWidget *view) {
+    PangoLayout *layout = gtk_widget_create_pango_layout(view, "Mg");
+    int height;
+    pango_layout_get_pixel_size(layout, NULL, &height);
+    g_object_unref(layout);
+    return height;
+}
+
+int birch_gtk_text_view_count_lines(GtkWidget *view, const char *displayed_text, int width_px, float letter_spacing_px) {
+    PangoLayout *layout = gtk_widget_create_pango_layout(view, displayed_text ? displayed_text : "");
+    if (width_px >= 0 && width_px <= G_MAXINT / PANGO_SCALE) {
+        pango_layout_set_width(layout, width_px * PANGO_SCALE);
+        pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    }
+    double spacing = (double)letter_spacing_px * PANGO_SCALE;
+    if (spacing != 0 && isfinite(spacing) && spacing >= G_MININT && spacing <= G_MAXINT) {
+        PangoAttrList *existing = pango_layout_get_attributes(layout);
+        PangoAttrList *attributes = existing ? pango_attr_list_copy(existing) : pango_attr_list_new();
+        pango_attr_list_change(attributes, pango_attr_letter_spacing_new((int)spacing));
+        pango_layout_set_attributes(layout, attributes);
+        pango_attr_list_unref(attributes);
+    }
+    int lines = pango_layout_get_line_count(layout);
+    g_object_unref(layout);
+    return lines;
+}
+
+void birch_gtk_editor_grab_focus(GtkWidget *editor) {
+    if (GTK_IS_ENTRY(editor)) {
+        gtk_entry_grab_focus_without_selecting(GTK_ENTRY(editor));
+    } else if (GTK_IS_TEXT_VIEW(editor)) {
+        gtk_widget_grab_focus(editor);
+    }
+}
+
+void birch_gtk_editor_get_selection(GtkWidget *editor, int *anchor, int *cursor) {
+    if (GTK_IS_ENTRY(editor)) {
+        // GtkEntry's editable properties report ordered bounds. GtkText retains direction.
+        g_object_get(birch_editor_signal_widget(editor), "selection-bound", anchor, "cursor-position", cursor, NULL);
+    } else {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+        GtkTextIter iter;
+        gtk_text_buffer_get_iter_at_mark(buffer, &iter, gtk_text_buffer_get_selection_bound(buffer));
+        *anchor = gtk_text_iter_get_offset(&iter);
+        gtk_text_buffer_get_iter_at_mark(buffer, &iter, gtk_text_buffer_get_insert(buffer));
+        *cursor = gtk_text_iter_get_offset(&iter);
+    }
+}
+
+void birch_gtk_editor_select_region(GtkWidget *editor, int anchor, int cursor) {
+    if (GTK_IS_ENTRY(editor)) {
+        birch_gtk_entry_select_region(editor, anchor, cursor);
+    } else {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+        GtkTextIter anchor_iter, cursor_iter;
+        gtk_text_buffer_get_iter_at_offset(buffer, &anchor_iter, anchor);
+        gtk_text_buffer_get_iter_at_offset(buffer, &cursor_iter, cursor);
+        gtk_text_buffer_select_range(buffer, &cursor_iter, &anchor_iter);
+    }
+}
+
+static GtkWidget *birch_editor_signal_widget(GtkWidget *editor) {
+    return GTK_IS_ENTRY(editor)
+        ? GTK_WIDGET(gtk_editable_get_delegate(GTK_EDITABLE(editor)))
+        : editor;
+}
+
+void birch_gtk_editor_emit_preedit(GtkWidget *editor, const char *text) {
+    g_signal_emit_by_name(birch_editor_signal_widget(editor), "preedit-changed", text ? text : "");
+}
+
+void birch_gtk_editor_insert_at_cursor(GtkWidget *editor, const char *text) {
+    g_signal_emit_by_name(birch_editor_signal_widget(editor), "insert-at-cursor", text ? text : "");
+}
+
+typedef struct {
+    GtkWidget *editor;
+    GtkWidget *signal_widget;
+    GtkTextBuffer *buffer;
+    GtkEventController *focus_controller;
+    GtkEventController *key_controller;
+    BirchGtkVoidFn changed;
+    BirchGtkVoidFn selection;
+    BirchGtkBoolFn activate;
+    BirchGtkBoolArgFn focus;
+    BirchGtkBoolArgFn preedit;
+    BirchGtkVoidFn mapped;
+    void *user_data;
+    BirchGtkDestroyFn destroy;
+    unsigned int refs;
+    unsigned int change_depth;
+    unsigned int user_action_depth;
+    gboolean changed_pending;
+    gboolean selection_pending;
+    gboolean preediting;
+    gboolean disconnected;
+} BirchGtkEditorBundle;
+
+static void birch_editor_bundle_unref(BirchGtkEditorBundle *bundle) {
+    if (--bundle->refs == 0) {
+        if (bundle->destroy) bundle->destroy(bundle->user_data);
+        g_free(bundle);
+    }
+}
+
+static void birch_editor_begin_change(GObject *source, BirchGtkEditorBundle *bundle) {
+    bundle->change_depth++;
+}
+
+static void birch_editor_end_change(GObject *source, BirchGtkEditorBundle *bundle) {
+    if (--bundle->change_depth != 0) return;
+    gboolean changed = bundle->changed_pending;
+    gboolean selection = bundle->selection_pending;
+    bundle->changed_pending = FALSE;
+    bundle->selection_pending = FALSE;
+
+    bundle->refs++;
+    if (changed && bundle->changed) bundle->changed(bundle->user_data);
+    if (!bundle->disconnected && selection && bundle->selection) bundle->selection(bundle->user_data);
+    birch_editor_bundle_unref(bundle);
+}
+
+static void birch_editor_end_user_action(GObject *source, BirchGtkEditorBundle *bundle) {
+    bundle->refs++;
+    bundle->user_action_depth++;
+    birch_editor_end_change(source, bundle);
+    bundle->user_action_depth--;
+    birch_editor_bundle_unref(bundle);
+}
+
+static void birch_editor_set_text(GtkWidget *editor, const char *text) {
+    BirchGtkEditorBundle *bundle = g_object_get_data(G_OBJECT(editor), birch_editor_bundle_key);
+    if (bundle) {
+        bundle->refs++;
+        birch_editor_begin_change(G_OBJECT(editor), bundle);
+    }
+    if (GTK_IS_ENTRY(editor)) {
+        if (bundle && bundle->user_action_depth) {
+            // GtkText can emit changed before closing the undo group. Replacing
+            // or clearing the editable itself would start an irreversible action.
+            GtkEntryBuffer *buffer = gtk_entry_get_buffer(GTK_ENTRY(editor));
+            gtk_entry_buffer_delete_text(buffer, 0, -1);
+            if (text && *text) gtk_entry_buffer_insert_text(buffer, 0, text, -1);
+        } else {
+            gtk_editable_set_text(GTK_EDITABLE(editor), text ? text : "");
+        }
+    } else {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+        if (bundle && bundle->user_action_depth) {
+            // GTK emits end-user-action before closing the undo group.
+            GtkTextIter start, end;
+            gtk_text_buffer_get_bounds(buffer, &start, &end);
+            gtk_text_buffer_delete(buffer, &start, &end);
+            if (text && *text) gtk_text_buffer_insert(buffer, &start, text, -1);
+        } else {
+            gtk_text_buffer_set_text(buffer, text ? text : "", -1);
+        }
+    }
+    if (bundle) {
+        if (!bundle->disconnected) birch_editor_end_change(G_OBJECT(editor), bundle);
+        birch_editor_bundle_unref(bundle);
+    }
+}
+
+static void birch_editor_changed(GObject *source, BirchGtkEditorBundle *bundle) {
+    if (bundle->change_depth) bundle->changed_pending = TRUE;
+    else if (bundle->changed) bundle->changed(bundle->user_data);
+}
+
+static void birch_editor_entry_changed(GObject *source, BirchGtkEditorBundle *bundle) {
+    bundle->refs++;
+    bundle->user_action_depth++;
+    birch_editor_changed(source, bundle);
+    bundle->user_action_depth--;
+    birch_editor_bundle_unref(bundle);
+}
+
+static void birch_editor_selection_changed(BirchGtkEditorBundle *bundle) {
+    if (bundle->change_depth) bundle->selection_pending = TRUE;
+    else if (bundle->selection) bundle->selection(bundle->user_data);
+}
+
+static void birch_editor_editable_notify(GObject *source, GParamSpec *property, BirchGtkEditorBundle *bundle) {
+    birch_editor_selection_changed(bundle);
+}
+
+static void birch_editor_mark_set(
+    GtkTextBuffer *buffer,
+    const GtkTextIter *iter,
+    GtkTextMark *mark,
+    BirchGtkEditorBundle *bundle
+) {
+    if (mark == gtk_text_buffer_get_insert(buffer) || mark == gtk_text_buffer_get_selection_bound(buffer)) {
+        birch_editor_selection_changed(bundle);
+    }
+}
+
+static void birch_editor_focus_enter(GtkEventControllerFocus *controller, BirchGtkEditorBundle *bundle) {
+    if (bundle->focus) bundle->focus(TRUE, bundle->user_data);
+}
+
+static void birch_editor_focus_leave(GtkEventControllerFocus *controller, BirchGtkEditorBundle *bundle) {
+    if (bundle->focus) bundle->focus(FALSE, bundle->user_data);
+}
+
+static void birch_editor_mapped(GtkWidget *editor, BirchGtkEditorBundle *bundle) {
+    if (bundle->mapped) bundle->mapped(bundle->user_data);
+}
+
+static void birch_editor_preedit_changed(GtkWidget *editor, const char *text, BirchGtkEditorBundle *bundle) {
+    gboolean preediting = text && *text;
+    bundle->preediting = preediting;
+    if (bundle->buffer) {
+        GtkWidget *label = g_object_get_data(G_OBJECT(editor), birch_text_view_placeholder_key);
+        if (label) {
+            g_object_set_data(G_OBJECT(label), "birch-preediting", GINT_TO_POINTER(preediting));
+            birch_text_view_update_placeholder(bundle->buffer, label);
+        }
+    }
+    if (bundle->preedit) bundle->preedit(preediting, bundle->user_data);
+}
+
+static void birch_editor_entry_activate(GtkEntry *entry, BirchGtkEditorBundle *bundle) {
+    if (!bundle->preediting && bundle->activate && bundle->activate(bundle->user_data)) {
+        g_signal_stop_emission_by_name(entry, "activate");
+    }
+}
+
+static gboolean birch_editor_text_view_key_pressed(
+    GtkEventControllerKey *controller,
+    guint keyval,
+    guint keycode,
+    GdkModifierType state,
+    BirchGtkEditorBundle *bundle
+) {
+    if ((keyval != GDK_KEY_Return && keyval != GDK_KEY_KP_Enter) ||
+        (state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_META_MASK)) ||
+        bundle->preediting || !bundle->activate || !gtk_text_view_get_editable(GTK_TEXT_VIEW(bundle->editor))) {
+        return FALSE;
+    }
+    GdkEvent *event = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller));
+    bundle->refs++;
+    gboolean handled = event && gtk_text_view_im_context_filter_keypress(GTK_TEXT_VIEW(bundle->editor), event);
+    if (!handled && !bundle->disconnected && !bundle->preediting) handled = bundle->activate(bundle->user_data);
+    birch_editor_bundle_unref(bundle);
+    return handled;
+}
+
+void *birch_gtk_editor_connect(
+    GtkWidget *editor,
+    BirchGtkVoidFn changed,
+    BirchGtkVoidFn selection,
+    BirchGtkBoolFn activate,
+    BirchGtkBoolArgFn focus,
+    BirchGtkBoolArgFn preedit,
+    BirchGtkVoidFn mapped,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+) {
+    if (!editor) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    if (g_object_get_data(G_OBJECT(editor), birch_editor_bundle_key)) {
+        if (destroy) destroy(user_data);
+        return NULL;
+    }
+    BirchGtkEditorBundle *bundle = g_new0(BirchGtkEditorBundle, 1);
+    bundle->editor = g_object_ref(editor);
+    bundle->signal_widget = birch_editor_signal_widget(editor);
+    bundle->changed = changed;
+    bundle->selection = selection;
+    bundle->activate = activate;
+    bundle->focus = focus;
+    bundle->preedit = preedit;
+    bundle->mapped = mapped;
+    bundle->user_data = user_data;
+    bundle->destroy = destroy;
+    bundle->refs = 1;
+    g_object_set_data(G_OBJECT(editor), birch_editor_bundle_key, bundle);
+
+    g_signal_connect(bundle->signal_widget, "preedit-changed", G_CALLBACK(birch_editor_preedit_changed), bundle);
+    if (mapped) g_signal_connect(editor, "map", G_CALLBACK(birch_editor_mapped), bundle);
+
+    bundle->focus_controller = gtk_event_controller_focus_new();
+    g_signal_connect(bundle->focus_controller, "enter", G_CALLBACK(birch_editor_focus_enter), bundle);
+    g_signal_connect(bundle->focus_controller, "leave", G_CALLBACK(birch_editor_focus_leave), bundle);
+    gtk_widget_add_controller(editor, bundle->focus_controller);
+
+    if (GTK_IS_ENTRY(editor)) {
+        g_signal_connect(editor, "changed", G_CALLBACK(birch_editor_entry_changed), bundle);
+        g_signal_connect(bundle->signal_widget, "notify::cursor-position", G_CALLBACK(birch_editor_editable_notify), bundle);
+        g_signal_connect(bundle->signal_widget, "notify::selection-bound", G_CALLBACK(birch_editor_editable_notify), bundle);
+        g_signal_connect(editor, "activate", G_CALLBACK(birch_editor_entry_activate), bundle);
+    } else {
+        bundle->buffer = g_object_ref(gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor)));
+        g_signal_connect(bundle->buffer, "begin-user-action", G_CALLBACK(birch_editor_begin_change), bundle);
+        g_signal_connect(bundle->buffer, "end-user-action", G_CALLBACK(birch_editor_end_user_action), bundle);
+        g_signal_connect(bundle->buffer, "changed", G_CALLBACK(birch_editor_changed), bundle);
+        g_signal_connect(bundle->buffer, "mark-set", G_CALLBACK(birch_editor_mark_set), bundle);
+        bundle->key_controller = gtk_event_controller_key_new();
+        gtk_event_controller_set_propagation_phase(bundle->key_controller, GTK_PHASE_CAPTURE);
+        g_signal_connect(bundle->key_controller, "key-pressed", G_CALLBACK(birch_editor_text_view_key_pressed), bundle);
+        gtk_widget_add_controller(editor, bundle->key_controller);
+    }
+    return bundle;
+}
+
+void birch_gtk_editor_disconnect(void *handle) {
+    BirchGtkEditorBundle *bundle = handle;
+    if (!bundle || bundle->disconnected) return;
+    bundle->disconnected = TRUE;
+    g_object_set_data(G_OBJECT(bundle->editor), birch_editor_bundle_key, NULL);
+    g_signal_handlers_disconnect_by_data(bundle->editor, bundle);
+    if (bundle->signal_widget != bundle->editor) {
+        g_signal_handlers_disconnect_by_data(bundle->signal_widget, bundle);
+    }
+    if (bundle->buffer) {
+        g_signal_handlers_disconnect_by_data(bundle->buffer, bundle);
+        GtkWidget *label = g_object_get_data(G_OBJECT(bundle->editor), birch_text_view_placeholder_key);
+        if (label && g_object_get_data(G_OBJECT(label), "birch-preediting")) {
+            g_object_set_data(G_OBJECT(label), "birch-preediting", NULL);
+            birch_text_view_update_placeholder(bundle->buffer, label);
+        }
+        g_object_unref(bundle->buffer);
+    }
+    g_signal_handlers_disconnect_by_data(bundle->focus_controller, bundle);
+    gtk_widget_remove_controller(bundle->editor, bundle->focus_controller);
+    if (bundle->key_controller) {
+        g_signal_handlers_disconnect_by_data(bundle->key_controller, bundle);
+        gtk_widget_remove_controller(bundle->editor, bundle->key_controller);
+    }
+    g_object_unref(bundle->editor);
+    birch_editor_bundle_unref(bundle);
+}
+
+int birch_gtk_widget_contains_focus(GtkWidget *widget) {
+    GtkRoot *root = gtk_widget_get_root(widget);
+    GtkWidget *focus = root ? gtk_root_get_focus(root) : NULL;
+    return focus && (focus == widget || gtk_widget_is_ancestor(focus, widget));
+}
+
+void birch_gtk_widget_clear_focus(GtkWidget *widget) {
+    if (birch_gtk_widget_contains_focus(widget)) gtk_root_set_focus(gtk_widget_get_root(widget), NULL);
+}
+
+void birch_gtk_widget_set_accessible_label(GtkWidget *widget, const char *label) {
+    if (label && *label) {
+        gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    } else {
+        gtk_accessible_reset_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL);
+    }
+}
+
+void birch_gtk_widget_set_accessible_invalid(GtkWidget *widget, int invalid) {
+    gtk_accessible_update_state(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_STATE_INVALID,
+        invalid ? GTK_ACCESSIBLE_INVALID_TRUE : GTK_ACCESSIBLE_INVALID_FALSE, -1);
+}
+
+GtkWidget *birch_gtk_widget_get_prev_sibling(GtkWidget *widget) {
+    return gtk_widget_get_prev_sibling(widget);
+}
+
+static GtkGestureClick *birch_widget_find_click_controller(GtkWidget *widget) {
+    GListModel *controllers = gtk_widget_observe_controllers(widget);
+    GtkGestureClick *click = NULL;
+    guint count = g_list_model_get_n_items(controllers);
+    for (guint index = 0; index < count; index++) {
+        GObject *controller = g_list_model_get_item(controllers, index);
+        if (g_object_get_data(controller, birch_click_controller_key)) {
+            click = GTK_GESTURE_CLICK(controller);
+            break;
+        }
+        g_object_unref(controller);
+    }
+    g_object_unref(controllers);
+    return click;
+}
+
+void birch_gtk_widget_emit_click(GtkWidget *widget, double x, double y) {
+    GtkGestureClick *click = birch_widget_find_click_controller(widget);
+    if (click) {
+        g_signal_emit_by_name(click, "pressed", 1, x, y);
+        g_object_unref(click);
+    }
+}
+
+static gboolean birch_widget_is_field_tap(GtkWidget *container, double x, double y) {
+    GtkWidget *hit = gtk_widget_pick(container, x, y, GTK_PICK_INSENSITIVE);
+    if (!hit) return FALSE;
+    for (GtkWidget *widget = hit; widget && widget != container; widget = gtk_widget_get_parent(widget)) {
+        if (GTK_IS_BUTTON(widget) || GTK_IS_CHECK_BUTTON(widget) || GTK_IS_SWITCH(widget) ||
+            GTK_IS_EDITABLE(widget) || GTK_IS_TEXT_VIEW(widget) || GTK_IS_ACTIONABLE(widget) ||
+            GTK_IS_SCROLLBAR(widget) || GTK_IS_RANGE(widget) || GTK_IS_DROP_DOWN(widget) ||
+            gtk_widget_class_get_activate_signal(GTK_WIDGET_GET_CLASS(widget))) {
+            return FALSE;
+        }
+        GtkGestureClick *click = birch_widget_find_click_controller(widget);
+        if (click) {
+            g_object_unref(click);
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 GtkWidget *birch_gtk_scrolled_window_new(void) {
     GtkWidget *sw = gtk_scrolled_window_new();
     GtkScrolledWindow *scrolled = GTK_SCROLLED_WINDOW(sw);
@@ -1618,6 +2200,7 @@ void birch_gtk_widget_grab_focus(GtkWidget *widget) {
 
 void *birch_gtk_widget_add_click_controller(
     GtkWidget *widget,
+    int field_tap,
     BirchGtkClickFn cb,
     void *user_data,
     BirchGtkDestroyFn destroy
@@ -1627,9 +2210,11 @@ void *birch_gtk_widget_add_click_controller(
         return NULL;
     }
     GtkGesture *gesture = gtk_gesture_click_new();
+    g_object_set_data(G_OBJECT(gesture), birch_click_controller_key, GINT_TO_POINTER(TRUE));
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(gesture), 0);
     BirchClosure *c = g_new0(BirchClosure, 1);
     c->click_fn = cb;
+    c->field_tap = field_tap != 0;
     c->destroy_fn = destroy;
     c->user_data = user_data;
     g_signal_connect_data(

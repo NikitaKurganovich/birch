@@ -18,10 +18,11 @@ import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.SolidColor
 import dev.babananick.birch.core.style.ThemeBuilder
 import dev.babananick.birch.core.style.birchTheme
-import dev.babananick.birch.core.ui.Color as BirchColor
+import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.widgets.TextFieldDefaults
 
 /**
  * Converts a [BirchTheme] to a Material 3 [ColorScheme] using [BirchPresetThemes]
@@ -50,9 +51,12 @@ public fun BirchTheme.toMaterialColorScheme(isDark: Boolean): ColorScheme {
         ?: surfaceStyle?.foreground?.toComposeColor()
         ?: fallback[BirchPresetThemes.OnSurface].toComposeColor()
 
+    val error = (getOrNull(BirchPresetThemes.Error) ?: fallback[BirchPresetThemes.Error]).toComposeColor()
+
     return if (isDark) {
         darkColorScheme(
             primary = accent,
+            error = error,
             onPrimary = onAccent,
             secondary = accent,
             onSecondary = onAccent,
@@ -66,6 +70,7 @@ public fun BirchTheme.toMaterialColorScheme(isDark: Boolean): ColorScheme {
     } else {
         lightColorScheme(
             primary = accent,
+            error = error,
             onPrimary = onAccent,
             secondary = accent,
             onSecondary = onAccent,
@@ -99,6 +104,7 @@ private fun ThemeBuilder.applyColorSchemeDefaults(
     token(BirchPresetThemes.Surface, bg)
     token(BirchPresetThemes.OnSurface, fg)
     token(BirchPresetThemes.Radius, corner)
+    token(BirchPresetThemes.Error, colorScheme.error.toBirchColor())
 
     style(DefaultStyleKeys.Surface) {
         background = SolidColor(bg)
@@ -112,6 +118,23 @@ private fun ThemeBuilder.applyColorSchemeDefaults(
     }
     style(DefaultStyleKeys.Text) {
         foreground = fg
+    }
+    style(DefaultStyleKeys.BasicTextField) {
+        foreground = fg
+    }
+    style(DefaultStyleKeys.TextField) {
+        background = SolidColor(colorScheme.surfaceVariant.toBirchColor())
+        foreground = fg
+        cornerRadius = corner
+        borderWidth = TextFieldDefaults.IndicatorUnfocusedWidth
+        borderColor = colorScheme.onSurfaceVariant.toBirchColor()
+    }
+    style(DefaultStyleKeys.OutlinedTextField) {
+        background = SolidColor(Color.Transparent)
+        foreground = fg
+        cornerRadius = corner
+        borderWidth = TextFieldDefaults.IndicatorUnfocusedWidth
+        borderColor = colorScheme.outline.toBirchColor()
     }
 }
 

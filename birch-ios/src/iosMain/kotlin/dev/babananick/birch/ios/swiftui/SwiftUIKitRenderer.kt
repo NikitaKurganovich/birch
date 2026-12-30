@@ -18,6 +18,7 @@ import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.image.ImageNetworkEngine
@@ -41,9 +42,14 @@ import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.TextAlign
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.effectiveAlignment
+import dev.babananick.birch.core.widgets.ImeAction
 import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.TextRange
+import dev.babananick.birch.core.widgets.hasTextFieldTapToFocus
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.interop.BirchNativeSlotSpec
+import dev.babananick.birch.ios.AppleTextFieldEditor
 import dev.babananick.birch.ios.BirchHostContainerView
 import dev.babananick.birch.ios.IosLifecycleState
 import dev.babananick.birch.ios.UIKitHostDelegate
@@ -127,12 +133,15 @@ private fun fontDataBase64For(source: FontSource.Bytes): String {
     return encoded
 }
 
-@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 internal fun BirchTextNode.textStyleInto(target: SwiftUINode) {
     val merged = style.textStyle?.merge(textStyle) ?: textStyle
-    target.fontSize = (if (merged.fontSize.isSpecified) merged.fontSize.value else 17f).toDouble()
-    target.fontWeight = (merged.fontWeight ?: FontWeight.Normal).ordinal
-    target.textAlign = (merged.textAlign ?: TextAlign.Start).ordinal
+    merged.fillFontInto(target)
+}
+
+private fun TextStyle.fillFontInto(target: SwiftUINode) {
+    target.fontSize = (if (fontSize.isSpecified) fontSize.value else 17f).toDouble()
+    target.fontWeight = (fontWeight ?: FontWeight.Normal).ordinal
+    target.textAlign = (textAlign ?: TextAlign.Start).ordinal
     target.fontFamilyName = ""
     target.fontDataBase64 = ""
     target.fontFilePath = ""
@@ -142,8 +151,8 @@ internal fun BirchTextNode.textStyleInto(target: SwiftUINode) {
         FontFamily.Monospace -> 2
         else -> 0
     }
-    target.fontKind = when (val source = merged.fontSource) {
-        null -> systemKind(merged.fontFamily)
+    target.fontKind = when (val source = fontSource) {
+        null -> systemKind(fontFamily)
         is FontSource.System -> systemKind(source.family)
         is FontSource.Named -> {
             target.fontFamilyName = source.familyName
@@ -167,7 +176,7 @@ internal fun BirchTextNode.textStyleInto(target: SwiftUINode) {
                 target.fontHandle = handle
                 6
             }
-            else -> systemKind(merged.fontFamily)
+            else -> systemKind(fontFamily)
         }
     }
 }
@@ -245,8 +254,11 @@ private class SwiftUIPeerState(
 
     fun dispose(extra: (() -> Unit)? = null) {
         lifecycle.dispose {
-            extra?.invoke()
-            bridge.didDispose(swift)
+            try {
+                extra?.invoke()
+            } finally {
+                bridge.didDispose(swift)
+            }
         }
     }
 }
@@ -299,6 +311,7 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
 internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColumnNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_COLUMN)
     private val peerState = SwiftUIPeerState(bridge, swift)
+    private var deactivated = false
     override val isDisposed: Boolean get() = peerState.isDisposed
 
     private fun fill() {
@@ -306,6 +319,10 @@ internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColum
         swift.arrangement = kind
         swift.gap = gap
         swift.crossAlignment = cross
+        swift.hasTextFieldTapToFocus = !deactivated && modifier.hasTextFieldTapToFocus
+        swift.clickHandler = if (swift.hasTextFieldTapToFocus) {
+            { modifier.requestTextFieldFocusOnTap() }
+        } else null
         fillStyleInto(swift)
         fillModifierInto(swift)
     }
@@ -321,7 +338,20 @@ internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColum
         bridge.didRemoveChildren(swift, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
         bridge.didMoveChildren(swift, from, to, count)
-    override fun disposePeer() = peerState.dispose()
+    override fun onDeactivate() {
+        deactivated = true
+        if (swift.hasTextFieldTapToFocus) peerState.onUpdated(::fill)
+        super.onDeactivate()
+    }
+    override fun onReuse() {
+        deactivated = false
+        if (modifier.hasTextFieldTapToFocus) peerState.onUpdated(::fill)
+        super.onReuse()
+    }
+    override fun disposePeer() = peerState.dispose {
+        swift.hasTextFieldTapToFocus = false
+        swift.clickHandler = null
+    }
     override fun onRelease() {
         disposePeer()
         super.onRelease()
@@ -534,6 +564,170 @@ internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNod
         disposePeer()
         super.onRemoved()
     }
+}
+
+internal class SwiftUITextFieldPeer(private val bridge: SwiftUIBridge) : BirchTextFieldNode(), SwiftUIPeerOwner {
+    override val swift = SwiftUINode(SwiftUINode.KIND_TEXT_FIELD)
+    private val peerState = SwiftUIPeerState(bridge, swift)
+    private val editor = AppleTextFieldEditor(this)
+    private var deactivated = false
+    private var focused = false
+    private var isApplyingFromKotlin = false
+    override val isDisposed: Boolean get() = peerState.isDisposed
+
+    private fun fillEditorSnapshot() {
+        swift.value = editor.text
+        swift.selectionStart = editor.selection.start
+        swift.selectionEnd = editor.selection.end
+    }
+
+    private fun fill() {
+        fillStyleInto(swift)
+        fillModifierInto(swift)
+        val merged = style.textStyle?.merge(textStyle) ?: textStyle
+        merged.fillFontInto(swift)
+        swift.foregroundArgb = resolveTextColor(textStyle, style)?.argbSnapshot() ?: -1L
+        swift.letterSpacing = if (merged.letterSpacing.isSpecified) merged.letterSpacing.value.toDouble() else 0.0
+        swift.enabled = enabled && !deactivated
+        swift.readOnly = readOnly
+        swift.isError = isError
+        swift.isSecure = editor.secure
+        swift.singleLine = editor.singleLine
+        swift.minLines = if (editor.singleLine) 1 else minLines.coerceAtLeast(1)
+        swift.maxLines = if (editor.singleLine) 1 else maxLines.coerceAtLeast(swift.minLines)
+        swift.placeholder = placeholder
+        swift.placeholderArgb = placeholderColor?.argbSnapshot() ?: -1L
+        swift.cursorArgb = cursorColor?.argbSnapshot() ?: -1L
+        swift.selectionArgb = selectionColor?.argbSnapshot() ?: -1L
+        swift.contentDescription = contentDescription
+        swift.keyboardType = keyboardOptions.keyboardType.ordinal
+        swift.capitalization = keyboardOptions.capitalization.ordinal
+        swift.imeAction = keyboardOptions.imeAction.ordinal
+        swift.autoCorrect = keyboardOptions.autoCorrect.optionOrdinal()
+        swift.spellCheck = keyboardOptions.spellCheck.optionOrdinal()
+        swift.contentType = keyboardOptions.contentType?.ordinal ?: -1
+        swift.requestFocusVersion = requestFocusVersion
+        swift.clearFocusVersion = clearFocusVersion
+        editor.sync()
+        fillEditorSnapshot()
+    }
+
+    private val acceptsEvents: Boolean
+        get() = !isDisposed && !deactivated && enabled && !isApplyingFromKotlin
+
+    init {
+        attachHandlers()
+    }
+
+    private fun attachHandlers() {
+        swift.textChangeHandler = { candidate ->
+            if (acceptsEvents) {
+                editor.edit(candidate, selection = null) {
+                    applyFromKotlin {
+                        fillEditorSnapshot()
+                        bridge.didUpdate(swift)
+                    }
+                }
+            }
+        }
+        swift.selectionChangeHandler = { start, end ->
+            if (acceptsEvents) {
+                editor.select(TextRange(start, end))
+                if (!isDisposed && !deactivated &&
+                    (swift.selectionStart != editor.selection.start || swift.selectionEnd != editor.selection.end)
+                ) {
+                    applyFromKotlin {
+                        fillEditorSnapshot()
+                        bridge.didUpdate(swift)
+                    }
+                }
+            }
+        }
+        swift.focusChangeHandler = { next ->
+            if (acceptsEvents) reportFocus(next)
+        }
+        swift.imeActionHandler = {
+            val action = keyboardOptions.imeAction
+            acceptsEvents && !readOnly && action != ImeAction.None && onImeAction?.invoke(action) == true
+        }
+    }
+
+    private fun detachHandlers() {
+        swift.textChangeHandler = null
+        swift.selectionChangeHandler = null
+        swift.focusChangeHandler = null
+        swift.imeActionHandler = null
+    }
+
+    private inline fun applyFromKotlin(apply: () -> Unit) {
+        val wasApplying = isApplyingFromKotlin
+        isApplyingFromKotlin = true
+        try {
+            apply()
+        } finally {
+            isApplyingFromKotlin = wasApplying
+        }
+    }
+
+    private fun reportFocus(next: Boolean) {
+        if (focused == next) return
+        focused = next
+        onFocusChanged?.invoke(next)
+    }
+
+    override fun ensureCreated() = applyFromKotlin { peerState.ensureCreated(::fill) }
+    override fun onInserted() = applyFromKotlin { peerState.onInserted(::fill) }
+    override fun onUpdated() {
+        applyFromKotlin { peerState.onUpdated(::fill) }
+        if (!enabled) reportFocus(false)
+    }
+
+    override fun onDeactivate() {
+        if (isDisposed || deactivated) return
+        deactivated = true
+        detachHandlers()
+        onUpdated()
+        reportFocus(false)
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        if (isDisposed || !deactivated) return
+        deactivated = false
+        attachHandlers()
+        onUpdated()
+        super.onReuse()
+    }
+
+    override fun disposePeer() = peerState.dispose {
+        detachHandlers()
+        swift.enabled = false
+        try {
+            reportFocus(false)
+        } finally {
+            onValueChange = {}
+            onSelectionChange = null
+            onFocusChanged = null
+            onImeAction = null
+            inputTransformation = null
+        }
+    }
+
+    override fun onRelease() {
+        disposePeer()
+        super.onRelease()
+    }
+
+    override fun onRemoved() {
+        disposePeer()
+        super.onRemoved()
+    }
+}
+
+private fun Boolean?.optionOrdinal(): Int = when (this) {
+    true -> 1
+    false -> 0
+    null -> -1
 }
 
 internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButtonNode(), SwiftUIPeerOwner {
@@ -1314,6 +1508,7 @@ internal class SwiftUIKitWidgetFactory(private val bridge: SwiftUIBridge) : Widg
     override fun flowColumn(): BirchFlowColumnNode = SwiftUIFlowColumnPeer(bridge)
     override fun lazyList(): BirchLazyListNode = SwiftUILazyListPeer(bridge)
     override fun text(): BirchTextNode = SwiftUITextPeer(bridge)
+    override fun textField(): BirchTextFieldNode = SwiftUITextFieldPeer(bridge)
     override fun button(): BirchButtonNode = SwiftUIButtonPeer(bridge)
     override fun switch(): BirchSwitchNode = SwiftUISwitchPeer(bridge)
     override fun checkbox(): BirchCheckboxNode = SwiftUICheckboxPeer(bridge)

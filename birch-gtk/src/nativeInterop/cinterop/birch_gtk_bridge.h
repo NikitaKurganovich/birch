@@ -43,6 +43,7 @@ uint64_t birch_gtk_application_on_activate(
 int birch_gtk_application_run(GtkApplication *app);
 void birch_gtk_application_quit(GtkApplication *app);
 
+GtkWidget *birch_gtk_window_new(void);
 GtkWidget *birch_gtk_application_window_new(GtkApplication *app);
 void birch_gtk_window_set_title(GtkWidget *window, const char *title);
 void birch_gtk_window_set_default_size(GtkWidget *window, int width, int height);
@@ -131,6 +132,7 @@ void birch_gtk_widget_set_focusable(GtkWidget *widget, int focusable);
 void birch_gtk_widget_grab_focus(GtkWidget *widget);
 void *birch_gtk_widget_add_click_controller(
     GtkWidget *widget,
+    int field_tap,
     BirchGtkClickFn cb,
     void *user_data,
     BirchGtkDestroyFn destroy
@@ -213,6 +215,86 @@ void birch_gtk_box_append(GtkWidget *box, GtkWidget *child);
 void birch_gtk_box_insert_after(GtkWidget *box, GtkWidget *child, GtkWidget *previous_sibling);
 void birch_gtk_box_remove(GtkWidget *box, GtkWidget *child);
 void birch_gtk_box_reorder_after(GtkWidget *box, GtkWidget *child, GtkWidget *previous_sibling);
+
+/* Text editors and GTK input settings */
+#define BIRCH_GTK_INPUT_PURPOSE_FREE_FORM 0
+#define BIRCH_GTK_INPUT_PURPOSE_DIGITS 2
+#define BIRCH_GTK_INPUT_PURPOSE_NUMBER 3
+#define BIRCH_GTK_INPUT_PURPOSE_PHONE 4
+#define BIRCH_GTK_INPUT_PURPOSE_URL 5
+#define BIRCH_GTK_INPUT_PURPOSE_EMAIL 6
+#define BIRCH_GTK_INPUT_PURPOSE_PASSWORD 8
+#define BIRCH_GTK_INPUT_PURPOSE_PIN 9
+
+#define BIRCH_GTK_INPUT_HINT_NONE 0
+#define BIRCH_GTK_INPUT_HINT_SPELLCHECK (1 << 0)
+#define BIRCH_GTK_INPUT_HINT_NO_SPELLCHECK (1 << 1)
+#define BIRCH_GTK_INPUT_HINT_WORD_COMPLETION (1 << 2)
+#define BIRCH_GTK_INPUT_HINT_UPPERCASE_CHARS (1 << 4)
+#define BIRCH_GTK_INPUT_HINT_UPPERCASE_WORDS (1 << 5)
+#define BIRCH_GTK_INPUT_HINT_UPPERCASE_SENTENCES (1 << 6)
+#define BIRCH_GTK_INPUT_HINT_PRIVATE (1 << 11)
+
+#define BIRCH_GTK_WRAP_NONE 0
+#define BIRCH_GTK_WRAP_CHAR 1
+#define BIRCH_GTK_WRAP_WORD 2
+#define BIRCH_GTK_WRAP_WORD_CHAR 3
+
+GtkWidget *birch_gtk_entry_new(void);
+void birch_gtk_entry_set_text(GtkWidget *entry, const char *text);
+const char *birch_gtk_entry_get_text(GtkWidget *entry);
+void birch_gtk_entry_set_placeholder(GtkWidget *entry, const char *text);
+void birch_gtk_entry_set_visibility(GtkWidget *entry, int visible);
+int birch_gtk_entry_get_visibility(GtkWidget *entry);
+void birch_gtk_entry_set_editable(GtkWidget *entry, int editable);
+int birch_gtk_entry_get_editable(GtkWidget *entry);
+void birch_gtk_entry_set_alignment(GtkWidget *entry, float alignment);
+void birch_gtk_entry_set_input_purpose(GtkWidget *entry, int purpose);
+int birch_gtk_entry_get_input_purpose(GtkWidget *entry);
+void birch_gtk_entry_set_input_hints(GtkWidget *entry, int hints);
+int birch_gtk_entry_get_input_hints(GtkWidget *entry);
+void birch_gtk_entry_set_position(GtkWidget *entry, int position);
+void birch_gtk_entry_select_region(GtkWidget *entry, int anchor, int cursor);
+void birch_gtk_entry_emit_activate(GtkWidget *entry);
+GtkWidget *birch_gtk_text_view_new(void);
+void birch_gtk_text_view_set_text(GtkWidget *view, const char *text);
+/* Owned UTF-8 result. Release with birch_gtk_text_free. */
+char *birch_gtk_text_view_get_text(GtkWidget *view);
+void birch_gtk_text_free(char *text);
+void birch_gtk_text_view_set_placeholder(GtkWidget *view, const char *text);
+void birch_gtk_text_view_set_editable(GtkWidget *view, int editable);
+int birch_gtk_text_view_get_editable(GtkWidget *view);
+void birch_gtk_text_view_set_alignment(GtkWidget *view, float alignment);
+void birch_gtk_text_view_set_wrap_mode(GtkWidget *view, int mode);
+void birch_gtk_text_view_set_input_purpose(GtkWidget *view, int purpose);
+int birch_gtk_text_view_get_input_purpose(GtkWidget *view);
+void birch_gtk_text_view_set_input_hints(GtkWidget *view, int hints);
+int birch_gtk_text_view_get_input_hints(GtkWidget *view);
+int birch_gtk_text_view_get_line_height(GtkWidget *view);
+int birch_gtk_text_view_count_lines(GtkWidget *view, const char *displayed_text, int width_px, float letter_spacing_px);
+void birch_gtk_editor_get_selection(GtkWidget *editor, int *anchor, int *cursor);
+void birch_gtk_editor_select_region(GtkWidget *editor, int anchor, int cursor);
+void birch_gtk_editor_grab_focus(GtkWidget *editor);
+void *birch_gtk_editor_connect(
+    GtkWidget *editor,
+    BirchGtkVoidFn changed,
+    BirchGtkVoidFn selection,
+    BirchGtkBoolFn activate,
+    BirchGtkBoolArgFn focus,
+    BirchGtkBoolArgFn preedit,
+    BirchGtkVoidFn mapped,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
+void birch_gtk_editor_disconnect(void *bundle);
+void birch_gtk_editor_emit_preedit(GtkWidget *editor, const char *text);
+void birch_gtk_editor_insert_at_cursor(GtkWidget *editor, const char *text);
+int birch_gtk_widget_contains_focus(GtkWidget *widget);
+void birch_gtk_widget_clear_focus(GtkWidget *widget);
+void birch_gtk_widget_set_accessible_label(GtkWidget *widget, const char *label);
+void birch_gtk_widget_set_accessible_invalid(GtkWidget *widget, int invalid);
+GtkWidget *birch_gtk_widget_get_prev_sibling(GtkWidget *widget);
+void birch_gtk_widget_emit_click(GtkWidget *widget, double x, double y);
 
 GtkWidget *birch_gtk_scrolled_window_new(void);
 void birch_gtk_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child);

@@ -8,6 +8,7 @@
     <string name="tab_overlays">Оверлеи</string>
     <string name="tab_flow">Поток</string>
     <string name="tab_custom_layout">Макет</string>
+    <string name="tab_text_fields">Текстовые поля</string>
 
     <string name="locale_bar_label">Язык:</string>
     <string name="locale_auto">Авто</string>

@@ -86,6 +86,7 @@ internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle 
         fontFamily = fontSource?.toComposeFontFamily() ?: fontFamily?.toCompose(),
         textAlign = alignment,
         lineHeight = lineHeightValue,
+        letterSpacing = if (letterSpacing.isSpecified) letterSpacing.value.sp else TextUnit.Unspecified,
         color = color?.toComposeColor() ?: ComposeColor.Unspecified,
     )
 }

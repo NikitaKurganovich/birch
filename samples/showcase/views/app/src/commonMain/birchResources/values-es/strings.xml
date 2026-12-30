@@ -8,6 +8,7 @@
     <string name="tab_overlays">Capas</string>
     <string name="tab_flow">Flujo</string>
     <string name="tab_custom_layout">Diseño</string>
+    <string name="tab_text_fields">Campos de texto</string>
 
     <string name="locale_bar_label">Idioma:</string>
     <string name="locale_auto">Auto</string>

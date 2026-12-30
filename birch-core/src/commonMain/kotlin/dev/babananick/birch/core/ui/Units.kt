@@ -88,6 +88,7 @@ public data class TextStyle(
     public val lineHeight: Dp = Dp.Unspecified,
     /** Optional richer typeface source; when set it wins over [fontFamily]. */
     public val fontSource: FontSource? = null,
+    public val letterSpacing: Dp = Dp.Unspecified,
 ) {
     /** Merges [over] onto this style; set fields win and unspecified fields inherit. */
     public fun merge(over: TextStyle): TextStyle = copy(
@@ -102,6 +103,7 @@ public data class TextStyle(
             over.fontFamily != null -> null
             else -> fontSource
         },
+        letterSpacing = if (over.letterSpacing.isSpecified) over.letterSpacing else letterSpacing,
     )
 }
 

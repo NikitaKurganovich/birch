@@ -267,6 +267,7 @@ internal fun buildBaseStylesheet(deviceTheme: DeviceTheme): String {
         .birch-text {
             color: inherit;
         }
+        $TextFieldBaseCss
         button.birch-button {
             background-image: none;
             box-shadow: none;
@@ -328,6 +329,7 @@ internal fun buildEmbeddedBaseStylesheet(): String = """
     .birch-text {
         color: inherit;
     }
+    $TextFieldBaseCss
     button.birch-button {
         background-image: none;
         box-shadow: none;
@@ -356,6 +358,30 @@ internal fun buildEmbeddedBaseStylesheet(): String = """
     checkbutton.birch-checkbox:disabled,
     checkbutton.birch-radio:disabled {
         opacity: 0.5;
+    }
+""".trimIndent()
+
+private val TextFieldBaseCss = """
+    .birch-textfield-basic,
+    .birch-textfield-basic:focus-within,
+    .birch-textfield-basic > text,
+    .birch-textfield-editor,
+    .birch-textfield-editor > text {
+        background-color: transparent;
+        background-image: none;
+        border: none;
+        box-shadow: none;
+        outline: none;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+    }
+    .birch-textfield-basic,
+    .birch-textfield-basic > text,
+    .birch-textfield-editor,
+    .birch-textfield-editor > text {
+        color: inherit;
+        font: inherit;
     }
 """.trimIndent()
 
@@ -539,6 +565,29 @@ internal fun buildNodeRuleCss(
     }
     rules.addAll(extraRules)
     return if (rules.isEmpty()) null else rules.joinToString("\n")
+}
+
+internal fun buildTextFieldRuleCss(node: GtkTextFieldNode): String? {
+    val id = "#birch-n${node.nodeId}"
+    val rules = mutableListOf<String>()
+    buildNodeRuleCss(node.nodeId, node.style, node.textStyle, node.resolvedModifier, emitModifierPadding = true)
+        ?.let(rules::add)
+
+    val editorDeclarations = mutableListOf<String>()
+    node.cursorColor?.let { editorDeclarations += "caret-color: ${gtkColor(it)};" }
+    val letterSpacing = node.textStyle.letterSpacing.takeIf { it.isSpecified }
+        ?: node.style.textStyle?.letterSpacing?.takeIf { it.isSpecified }
+    letterSpacing?.let { editorDeclarations += "letter-spacing: ${it.value}px;" }
+    if (editorDeclarations.isNotEmpty()) {
+        rules += "$id, $id > text, $id textview, $id textview > text { ${editorDeclarations.joinToString(" ")} }"
+    }
+    node.placeholderColor?.let {
+        rules += "$id placeholder, $id .birch-textfield-placeholder { color: ${gtkColor(it)}; }"
+    }
+    node.selectionColor?.let {
+        rules += "$id selection { background-color: ${gtkColor(it)}; }"
+    }
+    return rules.takeIf { it.isNotEmpty() }?.joinToString("\n")
 }
 
 /**

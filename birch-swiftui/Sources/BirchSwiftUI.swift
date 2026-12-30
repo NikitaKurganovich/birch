@@ -45,6 +45,7 @@ public enum BirchKind {
     public static let dialog = 16
     public static let bottomSheet = 17
     public static let popup = 18
+    public static let textField = 19
 }
 
 public enum BirchOrientation {
@@ -80,6 +81,30 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     let kotlinNode: SwiftUINode
 
     @Published public var text = ""
+    @Published public var value = ""
+    @Published public var placeholder: String?
+    @Published public var placeholderArgb: Int64 = -1
+    @Published public var cursorArgb: Int64 = -1
+    @Published public var selectionArgb: Int64 = -1
+    @Published public var singleLine = false
+    @Published public var minLines = 1
+    @Published public var maxLines = Int(Int32.max)
+    @Published public var readOnly = false
+    @Published public var isSecure = false
+    @Published public var isError = false
+    @Published public var keyboardType = 0
+    @Published public var capitalization = 0
+    @Published public var imeAction = 0
+    @Published public var autoCorrect = -1
+    @Published public var spellCheck = -1
+    @Published public var contentType = -1
+    @Published public var letterSpacing: CGFloat = 0
+    @Published public var contentDescription: String?
+    @Published public var requestFocusVersion = 0
+    @Published public var clearFocusVersion = 0
+    @Published public var selectionStart = 0
+    @Published public var selectionEnd = 0
+    @Published public var hasTextFieldTapToFocus = false
     @Published public var fontSize: CGFloat = 17
     @Published public var fontWeightIndex = 3
     @Published public var textAlignIndex = 0
@@ -173,6 +198,8 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     /// publishing when a value actually changed.
     func refresh(from node: SwiftUINode) {
         if text != node.text { text = node.text }
+        if kind == BirchKind.textField { refreshTextField(from: node) }
+        if kind == BirchKind.column && hasTextFieldTapToFocus != node.hasTextFieldTapToFocus { hasTextFieldTapToFocus = node.hasTextFieldTapToFocus }
         let nextFontSize = CGFloat(node.fontSize)
         let fontSizeChanged = fontSize != nextFontSize
         if fontSizeChanged { fontSize = nextFontSize }
@@ -322,6 +349,46 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
     // MARK: style helpers
 
+    private func refreshTextField(from node: SwiftUINode) {
+        let nextValue = node.value
+        if !value.utf16.elementsEqual(nextValue.utf16) { value = nextValue }
+        if placeholder != node.placeholder { placeholder = node.placeholder }
+        if placeholderArgb != node.placeholderArgb { placeholderArgb = node.placeholderArgb }
+        if cursorArgb != node.cursorArgb { cursorArgb = node.cursorArgb }
+        if selectionArgb != node.selectionArgb { selectionArgb = node.selectionArgb }
+        if singleLine != node.singleLine { singleLine = node.singleLine }
+        let nextMinLines = Int(node.minLines)
+        if minLines != nextMinLines { minLines = nextMinLines }
+        let nextMaxLines = Int(node.maxLines)
+        if maxLines != nextMaxLines { maxLines = nextMaxLines }
+        if readOnly != node.readOnly { readOnly = node.readOnly }
+        if isSecure != node.isSecure { isSecure = node.isSecure }
+        if isError != node.isError { isError = node.isError }
+        let nextKeyboardType = Int(node.keyboardType)
+        if keyboardType != nextKeyboardType { keyboardType = nextKeyboardType }
+        let nextCapitalization = Int(node.capitalization)
+        if capitalization != nextCapitalization { capitalization = nextCapitalization }
+        let nextImeAction = Int(node.imeAction)
+        if imeAction != nextImeAction { imeAction = nextImeAction }
+        let nextAutoCorrect = Int(node.autoCorrect)
+        if autoCorrect != nextAutoCorrect { autoCorrect = nextAutoCorrect }
+        let nextSpellCheck = Int(node.spellCheck)
+        if spellCheck != nextSpellCheck { spellCheck = nextSpellCheck }
+        let nextContentType = Int(node.contentType)
+        if contentType != nextContentType { contentType = nextContentType }
+        let nextLetterSpacing = CGFloat(node.letterSpacing)
+        if letterSpacing != nextLetterSpacing { letterSpacing = nextLetterSpacing }
+        if contentDescription != node.contentDescription { contentDescription = node.contentDescription }
+        let nextRequestFocusVersion = Int(node.requestFocusVersion)
+        if requestFocusVersion != nextRequestFocusVersion { requestFocusVersion = nextRequestFocusVersion }
+        let nextClearFocusVersion = Int(node.clearFocusVersion)
+        if clearFocusVersion != nextClearFocusVersion { clearFocusVersion = nextClearFocusVersion }
+        let nextSelectionStart = Int(node.selectionStart)
+        if selectionStart != nextSelectionStart { selectionStart = nextSelectionStart }
+        let nextSelectionEnd = Int(node.selectionEnd)
+        if selectionEnd != nextSelectionEnd { selectionEnd = nextSelectionEnd }
+    }
+
     func color(_ argb: Int64) -> Color? {
         guard argb >= 0 else { return nil }
         let v = UInt64(argb) & 0xFFFF_FFFF
@@ -467,6 +534,14 @@ public struct BirchNodeView: View {
                 .birchPadding(model)
                 .birchSize(model)
                 .birchPaint(model)
+                .background {
+                    if model.kind == BirchKind.column && model.hasTextFieldTapToFocus {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.kotlinNode.performClick() }
+                            .accessibilityHidden(true)
+                    }
+                }
                 .birchScale(model)
         }
     }
@@ -490,6 +565,8 @@ public struct BirchNodeView: View {
             BirchOverlayView(model: model)
         case BirchKind.text:
             BirchTextView(model: model)
+        case BirchKind.textField:
+            BirchTextFieldView(model: model)
         case BirchKind.button:
             BirchButtonView(model: model)
         case BirchKind.spacer:
@@ -623,9 +700,17 @@ private struct BirchStackChildView: View {
     @ObservedObject var stack: BirchNodeModel
     let vertical: Bool
 
-    var body: some View {
-        BirchNodeView(model: child)
+    @ViewBuilder var body: some View {
+        let content = BirchNodeView(model: child)
             .birchChildSizing(child: child, stack: stack, vertical: vertical)
+        if stack.hasTextFieldTapToFocus &&
+            (child.kind == BirchKind.text || child.kind == BirchKind.spacer) {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture { stack.kotlinNode.performClick() }
+        } else {
+            content
+        }
     }
 }
 
@@ -926,6 +1011,284 @@ public struct BirchTextView: View {
             .font(model.font)
             .multilineTextAlignment(model.textAlignment)
             .foregroundColor(model.foregroundColor)
+    }
+}
+
+private struct BirchTextFieldView: View {
+    @ObservedObject var model: BirchNodeModel
+
+    private enum Editor: Hashable {
+        case singleLine, multiline, secure
+    }
+
+    private struct FocusRequest: Equatable {
+        let request: Int
+        let clear: Int
+        let enabled: Bool
+        let editor: Editor
+    }
+
+    @FocusState private var focusedEditor: Editor?
+    @State private var appliedFocus: FocusRequest?
+    @State private var reportedFocus = false
+
+    private var editor: Editor {
+        if model.isSecure { return .secure }
+        return model.singleLine ? .singleLine : .multiline
+    }
+
+    private var focusRequest: FocusRequest {
+        FocusRequest(
+            request: model.requestFocusVersion,
+            clear: model.clearFocusVersion,
+            enabled: model.enabled,
+            editor: editor
+        )
+    }
+
+    private var text: Binding<String> {
+        Binding(
+            get: { model.value },
+            set: { candidate in
+                guard model.enabled, !candidate.utf16.elementsEqual(model.value.utf16) else { return }
+                if !model.readOnly {
+                    model.kotlinNode.performTextChange(value: candidate)
+                }
+                // A rejected edit can leave the peer snapshot unchanged. Invalidate
+                // the native view so it reads the accepted value from the binding.
+                if !candidate.utf16.elementsEqual(model.value.utf16) { model.objectWillChange.send() }
+            }
+        )
+    }
+
+    private var label: String { model.contentDescription ?? model.placeholder ?? "" }
+
+    private var prompt: Text? {
+        model.placeholder.map {
+            Text($0)
+                .kerning(model.letterSpacing)
+                .foregroundColor(model.color(model.placeholderArgb) ?? .secondary)
+        }
+    }
+
+    private var lineLimits: ClosedRange<Int> {
+        let minimum = max(1, model.minLines)
+        return minimum...max(minimum, model.maxLines)
+    }
+
+    var body: some View {
+        editorView
+            .textFieldStyle(.plain)
+            .font(model.font)
+            .foregroundColor(model.foregroundColor ?? (model.isError ? .red : .primary))
+            .tint(model.color(model.cursorArgb) ?? model.color(model.selectionArgb))
+            .multilineTextAlignment(model.textAlignment)
+            .keyboardType(keyboardType)
+            .textInputAutocapitalization(capitalization)
+            .disableAutocorrection(autocorrectionDisabled)
+            .textContentType(contentType)
+            .submitLabel(submitLabel)
+            .disabled(!model.enabled)
+            .accessibilityLabel(Text(label))
+            .accessibilityHint(model.isError ? Text("Invalid input") : Text(""))
+            .onSubmit {
+                guard model.enabled, !model.readOnly, model.imeAction != 1 else { return }
+                if !model.kotlinNode.performImeAction(), editor != .multiline {
+                    focusedEditor = nil
+                }
+            }
+            .onAppear { applyFocus(focusRequest) }
+            .onChange(of: focusRequest, perform: applyFocus)
+            .onChange(of: focusedEditor) { next in
+                // Replacing the editor can clear SwiftUI focus before the replacement
+                // registers. applyFocus moves focus to the new editor in that case.
+                if next == nil && appliedFocus?.editor != editor { return }
+                reportFocus(model.enabled && next != nil)
+            }
+            .onDisappear {
+                focusedEditor = nil
+                reportFocus(false)
+            }
+    }
+
+    @ViewBuilder private var editorView: some View {
+        if editor == .secure {
+            if #available(iOS 16.0, *) {
+                SecureField("", text: text, prompt: prompt)
+                    .kerning(model.letterSpacing)
+                    .focused($focusedEditor, equals: .secure)
+            } else {
+                SecureField("", text: text)
+                    .focused($focusedEditor, equals: .secure)
+                    .overlay(alignment: .leading) {
+                        if model.value.isEmpty, let prompt {
+                            prompt.allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+            }
+        } else if #available(iOS 16.0, *) {
+            modernTextField
+                .kerning(model.letterSpacing)
+                .lineLimit(editor == .singleLine ? 1...1 : lineLimits)
+                .focused($focusedEditor, equals: editor)
+        } else if editor == .singleLine {
+            TextField("", text: text, prompt: prompt)
+                .focused($focusedEditor, equals: .singleLine)
+        } else {
+            legacyMultiline
+        }
+    }
+
+    @available(iOS 16.0, *)
+    @ViewBuilder private var modernTextField: some View {
+        #if compiler(>=6.0)
+        if #available(iOS 18.0, *) {
+            TextField("", text: text, selection: selection, prompt: prompt,
+                      axis: editor == .singleLine ? .horizontal : .vertical)
+        } else {
+            TextField("", text: text, prompt: prompt, axis: editor == .singleLine ? .horizontal : .vertical)
+        }
+        #else
+        TextField("", text: text, prompt: prompt, axis: editor == .singleLine ? .horizontal : .vertical)
+        #endif
+    }
+
+    private var legacyMultiline: some View {
+        // The measuring text grows to maxLines. TextEditor scrolls within that
+        // height, including when a long line wraps or the user adds a newline.
+        Text(model.value + " ")
+            .lineLimit(lineLimits.upperBound)
+            .fixedSize(horizontal: false, vertical: true)
+            .hidden()
+            .frame(minHeight: CGFloat(lineLimits.lowerBound) * UIFont.systemFont(ofSize: model.fontSize).lineHeight)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .padding(.horizontal, 5)
+            .overlay(alignment: .topLeading) {
+                TextEditor(text: text)
+                    .focused($focusedEditor, equals: .multiline)
+                    .overlay(alignment: .topLeading) {
+                        if model.value.isEmpty, let prompt {
+                            prompt
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 5)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
+    }
+
+    private func applyFocus(_ next: FocusRequest) {
+        let previous = appliedFocus
+        appliedFocus = next
+        if !next.enabled || next.clear != (previous?.clear ?? 0) {
+            focusedEditor = nil
+            reportFocus(false)
+        } else if next.request != (previous?.request ?? 0) ||
+            (next.editor != previous?.editor && (reportedFocus || focusedEditor != nil)) {
+            focusedEditor = next.editor
+        }
+    }
+
+    private func reportFocus(_ focused: Bool) {
+        guard focused != reportedFocus else { return }
+        reportedFocus = focused
+        model.kotlinNode.performFocusChange(focused: focused)
+    }
+
+    #if compiler(>=6.0)
+    @available(iOS 18.0, *)
+    private var selection: Binding<TextSelection?> {
+        Binding(
+            get: {
+                let value = model.value
+                let start = index(in: value, atUTF16Offset: model.selectionStart)
+                let end = index(in: value, atUTF16Offset: model.selectionEnd)
+                if start == end { return TextSelection(insertionPoint: start) }
+                return TextSelection(range: min(start, end)..<max(start, end))
+            },
+            set: { selection in
+                guard model.enabled, let selection, case let .selection(range) = selection.indices else { return }
+                let utf16 = model.value.utf16
+                guard let lower = range.lowerBound.samePosition(in: utf16),
+                      let upper = range.upperBound.samePosition(in: utf16),
+                      lower >= utf16.startIndex, upper <= utf16.endIndex,
+                      let start = Int32(exactly: utf16.distance(from: utf16.startIndex, to: lower)),
+                      let end = Int32(exactly: utf16.distance(from: utf16.startIndex, to: upper)),
+                      Int(start) != model.selectionStart || Int(end) != model.selectionEnd else { return }
+                model.kotlinNode.performSelectionChange(start: start, end: end)
+            }
+        )
+    }
+
+    @available(iOS 18.0, *)
+    private func index(in value: String, atUTF16Offset offset: Int) -> String.Index {
+        let utf16 = value.utf16
+        var position = utf16.index(utf16.startIndex, offsetBy: min(max(0, offset), utf16.count))
+        // Kotlin can supply an offset within a surrogate pair or grapheme.
+        while position > utf16.startIndex {
+            if let index = String.Index(position, within: value) { return index }
+            utf16.formIndex(before: &position)
+        }
+        return value.startIndex
+    }
+    #endif
+
+    private var keyboardType: UIKeyboardType {
+        switch model.keyboardType {
+        case 1: return .asciiCapable
+        case 2: return .numberPad
+        case 3: return .decimalPad
+        case 4: return .phonePad
+        case 5: return .URL
+        case 6: return .emailAddress
+        case 8: return .asciiCapableNumberPad
+        case 9: return .webSearch
+        default: return .default
+        }
+    }
+
+    private var capitalization: TextInputAutocapitalization {
+        switch model.capitalization {
+        case 1: return .characters
+        case 2: return .words
+        case 3: return .sentences
+        default: return .never
+        }
+    }
+
+    private var autocorrectionDisabled: Bool? {
+        // SwiftUI shares one modifier for autocorrection and spell checking.
+        let option = model.autoCorrect == -1 ? model.spellCheck : model.autoCorrect
+        return option == -1 ? nil : option == 0
+    }
+
+    private var submitLabel: SubmitLabel {
+        switch model.imeAction {
+        case 2: return .go
+        case 3: return .search
+        case 4: return .send
+        case 6: return .next
+        case 7: return .done
+        default: return .return
+        }
+    }
+
+    private var contentType: UITextContentType? {
+        switch model.contentType {
+        case 1: return .username
+        case 2: return .password
+        case 3: return .newPassword
+        case 4: return .emailAddress
+        case 5: return .telephoneNumber
+        case 6: return .oneTimeCode
+        case 7: return .name
+        case 8: return .fullStreetAddress
+        case 9: return .postalCode
+        case 10: return .creditCardNumber
+        default: return nil
+        }
     }
 }
 

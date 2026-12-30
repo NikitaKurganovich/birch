@@ -5,6 +5,9 @@ package dev.babananick.birch.compose
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box as ComposeBox
 import androidx.compose.foundation.layout.FlowColumn as ComposeFlowColumn
@@ -46,12 +49,14 @@ import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.fetchRemoteImageBytes
 import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp as composeDp
@@ -71,6 +76,7 @@ import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier as BirchModifier
 import dev.babananick.birch.core.ui.Orientation
@@ -80,10 +86,17 @@ import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.BottomSheetProperties
 import dev.babananick.birch.core.widgets.BoxScope
 import dev.babananick.birch.core.widgets.DialogProperties
+import dev.babananick.birch.core.widgets.ImeAction
+import dev.babananick.birch.core.widgets.InputTransformation
+import dev.babananick.birch.core.widgets.KeyboardOptions
 import dev.babananick.birch.core.widgets.OverlayAnimation
 import dev.babananick.birch.core.widgets.OverlayDefaults
 import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.PopupProperties
+import dev.babananick.birch.core.widgets.TextRange
+import dev.babananick.birch.core.widgets.VisualTransformation
+import dev.babananick.birch.core.widgets.hasTextFieldTapToFocus
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.interop.BirchNativeSlotSpec
 import kotlinx.coroutines.CancellationException
@@ -126,11 +139,22 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
         style: StyleSpec,
         content: @Composable @BirchComposable () -> Unit,
     ) {
+        val tapToFocus = if (modifier.hasTextFieldTapToFocus) {
+            val currentModifier by rememberUpdatedState(modifier)
+            ComposeModifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    if (waitForUpOrCancellation() != null) currentModifier.requestTextFieldFocusOnTap()
+                }
+            }
+        } else {
+            ComposeModifier
+        }
         BirchLinearLayout(
             isVertical = true,
             arrangement = arrangement,
             alignment = alignment,
-            modifier = birchBoxModifier(modifier, style),
+            modifier = birchBoxModifier(modifier, style).then(tapToFocus),
             content = content,
         )
     }
@@ -302,6 +326,63 @@ internal object ComposeDirectRenderer : BirchDirectRenderer {
             text = text,
             modifier = birchBoxModifier(modifier, style),
             style = effectiveTextStyle.toComposeTextStyle().copy(color = resolvedColor),
+        )
+    }
+
+    @Composable
+    @BirchComposable
+    override fun TextField(
+        value: String,
+        onValueChange: (String) -> Unit,
+        modifier: BirchModifier,
+        style: StyleSpec,
+        enabled: Boolean,
+        readOnly: Boolean,
+        isError: Boolean,
+        singleLine: Boolean,
+        minLines: Int,
+        maxLines: Int,
+        textStyle: TextStyle,
+        keyboardOptions: KeyboardOptions,
+        onImeAction: (ImeAction) -> Boolean,
+        inputTransformation: InputTransformation?,
+        visualTransformation: VisualTransformation,
+        placeholder: String?,
+        placeholderColor: Color?,
+        cursorColor: Color?,
+        selectionColor: Color?,
+        contentDescription: String?,
+        selection: TextRange?,
+        onSelectionChange: ((TextRange) -> Unit)?,
+        onFocusChanged: (Boolean) -> Unit,
+        requestFocusVersion: Int,
+        clearFocusVersion: Int,
+    ) {
+        ComposeTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = birchBoxModifier(modifier, style),
+            enabled = enabled,
+            readOnly = readOnly,
+            isError = isError,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            textStyle = textStyle.toComposeTextStyle(),
+            keyboardOptions = keyboardOptions,
+            onImeAction = onImeAction,
+            inputTransformation = inputTransformation,
+            visualTransformation = visualTransformation,
+            placeholder = placeholder,
+            placeholderColor = placeholderColor?.toComposeColor(),
+            cursorColor = cursorColor?.toComposeColor(),
+            selectionColor = selectionColor?.toComposeColor(),
+            contentDescription = contentDescription,
+            selection = selection,
+            onSelectionChange = onSelectionChange,
+            onFocusChanged = onFocusChanged,
+            requestFocusVersion = requestFocusVersion,
+            clearFocusVersion = clearFocusVersion,
         )
     }
 

@@ -208,3 +208,5 @@ internal actual fun observeElementResize(el: HTMLElement, onResize: () -> Unit):
     val ro = createResizeObserverJs(el, onResize)
     return { disconnectResizeObserverJs(ro) }
 }
+
+internal actual fun textInputType(event: Event): String = js("event.inputType || ''")

@@ -231,6 +231,27 @@ internal fun buildBirchWebBaseCss(forShadowDom: Boolean): String {
         .birch-host { display: block; position: relative; }
         .birch-slot { display: block; position: relative; }
         .birch-text { display: block; }
+        .birch-textfield-basic {
+            appearance: none; border: none; outline: none; background: transparent;
+            padding: 0; margin: 0; resize: none; font: inherit; color: inherit;
+            width: 100%; min-width: 0; caret-color: currentColor;
+        }
+        @supports (field-sizing: content) and (min-height: 1lh) {
+            /* Apply line bounds during intrinsic measurement, before a layout places the field. */
+            textarea.birch-textfield-basic[data-birch-field-autosize]:not([style*="position: absolute"]) {
+                field-sizing: content;
+                min-height: var(--_birch-field-min-height);
+                max-height: var(--_birch-field-max-height, none);
+                overflow-y: auto;
+            }
+        }
+        .birch-textfield-basic::placeholder {
+            color: var(--_birch-placeholder, currentColor); opacity: 1;
+        }
+        .birch-textfield-basic[data-birch-selection]::selection {
+            background-color: var(--_birch-selection);
+        }
+        .birch-textfield-basic:disabled { cursor: default; }
         .birch-button {
             border: none; cursor: pointer; display: inline-flex; align-items: center;
             justify-content: center; font: inherit;

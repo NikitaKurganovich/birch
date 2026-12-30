@@ -1,9 +1,7 @@
 # TextField Widget Plan (`BasicTextField`, `TextField` & `OutlinedTextField`)
 
-> **Status: Planned** (design proposal; highest-priority unshipped core interactive widget in `:birch-core` across all five native UI renderers).
-> **Priority: P2.5 — Next Active Feature** | **Complexity: High (IME, controlled-text sync, 5 native backends)** | **Late-Change Risk: Medium (core node & input/focus contracts)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
-
-Text input is the single largest gap remaining in Birch's core widget surface (called out in [Overlays & App Readiness Checklist](../core/overlays.md)). Today apps can fall back to `ComposeView` escape hatches on CMP targets, which leaves pure Birch screens on Web, GTK4, and native iOS without an ergonomic text-entry widget.
+> **T0–T5 implementation is in place.** The text field renderers cover ComposeDirect (including Android), Web DOM, GTK4, UIKit, and SwiftUI. T5 adds the Views showcase gallery, regression coverage, and the [Text Fields guide](../core/text-fields.md). Apple runtime and Xcode verification, including XCTest execution, are pending.
+> **Priority P2** | **High complexity (IME and controlled-text synchronization across five backends)** | **Medium late-change risk (core node, input, and focus contracts)** — see [Roadmap Prioritization](roadmap.md#plan-prioritization).
 
 This plan specifies a **native-first, three-tier text-field system** in `:birch-core` backed by real platform text widgets across all **five** native UI renderers (`ComposeDirect` / Android, Web DOM, GTK4, iOS UIKit, and iOS SwiftUI):
 
@@ -34,10 +32,10 @@ flowchart TD
 
 1. **Native widget under the hood on every supported backend:**
    - **Android / CMP (`ComposeDirectRenderer`):** `androidx.compose.foundation.text.BasicTextField` (on Android, resolves to `androidx.compose.*` and native Android `InputMethodManager` IME with zero Skiko dependency).
-   - **Web (`birch-web`):** `<input>` (`HTMLInputElement`) for single-line and `<textarea>` (`HTMLTextAreaElement`) for multi-line, preserving native browser autofill, spellcheck, mobile virtual keyboards, selection handles, and accessibility.
-   - **Desktop GTK4 (`birch-gtk`):** `GtkEntry` for single-line (`gtk_entry_set_visibility(false)` for passwords) and `GtkScrolledWindow` + `GtkTextView` for multi-line, preserving Wayland/X11 IME (`GtkIMContext`), Pango font rendering, and AT-SPI accessibility.
+   - **Web (`birch-web`):** `<input>` (`HTMLInputElement`) for single-line or password fields and `<textarea>` (`HTMLTextAreaElement`) for multi-line, preserving native browser autofill, spellcheck, mobile virtual keyboards, selection handles, and accessibility.
+   - **Desktop GTK4 (`birch-gtk`):** `GtkEntry` for single-line and password input, and `GtkScrolledWindow` + `GtkTextView` for multiline input. Both use the native GTK editor for IME and accessibility.
    - **iOS UIKit (`birch-ios`):** `UITextField` for single-line and `UITextView` for multi-line, preserving UIKit keyboard types, autocorrect, `UITextContentType` autofill, and VoiceOver.
-   - **iOS SwiftUI (`birch-swiftui`):** SwiftUI `TextField` / `SecureField`, preserving native SwiftUI focus (`@FocusState`) and dynamic type.
+   - **iOS SwiftUI (`birch-swiftui`):** SwiftUI `TextField` / `SecureField` with a `TextEditor` fallback for multiline input on iOS 15, preserving native SwiftUI focus (`@FocusState`) and dynamic type.
 2. **Tier 1 stays bare:** `BasicTextField` strips native default borders, shadows, inner margins, and focus rings so `decorationBox` (including `TextField`, `OutlinedTextField`, and custom designs like search pills or inline editable titles) owns 100% of container chrome.
 3. **Plain-field `BirchTextFieldNode` (post-PR #42 model):** Matches `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` and `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — equality-guarded plain fields notifying `BirchApplier` (`insertBottomUp` + `onEndChanges()` batched sync), with **zero** `NodeProp` / `SnapshotState` overhead.
 4. **Fail-fast SPI:** Both `WidgetFactory.textField()` and `BirchDirectRenderer.TextField(...)` default to throwing `UnsupportedOperationException` so unimplemented test or custom renderers fail loudly rather than silently dropping user inputs.
@@ -202,7 +200,8 @@ public fun OutlinedTextField(
         - `Floating` *(default)*: places `label` straddling the top border edge inside a `Box` chip painted with the resolved surface background so the top border line cleanly breaks behind the label text using pure Birch layout (no Skia path-clipping required across Web/GTK4/UIKit/SwiftUI).
         - `Above`: places `label` cleanly above the outlined box (recommended when an outlined field sits on a gradient, photo, or `Paint.Glass` background where an opaque surface notch chip would be visible).
       - Identical input `Row` (`leadingIcon`, `prefix`, `placeholder` + `innerTextField`, `suffix`, `trailingIcon`) and `supportingText` below.
-- **Click-to-focus on container chrome:** Tapping padding, icons (unless the icon itself handles clicks), or label inside `TextField`/`OutlinedTextField` forwards focus into the inner `BasicTextField` via `TextFieldFocusRequester`.
+- **Click-to-focus on container chrome:** Renderers call `Modifier.requestTextFieldFocusOnTap()` on the decorated field container after its children have had the chance to consume the tap. The hook forwards unconsumed taps on padding, icons, and labels to the inner `BasicTextField` via `TextFieldFocusRequester`.
+- **Current layout:** `StyleSpec` supports a uniform `10.dp` corner radius, so the filled field also rounds its bottom corners for now. `Floating` reserves `24.dp` for a single-line label. Use `Above` for taller labels.
 
 ### 3. State, Selection & Focus (`TextFieldState`, `TextRange`, `TextFieldFocusRequester`)
 
@@ -347,10 +346,12 @@ public object VisualTransformations {
 ```
 
 **Honest Native `VisualTransformation` Contract:**
-- **`VisualTransformations.Password`:** Treated as a first-class native capability on every platform so OS password managers, autofill, screen-capture protection, and screen-reader privacy work natively rather than storing bullets in plaintext DOM/GTK/UIKit buffers.
+- **`VisualTransformations.Password`** uses the native editor’s password capability on supported renderers. On UIKit and SwiftUI, native secure fields are always single-line, including when enabled by the `Password` or `NumberPassword` keyboard type.
 - **Custom / `Mask` / `NumberFormat` transformations:**
   - On `ComposeDirectRenderer`, maps 1:1 to Compose Foundation's `VisualTransformation` + `OffsetMapping`.
-  - On single-buffer native peers (Web `<input>`/`<textarea>`, GTK4 `GtkEntry`/`GtkTextView`, UIKit `UITextField`/`UITextView`, SwiftUI `TextField`), the native control displays `transformed.text`, while user insert/delete/selection events map deltas back through `offsetMapping` into the raw `value` string (and recompute the displayed string if needed). When callers want persisted formatting (e.g., uppercase codes, clamped decimals, stored hyphens), document clearly that `InputTransformation` is preferred.
+  - On Web DOM, the control displays `transformed.text` and maps edit deltas and available selections back to the raw value through UTF-16 `OffsetMapping`. The browser provides no selection-range API for `<input type="email">`. Password fields use `<input type="password">` even when `singleLine` is omitted.
+  - On GTK4, the editor displays transformed text and maps edits and selections back to the raw value through UTF-16 `OffsetMapping`. The peer converts GTK code-point offsets at the editor boundary. Password transformation and the `Password` and `NumberPassword` keyboard types always use a masked, single-line `GtkEntry`.
+  - UIKit and SwiftUI share `AppleTextFieldEditor`, which maps displayed edits and available selections through UTF-16 `OffsetMapping`. SwiftUI uses a direct selection binding only for nonsecure fields on iOS 18+ with Swift 6 or later. Use `InputTransformation` for persisted formatting (e.g., uppercase codes, clamped decimals, stored hyphens).
 
 ### 5. Keyboard, IME & Autofill Options
 
@@ -653,38 +654,25 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 ### 3. Desktop GTK4 (`:birch-gtk` & C bridge)
 
-- **Files:** `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h`, `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge_impl.h`, `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt`, `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkCss.kt`.
-- **C Bridge Additions (`birch_gtk_bridge.h` / `birch_gtk_bridge_impl.h`):**
-  - Entry (`GtkEntry`): `birch_gtk_entry_new()`, `birch_gtk_entry_set_text`, `birch_gtk_entry_get_text`, `birch_gtk_entry_set_placeholder`, `birch_gtk_entry_set_visibility`, `birch_gtk_entry_set_editable`, `birch_gtk_entry_set_alignment`, `birch_gtk_entry_set_input_purpose`, `birch_gtk_entry_set_input_hints`, `birch_gtk_entry_set_position`, `birch_gtk_entry_select_region`, `birch_gtk_entry_on_changed`, `birch_gtk_entry_on_activate`.
-  - Multi-line (`GtkTextView` inside `GtkScrolledWindow`): `birch_gtk_text_view_new()`, `birch_gtk_text_view_set_text`, `birch_gtk_text_view_get_text`, `birch_gtk_text_view_set_editable`, `birch_gtk_text_view_set_wrap_mode`, `birch_gtk_text_view_set_input_purpose`, `birch_gtk_text_view_set_input_hints`, `birch_gtk_text_view_on_changed`.
-  - Focus & accessibility: `birch_gtk_widget_add_focus_controller` (`GtkEventControllerFocus` `enter`/`leave` signals) and `birch_gtk_widget_set_accessible_label`.
-- **Kotlin Peer (`GtkTextFieldNode : BirchTextFieldNode()`):**
-  - Uses `GtkEntry` when `singleLine = true` and `GtkScrolledWindow` wrapping `GtkTextView` when `singleLine = false` (toggling cleanly on `singleLine` changes while unref'ing the swapped widget).
-  - Password toggle uses `gtk_entry_set_visibility(false)` in place — preserving focus, caret, and GObject identity.
-  - Maps `KeyboardType` -> `GtkInputPurpose` (`GTK_INPUT_PURPOSE_NUMBER`, `DIGITS`, `PHONE`, `URL`, `EMAIL`, `PASSWORD`, `PIN`, `FREE_FORM`) and `KeyboardCapitalization` / `autoCorrect` / `spellCheck` -> `GtkInputHints` (`GTK_INPUT_HINT_UPPERCASE_CHARS`, `UPPERCASE_WORDS`, `UPPERCASE_SENTENCES`, `SPELLCHECK`, `NO_SPELLCHECK`).
-  - CSS in `GtkCss.kt`: `.birch-textfield-basic` clears Adwaita's default `background`, `border`, `box-shadow`, `min-height`, and `outline` so `BasicTextField`, `TextField`, and `OutlinedTextField` look crisp and unstyled unless themed; `GtkStyleSheetManager` applies `caret-color`, `color`, `letter-spacing`, and `placeholder` color.
-  - Lifecycle: disconnect GLib signals, remove `GtkEventControllerFocus`, dispose all `StableRef`s, and unref sunk widget handles idempotently in `disposePeer()` (`onRemoved()` / `onRelease()`), and suspend active focus/signals cleanly in `onDeactivate()`.
+- The C bridge in `birch_gtk_bridge.h` and `birch_gtk_bridge_impl.h` provides native text, placeholder, editability, input purpose and hints, and accessibility label and invalid-state bindings. `birch_gtk_editor_get_selection` and `birch_gtk_editor_select_region` share selection handling across both editors.
+- `birch_gtk_editor_connect` groups text changes, selection, activation, focus, preedit, and map callbacks in a signal bundle. `birch_gtk_editor_disconnect` releases the bundle, its focus controller, and the callback's `StableRef`. The peer disconnects on deactivation, reconnects on reuse, and releases native widgets on disposal.
+- `GtkTextFieldNode.kt` uses `GtkEntry` for single-line and password fields, and `GtkScrolledWindow` with a `GtkTextView` for other multiline fields. It preserves native sibling order when switching editors and changes password visibility in place when the existing editor is a `GtkEntry`. The peer converts GTK code-point offsets to and from Birch UTF-16 offsets and defers reconciliation during preedit.
+- `GtkCss.kt` resets native field chrome with `.birch-textfield-basic` and `.birch-textfield-editor`. Per-node CSS applies text, caret, selection, and placeholder styling. Multiline measurement uses Pango to count wrapped lines at the available content width and clamps that count to `minLines` and `maxLines`.
+- `GtkNodes.kt` forwards taps on noninteractive parts of decorated fields to the editor through `requestTextFieldFocusOnTap()`. Interactive slots retain their own tap handling.
 
 ### 4. Apple iOS UIKit (`:birch-ios`)
 
-- **Files:** `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt`.
-- **Implementation (`UIKitTextFieldNode : BirchTextFieldNode(), UIKitPeer`):**
-  - Single-line (`singleLine = true`): `BirchUITextField : UITextField` overriding `textRectForBounds`/`editingRectForBounds` to honor `PaddingElement` insets and setting `borderStyle = UITextBorderStyleNone`, `backgroundColor = UIColor.clearColor`.
-  - Multi-line (`singleLine = false`): `BirchUITextView : UITextView` with internal placeholder `UILabel` (auto-hidden when `text.isNotEmpty()`), dynamic `scrollEnabled` toggled once rendered lines exceed `maxLines`, and `textContainerInset` synced to padding.
-  - Maps `KeyboardType` -> `UIKeyboardType`, `ImeAction` -> `UIReturnKeyType`, `KeyboardCapitalization` -> `UITextAutocapitalizationType`, `autoCorrect` -> `UITextAutocorrectionType`, `spellCheck` -> `UITextSpellCheckingType`, `TextContentType` -> `UITextContentType`, `VisualTransformations.Password` -> `secureTextEntry = true` (updating font safely so UIKit doesn't drop custom fonts on toggle), `tintColor` (cursor & selection), `attributedPlaceholder`, `accessibilityLabel`.
-  - **Memory-safe ObjC delegate:** A private `NSObject` delegate (`UITextFieldDelegateProtocol` & `UITextViewDelegateProtocol`) holds **`WeakReference<UIKitTextFieldNode>`** (never a strong back-reference) so Kotlin/Native GC reclaims unmounted nodes in 1 cycle. Checks `markedTextRange == null` before syncing edits/transforms, handles `UIControlEventEditingChanged` / `textViewDidChange`, and in `disposePeer()` / `onDeactivate()` sets `delegate = null`, removes target/actions, and calls `resignFirstResponder()` if active.
+- `UIKitTextFieldNode.kt` keeps a stable container around a borderless `BirchUITextField` for single-line and secure fields or a `BirchUITextView` for other multiline fields. The multiline peer provides a placeholder label, honors padding and line limits, and scrolls when content exceeds the available height.
+- The peer maps keyboard options, return actions, autofill, and accessibility attributes to UIKit. Cursor and selection share `tintColor`, with cursor color taking precedence.
+- The delegate holds a weak reference to the node. The peer defers text reconciliation while UIKit has marked text, disconnects callbacks and resigns first responder on deactivation or disposal, and reconnects on reuse. Pending focus requests can apply when the container enters a window.
+- `AppleTextFieldEditor.kt` handles controlled-value reconciliation, input filtering, visual transformations, and UTF-16 selection mapping for both Apple peers. Secure mode leaves masking to the native widget and strips line breaks from edits.
 
 ### 5. Apple iOS SwiftUI (`:birch-ios` & `birch-swiftui`)
 
-- **Files:** `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt`, `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUIKitRenderer.kt`, `birch-swiftui/Sources/BirchSwiftUI.swift`.
-- **Implementation:**
-  - Add `SwiftUINode.KIND_TEXT_FIELD = 19` (`BirchKind.textField = 19` in Swift).
-  - Add text-field properties to `SwiftUINode` & `BirchNodeModel`: `value`, `placeholder`, `placeholderArgb`, `cursorArgb`, `singleLine`, `minLines`, `maxLines`, `readOnly`, `isSecure`, `isError`, `keyboardType`, `capitalization`, `imeAction`, `autoCorrect`, `contentType`, `contentDescription`, `requestFocusVersion`, `clearFocusVersion`, plus Kotlin callbacks `textChangeHandler`, `focusChangeHandler`, `imeActionHandler` (`performTextChange`, `performFocusChange`, `performImeAction`).
-  - `BirchTextFieldView` in `BirchSwiftUI.swift`:
-    - Uses `SecureField(placeholder, text: binding)` when `model.isSecure && model.singleLine`, and `TextField(placeholder, text: binding, axis: model.singleLine ? .horizontal : .vertical)` (iOS 16+) otherwise.
-    - Applies `.textFieldStyle(.plain)`, `.lineLimit(min...max)`, `.font(model.font)`, `.foregroundStyle(...)`, `.tint(...)`, `.multilineTextAlignment(...)`, `.keyboardType(...)`, `.submitLabel(...)`, `.textInputAutocapitalization(...)`, `.autocorrectionDisabled(...)`, `.textContentType(...)`, `.disabled(!model.enabled)`, `@FocusState`, `.onSubmit`, and `.accessibilityLabel`.
-    - `readOnly` intercepts `Binding` writes (preventing user edits while keeping selection/copy active).
-  - Cleanup: `SwiftUITextFieldPeer.disposePeer()` nulls all handlers and calls `bridge.didDispose(swift)` so `BirchSwiftUIBridge.models` never leaks pooled/unmounted fields.
+- `SwiftUITextFieldPeer` in `SwiftUIKitRenderer.kt` publishes editor snapshots and edit, selection, focus, and submit handlers through `SwiftUINode.KIND_TEXT_FIELD = 19`. Deactivation clears the handlers, reuse restores them, and disposal removes the bridge model.
+- `BirchTextFieldView` in `birch-swiftui/Sources/BirchSwiftUI.swift` uses single-line `SecureField` for secure mode, axis-based `TextField` for nonsecure fields on iOS 16+, and a `TextEditor` with a line-limited measuring view for multiline input on iOS 15. Direct selection binding is available for nonsecure fields on iOS 18+ with Swift 6 or later.
+- The companion applies keyboard, autofill, styling, and accessibility settings and guards binding writes for read-only and disabled fields. Cursor and selection share a tint with cursor color taking precedence. Autocorrection and spell checking share one flag, with explicit autocorrection taking precedence.
+- `@FocusState` responds to focus requests and transfers focus when the editor changes. Decorated containers on both Apple renderers forward unconsumed taps to the field.
 
 ---
 
@@ -692,16 +680,45 @@ Naively calling `nativeWidget.text = node.value` inside `onUpdated()` breaks typ
 
 | Phase | Scope | Key Verification |
 |---|---|---|
-| **T0 — Core Contracts & `BasicTextField`** | Add `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and intrinsic measurement in `:birch-layout-flex` for native desktop and JVM. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; `:birch-layout-flex:jvmTest` for solver sizing. Update `RecordingWidgetFactory` in `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` and add `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching). |
-| **T1 — Layered `TextField` & `OutlinedTextField`** | Implement `TextField`, `OutlinedTextField` (both controlled and `TextFieldState` overloads), `TextFieldLabelPosition` (`Floating` / `Above`), all 7 slot compositions, click-to-focus forwarding, and error/disabled/focused color transitions cleanly over `BasicTextField`. | `:birch-core:jvmTest` verifying zero per-renderer duplication, slot presence/absence toggling (`label`, `placeholder`, `leadingIcon`, `trailingIcon`, `prefix`, `suffix`, `supportingText`), `isError` / `enabled` style resolution, and `LazyColumn` slot deactivation/reuse/eviction stability. |
-| **T2 — `:birch-compose` & `:birch-web` Backends** | Implement `ComposeDirectRenderer.TextField` + `ThemeBridge` / `Mapping.kt` updates (`:birch-compose`, `:birch-android`); implement `DomTextFieldNode` + base `.birch-textfield*` CSS + IME/composition guards (`:birch-web` js & wasmJs). | `:birch-compose:jvmTest` (Compose UI focus, typing, `InputTransformation`, `VisualTransformation`, `TextField` & `OutlinedTextField` inside `BirchView` & nested `ComposeView`); `:birch-web:jsBrowserTest` & `:birch-web:wasmJsBrowserTest` (input echo suppression, `compositionstart`/`compositionend`, `singleLine` swap, `onDeactivate`/`onRemoved` listener cleanup). |
-| **T3 — `:birch-gtk` Desktop Backend** | Add `GtkEntry` / `GtkTextView` / focus / accessible C bridge (`birch_gtk_bridge*.h`), `GtkTextFieldNode`, and `.birch-textfield-basic` CSS (`:birch-gtk`). | Run GTK4 headless tests under `xvfb-run` (`:birch-gtk:linuxX64Test`): GObject refcounts + `WeakReference` + `GC.collect()`, zero leaked `StableRef`s, focus/IME/password-visibility toggles, and `GtkEntry` <-> `GtkTextView` `singleLine` swaps. |
-| **T4 — `:birch-ios` UIKit & `birch-swiftui` Backends** | Implement `UIKitTextFieldNode` (`UITextField`/`UITextView`, `WeakReference` delegate, `markedTextRange` IME guard) and `SwiftUINode.KIND_TEXT_FIELD` + `SwiftUITextFieldPeer` + `BirchTextFieldView` (`birch-swiftui/Sources/BirchSwiftUI.swift`). | On macOS host: `:birch-ios:iosSimulatorArm64Test` + `swift test` verifying UIKit delegate weak-ref GC collection, `secureTextEntry` toggles, `BirchSwiftUIBridge.models` cleanup on release, and `TextField`/`OutlinedTextField` snapshot sync. |
-| **T5 — Samples, Screenshots & User Docs** | Add `TextFieldDemo` to `:samples:showcase:views` (bare `BasicTextField`, filled `TextField`, `OutlinedTextField`, password toggle, phone/currency formatting, validation errors, multiline notes); verify offscreen GTK4 screenshots, Android APKs, and Web JS/Wasm bundles; write user docs (`docs/core/text-fields.md`) and update [Built-in Widgets](../core/widgets.md) & [Renderers Overview](../renderers/overview.md). | Full CI test sweep (`jvmTest`, `linuxX64Test`, `jsBrowserTest`, `wasmJsBrowserTest`, macOS `iosSimulatorArm64Test`), sample builds + offscreen GTK4 screenshot inspection per `.agents/skills/pr-creation/SKILL.md`. |
+| **T0 — Core Contracts & `BasicTextField` (implemented)** | Added `TextRange`, `TextFieldState`, `rememberTextFieldState`, `TextFieldBuffer`, `TextFieldFocusRequester`, `InputTransformation` / `InputTransformations`, `VisualTransformation` / `VisualTransformations`, `OffsetMapping`, `KeyboardOptions`, `KeyboardActions`, `TextContentType`, `TextFieldColors`, `TextFieldDefaults`, `TextStyle.letterSpacing`, `DefaultStyleKeys`, `BirchPresetThemes.Error` + defaults, `BirchTextFieldNode`, `WidgetFactory.textField()`, `BirchDirectRenderer.TextField`, `BasicTextField`, and intrinsic measurement in `:birch-layout-flex` for native desktop and JVM. | `:birch-core:jvmTest`, `:birch-core:linuxX64Test`, `:birch-core:jsBrowserTest`, `:birch-core:wasmJsBrowserTest`; `:birch-layout-flex:jvmTest` for solver sizing. `RecordingWidgetFactory` in `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/TestSupport.kt` supports `TextFieldContractTest` (state sync, transformations, offset mapping, `InputTransformation` chaining, `minLines > maxLines` guards, `BirchTextFieldNode` dirty-batching) and `LazyTextFieldTest` (slot deactivation, reuse, and eviction). |
+| **T1 — Layered `TextField` & `OutlinedTextField` (implemented)** | Added `TextField`, `OutlinedTextField` (both controlled and `TextFieldState` overloads), `TextFieldLabelPosition` (`Floating` / `Above`), all 7 slot compositions, the container tap-to-focus hook, and error/disabled/focused color transitions over `BasicTextField`. | `:birch-core:jvmTest` covers the shared direct renderer primitive, slot presence/absence toggling (`label`, `placeholder`, `leadingIcon`, `trailingIcon`, `prefix`, `suffix`, `supportingText`), `isError` / `enabled` style resolution, and `LazyColumn` slot deactivation/reuse/eviction. `LayeredTextFieldLayoutTest` in `:birch-layout-flex:jvmTest` covers minimum dimensions, indicator placement, and label and placeholder geometry in multiline fields. |
+| **T2 — `:birch-compose` & `:birch-web` Backends (implemented)** | Added `ComposeDirectRenderer.TextField` via `ComposeTextField.kt`, plus `ThemeBridge` and `Mapping.kt` updates. Android shares the Compose renderer. Added `DomTextFieldNode`, `WebDomPlatform` bindings, and `.birch-textfield*` CSS. Both renderers support tap-to-focus on decorated fields. Controlled `BasicTextField` reconciles edits on the next apply. | `:birch-compose:jvmTest` for Compose UI focus, typing, transformations, and `BirchView` / `ComposeView` interop. `:birch-compose:compileAndroidMain` and `:birch-android:compileDebugKotlin` for Android compilation. `:birch-web:jsBrowserTest` and `:birch-web:wasmJsBrowserTest` for controlled reconciliation, composition, transformed edits, selection, focus, and listener lifecycle. |
+| **T3 — `:birch-gtk` Desktop Backend (implemented)** | Added `GtkTextFieldNode`, native editor bindings and a grouped signal lifecycle, field CSS, Pango multiline measurement, and tap-to-focus for decorated fields. | `:birch-gtk:linuxX64Test` under `xvfb-run` covers controlled edits, simulated preedit, password visibility, Unicode selection, multiline sizing, editor swaps, native ownership, tap forwarding, and lazy reuse. |
+| **T4 — `:birch-ios` UIKit & `birch-swiftui` Backends (implemented)** | Added UIKit and SwiftUI peers, their shared editor synchronization, and tap-to-focus for decorated fields. | Apple runtime and Xcode verification are pending. CI runs `:birch-ios:iosSimulatorArm64Test` and uses `:birch-ios:linkDebugFrameworkIosSimulatorArm64` before type-checking the Swift companion against `BirchKit`. Include `birch-swiftui/Tests/BirchTextFieldTests.swift` alongside `BirchSwiftUI.swift` in an iOS XCTest target linked to `BirchKit`. XCTest execution is pending and requires that Xcode target. |
+| **T5 — Samples, Screenshots & User Docs (implemented)** | The Views showcase adds a localized Text fields tab with a bare `BasicTextField`, filled and outlined fields, email validation, a password visibility toggle, US phone masking, USD formatting, and multiline notes. GTK4 supports direct launch with `--tab text_fields`. See the [Text Fields guide](../core/text-fields.md), [Built-in Widgets](../core/widgets.md), and [Renderers Overview](../renderers/overview.md). | `ViewsResourcesDemoTest.viewsShowcaseTextFieldsEditTransformAndDisposeOnTabChange` exercises Japanese tab navigation, edits, validation and formatting, password toggle selection, multiline notes, and disposal. Run the JVM, Linux, JS, Wasm, and macOS iOS Simulator CI test jobs, plus the showcase tests, sample builds, and screenshot capture below. |
 
 ---
 
 ## Verification & Leak-Prevention Strategy
+
+Run the Views showcase regression suite and build the Web JS/Wasm distributions, Android debug APK, and GTK4 executable.
+
+```bash
+./gradlew :samples:showcase:views:app:linuxX64Test \
+  :samples:showcase:views:app:jsBrowserTest :samples:showcase:views:app:wasmJsBrowserTest
+./gradlew :samples:showcase:views:app:jsBrowserDistribution \
+  :samples:showcase:views:app:wasmJsBrowserDistribution \
+  :samples:showcase:views:android:assembleDebug \
+  :samples:showcase:views:gtk:linkDebugExecutableLinuxX64
+```
+
+The default Views screenshot opens Resources. To capture the Text fields tab offscreen on Linux, launch the GTK4 executable under Xvfb with the tab argument. This capture uses `xdotool` to find the window and ImageMagick to save it.
+
+```bash
+mkdir -p build/screenshots
+GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s "-screen 0 1280x900x24" bash -eu -c '
+  samples/showcase/views/gtk/build/bin/linuxX64/debugExecutable/gtk.kexe --tab text_fields &
+  showcase_pid=$!
+  trap "kill $showcase_pid 2>/dev/null || true" EXIT
+  window=$(timeout 15s xdotool search --sync --onlyvisible --name "^Birch Views Showcase")
+  sleep 1
+  import -window "$window" build/screenshots/views-gtk-text-fields.png
+'
+```
+
+Inspect the captured gallery and run the renderer tests listed in T0–T4.
+
+Run the GTK suite with `BIRCH_REQUIRE_GTK_DISPLAY=1 GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a ./gradlew :birch-gtk:linuxX64Test`. Linux GTK tests default to `GTK_IM_MODULE=simple` when the caller leaves it unset. GTK’s built-in input method context prevents ambient plugins such as Fcitx5 from retaining extra `GtkTextView` references during exact ownership checks. The suite simulates IME composition by sending preedit through the GTK bridge.
 
 Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:birch-core`, `:birch-compose`, `:birch-web`, `:birch-gtk`, and `:birch-ios` must enforce all five mandatory invariants:
 
@@ -716,37 +733,38 @@ Per `.agents/skills/compose-applier-native-testing/SKILL.md`, tests across `:bir
 4. **Deterministic Disposal & `LazyColumn` Pool Lifecycle (`commonTest` + backend tests):**
    - Verify `BasicTextField`, `TextField`, and `OutlinedTextField` mounted inside `LazyColumn` slots detach focus, clear active listeners/signals in `onDeactivate()`, re-arm cleanly in `onReuse()`, and dispose idempotently in `onRelease()` / `onRemoved()` (`dispose()` called twice must never double-free).
 5. **Kotlin/Native Memory, Refcount & GC Checks (`linuxX64Test` + `iosSimulatorArm64Test`):**
-   - **GTK4:** Assert `g_object_ref_count` returns to `0` after unmounting `GtkTextFieldNode` (`GtkEntry` and `GtkScrolledWindow` + `GtkTextView`), `StableRef` active counter drops to `0`, and `WeakReference` + `GC.collect()` reclaims unmounted Kotlin peers.
-   - **UIKit & SwiftUI:** Assert `WeakReference` + `GC.collect()` reclaims `UIKitTextFieldNode` even after delegate/event interaction, and `BirchSwiftUIBridge.models` count drops to `0` on release.
+   - **GTK4.** Verify retired editors and wrappers retain only the test guard reference, the active `StableRef` count returns to its baseline, and `WeakReference` and `GC.collect()` confirm that unmounted Kotlin peers are reclaimed.
+   - **UIKit & SwiftUI.** Verify that `WeakReference` and `GC.collect()` confirm collection after UIKit delegate interaction. Check SwiftUI handler removal and bridge disposal in the Kotlin tests, and model deallocation in XCTest.
 
 ---
 
-## Technical Risks & Open Decisions Before Phase T0
+## Technical Risks & Open Decisions
 
 1. **Controlled `value`/`onValueChange` vs Async IME Latency:** Native toolkits fire edit events imperatively; if a host app updates `value` asynchronously or rejects an edit, immediate `isApplyingFromKotlin` echo suppression + `InputTransformation` synchronous filtering prevents flicker while keeping state authoritative.
-2. **`VisualTransformation` on Single-Buffer Native Widgets:** Web `<input>`, GTK `GtkEntry`, UIKit `UITextField`, and SwiftUI `TextField` have only one native text buffer. Document whether custom `VisualTransformation` maps displayed text via `OffsetMapping` in `T0`/`T2` or whether `Mask`/`NumberFormat` initially targets `ComposeDirect` first and native single-buffer peers in a follow-up (while `Password` ships on all 5 renderers immediately).
+2. **`VisualTransformation` on Single-Buffer Native Widgets.** All five renderers support custom transformations, including `Mask` and `NumberFormat`. Apple peers use a shared editor to map displayed edits and available selections back to raw text.
 3. **`OutlinedTextField` Notched Label on Non-Solid Surfaces:** Using a `Box` chip matching the surface fill for `TextFieldLabelPosition.Floating` works identically across all 5 backends with zero Skia clipping paths, while `TextFieldLabelPosition.Above` serves transparent/gradient/glass surfaces cleanly.
-4. **Container Click-to-Focus (`TextField` / `OutlinedTextField`) Sequencing:** Full `Modifier.clickable` / `Modifier.focusable` / `Modifier.semantics` (tracked in [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2), [Accessibility & Automated Testing Plan](accessibility-and-testing.md), and open issues `#3`, `#5`, `#9`, `#15`) have not yet landed. Either implement `Modifier.Element` unsealing + `clickable`/`focusable`/`semantics` right before `T1`, or expose a narrow internal container tap-focus hook that migrates cleanly onto `Modifier.clickable` when Wave 2 lands.
-5. **Password Visibility Toggle Across `SingleLine` & Caret Retention:** On SwiftUI (`SecureField` <-> `TextField`), swapping view types can drop focus/caret unless state is preserved in `BirchNodeModel` + `@FocusState` re-applied on toggle; on GTK4 (`gtk_entry_set_visibility`), Web (`input.type`), and UIKit (`secureTextEntry`), toggling visibility mutates the existing peer in-place without losing focus.
+4. **Container Click-to-Focus (`TextField` / `OutlinedTextField`) Sequencing.** T1 exposes the field-specific `Modifier.requestTextFieldFocusOnTap()` hook. All five renderers handle it. General `Modifier.clickable`, `Modifier.focusable`, and `Modifier.semantics` are tracked in [Core Hardening Wave 2](roadmap.md#core-hardening-and-base-contracts-wave-2), the [Accessibility & Automated Testing Plan](accessibility-and-testing.md), and issues `#3`, `#5`, `#9`, and `#15`.
+5. **Password Visibility Toggle Across `singleLine` & Caret Retention.** SwiftUI transfers focus through `@FocusState` when switching editors. Direct caret restoration is limited to nonsecure fields with selection binding. GTK4 updates an existing `GtkEntry` in place and switches editor types if the toggle changes whether the field needs a single-line peer. Web updates `input.type` in place for single-line fields. UIKit sets `secureTextEntry` on `UITextField` and swaps editors when multiline mode requires `UITextView`.
 
 ---
 
 ## Key Files & Symbols
 
-- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2.5`), `P1.5` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
+- [Roadmap & Design Decisions](roadmap.md) — Roadmap prioritization (`P2`), `P1.5` Flex-Lite Layout Extraction, and Core Hardening Wave 2 (`Modifier.clickable` / `focusable` / `semantics`)
 - [Flex-Lite Layout Extraction Plan](flex-layout-extraction.md) — Implemented move of `FlexLiteLayoutEngine` to `:birch-layout-flex`
 - [Overlays & App Readiness](../core/overlays.md) — Precedent `Basic*` + slotted wrapper architecture (`Overlays.kt`) and app-readiness checklist
 - `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchNode.kt` — Plain equality-guarded `BirchNode` + `ComposeNodeLifecycleCallback` (`onDeactivate` / `onReuse` / `onRelease`)
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — Target for `BirchTextFieldNode`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — Target for `WidgetFactory.textField()`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt` — Target for `BirchDirectRenderer.TextField(...)`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/Widgets.kt` — Built-in widget composables & `componentStyle`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — Target for `TextStyle.letterSpacing`
-- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — Target for `DefaultStyleKeys` & `BirchPresetThemes.Error`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/Nodes.kt` — `BirchTextFieldNode`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/WidgetFactory.kt` — `WidgetFactory.textField()`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/BirchDirectRenderer.kt` — `BirchDirectRenderer.TextField(...)`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/BasicTextField.kt` & `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/widgets/TextField.kt` — Native editing primitive and layered field composables
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/ui/Units.kt` — `TextStyle.letterSpacing`
+- `birch-core/src/commonMain/kotlin/dev/babananick/birch/core/style/Theme.kt` — `DefaultStyleKeys` & `BirchPresetThemes.Error`
 - `birch-layout-flex/src/commonMain/kotlin/dev/babananick/birch/layout/flex/FlexLiteLayout.kt` — `FlexLiteLayoutEngine` intrinsic sizing & `LayoutMeasurer.measureNativeOuter`
-- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeDirectRenderer.kt` — Compose Foundation `BasicTextField` target
-- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomRenderer.kt` & `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — Web `<input>`/`<textarea>` peer & `.birch-textfield*` CSS
-- `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h` & `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkNodes.kt` — GTK4 `GtkEntry` / `GtkTextView` C bridge & Kotlin peer
-- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/Renderer.kt` — UIKit `UITextField` / `UITextView` peer & weak-ref delegate
+- `birch-compose/src/commonMain/kotlin/dev/babananick/birch/compose/ComposeTextField.kt` — Compose Foundation `BasicTextField` adapter
+- `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/DomTextFieldNode.kt` & `birch-web/src/commonMain/kotlin/dev/babananick/birch/web/BirchWeb.kt` — Web `<input>`/`<textarea>` peer & `.birch-textfield*` CSS
+- `birch-gtk/src/nativeInterop/cinterop/birch_gtk_bridge.h` & `birch-gtk/src/nativeMain/kotlin/dev/babananick/birch/gtk/GtkTextFieldNode.kt` — GTK4 `GtkEntry` / `GtkTextView` C bridge & Kotlin peer
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/UIKitTextFieldNode.kt` — UIKit `UITextField` / `UITextView` peer and weak-reference delegate
+- `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/AppleTextFieldEditor.kt` — Shared Apple edit reconciliation and selection mapping
 - `birch-ios/src/iosMain/kotlin/dev/babananick/birch/ios/swiftui/SwiftUINode.kt` & `birch-swiftui/Sources/BirchSwiftUI.swift` — SwiftUI `KIND_TEXT_FIELD` & `BirchTextFieldView`
-- `birch-test/src/commonMain/kotlin/dev/babananick/birch/test/RendererContractTest.kt` — Shared renderer contract verification suite
+- `birch-core/src/commonTest/kotlin/dev/babananick/birch/core/TextFieldContractTest.kt` — Shared text field contract tests

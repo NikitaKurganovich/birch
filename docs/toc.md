@@ -13,7 +13,8 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 ## Core Concepts
 
 - [Mental Model](core/mental-model.md) — High-level tour of how composables become native platform UI, with links to deep dives.
-- [Built-in Widgets](core/widgets.md) — Reference for `Box`, `Column`, `Row`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, `Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`, `Spacer`, and `Host`.
+- [Built-in Widgets](core/widgets.md) — Reference for built-in containers, lists, display widgets, and interactive controls.
+- [Text Fields](core/text-fields.md) — Controlled and state-based inputs, selection, keyboard actions, validation, and formatting.
 - [Dialogs, Bottom Sheets & Popups](core/overlays.md) — Top-layer overlays: `BasicDialog`/`AlertDialog`, `BasicBottomSheet`/`BottomSheet`, `BasicPopup`/`Popup`; `OverlayState`, `OverlayAnimation`, dismissal control, native-backend mapping, and a checklist of views still missing for minimal app readiness.
 - [Units & Typography](core/units-and-typography.md) — Density-independent `Dp`, `Color`, `Padding`, `TextStyle`, `FontWeight`, `FontFamily`, and `TextAlign`.
 - [DevTools & Performance Overlay](core/devtools.md) — Drop-in `DevOverlay`, `FrameMonitor`, `BirchDevTools`, and per-node mutation counters.
@@ -64,7 +65,7 @@ Every entry below links to a focused, self-contained page. Start at the top if y
 
 - [Roadmap & Design Decisions](plans/roadmap.md) — Shipped milestones (through Wave 2A), locked architectural decisions, 13 remaining open issues (`#3`–`#26`), Core Hardening Wave 2, and upcoming v1.2/v2 work.
 - [Flex-Lite Layout Extraction Plan](plans/flex-layout-extraction.md) — Implemented move of `FlexLiteLayoutEngine` to `:birch-layout-flex` (`jvm`, `linuxX64`, `macosArm64`, `mingwX64`).
-- [TextField Widget Plan](plans/text-field.md) — Planned (`P2`): native-first `BasicTextField`, `TextField`, and `OutlinedTextField` with styling, formatting, IME, and focus contracts across the 5 native UI renderers.
+- [TextField Widget Plan](plans/text-field.md) — Implementation phases and verification for native text fields across all five renderers, including the Views showcase gallery and pending Apple checks.
 - [Accessibility & Automated Testing Plan](plans/accessibility-and-testing.md) — Planned (`P2`): `Modifier.semantics` carrier, per-renderer accessibility mappings, and `BirchTest` query/assertion API.
 - [Native Interoperability Plan](plans/native-interop.md) — Core shipped (`PR #30`, hardened in `PR #42`): brownfield screen embedding (`birch-interop`), Shadow DOM Web, Android Compose, Direct SwiftUI, and GTK4/desktop C hosts (`defineBirchElement`, SwiftPM, & `@BirchExport` KSP queued).
 - [Remote Image Caching Plan](plans/image-caching.md) — Planned (`P2.8`): Coil-style layered remote image pipeline (`:birch-image-cache`) with Strong+Weak LRU `MemoryCache`, journaled `DiskCache` / Web Cache Storage, singleflight deduplication, RFC 9111 `304` revalidation, and native downsampling.

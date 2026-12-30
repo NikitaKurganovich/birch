@@ -43,6 +43,7 @@ public enum class ViewsTab {
     OVERLAYS,
     FLOW,
     CUSTOM_LAYOUT,
+    TEXT_FIELDS,
 }
 
 private data class LocaleChoice(
@@ -159,6 +160,13 @@ public fun ViewsShowcaseApp(initialTab: ViewsTab = ViewsTab.RESOURCES) {
                     activeTextColor = activeBtnTextColor,
                     onClick = { activeTab = ViewsTab.CUSTOM_LAYOUT },
                 )
+                TabButton(
+                    label = ViewsRes.strings.tabTextFields(),
+                    selected = activeTab == ViewsTab.TEXT_FIELDS,
+                    activeStyle = activeBtnStyle,
+                    activeTextColor = activeBtnTextColor,
+                    onClick = { activeTab = ViewsTab.TEXT_FIELDS },
+                )
             }
 
             FlowRow(
@@ -225,6 +233,7 @@ public fun ViewsShowcaseApp(initialTab: ViewsTab = ViewsTab.RESOURCES) {
                 ViewsTab.OVERLAYS -> OverlaysDemo()
                 ViewsTab.FLOW -> FlowDemo()
                 ViewsTab.CUSTOM_LAYOUT -> CustomLayoutDemo()
+                ViewsTab.TEXT_FIELDS -> TextFieldDemo()
             }
         }
     }

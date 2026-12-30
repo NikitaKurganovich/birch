@@ -8,6 +8,7 @@
     <string name="tab_overlays">Overlays</string>
     <string name="tab_flow">Flow</string>
     <string name="tab_custom_layout">Custom Layout</string>
+    <string name="tab_text_fields">Text fields</string>
 
     <string name="locale_bar_label">Locale:</string>
     <string name="locale_auto">Auto</string>
