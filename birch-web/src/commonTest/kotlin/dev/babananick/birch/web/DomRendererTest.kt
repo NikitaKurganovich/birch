@@ -1212,6 +1212,105 @@ class DomRendererTest : RendererContractTest() {
         }
     }
 
+    @OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+    @Test
+    fun webMicrotaskDispatcherRunsBeforeMacrotaskAndDrivesBirchWebRuntime() = runTest {
+        val order = mutableListOf<String>()
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            kotlinx.browser.window.setTimeout({
+                order += "macrotask"
+                if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                null
+            }, 0)
+            WebMicrotaskDispatcher.dispatch(kotlin.coroutines.EmptyCoroutineContext, kotlinx.coroutines.Runnable {
+                order += "microtask"
+            })
+        }
+        assertEquals(listOf("microtask", "macrotask"), order)
+
+        val host = document.createElement("div") as HTMLElement
+        document.body?.appendChild(host)
+        val count = mutableStateOf(0)
+        val showAlt = mutableStateOf(false)
+        val effectDone = mutableStateOf(false)
+        val observedClicks = mutableListOf<Int>()
+        val root = startBirchWebIn(hostElement = host, defaultStyles = false) {
+            val current = count.value
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(5)
+                effectDone.value = true
+            }
+            Column {
+                Button(onClick = {
+                    observedClicks += current
+                    count.value = current + 1
+                }) {
+                    Text("count=$current")
+                }
+                if (showAlt.value) Text("alt-$current") else Text("primary-$current")
+                Text(if (effectDone.value) "ready" else "loading")
+            }
+        }
+        try {
+            suspend fun flushMicrotasks() {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    scheduleMicrotask {
+                        if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                    }
+                }
+            }
+            suspend fun nextAnimationFrame() {
+                // Drain microtasks first so WebMicrotaskDispatcher delivers
+                // Snapshot.sendApplyNotifications() and schedules RafFrameClock
+                // ahead of this test's rAF observer on the very next frame.
+                flushMicrotasks()
+                flushMicrotasks()
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+                    kotlinx.browser.window.requestAnimationFrame {
+                        if (cont.isActive) cont.resumeWith(Result.success(Unit))
+                    }
+                }
+                flushMicrotasks()
+            }
+            val colEl = host.firstElementChild as HTMLElement
+            val btnEl = colEl.children.item(0) as HTMLElement
+            assertEquals("count=0", btnEl.textContent)
+            assertEquals("primary-0", colEl.children.item(1)?.textContent)
+
+            // Click twice across single animation frames and toggle conditional branch; verify fresh closures and DOM sync.
+            btnEl.click()
+            showAlt.value = true
+            nextAnimationFrame()
+            assertEquals("count=1", btnEl.textContent)
+            assertEquals("alt-1", colEl.children.item(1)?.textContent)
+            assertEquals(listOf(0), observedClicks)
+
+            btnEl.click()
+            showAlt.value = false
+            nextAnimationFrame()
+            assertEquals("count=2", btnEl.textContent)
+            assertEquals("primary-2", colEl.children.item(1)?.textContent)
+            assertEquals(listOf(0, 1), observedClicks)
+
+            // Verify LaunchedEffect delay() completes cleanly under WebMicrotaskDispatcher.
+            var waitedFrames = 0
+            while (colEl.children.item(2)?.textContent != "ready" && waitedFrames < 30) {
+                nextAnimationFrame()
+                waitedFrames++
+            }
+            assertEquals("ready", colEl.children.item(2)?.textContent)
+
+            // Idempotent disposal and disconnected click listener check.
+            root.dispose()
+            root.dispose()
+            btnEl.click()
+            assertEquals(listOf(0, 1), observedClicks)
+        } finally {
+            root.dispose()
+            host.remove()
+        }
+    }
+
 }
 
 private fun BirchNode.flushDomLayout() {

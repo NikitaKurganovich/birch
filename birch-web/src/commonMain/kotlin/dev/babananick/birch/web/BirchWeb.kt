@@ -25,11 +25,26 @@ import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import kotlinx.browser.document
 import kotlinx.browser.window
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLLinkElement
 import org.w3c.dom.MediaQueryList
 import org.w3c.dom.events.Event
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * Microtask-backed main-thread dispatcher for Web (`js(IR)` and `wasmJs`).
+ * Dispatching snapshot apply notifications and recomposer wakeups via
+ * `queueMicrotask` instead of `Dispatchers.Default` (`setTimeout`) eliminates
+ * browser macrotask timer clamping between state writes and the next
+ * `requestAnimationFrame`.
+ */
+internal object WebMicrotaskDispatcher : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        scheduleMicrotask { block.run() }
+    }
+}
 
 /** Frame clock driven by requestAnimationFrame (js(IR) and wasmJs). */
 internal object RafFrameClock : FramePulseClock() {
@@ -70,7 +85,7 @@ internal object BirchWebRuntime {
         get() = mutableDeviceTheme
 
     val runtime: BirchRuntime = BirchRuntime(
-        mainDispatcher = Dispatchers.Default,
+        mainDispatcher = WebMicrotaskDispatcher,
         frameClock = RafFrameClock,
         deviceTheme = mutableDeviceTheme,
         deviceLocale = mutableDeviceLocale,

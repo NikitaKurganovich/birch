@@ -20,9 +20,14 @@ import dev.babananick.birch.core.style.LocalBirchThemeSync
 import dev.babananick.birch.core.style.LocalBirchThemeSyncController
 import dev.babananick.birch.core.style.Paint
 import dev.babananick.birch.core.style.SolidColor
+import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.style.birchTheme
 import dev.babananick.birch.core.style.style
 import dev.babananick.birch.core.ui.Color
+import dev.babananick.birch.core.ui.Dp
+import dev.babananick.birch.core.ui.TextStyle
+import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.widgets.Box
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Row
@@ -266,5 +271,62 @@ class TreeCompositionTest {
         clock.sendFrame()
         assertEquals(2, seen.size)
         assertSame(activeTheme, seen.last())
+    }
+
+    @Test
+    fun dynamicContainerStyleTogglePreservesChildStateAndUpdatesInheritedStyle() = runTest {
+        var highlighted by mutableStateOf(false)
+        var version by mutableStateOf(1)
+        val clicks = mutableListOf<Int>()
+        var rememberedToken: Any? = null
+        val accent = Color(0xFFFF0055u)
+
+        compose {
+            val currentVersion = version
+            val containerStyle = if (highlighted) {
+                StyleSpec(foreground = accent, textStyle = TextStyle(fontSize = 18.dp))
+            } else {
+                null
+            }
+            Column(style = containerStyle) {
+                val token = remember { Any() }
+                rememberedToken = token
+                Box(style = containerStyle) {
+                    Button(onClick = { clicks += currentVersion }, style = containerStyle) {
+                        Text("v=$currentVersion")
+                    }
+                }
+            }
+        }
+
+        val col = root.childAt(0)
+        val box = col.childAt(0)
+        val button = box.childAt(0)
+        val text = button.childAt(0)
+        val initialToken = rememberedToken
+        assertEquals(null, text.style.foreground)
+        assertEquals(null, text.style.textStyle)
+
+        // Toggle container style from null -> styled; child nodes and remember state must survive.
+        highlighted = true
+        version = 2
+        clock.sendFrame()
+        assertSame(initialToken, rememberedToken)
+        assertSame(text, col.childAt(0).childAt(0).childAt(0))
+        assertEquals(accent, text.style.foreground)
+        assertEquals(Dp(18f), text.style.textStyle?.fontSize)
+        button.onClick?.invoke()
+        assertEquals(listOf(2), clicks)
+
+        // Toggle back styled -> null; inherited foreground and textStyle clear without losing state.
+        highlighted = false
+        version = 3
+        clock.sendFrame()
+        assertSame(initialToken, rememberedToken)
+        assertSame(text, col.childAt(0).childAt(0).childAt(0))
+        assertEquals(null, text.style.foreground)
+        assertEquals(null, text.style.textStyle)
+        button.onClick?.invoke()
+        assertEquals(listOf(2, 3), clicks)
     }
 }

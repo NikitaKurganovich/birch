@@ -1153,9 +1153,13 @@ internal class DomLayoutPeer(
         for (sibling in parentNode.children) {
             if (sibling === node || sibling.kind.isOverlay) continue
             val siblingEl = sibling.domPeerOrNull?.el ?: continue
-            val cs = window.getComputedStyle(siblingEl)
-            if (cs.display == "none") continue
-            if (cs.position == "absolute" || cs.position == "fixed") continue
+            if (siblingEl.classList.contains("birch-unplaced") || siblingEl.style.display == "none") continue
+            val inlinePos = siblingEl.style.position
+            if (inlinePos == "absolute" || inlinePos == "fixed") continue
+            if (sibling.kind == BirchNodeKind.Host) {
+                val cs = window.getComputedStyle(siblingEl)
+                if (cs.display == "none" || cs.position == "absolute" || cs.position == "fixed") continue
+            }
             result += siblingEl
         }
         return result

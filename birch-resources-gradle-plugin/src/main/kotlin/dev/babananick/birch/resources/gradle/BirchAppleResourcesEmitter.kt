@@ -179,10 +179,7 @@ internal object BirchAppleResourcesEmitter {
      * stringsdict variable name for a plural key (sanitized; plist keys
      * accept any string but a clean identifier reads better in Xcode).
      */
-    fun pluralVariableName(key: String): String {
-        val sanitized = key.map { if (it.isLetterOrDigit() || it == '_') it else '_' }.joinToString("")
-        return sanitized.takeIf { it.any { c -> c.isLetterOrDigit() } } ?: "items"
-    }
+    fun pluralVariableName(key: String): String = sanitizeAlnumUnderscore(key, fallback = "items")
 
     // ---------- Assets.xcassets ----------
 
@@ -564,45 +561,47 @@ internal object BirchAppleResourcesEmitter {
         out.append("    private final class BundleBundleAnchor {}\n")
     }
 
+    private fun swiftFormatParams(template: String, defaultToCount: Boolean = false): Pair<List<String>, List<String>> {
+        val types = resolvePlaceholderTypes(template)
+        if (types.isEmpty() && defaultToCount) return listOf("_ count: Int64") to listOf("count")
+        val params = types.mapIndexed { idx, type ->
+            val swiftType = when (type) {
+                PlaceholderType.Integer -> "Int64"
+                PlaceholderType.Float -> "Double"
+                PlaceholderType.String, null -> "String"
+            }
+            "_ arg${idx + 1}: $swiftType"
+        }
+        return params to List(types.size) { "arg${it + 1}" }
+    }
+
     private fun appendSwiftStrings(out: StringBuilder, scan: BirchResourcesGenerator.ScanResult, options: AppleOptions, fallbackLocale: String) {
         if (scan.strings.isEmpty()) return
         out.append("    public enum Strings {\n")
-        val used = mutableListOf<String>()
+        val used = mutableSetOf<String>()
         for (key in scan.strings.keys.sorted()) {
             val translations = scan.strings.getValue(key)
             val template = translations[fallbackLocale] ?: translations.values.firstOrNull() ?: ""
-            val requirements = try { dev.babananick.birch.resources.placeholderSignature(template) } catch (_: IllegalArgumentException) { emptyMap() }
-            val argumentCount = requirements.keys.maxOrNull() ?: 0
-            val parameters = mutableListOf<String>()
-            val formatArgs = mutableListOf<String>()
-            for (index in 1..argumentCount) {
-                parameters += when (requirements[index]) {
-                    PlaceholderType.String -> "_ arg$index: String"
-                    PlaceholderType.Integer -> "_ arg$index: Int64"
-                    PlaceholderType.Float -> "_ arg$index: Double"
-                    null -> "_ arg$index: String"
-                }
-                formatArgs += "arg$index"
-            }
+            val (parameters, formatArgs) = swiftFormatParams(template)
             val function = swiftFunctionName(key)
-            require(function !in used) { "Swift formatter collision for resource key $key -> $function" }
-            used += function
+            require(used.add(function)) { "Swift formatter collision for resource key $key -> $function" }
+            val translated = appleTemplate(template)
             out.append("        /// `").append(swiftEscape(template)).append("`\n")
             out.append("        public static func ").append(function)
                 .append(parameters.joinToString(", ", "(", ")")).append(" -> String {\n")
             out.append("            let template = NSLocalizedString(\"").append(swiftEscape(key)).append("\", tableName: \"")
                 .append(STRINGS_TABLE).append("\", bundle: ").append(swiftFacadeName(options)).append(".bundle, value: \"")
-                .append(swiftEscape(appleTemplate(template))).append("\", comment: \"\")\n")
+                .append(swiftEscape(translated)).append("\", comment: \"\")\n")
             if (formatArgs.isEmpty()) {
-                if ("%%" in appleTemplate(template)) {
+                if ("%%" in translated) {
                     out.append("            return template.replacingOccurrences(of: \"%%\", with: \"%\")\n")
                 } else {
                     out.append("            return template\n")
                 }
             } else {
                 out.append("            return String(format: template, arguments: [")
-            out.append(formatArgs.joinToString(", ") { it })
-            out.append("] as [CVarArg])\n")
+                out.append(formatArgs.joinToString(", "))
+                out.append("] as [CVarArg])\n")
             }
             out.append("        }\n")
         }
@@ -619,24 +618,7 @@ internal object BirchAppleResourcesEmitter {
             val categories = translations[fallbackLocale] ?: translations.values.firstOrNull() ?: emptyMap()
             val fallbackTemplate = categories[dev.babananick.birch.resources.PluralCategory.Other]
                 ?: categories.values.firstOrNull() ?: ""
-            val requirements = try { dev.babananick.birch.resources.placeholderSignature(fallbackTemplate) } catch (_: IllegalArgumentException) { emptyMap() }
-            val argumentCount = requirements.keys.maxOrNull() ?: 0
-            val parameters = mutableListOf<String>()
-            val formatArgs = mutableListOf<String>()
-            if (argumentCount == 0) {
-                parameters += "_ count: Int64"
-                formatArgs += "count"
-            } else {
-                for (index in 1..argumentCount) {
-                    parameters += when (requirements[index]) {
-                        PlaceholderType.String -> "_ arg$index: String"
-                        PlaceholderType.Integer -> "_ arg$index: Int64"
-                        PlaceholderType.Float -> "_ arg$index: Double"
-                        null -> "_ arg$index: String"
-                    }
-                    formatArgs += "arg$index"
-                }
-            }
+            val (parameters, formatArgs) = swiftFormatParams(fallbackTemplate, defaultToCount = true)
             val function = swiftFunctionName(key)
             require(used.add(function)) { "Swift plural formatter collision for resource key $key -> $function" }
             out.append("        /// `").append(swiftEscape(fallbackTemplate)).append("`\n")
@@ -864,208 +846,76 @@ internal object BirchAppleResourcesEmitter {
         visibility: String = "public",
     ): String = buildString {
         val vis = visibility.trim().ifEmpty { "public" }
-        append("@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)\n\n")
         append("package ").append(packageName).append("\n\n")
-        append("import dev.babananick.birch.resources.ColorResource\n")
-        append("import dev.babananick.birch.resources.DrawableResource\n")
-        append("import dev.babananick.birch.resources.FileResource\n")
-        append("import dev.babananick.birch.resources.FontResource\n")
-        append("import dev.babananick.birch.resources.StringResource\n")
-        append("import dev.babananick.birch.resources.apple.BirchAppleBundleLocator\n")
-        append("import dev.babananick.birch.resources.apple.BirchAppleFontRegistry\n")
-        append("import dev.babananick.birch.resources.nativeFileReader\n")
-        append("import kotlinx.cinterop.ByteVar\n")
-        append("import kotlinx.cinterop.reinterpret\n")
-        append("import kotlinx.cinterop.readBytes\n")
-        append("import platform.Foundation.NSBundle\n")
-        append("import platform.Foundation.NSData\n")
-        append("import platform.Foundation.NSDictionary\n")
-        append("import platform.Foundation.NSURL\n")
-        append("import platform.Foundation.dictionaryWithContentsOfFile\n")
-        append("import platform.Foundation.dataWithContentsOfFile\n\n")
-
+        append("import dev.babananick.birch.resources.apple.BirchAppleResourcePack\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
-        append("/**\n")
-        append(" * Apple bundle handles for the `").append(bundleDirectoryName(options.bundleName))
-        append("` distribution (iOS + macOS, R5). Native Swift hosts consume the same bundle\n")
-        append(" * through `").append(SWIFT_FACADE_NAME).append("`.\n")
-        append(" *\n")
-        append(" * Strings resolve through `NSBundle` so the OS-preferred language is honored;\n")
-        append(" * plurals/arrays stay on the pure-Kotlin CLDR engine from the common catalog.\n")
-        append(" */\n")
-        append(vis).append(" object ").append(objectName).append("Apple {\n")
-        append("    public const val bundleName: String = \"").append(options.bundleName).append("\"\n\n")
-        append("    /** Resource bundle located via the pure-Kotlin anchor (main → framework → previews). */\n")
-        append("    public val bundle: NSBundle by lazy { BirchAppleBundleLocator.locate(bundleName) }\n\n")
-        append("    /** Locales shipped inside the bundle (base locale included). */\n")
-        append("    public val locales: Set<String> = setOf(")
+        append(vis).append(" object ").append(objectName).append("Apple : BirchAppleResourcePack(\n")
+        append("    resourceBundleName = ").append(kt(options.bundleName)).append(",\n")
+        append("    locales = setOf(")
         append(resourceLocales(scan, fallbackLocale).sorted().joinToString(", ") { kt(it) })
-        append(")\n\n")
-
-        append("    /** Localized template in the OS-preferred language (unformatted). */\n")
-        append("    public fun localizedString(resource: StringResource): String =\n")
-        append("        bundle.localizedStringForKey(resource.key, resource.key, \"").append(STRINGS_TABLE).append("\")\n\n")
-        append("    /** Localized template in an explicit BCP-47 language (in-app language switcher). */\n")
-        append("    public fun localizedString(resource: StringResource, languageTag: String): String? {\n")
-        append("        val path = bundle.pathForResource(\"").append(STRINGS_TABLE).append("\", ofType = \"strings\", inDirectory = null, forLocalization = languageTag) ?: return null\n")
-        append("        val strings = NSDictionary.dictionaryWithContentsOfFile(path) ?: return null\n")
-        append("        return strings[resource.key] as? String\n")
-        append("    }\n\n")
-
-        append("    /** Asset-catalog image name (compiled `Assets.car` / `.imageset`). */\n")
-        append("    public fun imageAssetName(image: DrawableResource): String =\n")
-        append("        imageAssetNames[image.key] ?: image.key\n\n")
-        append("    /** Asset-catalog color name (compiled `Assets.car` / `.colorset`). */\n")
-        append("    public fun colorAssetName(color: ColorResource): String =\n")
-        append("        colorAssetNames[color.key] ?: color.key\n\n")
-        append("    /** Registers every bundled font into CoreText (idempotent); returns key → family name. */\n")
-        append("    public fun registerFonts(): Map<String, String> =\n")
-        append("        BirchAppleFontRegistry.registerBundleFonts(bundle, \"fonts\", fontFileNames)\n\n")
-        append("    /** Discovered font family name for a bundled font, registering fonts on first use. */\n")
-        append("    public fun fontFamily(font: FontResource): String? = registerFonts()[font.key]\n\n")
-        append("    /** Bundled raw-file URL (`files/<subpath>`), or `null` when absent. */\n")
-        append("    public fun fileUrl(file: FileResource): NSURL? {\n")
-        append("        val dirPart = file.key.substringBeforeLast('/', missingDelimiterValue = \"\")\n")
-        append("        val fileName = file.key.substringAfterLast('/')\n")
-        append("        val subdirectory = if (dirPart.isEmpty()) \"files\" else \"files/\$dirPart\"\n")
-        append("        val base = fileName.substringBeforeLast('.', missingDelimiterValue = fileName)\n")
-        append("        val extension = if ('.' in fileName) fileName.substringAfterLast('.') else null\n")
-        append("        return bundle.URLForResource(base, withExtension = extension, subdirectory = subdirectory)\n")
-        append("    }\n\n")
-        append("    private var fileBackendRegistered = false\n\n")
-        append("    /**\n")
-        append("     * Idempotently installs the bundle-backed file backend backing\n")
-        append("     * `FileResource.readBytes()`. Runs on first access of this object; host code that\n")
-        append("     * reads file resources *before* touching any other `<Res>Apple` member (ViewModels,\n")
-        append("     * repositories, background work) should call it explicitly at startup.\n")
-        append("     */\n")
-        append("    public fun registerFileBackend() {\n")
-        append("        if (fileBackendRegistered) return\n")
-        append("        fileBackendRegistered = true\n")
-        append("        nativeFileReader { resource -> fileBytes(resource) }\n")
-        append("    }\n\n")
-        append("    init {\n")
-        append("        registerFileBackend()\n")
-        append("    }\n\n")
-        append("    private fun fileBytes(file: FileResource): ByteArray? {\n")
-        append("        val url = fileUrl(file) ?: return null\n")
-        append("        val path = url.path ?: return null\n")
-        append("        val data = NSData.dataWithContentsOfFile(path) ?: return null\n")
-        append("        val length = data.length.toInt()\n")
-        append("        if (length == 0) return ByteArray(0)\n")
-        append("        val source = data.bytes ?: return null\n")
-        append("        return source.reinterpret<ByteVar>().readBytes(length)\n")
-        append("    }\n\n")
-
-        append("    private val imageAssetNames: Map<String, String> = mapOf(")
+        append("),\n")
+        append("    imageAssetNames = mapOf(")
         append(scan.images.keys.sorted().joinToString(", ") { key -> kt(key) + " to " + kt(catalogAssetName(key)) })
-        append(")\n\n")
-        append("    private val colorAssetNames: Map<String, String> = mapOf(")
+        append("),\n")
+        append("    colorAssetNames = mapOf(")
         append(scan.colors.keys.sorted().joinToString(", ") { key -> kt(key) + " to " + kt(catalogAssetName(key)) })
-        append(")\n\n")
-        append("    private val fontFileNames: Map<String, String> = mapOf(")
+        append("),\n")
+        append("    fontFileNames = mapOf(")
         append(scan.fonts.values.sortedBy { it.key }.joinToString(", ") { font ->
             kt(font.key) + " to " + kt(font.relativePath.substringAfterLast('/'))
         })
-        append(")\n")
+        append("),\n")
+        append(") {\n")
+        append("    public const val bundleName: String = ").append(kt(options.bundleName)).append("\n")
         append("}\n")
     }
 
-    /** iosMain conversions: `UIImage` / `UIColor` handles resolved inside the resource bundle. */
+    /** iosMain conversions: `UIImage` / `UIColor` / `UIFont` handles resolved inside the resource bundle. */
     fun generateIosKotlin(
-        scan: BirchResourcesGenerator.ScanResult,
+        @Suppress("UNUSED_PARAMETER") scan: BirchResourcesGenerator.ScanResult,
         packageName: String,
         objectName: String,
         visibility: String = "public",
     ): String = buildString {
         val vis = visibility.trim().ifEmpty { "public" }
+        val pack = "${objectName}Apple"
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.resources.ColorResource\n")
         append("import dev.babananick.birch.resources.DrawableResource\n")
         append("import dev.babananick.birch.resources.FontResource\n")
-        append("import platform.UIKit.UIImage\n")
+        append("import dev.babananick.birch.resources.apple.toUIColor\n")
+        append("import dev.babananick.birch.resources.apple.toUIFont\n")
+        append("import dev.babananick.birch.resources.apple.toUIImage\n")
         append("import platform.UIKit.UIColor\n")
         append("import platform.UIKit.UIFont\n")
-        append("import platform.UIKit.UITraitCollection\n")
-        append("import platform.UIKit.UIUserInterfaceStyle\n")
-        append("import platform.UIKit.colorNamed\n\n")
+        append("import platform.UIKit.UIImage\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
-        append("/** UIKit handles for the `").append(objectName).append("Apple` bundle (iOS). */\n")
-        append(vis).append(" fun DrawableResource.toUIImage(): UIImage? {\n")
-        append("    val assetName = ").append(objectName).append("Apple.imageAssetName(this)\n")
-        append("    val bundle = ").append(objectName).append("Apple.bundle\n")
-        append("    UIImage.imageNamed(assetName, inBundle = bundle, compatibleWithTraitCollection = null)?.let { return it }\n")
-        append("    val webpPath = bundle.pathForResource(assetName, ofType = \"webp\", inDirectory = \"images\") ?: return null\n")
-        append("    return UIImage.imageWithContentsOfFile(webpPath)\n")
-        append("}\n\n")
-        append(vis).append(" fun DrawableResource.toUIImage(darkMode: Boolean): UIImage? {\n")
-        append("    val assetName = ").append(objectName).append("Apple.imageAssetName(this)\n")
-        append("    val bundle = ").append(objectName).append("Apple.bundle\n")
-        append("    val style = if (darkMode) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight\n")
-        append("    val traits = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)\n")
-        append("    UIImage.imageNamed(assetName, inBundle = bundle, compatibleWithTraitCollection = traits)?.let { return it }\n")
-        append("    val webpPath = (if (darkMode) bundle.pathForResource(\"\$assetName-dark\", ofType = \"webp\", inDirectory = \"images\") else null)\n")
-        append("        ?: bundle.pathForResource(assetName, ofType = \"webp\", inDirectory = \"images\")\n")
-        append("        ?: return null\n")
-        append("    return UIImage.imageWithContentsOfFile(webpPath)\n")
-        append("}\n\n")
-        append(vis).append(" fun ColorResource.toUIColor(): UIColor? =\n")
-        append("    UIColor.colorNamed(").append(objectName).append("Apple.colorAssetName(this), inBundle = ")
-        append(objectName).append("Apple.bundle, compatibleWithTraitCollection = null)\n\n")
-        append(vis).append(" fun ColorResource.toUIColor(darkMode: Boolean): UIColor? {\n")
-        append("    // Dynamic colors resolve per trait at use site; trait-compatible lookup\n")
-        append("    // picks the requested appearance without iOS 13+ `resolvedColor` calls.\n")
-        append("    val style = if (darkMode) UIUserInterfaceStyle.UIUserInterfaceStyleDark else UIUserInterfaceStyle.UIUserInterfaceStyleLight\n")
-        append("    val traits = UITraitCollection.traitCollectionWithUserInterfaceStyle(style)\n")
-        append("    return UIColor.colorNamed(").append(objectName).append("Apple.colorAssetName(this), inBundle = ")
-        append(objectName).append("Apple.bundle, compatibleWithTraitCollection = traits)\n")
-        append("}\n\n")
-        append(vis).append(" fun FontResource.toUIFont(size: Double): UIFont? {\n")
-        if (scan.fonts.isNotEmpty()) {
-            append("    val family = ").append(objectName).append("Apple.fontFamily(this) ?: return null\n")
-            append("    return UIFont.fontWithName(family, size)\n")
-        } else {
-            append("    // No font resources shipped; registration is still safe to trigger.\n")
-            append("    ").append(objectName).append("Apple.registerFonts()\n")
-            append("    return null\n")
-        }
-        append("}\n")
+        append(vis).append(" fun DrawableResource.toUIImage(): UIImage? = ").append(pack).append(".toUIImage(this)\n")
+        append(vis).append(" fun DrawableResource.toUIImage(darkMode: Boolean): UIImage? = ").append(pack).append(".toUIImage(this, darkMode)\n")
+        append(vis).append(" fun ColorResource.toUIColor(): UIColor? = ").append(pack).append(".toUIColor(this)\n")
+        append(vis).append(" fun ColorResource.toUIColor(darkMode: Boolean): UIColor? = ").append(pack).append(".toUIColor(this, darkMode)\n")
+        append(vis).append(" fun FontResource.toUIFont(size: Double): UIFont? = ").append(pack).append(".toUIFont(this, size)\n")
     }
 
-    /**
-     * macosMain conversions: `NSColor` / `NSFont` handles resolved inside the
-     * resource bundle. Images are intentionally absent: `NSBundle.imageForResource:`
-     * (AppKit category on a Foundation class) does not resolve in current
-     * Kotlin/Native bindings; macOS image access goes through the Swift facade
-     * (`BirchResImage.nsImage`) or asset names merged into the main bundle.
-     */
+    /** macosMain conversions: `NSColor` / `NSFont` handles resolved inside the resource bundle. */
     fun generateMacosKotlin(
-        scan: BirchResourcesGenerator.ScanResult,
+        @Suppress("UNUSED_PARAMETER") scan: BirchResourcesGenerator.ScanResult,
         packageName: String,
         objectName: String,
         visibility: String = "public",
     ): String = buildString {
         val vis = visibility.trim().ifEmpty { "public" }
+        val pack = "${objectName}Apple"
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.resources.ColorResource\n")
         append("import dev.babananick.birch.resources.FontResource\n")
+        append("import dev.babananick.birch.resources.apple.toNSColor\n")
+        append("import dev.babananick.birch.resources.apple.toNSFont\n")
         append("import platform.AppKit.NSColor\n")
         append("import platform.AppKit.NSFont\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
-        append("/** AppKit handles for the `").append(objectName).append("Apple` bundle (macOS). */\n")
-        append(vis).append(" fun ColorResource.toNSColor(): NSColor? =\n")
-        append("    NSColor.Companion.colorNamed(").append(objectName).append("Apple.colorAssetName(this), bundle = ")
-        append(objectName).append("Apple.bundle)\n\n")
-        append(vis).append(" fun FontResource.toNSFont(size: Double): NSFont? {\n")
-        if (scan.fonts.isNotEmpty()) {
-            append("    val family = ").append(objectName).append("Apple.fontFamily(this) ?: return null\n")
-            append("    return NSFont.fontWithName(family, size)\n")
-        } else {
-            append("    // No font resources shipped; registration is still safe to trigger.\n")
-            append("    ").append(objectName).append("Apple.registerFonts()\n")
-            append("    return null\n")
-        }
-        append("}\n")
+        append(vis).append(" fun ColorResource.toNSColor(): NSColor? = ").append(pack).append(".toNSColor(this)\n")
+        append(vis).append(" fun FontResource.toNSFont(size: Double): NSFont? = ").append(pack).append(".toNSFont(this, size)\n")
     }
 
     internal fun kt(value: String): String = ktString(value)

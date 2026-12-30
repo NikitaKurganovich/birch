@@ -142,13 +142,6 @@ private fun rememberDeclarativeBottomSheetState(
     return state
 }
 
-private fun wrapOverlayContent(
-    style: StyleSpec,
-    content: @Composable @BirchComposable () -> Unit,
-): @Composable @BirchComposable () -> Unit = {
-    ProvideContainerContentStyle(foreground = style.foreground, textStyle = style.textStyle, content = content)
-}
-
 // ---------------------------------------------------------------------------
 // Dialogs
 // ---------------------------------------------------------------------------
@@ -182,7 +175,6 @@ public fun BasicDialog(
 
     val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent = wrapOverlayContent(effectiveStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Dialog(
@@ -193,8 +185,9 @@ public fun BasicDialog(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
@@ -214,8 +207,9 @@ public fun BasicDialog(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**
@@ -404,7 +398,6 @@ public fun BasicBottomSheet(
 
     val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent = wrapOverlayContent(effectiveStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.BottomSheet(
@@ -416,8 +409,9 @@ public fun BasicBottomSheet(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
@@ -439,8 +433,9 @@ public fun BasicBottomSheet(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**
@@ -622,7 +617,6 @@ public fun BasicPopup(
 
     val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent = wrapOverlayContent(effectiveStyle, content)
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Popup(
@@ -636,8 +630,9 @@ public fun BasicPopup(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
@@ -659,8 +654,9 @@ public fun BasicPopup(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**

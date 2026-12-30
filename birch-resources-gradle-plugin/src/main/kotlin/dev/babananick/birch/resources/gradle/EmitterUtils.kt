@@ -1,5 +1,7 @@
 package dev.babananick.birch.resources.gradle
 
+import dev.babananick.birch.resources.PlaceholderType
+import dev.babananick.birch.resources.placeholderSignature
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
@@ -7,6 +9,7 @@ import java.util.stream.Collectors
 import org.gradle.api.GradleException
 
 private val NON_ALNUM_SPLIT_REGEX = Regex("[^A-Za-z0-9]+")
+private val CSS_COLOR_TOKEN_REGEX = Regex("[^a-z0-9]+")
 
 /** Scans and validates Birch resource inputs, throwing [GradleException] on any diagnostic. */
 internal fun scanAndValidateResources(
@@ -113,4 +116,56 @@ internal fun collectScanLocales(
 internal fun toArgbHex8(normalizedHex: String): String {
     val raw = normalizedHex.trim().removePrefix("#").uppercase(Locale.ROOT)
     return if (raw.length == 6) "FF$raw" else raw
+}
+
+/**
+ * Converts a normalized Android color (`#rrggbb` or `#aarrggbb`) into CSS/GTK
+ * `#rrggbb` / `#rrggbbaa`. When [omitOpaqueAlpha] is true, `#FFrrggbb`
+ * collapses to `#rrggbb`.
+ */
+internal fun argbToRgbaHex(normalizedHex: String, omitOpaqueAlpha: Boolean): String {
+    val trimmed = normalizedHex.trim()
+    val raw = trimmed.removePrefix("#")
+    if (!trimmed.startsWith("#") || raw.length != 8) return trimmed
+    val alpha = raw.substring(0, 2)
+    val rgb = raw.substring(2)
+    return if (omitOpaqueAlpha && alpha.equals("FF", ignoreCase = true)) "#$rgb" else "#$rgb$alpha"
+}
+
+/** CSS custom-property token for a color key: `brand_accent` -> `brand-accent`. */
+internal fun cssColorToken(key: String): String =
+    key.lowercase(Locale.ROOT).replace(CSS_COLOR_TOKEN_REGEX, "-").trim('-')
+
+/**
+ * Resolves positional placeholder types (1..N) for [template]; entries for
+ * unreferenced intermediate indices are `null`. Returns an empty list on
+ * malformed templates unless [strict] is true.
+ */
+internal fun resolvePlaceholderTypes(template: String, strict: Boolean = false): List<PlaceholderType?> {
+    val requirements = if (strict) {
+        placeholderSignature(template)
+    } else {
+        try {
+            placeholderSignature(template)
+        } catch (_: IllegalArgumentException) {
+            emptyMap()
+        }
+    }
+    val count = requirements.keys.maxOrNull() ?: 0
+    return if (count == 0) emptyList() else List(count) { i -> requirements[i + 1] }
+}
+
+/** Replaces characters outside `[A-Za-z0-9_]` with `_`, falling back when empty. */
+internal fun sanitizeAlnumUnderscore(value: String, fallback: String): String {
+    val sb = StringBuilder(value.length)
+    var hasAlnum = false
+    for (c in value) {
+        if (c.isLetterOrDigit() || c == '_') {
+            sb.append(c)
+            if (c.isLetterOrDigit()) hasAlnum = true
+        } else {
+            sb.append('_')
+        }
+    }
+    return if (sb.isEmpty() || !hasAlnum) fallback else sb.toString()
 }

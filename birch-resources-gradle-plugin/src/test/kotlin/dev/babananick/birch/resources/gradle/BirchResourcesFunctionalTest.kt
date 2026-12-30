@@ -121,10 +121,10 @@ class BirchResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(webKotlin), webKotlin.toString())
         val webKotlinText = webKotlin.toFile().readText()
         assertContains(webKotlinText, "package com.example.web.res")
-        assertContains(webKotlinText, "public object ResWeb {")
+        assertContains(webKotlinText, "public object ResWeb : BirchWebResourcePack(")
         assertContains(webKotlinText, "\"fr\" to \"birch-resources/com/example/web/res/locales/fr.json\"")
         assertContains(webKotlinText, "\"onboarding.json\" to \"birch-resources/com/example/web/res/files/onboarding.json\"")
-        assertContains(webKotlinText, "public fun registerRuntimeResources()")
+        assertContains(webKotlinText, "public const val stylesheetUrl: String")
 
         // Web targets exist: commonMain gets the expect-shaped `Res` object and
         // per-source-set catalog `actual`s, so the JS/Wasm bundle carries only
@@ -231,8 +231,8 @@ class BirchResourcesFunctionalTest {
         assertTrue(Files.isRegularFile(appleKotlin), appleKotlin.toString())
         val appleKotlinText = appleKotlin.toFile().readText()
         assertContains(appleKotlinText, "package com.example.apple.res")
-        assertContains(appleKotlinText, "public object ResApple {")
-        assertContains(appleKotlinText, "BirchAppleBundleLocator.locate(bundleName)")
+        assertContains(appleKotlinText, "public object ResApple : BirchAppleResourcePack(")
+        assertContains(appleKotlinText, "resourceBundleName = \"SharedRes\"")
         assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinIos/ResAppleIos.kt")))
         assertTrue(Files.isRegularFile(projectDir.resolve("build/generated/birchResources/commonMain/appleKotlinMacos/ResAppleMacos.kt")))
 

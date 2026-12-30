@@ -237,7 +237,7 @@ internal object BirchResourceAssetScan {
 
     /** CSS custom-property token for a color key: `brand_accent` → `brand-accent`. */
     fun cssColorToken(key: String): String =
-        key.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')
+        dev.babananick.birch.resources.gradle.cssColorToken(key)
 
     private fun listChildDirectories(root: Path): List<Path> =
         try {
