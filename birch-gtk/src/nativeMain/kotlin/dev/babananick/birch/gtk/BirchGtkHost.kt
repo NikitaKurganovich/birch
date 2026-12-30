@@ -18,10 +18,10 @@ import dev.babananick.birch.gtk.cinterop.GdkDisplay
 import dev.babananick.birch.gtk.cinterop.GtkApplication
 import dev.babananick.birch.gtk.cinterop.GtkWidget
 import dev.babananick.birch.gtk.cinterop.birch_gtk_application_new
-import dev.babananick.birch.gtk.cinterop.birch_gtk_application_on_activate
 import dev.babananick.birch.gtk.cinterop.birch_gtk_application_run
 import dev.babananick.birch.gtk.cinterop.birch_gtk_display_get_default
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
+import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_connect_void
 import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_disconnect
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_add_css_class
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_display
@@ -251,8 +251,9 @@ public object BirchGtk {
         }
 
         val activateRef = StableRef.create(onActivate)
-        val activateHandlerId = birch_gtk_application_on_activate(
+        val activateHandlerId = birch_gtk_signal_connect_void(
             app,
+            "activate",
             activateCallback,
             activateRef.asCPointer(),
             gtkDisposeStableRefCallback,
@@ -320,6 +321,16 @@ public object BirchGtk {
             explicitDeviceTheme == null
         }
 
+        val cleanup: () -> Unit = {
+            retirement.retire()
+            unregisterThemeListener()
+            clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
+            clockEntry = null
+            slotRegistry.clear()
+            factory.rootNode.disposeGtkPeer()
+            styleSheets.dispose()
+        }
+
         val mounted = try {
             BirchGtkRuntime.runtime.mountScreen(
                 screen = screen,
@@ -328,15 +339,7 @@ public object BirchGtk {
                 events = events,
                 initialTheme = theme,
                 initialDeviceTheme = deviceTheme,
-                onDispose = {
-                    retirement.retire()
-                    unregisterThemeListener()
-                    clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
-                    clockEntry = null
-                    slotRegistry.clear()
-                    factory.rootNode.disposeGtkPeer()
-                    styleSheets.dispose()
-                },
+                onDispose = cleanup,
                 wrapContent = if (defaultStyles) {
                     { body ->
                         ThemeGtkCssSync(styleSheets, body)
@@ -346,12 +349,7 @@ public object BirchGtk {
                 },
             )
         } catch (t: Throwable) {
-            unregisterThemeListener()
-            clockEntry?.let { BirchGtkRuntime.clock.unregisterWidget(it) }
-            clockEntry = null
-            slotRegistry.clear()
-            factory.rootNode.disposeGtkPeer()
-            styleSheets.dispose()
+            cleanup()
             throw t
         }
 

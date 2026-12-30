@@ -9,12 +9,11 @@ import dev.babananick.birch.gtk.cinterop.GtkWidget
 import dev.babananick.birch.gtk.cinterop.birch_gtk_frame_clock_get_frame_time_nanos
 import dev.babananick.birch.gtk.cinterop.birch_gtk_idle_add
 import dev.babananick.birch.gtk.cinterop.birch_gtk_monotonic_time_nanos
+import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_connect_void
 import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_disconnect
 import dev.babananick.birch.gtk.cinterop.birch_gtk_source_remove
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_add_tick_callback
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_get_mapped
-import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_on_map
-import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_on_unmap
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_remove_tick_callback
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
@@ -103,15 +102,17 @@ internal class SharedGtkFrameClock : FramePulseClock() {
         stopped.store(false)
         val entry = WidgetEntry(this, widget, onAfterPulse)
         val mapRef = StableRef.create(entry)
-        entry.mapHandlerId = birch_gtk_widget_on_map(
+        entry.mapHandlerId = birch_gtk_signal_connect_void(
             widget,
+            "map",
             sharedWidgetMapCallback,
             mapRef.asCPointer(),
             gtkDisposeStableRefCallback,
         )
         val unmapRef = StableRef.create(entry)
-        entry.unmapHandlerId = birch_gtk_widget_on_unmap(
+        entry.unmapHandlerId = birch_gtk_signal_connect_void(
             widget,
+            "unmap",
             sharedWidgetUnmapCallback,
             unmapRef.asCPointer(),
             gtkDisposeStableRefCallback,

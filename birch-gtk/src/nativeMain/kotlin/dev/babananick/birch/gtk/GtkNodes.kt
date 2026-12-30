@@ -39,11 +39,9 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_box_insert_after
 import dev.babananick.birch.gtk.cinterop.birch_gtk_box_remove
 import dev.babananick.birch.gtk.cinterop.birch_gtk_box_reorder_after
 import dev.babananick.birch.gtk.cinterop.birch_gtk_button_new
-import dev.babananick.birch.gtk.cinterop.birch_gtk_button_on_clicked
 import dev.babananick.birch.gtk.cinterop.birch_gtk_button_set_child
 import dev.babananick.birch.gtk.cinterop.birch_gtk_check_button_get_active
 import dev.babananick.birch.gtk.cinterop.birch_gtk_check_button_new
-import dev.babananick.birch.gtk.cinterop.birch_gtk_check_button_on_toggled
 import dev.babananick.birch.gtk.cinterop.birch_gtk_check_button_set_active
 import dev.babananick.birch.gtk.cinterop.birch_gtk_check_button_set_group
 import dev.babananick.birch.gtk.cinterop.birch_gtk_container_clear_callbacks
@@ -66,17 +64,14 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_label_set_text
 import dev.babananick.birch.gtk.cinterop.birch_gtk_label_set_wrap
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_ref_sink
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_disconnect_hscroll
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_disconnect_vscroll
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_get_hscroll
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_get_vscroll
+import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_disconnect_scroll
+import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_get_scroll
 import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_new
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_on_hscroll_changed
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_on_vscroll_changed
+import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_on_scroll_changed
 import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_child
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_hscroll
 import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_policy
-import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_vscroll
+import dev.babananick.birch.gtk.cinterop.birch_gtk_scrolled_window_set_scroll
+import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_connect_void
 import dev.babananick.birch.gtk.cinterop.birch_gtk_signal_disconnect
 import dev.babananick.birch.gtk.cinterop.birch_gtk_switch_new
 import dev.babananick.birch.gtk.cinterop.birch_gtk_switch_on_state_set
@@ -145,6 +140,15 @@ import kotlin.reflect.KClass
 
 private val ResolvedModifier.horizontalPadding: Float get() = resolvedLeft() + resolvedRight()
 private val ResolvedModifier.verticalPadding: Float get() = resolvedTop + resolvedBottom
+
+private fun StyleSpec.positiveBorderWidth(): Float =
+    borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
+
+private fun alignedAxisOffset(rank: Int, viewport: Float, size: Float): Float = when (rank) {
+    0 -> 0f
+    1 -> (viewport - size) / 2f
+    else -> viewport - size
+}
 
 private const val GTK_CHILD_LAYOUT_MASK: Int =
     BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT or BirchPropFlags.TEXT or
@@ -329,10 +333,19 @@ internal class GtkHostContext(
     private var layoutDirty: Boolean = false
     private var overlayDirty: Boolean = false
     private var cssClassesDirty: Boolean = false
+    private var allScrollPanesDirty: Boolean = false
     internal var rootLayoutInvalidated: Boolean = true
     private var rootWidget: CPointer<GtkWidget>? = null
     private val scrollPanes = LinkedHashSet<CPointer<GtkWidget>>()
+    private val dirtyScrollPanes = LinkedHashSet<CPointer<GtkWidget>>()
     private val lazyLists = LinkedHashSet<GtkLazyListNode>()
+    private val registeredOverlays = LinkedHashSet<GtkOverlayPeer>()
+
+    internal val hasActiveOverlays: Boolean
+        get() = registeredOverlays.any { it.isActiveOverlay }
+
+    internal fun isScrollPanePendingResize(pane: CPointer<GtkWidget>): Boolean =
+        allScrollPanesDirty || pane in dirtyScrollPanes
 
     inline fun withLayoutResult(result: LayoutResult, block: () -> Unit) {
         val prev = layoutResult
@@ -363,28 +376,13 @@ internal class GtkHostContext(
         override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? = when (node.kind) {
             BirchNodeKind.Text -> {
                 val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
-                if (explicitW != null || !maxWidth.isFinite() || maxWidth <= 0f) {
-                    measureGtkWidget(node.gtkWidget, explicitW ?: -1)
-                } else {
-                    measureGtkTextConstrained(node.gtkWidget, maxWidth)
-                }
+                measureGtkWidget(node.gtkWidget, explicitW ?: -1, maxWidth)
             }
             else -> measureNativeOuter(node)
         }
 
         override fun isRtl(node: BirchNode): Boolean =
             node.gtkPeerOrNull?.let { birch_gtk_widget_is_rtl(it.widget) != 0 } ?: false
-    }
-
-    private fun measureGtkTextConstrained(widget: CPointer<GtkWidget>, maxWidth: Float): LayoutSize = memScoped {
-        val minW = alloc<IntVar>()
-        val natW = alloc<IntVar>()
-        val minH = alloc<IntVar>()
-        val natH = alloc<IntVar>()
-        birch_gtk_widget_measure(widget, 0, -1, minW.ptr, natW.ptr)
-        val clampedForW = maxOf(minW.value, minOf(natW.value, floor(maxWidth).toInt()))
-        birch_gtk_widget_measure(widget, 1, clampedForW, minH.ptr, natH.ptr)
-        LayoutSize(clampedForW.toFloat(), natH.value.toFloat())
     }
 
     fun attachRootWidget(widget: CPointer<GtkWidget>) {
@@ -407,6 +405,7 @@ internal class GtkHostContext(
 
     fun unregisterScrollPane(pane: CPointer<GtkWidget>) {
         scrollPanes.remove(pane)
+        dirtyScrollPanes.remove(pane)
     }
 
     fun registerLazyList(node: GtkLazyListNode) {
@@ -415,6 +414,14 @@ internal class GtkHostContext(
 
     fun unregisterLazyList(node: GtkLazyListNode) {
         lazyLists.remove(node)
+    }
+
+    fun registerOverlay(peer: GtkOverlayPeer) {
+        registeredOverlays.add(peer)
+    }
+
+    fun unregisterOverlay(peer: GtkOverlayPeer) {
+        registeredOverlays.remove(peer)
     }
 
     fun nextNodeId(): Long = nextGlobalGtkNodeId()
@@ -428,8 +435,30 @@ internal class GtkHostContext(
         onTreeDirty()
     }
 
-    fun markDirty(needsLayout: Boolean = true) {
+    fun markDirty(needsLayout: Boolean = true, sourceNode: BirchNode? = null) {
         if (needsLayout) {
+            if (sourceNode != null) {
+                var cur: BirchNode? = sourceNode
+                while (cur != null) {
+                    if (cur is GtkLazySlotNode) {
+                        cur.invalidateFromDescendant()
+                        return
+                    }
+                    val peer = cur.peer
+                    if (peer is GtkOverlayPeer) {
+                        peer.invalidateOverlayLayout()
+                        overlayDirty = true
+                        onTreeDirty()
+                        return
+                    }
+                    if (peer is GtkScrollPeer) {
+                        dirtyScrollPanes.add(peer.contentPane)
+                    }
+                    cur = cur.parent
+                }
+            } else {
+                allScrollPanesDirty = true
+            }
             layoutDirty = true
             rootLayoutInvalidated = true
         }
@@ -450,11 +479,23 @@ internal class GtkHostContext(
         layoutDirty = false
         val hadOverlayDirty = overlayDirty
         overlayDirty = false
+        val hadAllScrollPanesDirty = allScrollPanesDirty
+        allScrollPanesDirty = false
         if (cssChanged) rootLayoutInvalidated = true
-        if (cssChanged || hadLayoutDirty) {
+
+        if (cssChanged || hadAllScrollPanesDirty) {
+            dirtyScrollPanes.clear()
             for (pane in scrollPanes) {
                 birch_gtk_widget_queue_resize(pane)
             }
+        } else if (dirtyScrollPanes.isNotEmpty()) {
+            for (pane in dirtyScrollPanes) {
+                birch_gtk_widget_queue_resize(pane)
+            }
+            dirtyScrollPanes.clear()
+        }
+
+        if (cssChanged || hadLayoutDirty) {
             rootWidget?.let { root ->
                 if (cssChanged) birch_gtk_widget_queue_resize(root)
                 else birch_gtk_widget_queue_allocate(root)
@@ -465,15 +506,30 @@ internal class GtkHostContext(
         return lazySynced || cssChanged || hadCssClassesDirty || hadLayoutDirty || hadOverlayDirty
     }
 
-    internal fun measureGtkWidget(widget: CPointer<GtkWidget>, explicitForWidth: Int): LayoutSize = memScoped {
+    internal fun measureGtkWidget(
+        widget: CPointer<GtkWidget>,
+        explicitForWidth: Int = -1,
+        maxWidth: Float = Float.POSITIVE_INFINITY,
+    ): LayoutSize = memScoped {
         val minW = alloc<IntVar>()
         val natW = alloc<IntVar>()
         val minH = alloc<IntVar>()
         val natH = alloc<IntVar>()
         birch_gtk_widget_measure(widget, 0, -1, minW.ptr, natW.ptr)
-        val widthForHeight = if (explicitForWidth >= 0) maxOf(explicitForWidth, minW.value) else natW.value
-        birch_gtk_widget_measure(widget, 1, widthForHeight, minH.ptr, natH.ptr)
-        LayoutSize(natW.value.toFloat(), natH.value.toFloat())
+        val forWidth: Int
+        val outWidth: Int
+        if (explicitForWidth >= 0) {
+            forWidth = maxOf(explicitForWidth, minW.value)
+            outWidth = natW.value
+        } else if (maxWidth.isFinite() && maxWidth > 0f) {
+            forWidth = maxOf(minW.value, minOf(natW.value, floor(maxWidth).toInt()))
+            outWidth = forWidth
+        } else {
+            forWidth = natW.value
+            outWidth = natW.value
+        }
+        birch_gtk_widget_measure(widget, 1, forWidth, minH.ptr, natH.ptr)
+        LayoutSize(outWidth.toFloat(), natH.value.toFloat())
     }
 }
 
@@ -505,6 +561,7 @@ private fun syncContainerPeer(
     style: StyleSpec,
     ctx: GtkHostContext,
     needsLayout: Boolean = true,
+    notifyDirty: Boolean = true,
 ) {
     birch_gtk_widget_set_opacity(widget, (style.opacity ?: 1f).toDouble())
     val hasClipRadius = (style.cornerRadius?.value ?: 0f) > 0f
@@ -516,7 +573,7 @@ private fun syncContainerPeer(
         emitModifierPadding = false,
     )
     applyNodeRuleTemplate(nodeId, widget, template, ctx)
-    ctx.markDirty(needsLayout = needsLayout)
+    if (notifyDirty) ctx.markDirty(needsLayout = needsLayout, sourceNode = node)
 }
 
 private fun allocateChildren(
@@ -561,45 +618,61 @@ private class GtkChildListHelper(
 
     fun lastNonOverlayWidget(): CPointer<GtkWidget>? = prevNonOverlayWidget(attachedChildren.size)
 
-    fun onChildInserted(index: Int, child: BirchNode) {
+    fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
         val childPeer = child.gtkPeerOrNull ?: return
         val insertAt = index.coerceIn(0, attachedChildren.size)
         attachedChildren.add(insertAt, child)
         if (!child.kind.isOverlay) {
             birch_gtk_widget_insert_after(childPeer.widget, parentWidget, prevNonOverlayWidget(insertAt))
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
+        } else {
+            ctx.markOverlayDirty()
         }
-        ctx.markDirty()
     }
 
-    fun onChildrenRemoved(index: Int, count: Int) {
+    fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int) {
         if (count <= 0) return
         val end = (index + count).coerceAtMost(attachedChildren.size)
+        var removedNonOverlay = false
         for (i in index until end) {
             val child = attachedChildren[i]
             val peer = child.gtkPeerOrNull
-            if (!child.kind.isOverlay && peer != null && !peer.isDisposed) {
-                birch_gtk_widget_unparent(peer.widget)
+            if (!child.kind.isOverlay) {
+                removedNonOverlay = true
+                if (peer != null && !peer.isDisposed) {
+                    birch_gtk_widget_unparent(peer.widget)
+                }
             }
         }
         attachedChildren.subList(index, end).clear()
-        ctx.clearLayoutCache()
-        ctx.markDirty()
+        if (removedNonOverlay) {
+            ctx.clearLayoutCache()
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
+        } else {
+            ctx.markOverlayDirty()
+        }
     }
 
-    fun onChildrenMoved(from: Int, to: Int, count: Int) {
+    fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
         if (from == to || count <= 0) return
         val moved = attachedChildren.subList(from, from + count).toList()
         attachedChildren.subList(from, from + count).clear()
         attachedChildren.addAll(to, moved)
         var prev = prevNonOverlayWidget(to)
+        var movedNonOverlay = false
         for (child in moved) {
             val peer = child.gtkPeerOrNull
             if (!child.kind.isOverlay && peer != null) {
+                movedNonOverlay = true
                 birch_gtk_widget_insert_after(peer.widget, parentWidget, prev)
                 prev = peer.widget
             }
         }
-        ctx.markDirty()
+        if (movedNonOverlay) {
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
+        } else {
+            ctx.markOverlayDirty()
+        }
     }
 
     fun unparentAll() {
@@ -677,7 +750,7 @@ internal open class GtkContainerPeer(
                 syncAndAllocateOverlays(currentHost, w, h)
                 return
             }
-            val bw = currentHost.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
+            val bw = currentHost.style.positiveBorderWidth()
             val borderExtra = (bw * 2f).roundToInt()
             if (currentHost.kind.isOverlay) {
                 val overlayPeer = currentHost.peer as? GtkOverlayPeer
@@ -769,7 +842,7 @@ internal open class GtkContainerPeer(
 
     internal fun dispatchEscapeKey(): Boolean {
         val currentHost = host ?: return false
-        if (disposed) return false
+        if (disposed || !ctx.hasActiveOverlays) return false
         val active = mutableListOf<Pair<BirchNode, GtkOverlayPeer>>()
         collectActiveOverlays(currentHost, active)
         val (topNode, topPeer) = active.lastOrNull() ?: return false
@@ -780,29 +853,23 @@ internal open class GtkContainerPeer(
         return topPeer.isModalOverlay
     }
 
+    private fun detachOverlayWidgets(overlayPeer: GtkOverlayPeer) {
+        if (!overlayPeer.isScrimDisposed) birch_gtk_widget_unparent(overlayPeer.scrimWidget)
+        if (!overlayPeer.isDisposed) birch_gtk_widget_unparent(overlayPeer.widget)
+        overlayPeer.attachedRoot = null
+    }
+
     internal fun detachOverlay(overlayPeer: GtkOverlayPeer) {
         val list = mountedOverlays ?: return
         if (list.remove(overlayPeer)) {
-            if (!overlayPeer.isScrimDisposed) {
-                birch_gtk_widget_unparent(overlayPeer.scrimWidget)
-            }
-            if (!overlayPeer.isDisposed) {
-                birch_gtk_widget_unparent(overlayPeer.widget)
-            }
-            overlayPeer.attachedRoot = null
+            detachOverlayWidgets(overlayPeer)
         }
     }
 
     private fun detachAllOverlays() {
         val list = mountedOverlays ?: return
-        for (overlayPeer in list.toList()) {
-            if (!overlayPeer.isScrimDisposed) {
-                birch_gtk_widget_unparent(overlayPeer.scrimWidget)
-            }
-            if (!overlayPeer.isDisposed) {
-                birch_gtk_widget_unparent(overlayPeer.widget)
-            }
-            overlayPeer.attachedRoot = null
+        for (overlayPeer in list) {
+            detachOverlayWidgets(overlayPeer)
         }
         list.clear()
     }
@@ -810,6 +877,10 @@ internal open class GtkContainerPeer(
     private fun syncAndAllocateOverlays(rootNode: BirchNode, viewportW: Float, viewportH: Float) {
         if (disposed) return
         val mounted = mountedOverlays ?: return
+        if (!ctx.hasActiveOverlays) {
+            if (mounted.isNotEmpty()) detachAllOverlays()
+            return
+        }
         val active = mutableListOf<Pair<BirchNode, GtkOverlayPeer>>()
         collectActiveOverlays(rootNode, active)
         val activePeers = active.map { it.second }.toSet()
@@ -851,31 +922,32 @@ internal open class GtkContainerPeer(
     override fun onUpdated(node: BirchNode, changedMask: Int) {
         if (disposed) return
         host = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        val bw = node.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
-        val needsLayout = (changedMask and (BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT) != 0) ||
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        val bw = node.style.positiveBorderWidth()
+        val needsLayout = (mask and (BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT) != 0) ||
             bw != lastSyncedBorderW
         lastSyncedBorderW = bw
         syncContainerPeer(node, nodeId, widget, node.style, ctx, needsLayout = needsLayout)
     }
 
     override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
-        if (!disposed) childList.onChildInserted(index, child)
+        if (!disposed) childList.onChildInserted(parent, index, child)
     }
 
     override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
-        if (!disposed) childList.onChildrenRemoved(index, count)
+        if (!disposed) childList.onChildrenRemoved(parent, index, count)
     }
 
     override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
-        if (!disposed) childList.onChildrenMoved(from, to, count)
+        if (!disposed) childList.onChildrenMoved(parent, from, to, count)
     }
 
     override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
-        // Child peers already called ctx.markDirty(needsLayout = exactNeedsLayout);
+        // Child peers already called ctx.markDirty(needsLayout = exactNeedsLayout, sourceNode = child);
         // only escalate layout dirty when a child's layout-affecting property changed.
         if (changedMask and GTK_CHILD_LAYOUT_MASK != 0) {
-            ctx.markDirty(needsLayout = true)
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
         }
     }
 
@@ -961,8 +1033,9 @@ internal class GtkLeafPeer(
             }
             BirchNodeKind.Checkbox, BirchNodeKind.RadioButton -> {
                 val ref = StableRef.create(this)
-                handlerId = birch_gtk_check_button_on_toggled(
+                handlerId = birch_gtk_signal_connect_void(
                     widget,
+                    "toggled",
                     gtkToggleToggledCallback,
                     ref.asCPointer(),
                     gtkDisposeStableRefCallback,
@@ -1026,19 +1099,20 @@ internal class GtkLeafPeer(
     override fun onUpdated(node: BirchNode, changedMask: Int) {
         if (disposed) return
         ownerNode = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
 
         when (kind) {
             BirchNodeKind.Text -> {
-                if (changedMask == BirchPropFlags.TEXT) {
+                if (mask == BirchPropFlags.TEXT) {
                     if (node.text != lastText) {
                         lastText = node.text
                         birch_gtk_label_set_text(widget, node.text)
-                        ctx.markDirty(needsLayout = true)
+                        ctx.markDirty(needsLayout = true, sourceNode = node)
                     }
                     return
                 }
-                val textChanged = (changedMask and BirchPropFlags.TEXT != 0) && node.text != lastText
+                val textChanged = (mask and BirchPropFlags.TEXT != 0) && node.text != lastText
                 if (textChanged) {
                     birch_gtk_label_set_text(widget, node.text)
                 }
@@ -1054,10 +1128,10 @@ internal class GtkLeafPeer(
                         },
                     )
                 }
-                if (changedMask and BirchPropFlags.STYLE != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) {
                     birch_gtk_widget_set_opacity(widget, (node.style.opacity ?: 1f).toDouble())
                 }
-                val styleOrModChanged = changedMask and (BirchPropFlags.STYLE or BirchPropFlags.TEXT_STYLE or BirchPropFlags.MODIFIER) != 0
+                val styleOrModChanged = mask and (BirchPropFlags.STYLE or BirchPropFlags.TEXT_STYLE or BirchPropFlags.MODIFIER) != 0
                 if (styleOrModChanged) {
                     val template = buildNodeRuleTemplate(
                         style = node.style,
@@ -1070,7 +1144,7 @@ internal class GtkLeafPeer(
                 val mergedText = node.style.textStyle?.merge(node.textStyle) ?: node.textStyle
                 val needsLayout = textChanged ||
                     alignChanged ||
-                    (changedMask and BirchPropFlags.MODIFIER != 0) ||
+                    (mask and BirchPropFlags.MODIFIER != 0) ||
                     mergedText.fontSize != lastFontStyle?.fontSize ||
                     mergedText.fontWeight != lastFontStyle?.fontWeight ||
                     mergedText.fontFamily != lastFontStyle?.fontFamily ||
@@ -1079,13 +1153,13 @@ internal class GtkLeafPeer(
                 lastText = node.text
                 lastAlign = effectiveAlign
                 lastFontStyle = mergedText
-                ctx.markDirty(needsLayout = needsLayout)
+                ctx.markDirty(needsLayout = needsLayout, sourceNode = node)
             }
             BirchNodeKind.Spacer -> {
-                if (changedMask and BirchPropFlags.STYLE != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) {
                     birch_gtk_widget_set_opacity(widget, (node.style.opacity ?: 1f).toDouble())
                 }
-                if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
+                if (mask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
                     val template = buildNodeRuleTemplate(
                         style = node.style,
                         nodeTextStyle = null,
@@ -1094,39 +1168,39 @@ internal class GtkLeafPeer(
                     )
                     applyNodeRuleTemplate(nodeId, widget, template, ctx)
                 }
-                ctx.markDirty(needsLayout = (changedMask and BirchPropFlags.MODIFIER != 0))
+                ctx.markDirty(needsLayout = (mask and BirchPropFlags.MODIFIER != 0), sourceNode = node)
             }
             BirchNodeKind.Switch, BirchNodeKind.Checkbox, BirchNodeKind.RadioButton -> {
-                if (changedMask == BirchPropFlags.CHECKED) {
+                if (mask == BirchPropFlags.CHECKED) {
                     syncToggleActive(node.checked)
                     return
                 }
-                if (changedMask == BirchPropFlags.ENABLED) {
+                if (mask == BirchPropFlags.ENABLED) {
                     birch_gtk_widget_set_sensitive(widget, if (node.enabled) 1 else 0)
                     return
                 }
                 val resolved = node.resolvedModifier
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
+                if (mask and BirchPropFlags.MODIFIER != 0) {
                     birch_gtk_widget_set_align(
                         widget,
                         halign = if (resolved.width.isSpecified) 0 else 2,
                         valign = if (resolved.height.isSpecified) 0 else 2,
                     )
                 }
-                if (changedMask and BirchPropFlags.ENABLED != 0) {
+                if (mask and BirchPropFlags.ENABLED != 0) {
                     birch_gtk_widget_set_sensitive(widget, if (node.enabled) 1 else 0)
                 }
-                if (changedMask and BirchPropFlags.STYLE != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) {
                     birch_gtk_widget_set_opacity(widget, (node.style.opacity ?: 1f).toDouble())
                 }
-                if (changedMask and BirchPropFlags.CHECKED != 0) {
+                if (mask and BirchPropFlags.CHECKED != 0) {
                     syncToggleActive(node.checked)
                 }
-                if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
+                if (mask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
                     val template = buildSelectionControlRuleTemplate(node.style, resolved, indicatorSelector)
                     applyNodeRuleTemplate(nodeId, widget, template, ctx)
                 }
-                ctx.markDirty(needsLayout = (changedMask and BirchPropFlags.MODIFIER != 0))
+                ctx.markDirty(needsLayout = (mask and BirchPropFlags.MODIFIER != 0), sourceNode = node)
             }
             else -> Unit
         }
@@ -1236,7 +1310,7 @@ internal class GtkScrollPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
     }
 
     private var paneRef: StableRef<GtkLayoutDelegate>? = StableRef.create(paneDelegate)
-    private val contentPane: CPointer<GtkWidget> = sinkWidget(
+    internal val contentPane: CPointer<GtkWidget> = sinkWidget(
         birch_gtk_container_new(gtkMeasureCallback, gtkAllocateCallback, paneRef!!.asCPointer()),
         paneNodeId,
         "birch-scroll-content",
@@ -1258,28 +1332,29 @@ internal class GtkScrollPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
     override fun onUpdated(node: BirchNode, changedMask: Int) {
         if (disposed) return
         ownerNode = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        val bw = node.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
-        val needsLayout = (changedMask and (BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT) != 0) ||
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        val bw = node.style.positiveBorderWidth()
+        val needsLayout = (mask and (BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT) != 0) ||
             bw != lastSyncedBorderW
         lastSyncedBorderW = bw
         syncContainerPeer(node, nodeId, widget, node.style, ctx, needsLayout = needsLayout)
     }
 
     override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
-        if (changedMask and GTK_CHILD_LAYOUT_MASK != 0) ctx.markDirty(needsLayout = true)
+        if (changedMask and GTK_CHILD_LAYOUT_MASK != 0) ctx.markDirty(needsLayout = true, sourceNode = parent)
     }
 
     override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
-        if (!disposed) childList.onChildInserted(index, child)
+        if (!disposed) childList.onChildInserted(parent, index, child)
     }
 
     override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
-        if (!disposed) childList.onChildrenRemoved(index, count)
+        if (!disposed) childList.onChildrenRemoved(parent, index, count)
     }
 
     override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
-        if (!disposed) childList.onChildrenMoved(from, to, count)
+        if (!disposed) childList.onChildrenMoved(parent, from, to, count)
     }
 
     override fun onRemoved(node: BirchNode) = disposePeer()
@@ -1318,8 +1393,9 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
 
     init {
         val ref = StableRef.create(this)
-        clickHandlerId = birch_gtk_button_on_clicked(
+        clickHandlerId = birch_gtk_signal_connect_void(
             widget,
+            "clicked",
             gtkButtonClickedCallback,
             ref.asCPointer(),
             gtkDisposeStableRefCallback,
@@ -1341,18 +1417,19 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
     override fun onUpdated(node: BirchNode, changedMask: Int) {
         if (disposed) return
         ownerNode = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask == BirchPropFlags.ENABLED) {
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        if (mask == BirchPropFlags.ENABLED) {
             birch_gtk_widget_set_sensitive(widget, if (node.enabled) 1 else 0)
             return
         }
-        if (changedMask and BirchPropFlags.ENABLED != 0) {
+        if (mask and BirchPropFlags.ENABLED != 0) {
             birch_gtk_widget_set_sensitive(widget, if (node.enabled) 1 else 0)
         }
-        if (changedMask and BirchPropFlags.STYLE != 0) {
+        if (mask and BirchPropFlags.STYLE != 0) {
             birch_gtk_widget_set_opacity(widget, (node.style.opacity ?: 1f).toDouble())
         }
-        if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
+        if (mask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
             val template = buildNodeRuleTemplate(
                 style = node.style,
                 nodeTextStyle = null,
@@ -1361,10 +1438,10 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
             )
             applyNodeRuleTemplate(nodeId, widget, template, ctx)
         }
-        val bw = node.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
-        val needsLayout = (changedMask and BirchPropFlags.MODIFIER != 0) || bw != lastBorderW
+        val bw = node.style.positiveBorderWidth()
+        val needsLayout = (mask and BirchPropFlags.MODIFIER != 0) || bw != lastBorderW
         lastBorderW = bw
-        ctx.markDirty(needsLayout = needsLayout)
+        ctx.markDirty(needsLayout = needsLayout, sourceNode = node)
     }
 
     private fun rebuildChildAttachment() {
@@ -1408,56 +1485,62 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
                 birch_gtk_button_set_child(widget, box)
             }
         }
-        ctx.markDirty()
+        ctx.markDirty(needsLayout = true, sourceNode = ownerNode)
     }
 
     override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
         if (changedMask and GTK_CHILD_LAYOUT_MASK != 0) {
             if (!disposed) birch_gtk_widget_queue_resize(widget)
-            ctx.markDirty(needsLayout = true)
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
         }
     }
 
     override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
         if (disposed || child.gtkPeerOrNull == null) return
+        ownerNode = parent
         attachedChildren.add(index, child)
         val box = multiChildBox
         if (attachedChildren.size > 2 && box != null) {
             val prev = if (index > 0) attachedChildren[index - 1].gtkWidget else null
             birch_gtk_box_insert_after(box, child.gtkWidget, prev)
-            ctx.markDirty()
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
         } else {
             rebuildChildAttachment()
         }
     }
 
+    private fun detachFromContainer(children: List<BirchNode>, box: CPointer<GtkWidget>?) {
+        for (child in children) {
+            val peer = child.gtkPeerOrNull
+            if (peer != null && !peer.isDisposed) {
+                if (box != null) birch_gtk_box_remove(box, peer.widget)
+                else birch_gtk_widget_unparent(peer.widget)
+            }
+        }
+    }
+
     override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
         if (disposed || count <= 0) return
+        ownerNode = parent
         val end = (index + count).coerceAtMost(attachedChildren.size)
         val detached = attachedChildren.subList(index, end).toList()
         attachedChildren.subList(index, end).clear()
         val box = multiChildBox
-        if (box != null && attachedChildren.size >= 2) {
-            for (c in detached) {
-                val peer = c.gtkPeerOrNull
-                if (peer != null && !peer.isDisposed) birch_gtk_box_remove(box, peer.widget)
-            }
-            ctx.markDirty()
+        if (box != null) {
+            detachFromContainer(detached, box)
         } else {
-            if (box != null) {
-                for (c in detached) {
-                    val peer = c.gtkPeerOrNull
-                    if (peer != null && !peer.isDisposed) birch_gtk_box_remove(box, peer.widget)
-                }
-            } else {
-                birch_gtk_button_set_child(widget, null)
-            }
+            birch_gtk_button_set_child(widget, null)
+        }
+        if (box != null && attachedChildren.size >= 2) {
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
+        } else {
             rebuildChildAttachment()
         }
     }
 
     override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
         if (disposed || from == to || count <= 0) return
+        ownerNode = parent
         val moved = attachedChildren.subList(from, from + count).toList()
         attachedChildren.subList(from, from + count).clear()
         attachedChildren.addAll(to, moved)
@@ -1469,7 +1552,7 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
                 birch_gtk_box_reorder_after(box, cw, prev)
                 prev = cw
             }
-            ctx.markDirty()
+            ctx.markDirty(needsLayout = true, sourceNode = parent)
         }
     }
 
@@ -1487,18 +1570,10 @@ internal class GtkButtonPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
         }
         birch_gtk_button_set_child(widget, null)
         val box = multiChildBox
+        detachFromContainer(attachedChildren, box)
         if (box != null) {
-            for (child in attachedChildren) {
-                val peer = child.gtkPeerOrNull
-                if (peer != null && !peer.isDisposed) birch_gtk_box_remove(box, peer.widget)
-            }
             birch_gtk_object_unref(box)
             multiChildBox = null
-        } else {
-            for (child in attachedChildren) {
-                val peer = child.gtkPeerOrNull
-                if (peer != null && !peer.isDisposed) birch_gtk_widget_unparent(peer.widget)
-            }
         }
         attachedChildren.clear()
         birch_gtk_widget_unparent(widget)
@@ -1513,6 +1588,7 @@ internal class GtkImagePeer(ctx: GtkHostContext) : GtkPeer(ctx) {
         "birch-image",
     )
 
+    private var ownerNode: BirchNode? = null
     private var disposed = false
     private var deactivated = false
     override val isDisposed: Boolean get() = disposed
@@ -1526,16 +1602,18 @@ internal class GtkImagePeer(ctx: GtkHostContext) : GtkPeer(ctx) {
 
     private fun sync(node: BirchNode, changedMask: Int) {
         if (disposed || deactivated) return
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.STYLE != 0) {
+        ownerNode = node
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        if (mask and BirchPropFlags.STYLE != 0) {
             birch_gtk_widget_set_opacity(widget, (node.style.opacity ?: 1f).toDouble())
         }
-        if (changedMask and BirchPropFlags.IMAGE != 0) {
+        if (mask and BirchPropFlags.IMAGE != 0) {
             birch_gtk_image_set_content_fit(widget, contentFit(node.contentScale))
             birch_gtk_image_set_alternative_text(widget, node.contentDescription)
             applySource(node, force = false)
         }
-        if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
+        if (mask and (BirchPropFlags.STYLE or BirchPropFlags.MODIFIER) != 0) {
             val template = buildNodeRuleTemplate(
                 style = node.style,
                 nodeTextStyle = null,
@@ -1544,11 +1622,11 @@ internal class GtkImagePeer(ctx: GtkHostContext) : GtkPeer(ctx) {
             )
             applyNodeRuleTemplate(nodeId, widget, template, ctx)
         }
-        val bw = node.style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.value ?: 0f
-        val needsLayout = (changedMask and (BirchPropFlags.MODIFIER or BirchPropFlags.IMAGE) != 0) ||
+        val bw = node.style.positiveBorderWidth()
+        val needsLayout = (mask and (BirchPropFlags.MODIFIER or BirchPropFlags.IMAGE) != 0) ||
             bw != lastBorderW
         lastBorderW = bw
-        ctx.markDirty(needsLayout = needsLayout)
+        ctx.markDirty(needsLayout = needsLayout, sourceNode = node)
     }
 
     private fun contentFit(scale: ContentScale): Int = when (scale) {
@@ -1592,13 +1670,13 @@ internal class GtkImagePeer(ctx: GtkHostContext) : GtkPeer(ctx) {
                         }
                     }
                     sourceLoaded = true
-                    ctx.markDirty()
+                    ctx.markDirty(needsLayout = true, sourceNode = ownerNode)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Throwable) {
                     if (!disposed && !deactivated && myGen == generation) {
                         birch_gtk_image_clear(widget)
-                        ctx.markDirty()
+                        ctx.markDirty(needsLayout = true, sourceNode = ownerNode)
                     }
                 } finally {
                     decodedTexture?.let { birch_gtk_object_unref(it) }
@@ -1693,6 +1771,7 @@ internal class GtkImagePeer(ctx: GtkHostContext) : GtkPeer(ctx) {
     override fun disposePeer() {
         if (disposed) return
         disposed = true
+        ownerNode = null
         generation++
         scope.cancel()
         ctx.styleSheets.clearNodeRule(nodeId, widget)
@@ -1846,7 +1925,7 @@ internal class GtkHostPeer(ctx: GtkHostContext) : GtkPeer(ctx) {
             activeSlotUnsubscribe = ctx.slotRegistry.addListener(slotName) {
                 if (!disposed && activeSlotName == slotName) {
                     attachHostedChild(ctx.slotRegistry.resolveWidget(slotName))
-                    ctx.markDirty()
+                    ctx.markDirty(needsLayout = true, sourceNode = ownerNode)
                 }
             }
         }
@@ -1926,11 +2005,20 @@ internal class GtkOverlayPeer(
         private set
     var attachedRoot: GtkContainerPeer? = null
     var overlayLayoutResult: LayoutResult? = null
+    private var cachedSurfaceRect: LayoutRect? = null
+    private var cachedViewportW: Float = Float.NaN
+    private var cachedViewportH: Float = Float.NaN
+    private var cachedIsRtl: Boolean = false
+    private var cachedCssGen: Long = -1L
+    private var overlayLayoutDirty: Boolean = true
+    internal var layoutPassCount: Int = 0
+        private set
     private var clickController: COpaquePointer? = null
     private var deactivated: Boolean = false
     private var lastVisible: Boolean = false
 
     init {
+        ctx.registerOverlay(this)
         val ref = StableRef.create(this)
         clickController = birch_gtk_widget_add_click_controller(
             scrimWidget,
@@ -1938,6 +2026,12 @@ internal class GtkOverlayPeer(
             ref.asCPointer(),
             gtkDisposeStableRefCallback,
         )
+    }
+
+    internal fun invalidateOverlayLayout() {
+        overlayLayoutDirty = true
+        overlayLayoutResult = null
+        cachedSurfaceRect = null
     }
 
     val isActiveOverlay: Boolean
@@ -1959,16 +2053,18 @@ internal class GtkOverlayPeer(
 
     override fun onInserted(node: BirchNode) {
         host = node
+        ctx.registerOverlay(this)
         onUpdated(node, BirchPropFlags.ALL)
     }
 
     override fun onUpdated(node: BirchNode, changedMask: Int) {
         if (isDisposed || isScrimDisposed || deactivated) return
         host = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
 
         val active = isActiveOverlay
-        if (changedMask == BirchPropFlags.OVERLAY_ANIM) {
+        if (mask == BirchPropFlags.OVERLAY_ANIM) {
             if (active != lastVisible) {
                 lastVisible = active
                 birch_gtk_widget_set_visible(scrimWidget, if (active) 1 else 0)
@@ -1978,6 +2074,7 @@ internal class GtkOverlayPeer(
             return
         }
 
+        invalidateOverlayLayout()
         lastVisible = active
         birch_gtk_widget_set_visible(scrimWidget, if (active) 1 else 0)
         birch_gtk_widget_set_visible(widget, if (active) 1 else 0)
@@ -1988,12 +2085,15 @@ internal class GtkOverlayPeer(
         }
         applyNodeRuleTemplate(scrimNodeId, scrimWidget, scrimTemplate, ctx)
         birch_gtk_widget_set_can_target(scrimWidget, if (modal || node.dismissOnOutsideClick) 1 else 0)
-        syncContainerPeer(node, nodeId, widget, node.style, ctx, needsLayout = false)
+        syncContainerPeer(node, nodeId, widget, node.style, ctx, needsLayout = false, notifyDirty = false)
         ctx.markOverlayDirty()
     }
 
     override fun onChildUpdated(parent: BirchNode, child: BirchNode, changedMask: Int) {
-        if (changedMask != BirchPropFlags.CALLBACK) ctx.markOverlayDirty()
+        if (changedMask and BirchPropFlags.CALLBACK.inv() != 0) {
+            invalidateOverlayLayout()
+            ctx.markOverlayDirty()
+        }
     }
 
     internal fun layoutAndAllocate(node: BirchNode, viewportW: Float, viewportH: Float) {
@@ -2011,66 +2111,74 @@ internal class GtkOverlayPeer(
             0f
         }
         birch_gtk_widget_set_opacity(scrimWidget, scrimAlpha.toDouble())
-        birch_gtk_widget_set_can_target(scrimWidget, if (modal || node.dismissOnOutsideClick) 1 else 0)
         birch_gtk_widget_allocate_child(scrimWidget, 0f, 0f, viewportW, viewportH, 1f, 1f)
 
-        val maxOverlayW = if (kind == BirchNodeKind.Dialog) viewportW * 0.9f else viewportW
-        val maxOverlayH = if (kind == BirchNodeKind.Dialog) viewportH * 0.9f else viewportH
-        val measured = ctx.layoutEngine.measureOverlayContent(node, ctx.measurer, maxOverlayW, maxOverlayH)
-        val mw = measured.width.coerceIn(0f, viewportW)
-        val mh = measured.height.coerceIn(0f, viewportH)
-        val surfaceRect = when (kind) {
-            BirchNodeKind.BottomSheet -> {
-                val sheetH = when (node.detent) {
-                    BottomSheetDetent.Expanded -> viewportH * 0.9f
-                    BottomSheetDetent.Half -> viewportH * 0.5f
-                    BottomSheetDetent.FitContent -> mh
-                }.coerceAtMost(viewportH)
-                LayoutRect(0f, viewportH - sheetH, viewportW, sheetH)
+        val isRtl = birch_gtk_widget_is_rtl(widget) != 0
+        val cssGen = ctx.styleSheets.generation
+        val surfaceRect = if (
+            !overlayLayoutDirty &&
+            cachedSurfaceRect != null &&
+            overlayLayoutResult != null &&
+            cachedViewportW == viewportW &&
+            cachedViewportH == viewportH &&
+            cachedIsRtl == isRtl &&
+            cachedCssGen == cssGen
+        ) {
+            cachedSurfaceRect!!
+        } else {
+            layoutPassCount++
+            val maxOverlayW = if (kind == BirchNodeKind.Dialog) viewportW * 0.9f else viewportW
+            val maxOverlayH = if (kind == BirchNodeKind.Dialog) viewportH * 0.9f else viewportH
+            val measured = ctx.layoutEngine.measureOverlayContent(node, ctx.measurer, maxOverlayW, maxOverlayH)
+            val mw = measured.width.coerceIn(0f, viewportW)
+            val mh = measured.height.coerceIn(0f, viewportH)
+            val rect = when (kind) {
+                BirchNodeKind.BottomSheet -> {
+                    val sheetH = when (node.detent) {
+                        BottomSheetDetent.Expanded -> viewportH * 0.9f
+                        BottomSheetDetent.Half -> viewportH * 0.5f
+                        BottomSheetDetent.FitContent -> mh
+                    }.coerceAtMost(viewportH)
+                    LayoutRect(0f, viewportH - sheetH, viewportW, sheetH)
+                }
+                BirchNodeKind.Popup -> {
+                    val ox = if (node.offsetX.isSpecified && node.offsetX.value.isFinite()) node.offsetX.value else 0f
+                    val oy = if (node.offsetY.isSpecified && node.offsetY.value.isFinite()) node.offsetY.value else 0f
+                    val baseX = alignedAxisOffset(node.alignment2D.horizontalRank, viewportW, mw)
+                    val baseY = alignedAxisOffset(node.alignment2D.verticalRank, viewportH, mh)
+                    LayoutRect(
+                        (baseX + ox).coerceIn(0f, (viewportW - mw).coerceAtLeast(0f)),
+                        (baseY + oy).coerceIn(0f, (viewportH - mh).coerceAtLeast(0f)),
+                        mw,
+                        mh,
+                    )
+                }
+                BirchNodeKind.Dialog -> {
+                    val dw = minOf(mw, viewportW * 0.9f).coerceAtLeast(0f)
+                    val dh = minOf(mh, viewportH * 0.9f).coerceAtLeast(0f)
+                    LayoutRect(
+                        alignedAxisOffset(node.alignment2D.horizontalRank, viewportW, dw),
+                        alignedAxisOffset(node.alignment2D.verticalRank, viewportH, dh),
+                        dw,
+                        dh,
+                    )
+                }
+                else -> LayoutRect(0f, 0f, mw, mh)
             }
-            BirchNodeKind.Popup -> {
-                val ox = if (node.offsetX.isSpecified && node.offsetX.value.isFinite()) node.offsetX.value else 0f
-                val oy = if (node.offsetY.isSpecified && node.offsetY.value.isFinite()) node.offsetY.value else 0f
-                val baseX = when (node.alignment2D.horizontalRank) {
-                    0 -> 0f
-                    1 -> (viewportW - mw) / 2f
-                    else -> viewportW - mw
-                }
-                val baseY = when (node.alignment2D.verticalRank) {
-                    0 -> 0f
-                    1 -> (viewportH - mh) / 2f
-                    else -> viewportH - mh
-                }
-                LayoutRect(
-                    (baseX + ox).coerceIn(0f, (viewportW - mw).coerceAtLeast(0f)),
-                    (baseY + oy).coerceIn(0f, (viewportH - mh).coerceAtLeast(0f)),
-                    mw,
-                    mh,
-                )
-            }
-            BirchNodeKind.Dialog -> {
-                val dw = minOf(mw, viewportW * 0.9f).coerceAtLeast(0f)
-                val dh = minOf(mh, viewportH * 0.9f).coerceAtLeast(0f)
-                val dx = when (node.alignment2D.horizontalRank) {
-                    0 -> 0f
-                    1 -> (viewportW - dw) / 2f
-                    else -> viewportW - dw
-                }
-                val dy = when (node.alignment2D.verticalRank) {
-                    0 -> 0f
-                    1 -> (viewportH - dh) / 2f
-                    else -> viewportH - dh
-                }
-                LayoutRect(dx, dy, dw, dh)
-            }
-            else -> LayoutRect(0f, 0f, mw, mh)
+            overlayLayoutResult = ctx.layoutEngine.layoutOverlayContent(
+                node,
+                LayoutRect(0f, 0f, rect.width, rect.height),
+                ctx.measurer,
+            )
+            cachedSurfaceRect = rect
+            cachedViewportW = viewportW
+            cachedViewportH = viewportH
+            cachedIsRtl = isRtl
+            cachedCssGen = cssGen
+            overlayLayoutDirty = false
+            rect
         }
 
-        overlayLayoutResult = ctx.layoutEngine.layoutOverlayContent(
-            node,
-            LayoutRect(0f, 0f, surfaceRect.width, surfaceRect.height),
-            ctx.measurer,
-        )
         val surfaceAlpha = (visual.alpha * (node.style.opacity ?: 1f)).coerceIn(0f, 1f)
         birch_gtk_widget_set_opacity(widget, surfaceAlpha.toDouble())
         birch_gtk_widget_allocate_child(
@@ -2100,12 +2208,15 @@ internal class GtkOverlayPeer(
 
     override fun onDeactivate(node: BirchNode) {
         deactivated = true
+        ctx.unregisterOverlay(this)
+        invalidateOverlayLayout()
         detachFromRoot()
         ctx.markOverlayDirty()
     }
 
     override fun onReuse(node: BirchNode) {
         deactivated = false
+        ctx.registerOverlay(this)
         onUpdated(node, BirchPropFlags.ALL)
     }
 
@@ -2115,6 +2226,8 @@ internal class GtkOverlayPeer(
             return
         }
         val oldHost = host
+        ctx.unregisterOverlay(this)
+        invalidateOverlayLayout()
         detachFromRoot()
         isScrimDisposed = true
         super.disposePeer()
@@ -2141,41 +2254,93 @@ internal class GtkLazySlotNode(
     val isDisposed: Boolean get() = isGtkDisposed
 
     internal var cachedOuterSize: LayoutSize? = null
+    private var cachedOuterCssGen: Long = -1L
+    private var cachedSubtreeLayout: LayoutResult? = null
+    private var cachedLayoutW: Float = Float.NaN
+    private var cachedLayoutH: Float = Float.NaN
+    private var cachedLayoutIsRtl: Boolean = false
+    private var cachedLayoutCssGen: Long = -1L
+    internal var layoutPassCount: Int = 0
+        private set
+
+    internal val hasValidOuterSize: Boolean
+        get() = cachedOuterSize != null && cachedOuterCssGen == ctx.styleSheets.generation
+
+    internal fun measureOuterSize(): LayoutSize {
+        val cssGen = ctx.styleSheets.generation
+        val cached = cachedOuterSize
+        if (cached != null && cachedOuterCssGen == cssGen) return cached
+        return ctx.layoutEngine.measureOuterSize(this, ctx.measurer).also {
+            cachedOuterSize = it
+            cachedOuterCssGen = cssGen
+        }
+    }
+
+    internal fun layoutSubtreeIfNeeded(slotW: Float, slotH: Float, isRtl: Boolean): LayoutResult {
+        val cssGen = ctx.styleSheets.generation
+        val cached = cachedSubtreeLayout
+        if (cached != null &&
+            cachedLayoutW == slotW &&
+            cachedLayoutH == slotH &&
+            cachedLayoutIsRtl == isRtl &&
+            cachedLayoutCssGen == cssGen
+        ) {
+            return cached
+        }
+        layoutPassCount++
+        return ctx.layoutEngine.layoutSubtree(
+            this,
+            LayoutRect(0f, 0f, slotW, slotH),
+            ctx.measurer,
+        ).also {
+            cachedSubtreeLayout = it
+            cachedLayoutW = slotW
+            cachedLayoutH = slotH
+            cachedLayoutIsRtl = isRtl
+            cachedLayoutCssGen = cssGen
+        }
+    }
 
     fun invalidateMeasurement() {
         cachedOuterSize = null
+        cachedSubtreeLayout = null
+    }
+
+    internal fun invalidateFromDescendant() {
+        invalidateMeasurement()
+        onContentChanged()
     }
 
     override fun onUpdated(changedMask: Int) {
-        cachedOuterSize = null
+        invalidateMeasurement()
         super.onUpdated(changedMask)
         onContentChanged()
     }
 
     override fun onSlotContentChanged() {
-        cachedOuterSize = null
+        invalidateMeasurement()
         onContentChanged()
     }
 
     override fun onChildUpdated(child: BirchNode, changedMask: Int) {
         if (changedMask and GTK_CHILD_LAYOUT_MASK != 0) {
-            cachedOuterSize = null
+            invalidateMeasurement()
         }
         super.onChildUpdated(child, changedMask)
     }
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        cachedOuterSize = null
+        invalidateMeasurement()
         super.onChildInserted(index, child)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) {
-        cachedOuterSize = null
+        invalidateMeasurement()
         super.onChildrenRemoved(index, count, removed)
     }
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        cachedOuterSize = null
+        invalidateMeasurement()
         super.onChildrenMoved(from, to, count)
     }
 }
@@ -2264,7 +2429,7 @@ internal class GtkLazyListNode private constructor(
 
             if (innerMain > 0f && abs(innerMain - viewport.viewportSize) >= 1f) {
                 slotsNeedSync = true
-                ctx.markDirty()
+                ctx.markDirty(needsLayout = true, sourceNode = this@GtkLazyListNode)
             }
 
             val effAlign = arrangement.effectiveAlignment(this@GtkLazyListNode.alignment)
@@ -2272,8 +2437,7 @@ internal class GtkLazyListNode private constructor(
                 val slotNode = slot.root as? GtkLazySlotNode ?: continue
                 if (slotNode.isDisposed) continue
                 if (birch_gtk_widget_get_parent(slotNode.widget) != contentPane) continue
-                val size = slotNode.cachedOuterSize
-                    ?: ctx.layoutEngine.measureOuterSize(slotNode, ctx.measurer).also { slotNode.cachedOuterSize = it }
+                val size = slotNode.measureOuterSize()
                 val mainOffset = viewport.offsetOf(slot.index)
                 val mainSize = if (isVertical) size.height else size.width
                 val crossChild = if (isVertical) size.width else size.height
@@ -2285,34 +2449,20 @@ internal class GtkLazyListNode private constructor(
                 }
                 val slotW = if (isVertical) crossSize else mainSize
                 val slotH = if (isVertical) mainSize else crossSize
-                val slotLayout = ctx.layoutEngine.layoutSubtree(
-                    slotNode,
-                    LayoutRect(0f, 0f, slotW, slotH),
-                    ctx.measurer,
-                )
+                val slotX = padLeft + if (isVertical) crossOffset else mainOffset
+                val slotY = resolved.resolvedTop + if (isVertical) mainOffset else crossOffset
+                val slotLayout = slotNode.layoutSubtreeIfNeeded(slotW, slotH, isRtl)
                 val scale = slotNode.scaleElement()
                 ctx.withLayoutResult(slotLayout) {
-                    if (isVertical) {
-                        birch_gtk_widget_allocate_child(
-                            slotNode.widget,
-                            padLeft + crossOffset,
-                            resolved.resolvedTop + mainOffset,
-                            slotW,
-                            slotH,
-                            scale?.scaleX ?: 1f,
-                            scale?.scaleY ?: 1f,
-                        )
-                    } else {
-                        birch_gtk_widget_allocate_child(
-                            slotNode.widget,
-                            padLeft + mainOffset,
-                            resolved.resolvedTop + crossOffset,
-                            slotW,
-                            slotH,
-                            scale?.scaleX ?: 1f,
-                            scale?.scaleY ?: 1f,
-                        )
-                    }
+                    birch_gtk_widget_allocate_child(
+                        slotNode.widget,
+                        slotX,
+                        slotY,
+                        slotW,
+                        slotH,
+                        scale?.scaleX ?: 1f,
+                        scale?.scaleY ?: 1f,
+                    )
                 }
             }
         }
@@ -2330,15 +2480,17 @@ internal class GtkLazyListNode private constructor(
         ctx.registerLazyList(this)
         birch_gtk_scrolled_window_set_child(widget, contentPane)
         val vRef = StableRef.create(this)
-        vscrollHandlerId = birch_gtk_scrolled_window_on_vscroll_changed(
+        vscrollHandlerId = birch_gtk_scrolled_window_on_scroll_changed(
             widget,
+            1,
             gtkLazyVScrollChangedCallback,
             vRef.asCPointer(),
             gtkDisposeStableRefCallback,
         )
         val hRef = StableRef.create(this)
-        hscrollHandlerId = birch_gtk_scrolled_window_on_hscroll_changed(
+        hscrollHandlerId = birch_gtk_scrolled_window_on_scroll_changed(
             widget,
+            0,
             gtkLazyHScrollChangedCallback,
             hRef.asCPointer(),
             gtkDisposeStableRefCallback,
@@ -2372,25 +2524,27 @@ internal class GtkLazyListNode private constructor(
         val next = orientation
         if (next == appliedOrientation) return
         appliedOrientation = next
-        if (next == Orientation.Vertical) {
-            birch_gtk_widget_remove_css_class(widget, "birch-lazy-horizontal")
-            birch_gtk_widget_remove_css_class(widget, "birch-row")
-            birch_gtk_widget_add_css_class(widget, "birch-lazy-vertical")
-            birch_gtk_widget_add_css_class(widget, "birch-column")
-            birch_gtk_scrolled_window_set_policy(widget, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
+        val vertical = next == Orientation.Vertical
+        val (rm1, rm2, add1, add2) = if (vertical) {
+            arrayOf("birch-lazy-horizontal", "birch-row", "birch-lazy-vertical", "birch-column")
         } else {
-            birch_gtk_widget_remove_css_class(widget, "birch-lazy-vertical")
-            birch_gtk_widget_remove_css_class(widget, "birch-column")
-            birch_gtk_widget_add_css_class(widget, "birch-lazy-horizontal")
-            birch_gtk_widget_add_css_class(widget, "birch-row")
-            birch_gtk_scrolled_window_set_policy(widget, GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER)
+            arrayOf("birch-lazy-vertical", "birch-column", "birch-lazy-horizontal", "birch-row")
         }
+        birch_gtk_widget_remove_css_class(widget, rm1)
+        birch_gtk_widget_remove_css_class(widget, rm2)
+        birch_gtk_widget_add_css_class(widget, add1)
+        birch_gtk_widget_add_css_class(widget, add2)
+        birch_gtk_scrolled_window_set_policy(
+            widget,
+            if (vertical) GTK_POLICY_NEVER else GTK_POLICY_AUTOMATIC,
+            if (vertical) GTK_POLICY_AUTOMATIC else GTK_POLICY_NEVER,
+        )
     }
 
     override fun createSlotNode(): BirchLazySlotNode = GtkLazySlotNode(ctx) {
         if (!isDisposed && !isSyncingSlots) {
             slotsNeedSync = true
-            ctx.markDirty()
+            ctx.markDirty(needsLayout = true, sourceNode = this)
         }
     }
 
@@ -2403,17 +2557,19 @@ internal class GtkLazyListNode private constructor(
             birch_gtk_widget_unparent(slotNode.widget)
         }
         birch_gtk_widget_insert_after(slotNode.widget, contentPane, null)
-        ctx.markDirty()
+        ctx.markDirty(needsLayout = true, sourceNode = this)
     }
 
     override fun onSlotDetached(slot: LazyItemSlot) {
         val slotNode = slot.root as? GtkLazySlotNode ?: return
+        slotNode.invalidateMeasurement()
         if (!slotNode.isDisposed) {
             birch_gtk_widget_unparent(slotNode.widget)
         }
     }
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
+        (slot.root as? GtkLazySlotNode)?.invalidateMeasurement()
         slot.root.disposeGtkPeer()
         ctx.clearLayoutCache()
     }
@@ -2425,8 +2581,9 @@ internal class GtkLazyListNode private constructor(
     }
 
     override fun onUpdated(changedMask: Int) {
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.LAZY != 0) syncOrientationClassesAndPolicy()
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        if (mask and BirchPropFlags.LAZY != 0) syncOrientationClassesAndPolicy()
         syncContainerPeer(this, nodeId, widget, style, ctx)
         slotsNeedSync = true
     }
@@ -2477,16 +2634,11 @@ internal class GtkLazyListNode private constructor(
             ensureDriverBound()
 
             var anchorDelta = 0f
-            val measuredIndices = HashSet<Int>()
-            fun measureActiveSlots() {
+            fun measureActiveSlots(skipRange: IntRange?) {
                 for (slot in activeSlotsInOrder()) {
                     val slotNode = slot.root as? GtkLazySlotNode ?: continue
-                    val cached = slotNode.cachedOuterSize
-                    if (cached != null && !measuredIndices.add(slot.index)) continue
-                    val measured = cached ?: ctx.layoutEngine.measureOuterSize(slotNode, ctx.measurer).also {
-                        slotNode.cachedOuterSize = it
-                    }
-                    measuredIndices.add(slot.index)
+                    if (skipRange != null && slot.index in skipRange && slotNode.hasValidOuterSize) continue
+                    val measured = slotNode.measureOuterSize()
                     val mainSize = if (isVertical) measured.height else measured.width
                     anchorDelta += viewport.recordMeasurementAndAnchor(slot.index, mainSize)
                 }
@@ -2495,13 +2647,13 @@ internal class GtkLazyListNode private constructor(
             val range1 = viewport.computeActiveRange()
             bindWindow(range1)
             ctx.styleSheets.flush()
-            measureActiveSlots()
+            measureActiveSlots(skipRange = null)
 
             val range2 = viewport.computeActiveRange()
             if (range2 != range1) {
                 bindWindow(range2)
                 ctx.styleSheets.flush()
-                measureActiveSlots()
+                measureActiveSlots(skipRange = range1)
             }
 
             val active = activeSlotsInOrder()
@@ -2548,21 +2700,20 @@ internal class GtkLazyListNode private constructor(
     }
 
     private fun readNativeScrollOffset(): Float =
-        if (orientation == Orientation.Vertical) {
-            birch_gtk_scrolled_window_get_vscroll(widget).toFloat()
-        } else {
-            birch_gtk_scrolled_window_get_hscroll(widget).toFloat()
-        }
+        birch_gtk_scrolled_window_get_scroll(
+            widget,
+            if (orientation == Orientation.Vertical) 1 else 0,
+        ).toFloat()
 
     private fun writeNativeScrollOffset(offset: Float) {
         val clamped = offset.coerceAtLeast(0f).toDouble()
         applyingProgrammaticScroll = true
         try {
-            if (orientation == Orientation.Vertical) {
-                birch_gtk_scrolled_window_set_vscroll(widget, clamped)
-            } else {
-                birch_gtk_scrolled_window_set_hscroll(widget, clamped)
-            }
+            birch_gtk_scrolled_window_set_scroll(
+                widget,
+                if (orientation == Orientation.Vertical) 1 else 0,
+                clamped,
+            )
         } finally {
             applyingProgrammaticScroll = false
         }
@@ -2623,11 +2774,11 @@ internal class GtkLazyListNode private constructor(
     internal fun disposeLazyPeer() {
         if (lazyPeer.markDisposed()) {
             if (vscrollHandlerId != 0uL) {
-                birch_gtk_scrolled_window_disconnect_vscroll(widget, vscrollHandlerId)
+                birch_gtk_scrolled_window_disconnect_scroll(widget, 1, vscrollHandlerId)
                 vscrollHandlerId = 0uL
             }
             if (hscrollHandlerId != 0uL) {
-                birch_gtk_scrolled_window_disconnect_hscroll(widget, hscrollHandlerId)
+                birch_gtk_scrolled_window_disconnect_scroll(widget, 0, hscrollHandlerId)
                 hscrollHandlerId = 0uL
             }
             ctx.unregisterLazyList(this)

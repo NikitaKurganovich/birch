@@ -34,12 +34,6 @@ typedef int (*BirchGtkKeyFn)(uint32_t keyval, void *user_data);
 /* Application & Window */
 int birch_gtk_init_check(void);
 GtkApplication *birch_gtk_application_new(const char *application_id);
-uint64_t birch_gtk_application_on_activate(
-    GtkApplication *app,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
 int birch_gtk_application_run(GtkApplication *app);
 
 GtkWidget *birch_gtk_application_window_new(GtkApplication *app);
@@ -56,18 +50,6 @@ uint64_t birch_gtk_window_on_close_request(
 int birch_gtk_widget_get_width(GtkWidget *widget);
 int birch_gtk_widget_get_height(GtkWidget *widget);
 int birch_gtk_widget_get_mapped(GtkWidget *widget);
-uint64_t birch_gtk_widget_on_map(
-    GtkWidget *widget,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
-uint64_t birch_gtk_widget_on_unmap(
-    GtkWidget *widget,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
 void birch_gtk_widget_set_expand(GtkWidget *widget, int hexpand, int vexpand);
 
 /* GObject refcounting & signals */
@@ -75,6 +57,13 @@ void *birch_gtk_object_ref_sink(void *obj);
 void *birch_gtk_object_ref(void *obj);
 void birch_gtk_object_unref(void *obj);
 uint32_t birch_gtk_object_ref_count(void *obj);
+uint64_t birch_gtk_signal_connect_void(
+    void *instance,
+    const char *signal_name,
+    BirchGtkVoidFn cb,
+    void *user_data,
+    BirchGtkDestroyFn destroy
+);
 void birch_gtk_signal_disconnect(void *instance, uint64_t handler_id);
 
 /* Custom container & widget tree */
@@ -178,12 +167,6 @@ void birch_gtk_label_set_wrap(GtkWidget *label, int wrap);
 
 GtkWidget *birch_gtk_button_new(void);
 void birch_gtk_button_set_child(GtkWidget *button, GtkWidget *child);
-uint64_t birch_gtk_button_on_clicked(
-    GtkWidget *button,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
 void birch_gtk_button_emit_clicked(GtkWidget *button);
 
 GtkWidget *birch_gtk_switch_new(void);
@@ -199,12 +182,6 @@ GtkWidget *birch_gtk_check_button_new(void);
 void birch_gtk_check_button_set_active(GtkWidget *btn, int active);
 int birch_gtk_check_button_get_active(GtkWidget *btn);
 void birch_gtk_check_button_set_group(GtkWidget *btn, GtkWidget *group);
-uint64_t birch_gtk_check_button_on_toggled(
-    GtkWidget *btn,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
 
 GtkWidget *birch_gtk_hbox_new(int spacing);
 void birch_gtk_box_insert_after(GtkWidget *box, GtkWidget *child, GtkWidget *previous_sibling);
@@ -215,24 +192,17 @@ GtkWidget *birch_gtk_scrolled_window_new(void);
 void birch_gtk_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child);
 /* Scrollbar policy: 0 = NEVER, 1 = AUTOMATIC, 2 = ALWAYS */
 void birch_gtk_scrolled_window_set_policy(GtkWidget *sw, int h_policy, int v_policy);
-double birch_gtk_scrolled_window_get_vscroll(GtkWidget *sw);
-void birch_gtk_scrolled_window_set_vscroll(GtkWidget *sw, double value);
-double birch_gtk_scrolled_window_get_hscroll(GtkWidget *sw);
-void birch_gtk_scrolled_window_set_hscroll(GtkWidget *sw, double value);
-uint64_t birch_gtk_scrolled_window_on_vscroll_changed(
+/* Axis parameter: vertical != 0 selects vadjustment, 0 selects hadjustment */
+double birch_gtk_scrolled_window_get_scroll(GtkWidget *sw, int vertical);
+void birch_gtk_scrolled_window_set_scroll(GtkWidget *sw, int vertical, double value);
+uint64_t birch_gtk_scrolled_window_on_scroll_changed(
     GtkWidget *sw,
+    int vertical,
     BirchGtkVoidFn cb,
     void *user_data,
     BirchGtkDestroyFn destroy
 );
-void birch_gtk_scrolled_window_disconnect_vscroll(GtkWidget *sw, uint64_t handler_id);
-uint64_t birch_gtk_scrolled_window_on_hscroll_changed(
-    GtkWidget *sw,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-);
-void birch_gtk_scrolled_window_disconnect_hscroll(GtkWidget *sw, uint64_t handler_id);
+void birch_gtk_scrolled_window_disconnect_scroll(GtkWidget *sw, int vertical, uint64_t handler_id);
 
 /* CSS providers */
 GdkDisplay *birch_gtk_widget_get_display(GtkWidget *widget);

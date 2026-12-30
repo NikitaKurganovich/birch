@@ -38,6 +38,7 @@ import dev.babananick.birch.gtk.cinterop.birch_gtk_free_string
 import dev.babananick.birch.gtk.cinterop.birch_gtk_object_unref
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_add_css_class
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_remove_css_class
+import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -157,6 +158,9 @@ internal object GtkFontRegistry {
         return hash
     }
 
+    private fun takeCString(ptr: CPointer<ByteVar>?): String? =
+        ptr?.toKString()?.also { birch_gtk_free_string(ptr) }
+
     fun cssFamily(source: FontSource): String? = when (source) {
         // Generic keywords are emitted unquoted by [buildNodeRuleCss]; quoting
         // them here would request a family literally named "serif".
@@ -177,8 +181,7 @@ internal object GtkFontRegistry {
                             source.familyHint,
                         )
                     }
-                    val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
-                        ?: source.familyHint
+                    val family = takeCString(registered) ?: source.familyHint
                     if (family != null) {
                         bytesFamilies[key] = family
                     }
@@ -187,8 +190,7 @@ internal object GtkFontRegistry {
             }
         }
         is FontSource.FilePath -> fileFamilies[source.path] ?: run {
-            val registered = birch_gtk_font_register_file(source.path, null)
-            val family = registered?.toKString()?.also { birch_gtk_free_string(registered) }
+            val family = takeCString(birch_gtk_font_register_file(source.path, null))
             if (family != null) {
                 fileFamilies[source.path] = family
             }
@@ -196,10 +198,7 @@ internal object GtkFontRegistry {
         }
         is FontSource.PlatformHandle -> when (val handle = source.handle) {
             is String -> handle.takeIf { it.isNotBlank() }
-            is CPointer<*> -> {
-                val registered = birch_gtk_font_family_from_pango_font(handle)
-                registered?.toKString()?.also { birch_gtk_free_string(registered) }
-            }
+            is CPointer<*> -> takeCString(birch_gtk_font_family_from_pango_font(handle))
             else -> null
         }
     }
@@ -288,16 +287,26 @@ private val COMMON_STRUCTURAL_CSS = """
     }
 """.trimIndent()
 
+private data class GtkThemePalette(
+    val surface: String,
+    val onSurface: String,
+    val accent: String,
+    val onAccent: String,
+)
+
+private val LIGHT_THEME_PALETTE = GtkThemePalette("#ffffff", "#1b1b1f", "#3d5afe", "#ffffff")
+private val DARK_THEME_PALETTE = GtkThemePalette("#1b1d22", "#e5e9f0", "#7c93ff", "#10131a")
+
+private fun defaultThemePalette(deviceTheme: DeviceTheme): GtkThemePalette =
+    if (deviceTheme == DeviceTheme.Dark) DARK_THEME_PALETTE else LIGHT_THEME_PALETTE
+
 internal fun buildBaseStylesheet(deviceTheme: DeviceTheme): String {
-    val (surface, onSurface, accent, onAccent) = when (deviceTheme) {
-        DeviceTheme.Light -> listOf("#ffffff", "#1b1b1f", "#3d5afe", "#ffffff")
-        DeviceTheme.Dark -> listOf("#1b1d22", "#e5e9f0", "#7c93ff", "#10131a")
-    }
+    val palette = defaultThemePalette(deviceTheme)
     return """
-        @define-color birch_surface $surface;
-        @define-color birch_on_surface $onSurface;
-        @define-color birch_accent $accent;
-        @define-color birch_on_accent $onAccent;
+        @define-color birch_surface ${palette.surface};
+        @define-color birch_on_surface ${palette.onSurface};
+        @define-color birch_accent ${palette.accent};
+        @define-color birch_on_accent ${palette.onAccent};
 
         window.birch-window {
             background-color: @birch_surface;
@@ -355,10 +364,7 @@ internal fun buildScopedThemeTokensCss(
     deviceTheme: DeviceTheme,
     theme: BirchTheme,
 ): String {
-    val defaultSurface = if (deviceTheme == DeviceTheme.Dark) "#1b1d22" else "#ffffff"
-    val defaultOnSurface = if (deviceTheme == DeviceTheme.Dark) "#e5e9f0" else "#1b1b1f"
-    val defaultAccent = if (deviceTheme == DeviceTheme.Dark) "#7c93ff" else "#3d5afe"
-    val defaultOnAccent = if (deviceTheme == DeviceTheme.Dark) "#10131a" else "#ffffff"
+    val palette = defaultThemePalette(deviceTheme)
 
     val normalizedTokens = buildMap<String, Any> {
         for ((name, value) in theme.tokenValues) {
@@ -373,17 +379,17 @@ internal fun buildScopedThemeTokensCss(
 
     val surfaceCss = (normalizedTokens["surface"] as? Color)?.let(::gtkColor)
         ?: (surfaceStyle?.background as? Paint.Solid)?.color?.let(::gtkColor)
-        ?: defaultSurface
+        ?: palette.surface
     val onSurfaceCss = (normalizedTokens["on_surface"] as? Color)?.let(::gtkColor)
         ?: textStyle?.foreground?.let(::gtkColor)
         ?: surfaceStyle?.foreground?.let(::gtkColor)
-        ?: defaultOnSurface
+        ?: palette.onSurface
     val accentCss = (normalizedTokens["accent"] as? Color)?.let(::gtkColor)
         ?: (buttonStyle?.background as? Paint.Solid)?.color?.let(::gtkColor)
-        ?: defaultAccent
+        ?: palette.accent
     val onAccentCss = (normalizedTokens["on_accent"] as? Color)?.let(::gtkColor)
         ?: buttonStyle?.foreground?.let(::gtkColor)
-        ?: defaultOnAccent
+        ?: palette.onAccent
     val radiusPx = (normalizedTokens["radius"] as? Dp)?.value
         ?: buttonStyle?.cornerRadius?.value
         ?: 10f
@@ -472,6 +478,12 @@ private fun appendModifierPaddingCss(
     return null
 }
 
+private fun genericFontFamilyCss(family: FontFamily): String? = when (family) {
+    FontFamily.Serif -> "serif"
+    FontFamily.Monospace -> "monospace"
+    FontFamily.Default -> null
+}
+
 internal fun buildNodeRuleTemplate(
     style: StyleSpec,
     nodeTextStyle: TextStyle? = null,
@@ -480,17 +492,8 @@ internal fun buildNodeRuleTemplate(
 ): NodeCssTemplate? {
     val decls = mutableListOf<String>()
 
-    style.background?.let { decls.addAll(gtkPaintCss(it)) }
+    appendBoxDecorationCss(style, decls)
     resolveTextColor(nodeTextStyle, style)?.let { decls.add("color: ${gtkColor(it)};") }
-    style.cornerRadius?.takeIf { it.isSpecified }?.let {
-        decls.add("border-radius: ${it.value}px;")
-    }
-    style.borderWidth?.takeIf { it.isSpecified && it.value > 0f }?.let { width ->
-        val borderColor = style.borderColor ?: Color.Transparent
-        decls.add("border-style: solid;")
-        decls.add("border-width: ${width.value}px;")
-        decls.add("border-color: ${gtkColor(borderColor)};")
-    }
 
     val effectiveText = when {
         style.textStyle != null && nodeTextStyle != null -> style.textStyle!!.merge(nodeTextStyle)
@@ -508,22 +511,13 @@ internal fun buildNodeRuleTemplate(
         // cannot resolve renders the platform default instead of the overridden
         // `fontFamily`. Generic system families stay unquoted — `'serif'` is a
         // *named family* request in CSS, not the generic keyword.
-        when (val fontSource = effectiveText.fontSource) {
-            is FontSource.System -> when (fontSource.family) {
-                FontFamily.Serif -> decls.add("font-family: serif;")
-                FontFamily.Monospace -> decls.add("font-family: monospace;")
-                FontFamily.Default -> Unit
-            }
-            null -> effectiveText.fontFamily?.let { family ->
-                when (family) {
-                    FontFamily.Serif -> decls.add("font-family: serif;")
-                    FontFamily.Monospace -> decls.add("font-family: monospace;")
-                    FontFamily.Default -> Unit
-                }
-            }
-            else -> GtkFontRegistry.cssFamily(fontSource)?.let {
-                decls.add("font-family: ${cssQuotedString(it)};")
-            }
+        val fontFamilyCss = when (val fontSource = effectiveText.fontSource) {
+            is FontSource.System -> genericFontFamilyCss(fontSource.family)
+            null -> effectiveText.fontFamily?.let(::genericFontFamilyCss)
+            else -> GtkFontRegistry.cssFamily(fontSource)?.let(::cssQuotedString)
+        }
+        if (fontFamilyCss != null) {
+            decls.add("font-family: $fontFamilyCss;")
         }
         if (effectiveText.lineHeight.isSpecified) {
             decls.add("line-height: ${effectiveText.lineHeight.value}px;")
@@ -631,13 +625,14 @@ internal class GtkStyleSheetManager(
     internal val deviceTheme: DeviceTheme get() = currentDeviceTheme
     private var currentTheme: BirchTheme = BirchTheme.Empty
     private var lastTokensCss: String = ""
-    private val nodeRules = LinkedHashMap<Long, String>()
     private val templatePool = LinkedHashMap<NodeCssTemplate, PooledRuleEntry>()
     private val nodeTemplates = HashMap<Long, NodeCssTemplate>()
     private var nextRuleId: Long = 1L
     private var unusedPooledRules: Int = 0
     private var nodeRulesDirty: Boolean = false
     private var disposed: Boolean = false
+    internal var generation: Long = 0L
+        private set
 
     internal val pooledRuleCount: Int get() = templatePool.size
     internal fun pooledClassName(nodeId: Long): String? =
@@ -693,6 +688,7 @@ internal class GtkStyleSheetManager(
         if (scopedTokens) {
             refreshScopedTokens()
         } else {
+            generation++
             baseProvider?.let { p ->
                 birch_gtk_css_provider_load_string(p, buildBaseStylesheet(deviceTheme))
             }
@@ -709,6 +705,7 @@ internal class GtkStyleSheetManager(
         val css = buildThemeTokensCss(theme)
         if (css == lastTokensCss) return
         lastTokensCss = css
+        generation++
         tokenProvider?.let { p ->
             birch_gtk_css_provider_load_string(p, css)
         }
@@ -718,23 +715,10 @@ internal class GtkStyleSheetManager(
         val css = buildScopedThemeTokensCss(sessionId, currentDeviceTheme, currentTheme)
         if (css == lastTokensCss) return
         lastTokensCss = css
+        generation++
         tokenProvider?.let { p ->
             birch_gtk_css_provider_load_string(p, css)
         }
-    }
-
-    fun setNodeRule(nodeId: Long, rule: String?) {
-        if (disposed) return
-        val changed = if (rule == null) {
-            nodeRules.remove(nodeId) != null
-        } else {
-            val prev = nodeRules[nodeId]
-            if (prev == rule) false else {
-                nodeRules[nodeId] = rule
-                true
-            }
-        }
-        if (changed) nodeRulesDirty = true
     }
 
     /**
@@ -797,24 +781,17 @@ internal class GtkStyleSheetManager(
                 if (entry.refCount <= 0) unusedPooledRules++
             }
         }
-        if (nodeRules.remove(nodeId) != null) {
-            nodeRulesDirty = true
-        }
     }
 
     fun flush(): Boolean {
         if (disposed || !nodeRulesDirty) return false
         nodeRulesDirty = false
+        generation++
         val css = buildString {
             var first = true
             for (entry in templatePool.values) {
                 if (!first) append('\n')
                 append(entry.css)
-                first = false
-            }
-            for (rule in nodeRules.values) {
-                if (!first) append('\n')
-                append(rule)
                 first = false
             }
         }
@@ -827,7 +804,6 @@ internal class GtkStyleSheetManager(
     fun dispose() {
         if (disposed) return
         disposed = true
-        nodeRules.clear()
         templatePool.clear()
         nodeTemplates.clear()
         unusedPooledRules = 0

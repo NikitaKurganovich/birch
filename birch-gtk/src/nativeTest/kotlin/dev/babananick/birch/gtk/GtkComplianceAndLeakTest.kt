@@ -10,7 +10,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.babananick.birch.core.BirchComposition
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchComposition
 import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.devtools.DevOverlay
@@ -30,8 +32,11 @@ import dev.babananick.birch.core.widgets.BasicDialog
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Layout
+import dev.babananick.birch.core.widgets.OverlayAnimation
 import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.OverlayState
 import dev.babananick.birch.core.widgets.Row
+import dev.babananick.birch.core.widgets.ScrollableColumn
 import dev.babananick.birch.core.widgets.Spacer
 import dev.babananick.birch.core.widgets.Text
 import dev.babananick.birch.core.widgets.rememberOverlayState
@@ -69,6 +74,7 @@ import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -756,5 +762,297 @@ class GtkComplianceAndLeakTest : RendererContractTest() {
         if (!requireGtkDisplay()) return
         val weakRefs = mountPooledCssNodesAndDisposeWeakRefs()
         awaitCollectedSinglePass(weakRefs, "pooled CSS GtkTextNodes")
+    }
+
+    private fun exerciseOverlayAnimationCacheAndCycles(): Pair<List<WeakReference<BirchNode>>, List<String>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val gtkFactory = GtkWidgetFactory(hostContext)
+        val trackingFactory = TrackingGtkWidgetFactory(gtkFactory)
+        val clock = GtkTestFrameClock()
+
+        val overlayState = OverlayState(initiallyVisible = false)
+        var showOverlay by mutableStateOf(true)
+        var dialogLabel by mutableStateOf("Initial")
+        var dismissTag by mutableStateOf(0)
+        val dismissLog = mutableListOf<String>()
+        val weakRefs = mutableListOf<WeakReference<BirchNode>>()
+
+        var composition: dev.babananick.birch.core.BirchRoot? = null
+        try {
+            composition = BirchComposition(
+                widgetFactory = trackingFactory,
+                mainDispatcher = GlibMainDispatcher(),
+                frameClock = clock,
+                onDispose = { gtkFactory.rootNode.disposeGtkPeer() },
+            ) {
+                Column {
+                    Text("Background")
+                    if (showOverlay) {
+                        BasicDialog(
+                            state = overlayState,
+                            animation = OverlayAnimation.Fade(enterDurationMillis = 200),
+                            onDismissRequest = { reason -> dismissLog += "$reason:$dismissTag" },
+                        ) {
+                            Column {
+                                Text(dialogLabel)
+                            }
+                        }
+                    }
+                }
+            }
+            clock.pump(steps = 2)
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            val root = gtkFactory.rootNode
+            val rootPeer = root.peer as GtkContainerPeer
+            val col = root.childAt(0)
+            weakRefs += WeakReference<BirchNode>(root)
+            weakRefs += WeakReference<BirchNode>(col)
+
+            // Hidden overlay keeps the zero-active-overlay fast path active (not mounted yet).
+            assertEquals(1, col.childCount)
+            assertFalse(hostContext.hasActiveOverlays)
+            assertFalse(rootPeer.dispatchEscapeKey())
+            birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+            assertFalse(hostContext.rootLayoutInvalidated)
+
+            // Start animated presentation and step through multiple OVERLAY_ANIM frames.
+            overlayState.show(OverlayAnimation.Fade(enterDurationMillis = 200))
+            clock.pump(steps = 2)
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+            assertEquals(2, col.childCount)
+            val dialog = col.childAt(1)
+            val dialogPeer = dialog.peer as GtkOverlayPeer
+            weakRefs += WeakReference<BirchNode>(dialog)
+            assertTrue(hostContext.hasActiveOverlays)
+            birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+            val initialPasses = dialogPeer.layoutPassCount
+            assertEquals(1, initialPasses)
+            assertFalse(hostContext.rootLayoutInvalidated)
+
+            var sawIntermediateProgress = false
+            repeat(8) {
+                clock.pump(steps = 1)
+                hostContext.flushPendingUpdates()
+                drainGtkLoop()
+                if (dialog.animationProgress in 0.01f..0.99f) sawIntermediateProgress = true
+                birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+                drainGtkLoop()
+            }
+            assertTrue(sawIntermediateProgress, "Expected multi-frame enter animation progress updates")
+            assertEquals(
+                initialPasses,
+                dialogPeer.layoutPassCount,
+                "Pure OVERLAY_ANIM frames must reuse cached overlay layout",
+            )
+            assertFalse(
+                hostContext.rootLayoutInvalidated,
+                "Pure OVERLAY_ANIM frames must not invalidate background root layout",
+            )
+
+            // Finish enter transition so overlay settles at progress == 1f.
+            clock.pump(steps = 10)
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+
+            // Nested grandchild Text mutation inside Dialog must invalidate overlay layout only.
+            dialogLabel = "A".repeat(256)
+            clock.pump(steps = 2)
+            hostContext.flushPendingUpdates()
+            drainGtkLoop()
+            assertFalse(
+                hostContext.rootLayoutInvalidated,
+                "Descendant mutation inside overlay must not invalidate background root layout",
+            )
+            birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+            assertEquals(initialPasses + 1, dialogPeer.layoutPassCount)
+            assertEquals(dialogLabel, birch_gtk_label_get_text(dialog.childAt(0).childAt(0).gtkWidget)?.toKString())
+
+            // Empty string boundary + viewport resize must invalidate and re-layout cleanly.
+            dialogLabel = ""
+            clock.pump(steps = 2)
+            hostContext.flushPendingUpdates()
+            birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 640f, 480f, 1f, 1f)
+            drainGtkLoop()
+            assertEquals(initialPasses + 2, dialogPeer.layoutPassCount)
+            assertEquals(640, birch_gtk_widget_get_width(dialogPeer.scrimWidget))
+            assertEquals(480, birch_gtk_widget_get_height(dialogPeer.scrimWidget))
+
+            // Stale closure prevention: update captured state without changing tree structure.
+            dismissTag = 2
+            clock.pump(steps = 2)
+            hostContext.flushPendingUpdates()
+            dialogPeer.handleScrimClick()
+            assertTrue(rootPeer.dispatchEscapeKey())
+
+            // 5 conditional mount/unmount cycles must keep child counts and overlay registry exact.
+            repeat(5) { cycle ->
+                showOverlay = false
+                clock.pump(steps = 2)
+                hostContext.flushPendingUpdates()
+                birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 640f, 480f, 1f, 1f)
+                drainGtkLoop()
+                assertEquals(1, col.childCount, "Cycle $cycle unmount drifted child count")
+                assertFalse(hostContext.hasActiveOverlays)
+
+                showOverlay = true
+                clock.pump(steps = 2)
+                hostContext.flushPendingUpdates()
+                birch_gtk_widget_allocate_child(root.gtkWidget, 0f, 0f, 640f, 480f, 1f, 1f)
+                drainGtkLoop()
+                assertEquals(2, col.childCount, "Cycle $cycle remount drifted child count")
+                assertTrue(hostContext.hasActiveOverlays)
+                weakRefs += WeakReference<BirchNode>(col.childAt(1))
+            }
+
+            composition.dispose()
+            composition = null
+            styleSheets.dispose()
+            drainGtkLoop()
+            trackingFactory.verifyAllDisposedAndReleaseGuards()
+            return weakRefs to dismissLog
+        } finally {
+            composition?.dispose()
+            styleSheets.dispose()
+            trackingFactory.releaseGuardsBestEffort()
+            drainGtkLoop()
+        }
+    }
+
+    @Test
+    fun overlayAnimationReusesCachedLayoutRecomputesOnContentOrViewportChangeAndCyclesCleanly() {
+        if (!requireGtkDisplay()) return
+        val (refs, dismissLog) = exerciseOverlayAnimationCacheAndCycles()
+        assertEquals(
+            listOf(
+                "${OverlayDismissReason.OutsideClick}:2",
+                "${OverlayDismissReason.EscapeOrBack}:2",
+            ),
+            dismissLog,
+        )
+        awaitCollectedSinglePass(refs, "GTK animated overlay cache & cycles")
+    }
+
+    private fun exerciseScopedScrollPaneDirtying(): List<WeakReference<BirchNode>> {
+        val display = birch_gtk_display_get_default()
+        val styleSheets = GtkStyleSheetManager(
+            display = display,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+            scopedTokens = false,
+        )
+        val hostContext = GtkHostContext(styleSheets = styleSheets, onTreeDirty = {})
+        val trackingFactory = TrackingGtkWidgetFactory(GtkWidgetFactory(hostContext))
+        val harness = GtkContractHarness(styleSheets, hostContext, trackingFactory)
+
+        var headerText by mutableStateOf("Header 0")
+        var scrollAText by mutableStateOf("A0")
+        var scrollBText by mutableStateOf("B0")
+        var dialogScrollText by mutableStateOf("D0")
+        val weakRefs = mutableListOf<WeakReference<BirchNode>>()
+
+        try {
+            harness.setContent {
+                val dialogState = rememberOverlayState(initiallyVisible = true)
+                Column {
+                    Text(headerText)
+                    ScrollableColumn(modifier = Modifier.size(200.dp, 80.dp)) {
+                        Text(scrollAText)
+                    }
+                    ScrollableColumn(modifier = Modifier.size(200.dp, 80.dp)) {
+                        Text(scrollBText)
+                    }
+                    BasicDialog(state = dialogState) {
+                        ScrollableColumn(modifier = Modifier.size(160.dp, 60.dp)) {
+                            Text(dialogScrollText)
+                        }
+                    }
+                }
+            }
+            harness.pump()
+            hostContext.flushPendingUpdates()
+            birch_gtk_widget_allocate_child(harness.root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+
+            val col = harness.root.childAt(0)
+            val scrollA = col.childAt(1).peer as GtkScrollPeer
+            val scrollB = col.childAt(2).peer as GtkScrollPeer
+            val dialog = col.childAt(3)
+            val dialogScroll = dialog.childAt(0).peer as GtkScrollPeer
+            weakRefs += listOf(
+                WeakReference<BirchNode>(harness.root),
+                WeakReference<BirchNode>(col),
+                WeakReference<BirchNode>(col.childAt(1)),
+                WeakReference<BirchNode>(col.childAt(2)),
+                WeakReference<BirchNode>(dialog),
+            )
+
+            assertFalse(hostContext.isScrollPanePendingResize(scrollA.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(scrollB.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(dialogScroll.contentPane))
+
+            // Updating an unrelated sibling must not mark any scroll pane dirty.
+            headerText = "Header 1"
+            harness.pump()
+            assertFalse(hostContext.isScrollPanePendingResize(scrollA.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(scrollB.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(dialogScroll.contentPane))
+            hostContext.flushPendingUpdates()
+            birch_gtk_widget_allocate_child(harness.root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+
+            // Updating text inside scrollA marks ONLY scrollA dirty.
+            scrollAText = "A1-longer"
+            harness.pump()
+            assertTrue(hostContext.isScrollPanePendingResize(scrollA.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(scrollB.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(dialogScroll.contentPane))
+            hostContext.flushPendingUpdates()
+            birch_gtk_widget_allocate_child(harness.root.gtkWidget, 0f, 0f, 400f, 300f, 1f, 1f)
+            drainGtkLoop()
+
+            // Updating text inside dialog's ScrollableColumn marks ONLY dialogScroll dirty
+            // and leaves background root layout intact.
+            dialogScrollText = "D1-longer"
+            harness.pump()
+            assertFalse(hostContext.isScrollPanePendingResize(scrollA.contentPane))
+            assertFalse(hostContext.isScrollPanePendingResize(scrollB.contentPane))
+            assertTrue(hostContext.isScrollPanePendingResize(dialogScroll.contentPane))
+            assertFalse(hostContext.rootLayoutInvalidated)
+            hostContext.flushPendingUpdates()
+            assertFalse(hostContext.isScrollPanePendingResize(dialogScroll.contentPane))
+
+            // Updating scrollB marks ONLY scrollB dirty.
+            scrollBText = "B1"
+            harness.pump()
+            assertFalse(hostContext.isScrollPanePendingResize(scrollA.contentPane))
+            assertTrue(hostContext.isScrollPanePendingResize(scrollB.contentPane))
+            hostContext.flushPendingUpdates()
+
+            harness.dispose()
+            harness.afterDisposeVerify()
+            return weakRefs
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    fun scopedScrollPaneDirtyingLeavesUnrelatedScrollPanesCleanAndDisposesWithoutLeaks() {
+        if (!requireGtkDisplay()) return
+        val refs = exerciseScopedScrollPaneDirtying()
+        awaitCollectedSinglePass(refs, "GTK scoped scroll pane dirtying")
     }
 }

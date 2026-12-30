@@ -146,8 +146,8 @@ static void birch_void_signal_trampoline(gpointer instance, gpointer user_data) 
     if (c && c->fn.void_fn) c->fn.void_fn(c->user_data);
 }
 
-static uint64_t birch_connect_void_signal(
-    gpointer instance,
+uint64_t birch_gtk_signal_connect_void(
+    void *instance,
     const char *signal_name,
     BirchGtkVoidFn cb,
     void *user_data,
@@ -250,15 +250,6 @@ GtkApplication *birch_gtk_application_new(const char *application_id) {
     return gtk_application_new(NULL, G_APPLICATION_NON_UNIQUE);
 }
 
-uint64_t birch_gtk_application_on_activate(
-    GtkApplication *app,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    return birch_connect_void_signal(app, "activate", cb, user_data, destroy);
-}
-
 int birch_gtk_application_run(GtkApplication *app) {
     return g_application_run(G_APPLICATION(app), 0, NULL);
 }
@@ -289,6 +280,10 @@ uint64_t birch_gtk_window_on_close_request(
     void *user_data,
     BirchGtkDestroyFn destroy
 ) {
+    if (!window) {
+        if (destroy) destroy(user_data);
+        return 0ULL;
+    }
     BirchClosure *c = birch_closure_new(user_data, destroy);
     c->fn.bool_fn = cb;
     return (uint64_t)g_signal_connect_data(
@@ -311,24 +306,6 @@ int birch_gtk_widget_get_height(GtkWidget *widget) {
 
 int birch_gtk_widget_get_mapped(GtkWidget *widget) {
     return (widget && gtk_widget_get_mapped(widget)) ? 1 : 0;
-}
-
-uint64_t birch_gtk_widget_on_map(
-    GtkWidget *widget,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    return birch_connect_void_signal(widget, "map", cb, user_data, destroy);
-}
-
-uint64_t birch_gtk_widget_on_unmap(
-    GtkWidget *widget,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    return birch_connect_void_signal(widget, "unmap", cb, user_data, destroy);
 }
 
 void birch_gtk_widget_set_expand(GtkWidget *widget, int hexpand, int vexpand) {
@@ -714,18 +691,31 @@ static GBytes *birch_gtk_fetch_uri_gbytes(
     return gbytes;
 }
 
+static GdkTexture *birch_gtk_texture_from_gbytes(GBytes *bytes) {
+    if (!bytes) return NULL;
+    GError *err = NULL;
+    GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &err);
+    g_bytes_unref(bytes);
+    if (err) g_error_free(err);
+    return tex;
+}
+
+static void birch_gtk_picture_set_from_gbytes(GtkWidget *image, GBytes *bytes) {
+    if (!image) {
+        if (bytes) g_bytes_unref(bytes);
+        return;
+    }
+    GdkTexture *tex = birch_gtk_texture_from_gbytes(bytes);
+    gtk_picture_set_paintable(GTK_PICTURE(image), tex ? GDK_PAINTABLE(tex) : NULL);
+    if (tex) g_object_unref(tex);
+}
+
 void *birch_gtk_fetch_uri_texture(
     const char *uri,
     const char *const *headers,
     size_t header_count
 ) {
-    GBytes *gbytes = birch_gtk_fetch_uri_gbytes(uri, headers, header_count);
-    if (!gbytes) return NULL;
-    GError *err = NULL;
-    GdkTexture *tex = gdk_texture_new_from_bytes(gbytes, &err);
-    g_bytes_unref(gbytes);
-    if (err) g_error_free(err);
-    return (void *)tex;
+    return (void *)birch_gtk_texture_from_gbytes(birch_gtk_fetch_uri_gbytes(uri, headers, header_count));
 }
 
 void birch_gtk_image_set_from_file(GtkWidget *image, const char *path) {
@@ -740,16 +730,12 @@ void birch_gtk_image_set_from_file(GtkWidget *image, const char *path) {
     GError *err = NULL;
     if (g_file_get_contents(path, &contents, &length, &err)) {
         if (contents && length > 0 && length <= (gsize)BIRCH_MAX_IMAGE_BYTES) {
-            GBytes *bytes = g_bytes_new_take(contents, length);
-            GError *tex_err = NULL;
-            GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &tex_err);
-            g_bytes_unref(bytes);
+            GdkTexture *tex = birch_gtk_texture_from_gbytes(g_bytes_new_take(contents, length));
             if (tex) {
                 gtk_picture_set_paintable(pic, GDK_PAINTABLE(tex));
                 g_object_unref(tex);
                 return;
             }
-            if (tex_err) g_error_free(tex_err);
         } else {
             g_free(contents);
         }
@@ -760,33 +746,16 @@ void birch_gtk_image_set_from_file(GtkWidget *image, const char *path) {
 
 void birch_gtk_image_set_from_uri(GtkWidget *image, const char *uri) {
     if (!image) return;
-    GdkTexture *tex = (GdkTexture *)birch_gtk_fetch_uri_texture(uri, NULL, 0);
-    if (tex) {
-        gtk_picture_set_paintable(GTK_PICTURE(image), GDK_PAINTABLE(tex));
-        g_object_unref(tex);
-    } else {
-        gtk_picture_set_paintable(GTK_PICTURE(image), NULL);
-    }
+    birch_gtk_picture_set_from_gbytes(image, birch_gtk_fetch_uri_gbytes(uri, NULL, 0));
 }
 
 void birch_gtk_image_set_from_bytes(GtkWidget *image, const unsigned char *data, size_t len) {
     if (!image) return;
-    GtkPicture *pic = GTK_PICTURE(image);
     if (!data || len == 0) {
-        gtk_picture_set_paintable(pic, NULL);
+        gtk_picture_set_paintable(GTK_PICTURE(image), NULL);
         return;
     }
-    GBytes *bytes = g_bytes_new(data, len);
-    GError *err = NULL;
-    GdkTexture *tex = gdk_texture_new_from_bytes(bytes, &err);
-    g_bytes_unref(bytes);
-    if (tex) {
-        gtk_picture_set_paintable(pic, GDK_PAINTABLE(tex));
-        g_object_unref(tex);
-    } else {
-        gtk_picture_set_paintable(pic, NULL);
-        if (err) g_error_free(err);
-    }
+    birch_gtk_picture_set_from_gbytes(image, g_bytes_new(data, len));
 }
 
 int birch_gtk_image_get_texture_size(GtkWidget *image, int *width_out, int *height_out) {
@@ -1095,15 +1064,6 @@ void birch_gtk_button_set_child(GtkWidget *button, GtkWidget *child) {
     if (button) gtk_button_set_child(GTK_BUTTON(button), child);
 }
 
-uint64_t birch_gtk_button_on_clicked(
-    GtkWidget *button,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    return birch_connect_void_signal(button, "clicked", cb, user_data, destroy);
-}
-
 void birch_gtk_button_emit_clicked(GtkWidget *button) {
     if (button) g_signal_emit_by_name(button, "clicked");
 }
@@ -1169,15 +1129,6 @@ void birch_gtk_check_button_set_group(GtkWidget *btn, GtkWidget *group) {
     );
 }
 
-uint64_t birch_gtk_check_button_on_toggled(
-    GtkWidget *btn,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    return birch_connect_void_signal(btn, "toggled", cb, user_data, destroy);
-}
-
 GtkWidget *birch_gtk_hbox_new(int spacing) {
     return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, spacing);
 }
@@ -1221,16 +1172,12 @@ void birch_gtk_scrolled_window_set_child(GtkWidget *sw, GtkWidget *child) {
     }
 }
 
-double birch_gtk_scrolled_window_get_vscroll(GtkWidget *sw) {
-    if (!sw) return 0.0;
-    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
-    return adj ? gtk_adjustment_get_value(adj) : 0.0;
-}
-
-void birch_gtk_scrolled_window_set_vscroll(GtkWidget *sw, double value) {
-    if (!sw) return;
-    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
-    if (adj) gtk_adjustment_set_value(adj, value);
+static GtkAdjustment *birch_scrolled_adj(GtkWidget *sw, int vertical) {
+    if (!sw) return NULL;
+    GtkScrolledWindow *scrolled = GTK_SCROLLED_WINDOW(sw);
+    return vertical
+        ? gtk_scrolled_window_get_vadjustment(scrolled)
+        : gtk_scrolled_window_get_hadjustment(scrolled);
 }
 
 static GtkPolicyType birch_to_gtk_policy(int policy) {
@@ -1250,48 +1197,29 @@ void birch_gtk_scrolled_window_set_policy(GtkWidget *sw, int h_policy, int v_pol
     );
 }
 
-double birch_gtk_scrolled_window_get_hscroll(GtkWidget *sw) {
-    if (!sw) return 0.0;
-    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+double birch_gtk_scrolled_window_get_scroll(GtkWidget *sw, int vertical) {
+    GtkAdjustment *adj = birch_scrolled_adj(sw, vertical);
     return adj ? gtk_adjustment_get_value(adj) : 0.0;
 }
 
-void birch_gtk_scrolled_window_set_hscroll(GtkWidget *sw, double value) {
-    if (!sw) return;
-    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
+void birch_gtk_scrolled_window_set_scroll(GtkWidget *sw, int vertical, double value) {
+    GtkAdjustment *adj = birch_scrolled_adj(sw, vertical);
     if (adj) gtk_adjustment_set_value(adj, value);
 }
 
-uint64_t birch_gtk_scrolled_window_on_vscroll_changed(
+uint64_t birch_gtk_scrolled_window_on_scroll_changed(
     GtkWidget *sw,
+    int vertical,
     BirchGtkVoidFn cb,
     void *user_data,
     BirchGtkDestroyFn destroy
 ) {
-    GtkAdjustment *adj = sw ? gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw)) : NULL;
-    return birch_connect_void_signal(adj, "value-changed", cb, user_data, destroy);
+    return birch_gtk_signal_connect_void(birch_scrolled_adj(sw, vertical), "value-changed", cb, user_data, destroy);
 }
 
-void birch_gtk_scrolled_window_disconnect_vscroll(GtkWidget *sw, uint64_t handler_id) {
-    if (!sw || handler_id == 0) return;
-    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(sw));
-    birch_gtk_signal_disconnect(adj, handler_id);
-}
-
-uint64_t birch_gtk_scrolled_window_on_hscroll_changed(
-    GtkWidget *sw,
-    BirchGtkVoidFn cb,
-    void *user_data,
-    BirchGtkDestroyFn destroy
-) {
-    GtkAdjustment *adj = sw ? gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw)) : NULL;
-    return birch_connect_void_signal(adj, "value-changed", cb, user_data, destroy);
-}
-
-void birch_gtk_scrolled_window_disconnect_hscroll(GtkWidget *sw, uint64_t handler_id) {
-    if (!sw || handler_id == 0) return;
-    GtkAdjustment *adj = gtk_scrolled_window_get_hadjustment(GTK_SCROLLED_WINDOW(sw));
-    birch_gtk_signal_disconnect(adj, handler_id);
+void birch_gtk_scrolled_window_disconnect_scroll(GtkWidget *sw, int vertical, uint64_t handler_id) {
+    if (handler_id == 0) return;
+    birch_gtk_signal_disconnect(birch_scrolled_adj(sw, vertical), handler_id);
 }
 
 /* -------------------------------------------------------------------------
