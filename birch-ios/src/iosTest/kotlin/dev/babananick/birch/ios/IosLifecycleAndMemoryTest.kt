@@ -28,6 +28,7 @@ import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
@@ -99,7 +100,7 @@ class IosHostRetirementTest {
     }
 }
 
-private class RecordingSwiftUIBridge : SwiftUIBridge {
+internal class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})
     val ops = mutableListOf<String>()
     val createdNodes = mutableSetOf<SwiftUINode>()
@@ -128,7 +129,7 @@ private class RecordingSwiftUIBridge : SwiftUIBridge {
  * Test-only [WidgetFactory] wrapper tracking created UIKit/SwiftUI peers in `iosTest` without
  * keeping any test counters in production `iosMain`.
  */
-private class TrackingIosWidgetFactory(
+internal class TrackingIosWidgetFactory(
     private val delegate: WidgetFactory,
 ) : WidgetFactory {
     // Store WeakReferences so the test factory never pins unmounted nodes in memory.
@@ -148,6 +149,7 @@ private class TrackingIosWidgetFactory(
     override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn())
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList())
     override fun text(): BirchTextNode = track(delegate.text())
+    override fun textField(): BirchTextFieldNode = track(delegate.textField())
     override fun button(): BirchButtonNode = track(delegate.button())
     override fun switch(): BirchSwitchNode = track(delegate.switch())
     override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox())
@@ -179,7 +181,7 @@ private fun iosNodeDisposed(node: BirchNode): Boolean? = when (node) {
     else -> null
 }
 
-private fun iosDisposeRoot(root: BirchRootNode) {
+internal fun iosDisposeRoot(root: BirchRootNode) {
     (root as? UIKitPeer)?.disposePeer()
     (root as? SwiftUIPeerOwner)?.disposePeer()
 }

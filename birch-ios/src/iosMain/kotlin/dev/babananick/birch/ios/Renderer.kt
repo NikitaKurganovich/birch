@@ -24,6 +24,7 @@ import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.image.ContentScale
@@ -44,6 +45,8 @@ import dev.babananick.birch.core.style.resolveTextColor
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.OverlayDefaults
 import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.hasTextFieldTapToFocus
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Arrangement
@@ -100,6 +103,11 @@ import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
+import platform.UIKit.UIControl
+import platform.UIKit.UIGestureRecognizer
+import platform.UIKit.UIGestureRecognizerDelegateProtocol
+import platform.UIKit.UITouch
+import platform.UIKit.UITextView
 import platform.UIKit.UIControlEventTouchUpInside
 import platform.UIKit.UIControlEventValueChanged
 import platform.UIKit.UIControlStateNormal
@@ -412,7 +420,7 @@ internal fun BirchNode.applySizeConstraintsTo(targetView: UIView) {
     }
 }
 
-private fun UIView.resolveIsRtl(): Boolean {
+internal fun UIView.resolveIsRtl(): Boolean {
     var current: UIView? = this
     while (current != null) {
         when (current.semanticContentAttribute) {
@@ -782,19 +790,83 @@ private fun stackOf(vertical: Boolean): UIStackView = UIStackView().apply {
     layoutMarginsRelativeArrangement = true
 }
 
+private class TextFieldTapSink(node: UIKitColumnNode) : NSObject(), UIGestureRecognizerDelegateProtocol {
+    private val owner = WeakReference(node)
+
+    @OptIn(kotlinx.cinterop.BetaInteropApi::class)
+    @ObjCAction
+    fun focusEditor() {
+        owner.get()?.modifier?.requestTextFieldFocusOnTap()
+    }
+
+    override fun gestureRecognizer(gestureRecognizer: UIGestureRecognizer, shouldReceiveTouch: UITouch): Boolean {
+        val container = owner.get()?.view ?: return false
+        var hit = shouldReceiveTouch.view
+        while (hit != null && hit != container) {
+            if (hit is UIControl || hit is UITextView) return false
+            hit = hit.superview
+        }
+        return true
+    }
+}
+
 internal class UIKitColumnNode : BirchColumnNode(), UIKitPeer {
     private val lifecycle = IosLifecycleState()
     private val stack: UIStackView = stackOf(vertical = true)
     override val view: UIView get() = stack
     override val isDisposed: Boolean get() = lifecycle.isDisposed
 
-    override fun onInserted() = stackSync(stack)
-    override fun onUpdated() = stackSync(stack)
+    private var focusTapSink: TextFieldTapSink? = null
+    private val tapAction = sel_registerName("focusEditor")
+    private var focusTap: UITapGestureRecognizer? = null
+
+    private var tapActive = true
+
+    private fun syncTap() {
+        if (isDisposed || !tapActive || !modifier.hasTextFieldTapToFocus) {
+            removeFocusTap()
+        } else if (focusTap == null) {
+            val tapSink = TextFieldTapSink(this)
+            focusTapSink = tapSink
+            focusTap = UITapGestureRecognizer(target = tapSink, action = tapAction).apply {
+                delegate = tapSink
+                cancelsTouchesInView = false
+                stack.addGestureRecognizer(this)
+            }
+        }
+    }
+
+    private fun removeFocusTap() {
+        val tap = focusTap ?: return
+        stack.removeGestureRecognizer(tap)
+        tap.removeTarget(target = focusTapSink, action = tapAction)
+        tap.delegate = null
+        focusTap = null
+        focusTapSink = null
+    }
+
+    override fun onInserted() = onUpdated()
+    override fun onUpdated() {
+        stackSync(stack)
+        syncTap()
+    }
+
+    override fun onDeactivate() {
+        tapActive = false
+        removeFocusTap()
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        super.onReuse()
+        tapActive = true
+        syncTap()
+    }
     override fun onChildInserted(index: Int, child: BirchNode) = stackInsert(stack, child, index)
     override fun onChildUpdated(child: BirchNode) = syncStackChild(child)
     override fun onChildrenRemoved(index: Int, count: Int) = stackRemove(stack, index, count)
     override fun onChildrenMoved(from: Int, to: Int, count: Int) = stackMove(stack, from, to, count)
-    override fun disposePeer() = lifecycle.dispose()
+    override fun disposePeer() = lifecycle.dispose(::removeFocusTap)
     override fun onRelease() {
         disposePeer()
         super.onRelease()
@@ -2267,6 +2339,7 @@ internal class UIKitWidgetFactory(
     override fun flowColumn(): BirchFlowColumnNode = UIKitFlowColumnNode()
     override fun lazyList(): BirchLazyListNode = UIKitLazyListNode()
     override fun text(): BirchTextNode = UIKitTextNode()
+    override fun textField(): BirchTextFieldNode = UIKitTextFieldNode()
     override fun image(): dev.babananick.birch.core.image.BirchImageNode = UIKitImageNode()
     override fun button(): BirchButtonNode = UIKitButtonNode()
     override fun switch(): BirchSwitchNode = UIKitSwitchNode()
