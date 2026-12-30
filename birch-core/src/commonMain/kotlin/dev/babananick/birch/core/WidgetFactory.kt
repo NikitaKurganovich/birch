@@ -52,6 +52,12 @@ public interface WidgetFactory {
         )
     public fun lazyList(): BirchLazyListNode
     public fun text(): BirchTextNode
+    /** Creates a native editing leaf. Renderers opt in by overriding this factory. */
+    public fun textField(): BirchTextFieldNode =
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchTextFieldNode.",
+        )
+
     public fun button(): BirchButtonNode
     public fun switch(): BirchSwitchNode
     public fun checkbox(): BirchCheckboxNode

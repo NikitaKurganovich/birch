@@ -16,6 +16,7 @@ import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.alignOf
 import dev.babananick.birch.core.growWeight
@@ -37,6 +38,7 @@ import dev.babananick.birch.core.ui.ScaleElement
 import dev.babananick.birch.core.ui.resolve
 import dev.babananick.birch.core.ui.horizontalRank
 import dev.babananick.birch.core.ui.verticalRank
+import dev.babananick.birch.core.widgets.TextFieldDefaults
 
 /**
  * Axis-aligned layout rectangle in logical pixels (renderer-agnostic).
@@ -181,7 +183,7 @@ public interface LayoutMeasurer {
 
     /**
      * Optional outer-size override for native-managed widgets (for example GTK's
-     * `GtkLabel` and `GtkButton`) whose CSS padding/border/chrome are measured
+     * `GtkLabel`, `GtkButton`, and `GtkEntry`) whose CSS padding/border/chrome are measured
      * directly by the toolkit. Explicit `Modifier.width`/`height` still win over
      * the returned dimensions. Returning `null` uses [FlexLiteLayoutEngine]'s
      * built-in intrinsic measurement + modifier padding.
@@ -355,6 +357,16 @@ public class FlexLiteLayoutEngine(
                 LayoutSize(
                     width = explicitW ?: nativeSize.width.safeNonNegative(),
                     height = explicitH ?: nativeSize.height.safeNonNegative(),
+                )
+            } else if (node is BirchTextFieldNode) {
+                val lines = if (node.singleLine) 1 else node.minLines.coerceIn(1, node.maxLines.coerceAtLeast(1))
+                val lineHeight = node.textStyle.lineHeight.value.safeNonNegative().takeIf { it > 0f }?.toDouble()
+                    ?: node.textStyle.fontSize.value.safeNonNegative().takeIf { it > 0f }?.let { it * 1.25 }
+                    ?: 20.0
+                val height = (lineHeight * lines + padV).coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat()
+                LayoutSize(
+                    width = explicitW ?: minOf(TextFieldDefaults.MinWidth.value, budgetW),
+                    height = explicitH ?: minOf(height, budgetH),
                 )
             } else {
                 val innerMaxW = if (budgetW.isFinite()) (budgetW - padH).safeNonNegative() else Float.POSITIVE_INFINITY

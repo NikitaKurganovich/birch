@@ -8,6 +8,8 @@ import androidx.compose.runtime.Recomposer
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.lazy.LazyItemSlot
+import dev.babananick.birch.core.widgets.TextFieldBuffer
+import dev.babananick.birch.core.widgets.TextRange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +154,15 @@ internal class RecordingNodeState(
 
     init {
         backend.activeNativeHandles++
+    }
+
+    fun connectListeners() {
+        check(!isDisposed)
+        listenersConnected = true
+    }
+
+    fun disconnectListeners() {
+        listenersConnected = false
     }
 
     fun recordInserted() {
@@ -320,6 +331,78 @@ public class RecordingTextFake(backend: RecordingFakeBackend) : BirchTextNode(),
     override fun dispose() = state.dispose()
 }
 
+public class RecordingTextFieldFake(backend: RecordingFakeBackend) : BirchTextFieldNode(), RecordingBirchNode {
+    private val state = RecordingNodeState(backend, backend.nextTag("TextField"))
+    override val tag: String get() = state.tag
+    override val isDisposed: Boolean get() = state.isDisposed
+    override val disposeCount: Int get() = state.disposeCount
+    override val listenersConnected: Boolean get() = state.listenersConnected
+    public var updateCount: Int = 0
+        private set
+
+    public var displayedText: String = ""
+        private set
+    public var displayedSelection: TextRange = TextRange.Zero
+        private set
+
+    public fun simulateNativeEdit(
+        text: String,
+        selection: TextRange,
+    ): Pair<String, TextRange>? {
+        if (!listenersConnected) return null
+        val previousText = displayedText
+        val previousSelection = displayedSelection
+        if (!enabled || readOnly) return previousText to previousSelection
+        val (acceptedText, acceptedSelection) = TextFieldBuffer.prepareUserEdit(
+            previousText, previousSelection, text, selection, inputTransformation, singleLine,
+        )
+        displayedText = acceptedText
+        displayedSelection = acceptedSelection
+        if (acceptedText != previousText) onValueChange(acceptedText)
+        if (acceptedSelection != previousSelection) onSelectionChange?.invoke(acceptedSelection)
+        return acceptedText to acceptedSelection
+    }
+
+    public fun simulateNativeFocus(focused: Boolean) {
+        if (listenersConnected) onFocusChanged?.invoke(focused)
+    }
+
+    private fun syncDisplay() {
+        if (displayedText != value) {
+            displayedText = value
+            displayedSelection = TextRange(value.length)
+        }
+        selection?.let { displayedSelection = it }
+    }
+
+    override fun onInserted() {
+        state.recordInserted()
+        syncDisplay()
+        state.connectListeners()
+    }
+
+    override fun onUpdated() {
+        updateCount++
+        syncDisplay()
+    }
+
+    override fun onDeactivate() = state.disconnectListeners()
+
+    override fun onReuse() {
+        syncDisplay()
+        state.connectListeners()
+    }
+
+    override fun onRemoved() = dispose()
+
+    override fun dispose() = state.dispose {
+        onValueChange = {}
+        onImeAction = null
+        onSelectionChange = null
+        onFocusChanged = null
+    }
+}
+
 public class RecordingButtonFake(backend: RecordingFakeBackend) : BirchButtonNode(), RecordingBirchNode {
     private val state = RecordingNodeState(backend, backend.nextTag("Button"), initialListenersConnected = true)
     override val tag: String get() = state.tag
@@ -423,6 +506,7 @@ public class RecordingWidgetFactory(
     override fun flowColumn(): BirchFlowColumnNode = object : BirchFlowColumnNode() {}
     override fun lazyList(): BirchLazyListNode = RecordingLazyListFake(backend)
     override fun text(): BirchTextNode = RecordingTextFake(backend)
+    override fun textField(): BirchTextFieldNode = RecordingTextFieldFake(backend)
     override fun button(): BirchButtonNode = RecordingButtonFake(backend)
     override fun switch(): BirchSwitchNode = RecordingSwitchFake(backend)
     override fun checkbox(): BirchCheckboxNode = RecordingCheckboxFake(backend)

@@ -13,6 +13,7 @@ import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
+import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.Orientation
@@ -21,9 +22,15 @@ import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.BottomSheetProperties
 import dev.babananick.birch.core.widgets.BoxScope
 import dev.babananick.birch.core.widgets.DialogProperties
+import dev.babananick.birch.core.widgets.ImeAction
+import dev.babananick.birch.core.widgets.InputTransformation
+import dev.babananick.birch.core.widgets.KeyboardOptions
 import dev.babananick.birch.core.widgets.OverlayAnimation
 import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.PopupProperties
+import dev.babananick.birch.core.widgets.TextFieldBuffer
+import dev.babananick.birch.core.widgets.TextRange
+import dev.babananick.birch.core.widgets.VisualTransformation
 
 /**
  * Optional fast-path renderer that executes Birch widgets directly against an
@@ -145,6 +152,47 @@ public interface BirchDirectRenderer {
         textStyle: TextStyle,
         style: StyleSpec,
     )
+
+    /**
+     * Emits a bare editing leaf. For committed text edits while [enabled] and writable, use
+     * [TextFieldBuffer.prepareUserEdit] with [inputTransformation] and [singleLine]. Reconcile
+     * display text and selection before invoking [onValueChange], then [onSelectionChange],
+     * for the respective changes in raw UTF-16 coordinates. Sync programmatic changes to
+     * [value] and [selection] without filtering or dispatching callbacks.
+     */
+    @Composable
+    @BirchComposable
+    public fun TextField(
+        value: String,
+        onValueChange: (String) -> Unit,
+        modifier: Modifier,
+        style: StyleSpec,
+        enabled: Boolean,
+        readOnly: Boolean,
+        isError: Boolean,
+        singleLine: Boolean,
+        minLines: Int,
+        maxLines: Int,
+        textStyle: TextStyle,
+        keyboardOptions: KeyboardOptions,
+        onImeAction: (ImeAction) -> Boolean,
+        inputTransformation: InputTransformation?,
+        visualTransformation: VisualTransformation,
+        placeholder: String?,
+        placeholderColor: Color?,
+        cursorColor: Color?,
+        selectionColor: Color?,
+        contentDescription: String?,
+        selection: TextRange?,
+        onSelectionChange: ((TextRange) -> Unit)?,
+        onFocusChanged: (Boolean) -> Unit,
+        requestFocusVersion: Int,
+        clearFocusVersion: Int,
+    ) {
+        throw UnsupportedOperationException(
+            "${this::class.simpleName ?: "BirchDirectRenderer"} does not support TextField.",
+        )
+    }
 
     @Composable
     @BirchComposable
