@@ -1,5 +1,7 @@
 package dev.babananick.birch.showcase.views
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.babananick.birch.core.BirchBoxNode
 import dev.babananick.birch.core.BirchButtonNode
@@ -17,6 +19,7 @@ import dev.babananick.birch.core.BirchRuntime
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.WidgetFactory
@@ -25,6 +28,8 @@ import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.ui.Color
+import dev.babananick.birch.core.widgets.TextFieldBuffer
+import dev.babananick.birch.core.widgets.TextRange
 import dev.babananick.birch.resources.ResourceEnvironment
 import dev.babananick.birch.resources.pluralTranslations
 import dev.babananick.birch.resources.resolvePlural
@@ -35,11 +40,14 @@ import dev.babananick.birch.resources.stringTranslations
 import dev.babananick.birch.showcase.views.resources.ViewsRes
 import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ViewsResourcesDemoTest {
@@ -109,8 +117,155 @@ class ViewsResourcesDemoTest {
 
     @Test
     fun viewsShowcaseRecomposesLocaleThemePluralsAndTabsWithoutStaleClosures() = runTest {
-        val deviceLocale = androidx.compose.runtime.mutableStateOf(DeviceLocale(listOf("en")))
-        val deviceTheme = androidx.compose.runtime.mutableStateOf(DeviceTheme.Light)
+        val deviceLocale = mutableStateOf(DeviceLocale(listOf("en")))
+        withViewsShowcase(deviceLocale) { root, pump ->
+            // Initial render starts on Resources tab in English / Light mode.
+            assertTrue(collectTexts(root).any { it == "Birch Resources & Localization" })
+            assertTrue(collectTexts(root).any { it == "1 file packaged" })
+            val initialImages = collectImages(root).map { it.source }
+            assertTrue(initialImages.isNotEmpty(), "ResourcesDemo must render plugin drawables")
+
+            // Switch to Russian via the UI button and verify plural & UI labels recompose.
+            clickButtonLabeled(root, "RU")
+            pump()
+            assertTrue(collectTexts(root).any { it == "Ресурсы и Локализация Birch" })
+            assertTrue(collectTexts(root).any { it == "1 файл упакован" })
+
+            // Click plural preset buttons (+ and presets) to verify fresh closures after recomposition.
+            clickButtonLabeled(root, "2")
+            pump()
+            assertTrue(collectTexts(root).any { it == "2 файла упакованы" })
+            clickButtonLabeled(root, "5")
+            pump()
+            assertTrue(collectTexts(root).any { it == "5 файлов упаковано" })
+
+            // Switch to FR-CA and verify partial override + fr fallback.
+            clickButtonLabeled(root, "FR-CA")
+            pump()
+            assertTrue(
+                collectTexts(root).any { it.contains("Variante canadienne-française") },
+                "Expected fr-CA regional note",
+            )
+            assertTrue(collectTexts(root).any { it == "Ouvrir Démo Images" })
+
+            // Switch to Dark mode and verify theme_badge drawable updates in ImageDemo.
+            clickButtonLabeled(root, "Ouvrir Démo Images")
+            pump()
+            assertTrue(collectTexts(root).any { it.contains("Plugin Birch Resources") })
+            val lightTabImages = collectImages(root).map { it.source }
+            assertTrue(lightTabImages.size >= 6, "Expected artwork variants, badge, bytes, and remote images")
+
+            clickButtonLabeled(root, "Sombre")
+            pump()
+            assertTrue(collectTexts(root).any { it.contains("drawable-night/theme_badge.png") })
+            val darkTabImages = collectImages(root).map { it.source }
+            assertNotEquals(lightTabImages, darkTabImages, "Adaptive drawable must swap on dark mode toggle")
+
+            // Switch back to Auto locale and jump tabs repeatedly without orphan nodes or leaks.
+            clickButtonLabeled(root, "Auto")
+            pump()
+            deviceLocale.value = DeviceLocale(listOf("ja"))
+            pump()
+            assertTrue(collectTexts(root).any { it.contains("画像 — Birch Resources") })
+
+            clickButtonLabeled(root, "リスト")
+            pump()
+            assertTrue(collectTexts(root).any { it.startsWith("Lazy demo") })
+
+            clickButtonLabeled(root, "リソース")
+            pump()
+            assertTrue(collectTexts(root).any { it == "Birch リソース & ローカライズ" })
+        }
+    }
+
+    @Test
+    fun viewsShowcaseTextFieldsEditTransformAndDisposeOnTabChange() = runTest {
+        withViewsShowcase(mutableStateOf(DeviceLocale(listOf("ja")))) { root, pump ->
+            clickButtonLabeled(root, "テキストフィールド")
+            pump()
+            val fields = collectTextFields(root)
+            assertEquals(6, fields.size)
+            val editors = fields.associateBy { it.contentDescription }
+            val name = editors.getValue("Display name")
+            val email = editors.getValue("Email address")
+            val password = editors.getValue("Password")
+            val phone = editors.getValue("US phone number")
+            val amount = editors.getValue("Amount in US dollars")
+            val notes = editors.getValue("Delivery notes")
+            assertEquals("Ada Lovelace", name.value)
+            assertEquals("4155550132", phone.value)
+            assertEquals("(415) 555-0132", phone.displayedText)
+            assertEquals("1250.50", amount.value)
+            assertEquals("1,250.50", amount.displayedText)
+            assertTrue("$" in collectTexts(root))
+
+            phone.edit("+1 (234) 567-8901 ext")
+            amount.edit("-$98x765.4.321")
+            pump()
+            assertEquals("1234567890", phone.value)
+            assertEquals("(123) 456-7890", phone.displayedText)
+            assertEquals("98765.43", amount.value)
+            assertEquals("98,765.43", amount.displayedText)
+            amount.edit("1234567890123.45")
+            pump()
+            assertEquals("123456789012", amount.value)
+            assertEquals("123,456,789,012", amount.displayedText)
+
+            val emailError = "Enter an email address such as ada@example.com."
+            val emailSuccess = "Email format looks good."
+            assertTrue(email.isError)
+            assertTrue(emailError in collectTexts(root))
+            email.edit("ada@example.com")
+            pump()
+            assertEquals("ada@example.com", email.value)
+            assertFalse(email.isError)
+            assertTrue(emailSuccess in collectTexts(root))
+            assertFalse(emailError in collectTexts(root))
+            email.edit("ada@example")
+            pump()
+            assertTrue(email.isError)
+            assertTrue(emailError in collectTexts(root))
+            assertFalse(emailSuccess in collectTexts(root))
+
+            val passwordSelection = TextRange(2, 5)
+            password.edit("new-secret", passwordSelection)
+            pump()
+            val maskedPassword = "•".repeat("new-secret".length)
+            assertEquals(maskedPassword, password.displayedText)
+            clickButtonLabeled(root, "Show password")
+            pump()
+            assertSame(password, collectTextFields(root).single { it.contentDescription == "Password" })
+            assertEquals("new-secret", password.value)
+            assertEquals("new-secret", password.displayedText)
+            assertEquals(passwordSelection, password.selection)
+            clickButtonLabeled(root, "Hide password")
+            pump()
+            assertSame(password, collectTextFields(root).single { it.contentDescription == "Password" })
+            assertEquals("new-secret", password.value)
+            assertEquals(maskedPassword, password.displayedText)
+            assertEquals(passwordSelection, password.selection)
+
+            assertFalse(notes.singleLine)
+            assertEquals(2, notes.minLines)
+            assertEquals(4, notes.maxLines)
+            val deliveryInstructions = "Ring the bell.\nLeave the package at the front desk."
+            notes.edit(deliveryInstructions)
+            pump()
+            assertEquals(deliveryInstructions, notes.value)
+
+            clickButtonLabeled(root, "リソース")
+            pump()
+            assertTrue("Birch リソース & ローカライズ" in collectTexts(root))
+            assertTrue(collectTextFields(root).isEmpty())
+            assertTrue(fields.all { it.disposal.disposed })
+        }
+    }
+
+    private fun TestScope.withViewsShowcase(
+        deviceLocale: State<DeviceLocale>,
+        test: (BirchNode, () -> Unit) -> Unit,
+    ) {
+        val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val clock = TestPulseClock()
         val runtime = BirchRuntime(
             // Confine composition and snapshot notifications to TestScope's StandardTestDispatcher
@@ -133,66 +288,12 @@ class ViewsResourcesDemoTest {
                 testScheduler.runCurrent()
             }
         }
-        pump()
-
-        // Initial render starts on Resources tab in English / Light mode.
-        assertTrue(collectTexts(root).any { it == "Birch Resources & Localization" })
-        assertTrue(collectTexts(root).any { it == "1 file packaged" })
-        val initialImages = collectImages(root).map { it.source }
-        assertTrue(initialImages.isNotEmpty(), "ResourcesDemo must render plugin drawables")
-
-        // Switch to Russian via the UI button and verify plural & UI labels recompose.
-        clickButtonLabeled(root, "RU")
-        pump()
-        assertTrue(collectTexts(root).any { it == "Ресурсы и Локализация Birch" })
-        assertTrue(collectTexts(root).any { it == "1 файл упакован" })
-
-        // Click plural preset buttons (+ and presets) to verify fresh closures after recomposition.
-        clickButtonLabeled(root, "2")
-        pump()
-        assertTrue(collectTexts(root).any { it == "2 файла упакованы" })
-        clickButtonLabeled(root, "5")
-        pump()
-        assertTrue(collectTexts(root).any { it == "5 файлов упаковано" })
-
-        // Switch to FR-CA and verify partial override + fr fallback.
-        clickButtonLabeled(root, "FR-CA")
-        pump()
-        assertTrue(
-            collectTexts(root).any { it.contains("Variante canadienne-française") },
-            "Expected fr-CA regional note",
-        )
-        assertTrue(collectTexts(root).any { it == "Ouvrir Démo Images" })
-
-        // Switch to Dark mode and verify theme_badge drawable updates in ImageDemo.
-        clickButtonLabeled(root, "Ouvrir Démo Images")
-        pump()
-        assertTrue(collectTexts(root).any { it.contains("Plugin Birch Resources") })
-        val lightTabImages = collectImages(root).map { it.source }
-        assertTrue(lightTabImages.size >= 6, "Expected artwork variants, badge, bytes, and remote images")
-
-        clickButtonLabeled(root, "Sombre")
-        pump()
-        assertTrue(collectTexts(root).any { it.contains("drawable-night/theme_badge.png") })
-        val darkTabImages = collectImages(root).map { it.source }
-        assertNotEquals(lightTabImages, darkTabImages, "Adaptive drawable must swap on dark mode toggle")
-
-        // Switch back to Auto locale and jump tabs repeatedly without orphan nodes or leaks.
-        clickButtonLabeled(root, "Auto")
-        pump()
-        deviceLocale.value = DeviceLocale(listOf("ja"))
-        pump()
-        assertTrue(collectTexts(root).any { it.contains("画像 — Birch Resources") })
-
-        clickButtonLabeled(root, "リスト")
-        pump()
-        assertTrue(collectTexts(root).any { it.startsWith("Lazy demo") })
-
-        clickButtonLabeled(root, "リソース")
-        pump()
-        assertTrue(collectTexts(root).any { it == "Birch リソース & ローカライズ" })
-
-        mount.dispose()
+        try {
+            pump()
+            test(root, ::pump)
+        } finally {
+            mount.dispose()
+        }
         assertTrue(factory.createdNodes.all { it.disposed }, "All created nodes must be disposed on unmount")
     }
 }
@@ -224,6 +325,32 @@ private fun collectImages(node: BirchNode): List<BirchImageNode> = buildList {
     if (node is BirchImageNode) add(node)
     if (node is BirchContainerNode) {
         for (child in node.children) addAll(collectImages(child))
+    }
+}
+
+private fun collectTextFields(node: BirchNode): List<RecordingTextField> = buildList {
+    if (node is RecordingTextField) add(node)
+    if (node is BirchContainerNode) {
+        for (child in node.children) addAll(collectTextFields(child))
+    }
+}
+
+private class RecordingTextField(val disposal: RecordingWidgetFactory.TrackedDisposals) : BirchTextFieldNode() {
+    val displayedText: String
+        get() = visualTransformation.filter(value).text
+
+    fun edit(proposedText: String, proposedSelection: TextRange = TextRange(proposedText.length)) {
+        val previousSelection = selection ?: TextRange(value.length)
+        val (acceptedText, acceptedSelection) = TextFieldBuffer.prepareUserEdit(
+            value, previousSelection, proposedText, proposedSelection, inputTransformation, singleLine,
+        )
+        if (acceptedText != value) onValueChange(acceptedText)
+        if (acceptedSelection != previousSelection) onSelectionChange?.invoke(acceptedSelection)
+    }
+
+    override fun onRemoved() {
+        disposal.disposed = true
+        super.onRemoved()
     }
 }
 
@@ -264,6 +391,8 @@ private class RecordingWidgetFactory : WidgetFactory {
     override fun scrollColumn(): BirchScrollNode = trackedScroll()
     override fun lazyList(): BirchLazyListNode = trackedLazy()
     override fun text(): BirchTextNode = trackedText()
+    override fun textField(): BirchTextFieldNode =
+        RecordingTextField(TrackedDisposals().also { createdNodes += it })
     override fun button(): BirchButtonNode = trackedButton()
     override fun switch(): BirchSwitchNode = trackedSwitch()
     override fun checkbox(): BirchCheckboxNode = trackedCheckbox()

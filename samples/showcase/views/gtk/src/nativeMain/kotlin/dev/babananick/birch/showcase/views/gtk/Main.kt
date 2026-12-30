@@ -61,5 +61,6 @@ private fun parseTab(value: String): ViewsTab? = when (value.trim().lowercase())
     "overlays" -> ViewsTab.OVERLAYS
     "flow" -> ViewsTab.FLOW
     "custom_layout", "custom" -> ViewsTab.CUSTOM_LAYOUT
+    "text_fields", "text-fields" -> ViewsTab.TEXT_FIELDS
     else -> null
 }

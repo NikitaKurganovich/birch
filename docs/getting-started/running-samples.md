@@ -133,6 +133,8 @@ Xcode's first build phase executes `samples/birch/ios/build-frameworks.sh`, whic
 ./gradlew :samples:showcase:views:gtk:runDebugExecutableLinuxX64         # Desktop GTK4 (Linux)
 ```
 
+Open the **Text fields** tab for input validation, password visibility, phone and currency formatting, and multiline notes. To open it directly on Linux, run `./gradlew :samples:showcase:views:gtk:linkDebugExecutableLinuxX64`, then launch `samples/showcase/views/gtk/build/bin/linuxX64/debugExecutable/gtk.kexe --tab text_fields`. See the [Text Fields guide](../core/text-fields.md).
+
 ## Native reference samples (`samples/native/`)
 
 - **Web (vanilla HTML / CSS / JS):**

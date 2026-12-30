@@ -24,6 +24,7 @@ Birch currently ships **five render backends** across four platform families. Al
 | `Switch` | `<input type="checkbox" switch role="switch">` (CSS progressive enhancement if unsupported) | `material3.Switch` | `GtkSwitch` | `UISwitch` | `Toggle` (`.switch`) |
 | `Checkbox` | `<input type="checkbox">` | `material3.Checkbox` | `GtkCheckButton` | `UIButton` + SF Symbols | `Toggle` (`.checkbox` on macOS / SF Symbols on iOS) |
 | `RadioButton` | `<input type="radio">` | `material3.RadioButton` | `GtkCheckButton` (`gtk_check_button_set_group`) | `UIButton` + SF Symbols | `Button` + SF Symbols |
+| [Text fields](../core/text-fields.md#renderer-details) | `<input>` / `<textarea>` | Foundation `BasicTextField` | `GtkEntry` / scrollable `GtkTextView` | `UITextField` / `UITextView` | `TextField` / `SecureField` / iOS 15 multiline `TextEditor` |
 | `Modifier.padding` / `size` / `grow` | Full | Full | Full | `grow` = low hugging priority | `padding` (4-edge `EdgeInsets`) & `size` mapped; `grow` full-axis |
 | `Modifier.safeArea` | CSS `env(safe-area-inset-*)` | `systemBars ∪ displayCutout` | No-op | `insetsLayoutMarginsFromSafeArea` | Native SwiftUI safe area |
 | `Modifier.scale` | CSS `scale` | `graphicsLayer` | `GskTransform` center scale | `CGAffineTransform` | `.scaleEffect` |

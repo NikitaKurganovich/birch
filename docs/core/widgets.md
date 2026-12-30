@@ -1,6 +1,6 @@
 # Built-in Widgets
 
-`birch-core` ships fifteen built-in composables — six eager containers (`Box`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`), two virtualized lazy lists (`LazyColumn`, `LazyRow`), five content/interactive widgets (`Text`, `Button`, `Switch`, `Checkbox`, `RadioButton`), one layout spacer (`Spacer`), and one image leaf (`Image`), and one foreign host leaf (`Host`). Every widget resolves its paint from `inline style > theme DefaultStyleKeys > renderer fallback`.
+`birch-core` includes containers, virtualized lists, interactive controls, and display widgets. Widgets resolve paint in order from inline style, theme `DefaultStyleKeys`, and renderer fallback.
 
 ## Quick reference
 
@@ -14,6 +14,8 @@
 | `ScrollableColumn` | `BirchScrollNode` | `DefaultStyleKeys.Surface` | Vertically scrolling stack |
 | `LazyColumn` / `LazyRow` | `BirchLazyListNode` | `DefaultStyleKeys.Surface` | Virtualized lazy scrolling lists |
 | `Text` | `BirchTextNode` | `DefaultStyleKeys.Text` | Styled text display |
+| `BasicTextField` | `BirchTextFieldNode` | `DefaultStyleKeys.BasicTextField` | Bare native text editor |
+| `TextField` / `OutlinedTextField` | `BirchTextFieldNode` with Birch decoration | `DefaultStyleKeys.TextField` / `DefaultStyleKeys.OutlinedTextField` | Filled or outlined editor with composable slots |
 | `Button` | `BirchButtonNode` | `DefaultStyleKeys.Button` | Clickable container with enabled state |
 | `Switch` | `BirchSwitchNode` | `DefaultStyleKeys.Switch` | Two-state toggle switch |
 | `Checkbox` | `BirchCheckboxNode` | `DefaultStyleKeys.Checkbox` | Two-state checkbox |
@@ -154,6 +156,10 @@ Text(
 Text color precedence: explicit `textStyle.color` > inline `style.foreground` > inline `style.textStyle.color` > inherited container foreground (`Button`, overlays, or explicit inline container `style.foreground`) > inherited container `textStyle.color` > theme `DefaultStyleKeys.Text` foreground > theme `DefaultStyleKeys.Text` textStyle color > platform default. Directly on `BirchTextNode`, `resolveTextColor(node.textStyle, node.style)` applies (`node.textStyle.color` > `style.foreground` > `style.textStyle.color`).
 
 `StyleSpec.textStyle` (and explicit inline `style.foreground`, without default `DefaultStyleKeys.Surface` shadowing `Button`) set on `Button` and containers (`Box`, `Layout`, `Column`, `Row`, `FlowRow`, `FlowColumn`, `ScrollableColumn`, `LazyColumn`, `LazyRow`, overlays) propagates to descendant `Text` widgets via `LocalContentTextStyle` / `LocalContentForeground` across all five renderers (including lazy subcompositions).
+
+### Text fields
+
+Use `BasicTextField` for a bare editor, `TextField` for a filled field, or `OutlinedTextField` for a bordered field. All three accept either a controlled string or `TextFieldState`. The guide covers focus, keyboard options, formatting, and validation. [Text Fields](text-fields.md)
 
 ### `Button`
 

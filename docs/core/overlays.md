@@ -146,8 +146,7 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 - ✖ **Focus trap / `autoFocus` / focus restoration** (Compose `focusable`, Web `<dialog>`; no explicit API)
 
 ### Core interactive views a general-purpose app needs
-- ✖ **TextField / TextInput / EditText** (single-line, multi-line/`TextArea`, read-only, `onValueChange`, IME, keyboard type, autocorrect, autocapitalize, clear button, placeholder, prefix/suffix, error state) — *biggest gap*
-- ✖ **SecureField / password** (masking, visibility toggle, `contentType`)
+- ✓ **Text fields** include single-line and multiline editing, read-only mode, keyboard options, placeholders, validation feedback, and password visibility. [Text Fields](text-fields.md)
 - ✖ **Slider / RangeSlider / SeekBar**, step, range, continuous vs discrete
 - ✖ **Progress** `LinearProgressIndicator` / `CircularProgressIndicator` / `Spinner`, indeterminate, `progress` `[0,1]`
 - ✖ **SegmentedControl / Tabs / TabView**, selected index, badge, `Badge`
@@ -183,7 +182,7 @@ Legend: ✅ shipped · ◐ partial · ✖ missing. "Native" = uses a built-in pl
 - Bottom-sheet drag/gesture and popup anchoring are not yet exposed uniformly across backends.
 
 ### Minimal readiness bar (suggested order)
-1. **TextField** (+ placeholder, value/clear, keyboard, error) & **SecureField**
+1. **Text fields and password input** (implemented). [Text Fields](text-fields.md)
 2. **Image/AsyncImage** + **Icon**
 3. **Progress** + **Spinner** + **Snackbar/Toast**
 4. **Tabs/SegmentedControl** + **Slider** + **Switch** (have) + **Checkbox** (have) + **RadioButton** (have)
