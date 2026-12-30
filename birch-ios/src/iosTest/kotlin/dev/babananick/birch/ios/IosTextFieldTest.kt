@@ -38,6 +38,7 @@ import dev.babananick.birch.ios.swiftui.SwiftUIPeerOwner
 import dev.babananick.birch.ios.swiftui.SwiftUITextFieldPeer
 import dev.babananick.birch.test.StandaloneRendererHarness
 import kotlinx.cinterop.autoreleasepool
+import platform.Foundation.performSelectorOnMainThread
 import platform.UIKit.UIControlEventEditingChanged
 import platform.UIKit.UIKeyboardTypeEmailAddress
 import platform.UIKit.UIReturnKeyType.UIReturnKeyDone
@@ -46,6 +47,8 @@ import platform.UIKit.UITextField
 import platform.UIKit.UITextView
 import platform.UIKit.UITextViewDelegateProtocol
 import platform.UIKit.UIView
+import platform.darwin.NSObject
+import platform.objc.sel_registerName
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
 import kotlin.test.Test
@@ -159,7 +162,7 @@ class UIKitTextFieldTest {
                 }
                 oldEditor.assertDisconnected()
             }
-            firstEntry.replaceAndSendEdit("ignored", TextRange(7))
+            firstEntry.replaceAndSendEdit("ignored", TextRange(7), expectsEditingTarget = false)
             assertFalse(firstDelegate.textFieldShouldReturn(firstEntry))
             assertEquals("notes\nline", state.text)
 
@@ -290,7 +293,7 @@ class UIKitTextFieldTest {
             assertFalse(node.isDisposed)
             assertNull(entry.delegate)
             assertTrue(entry.allTargets().isEmpty())
-            entry.replaceAndSendEdit("ignored", TextRange(7))
+            entry.replaceAndSendEdit("ignored", TextRange(7), expectsEditingTarget = false)
             assertEquals("first!", rows[0].text)
             assertEquals(listOf(0), edits)
 
@@ -328,12 +331,31 @@ class UIKitTextFieldTest {
         }
     }
 
-    private fun UITextField.replaceAndSendEdit(value: String, selection: TextRange) {
+    private fun UITextField.replaceAndSendEdit(
+        value: String,
+        selection: TextRange,
+        expectsEditingTarget: Boolean = true,
+    ) {
         text = value
         val start = assertNotNull(positionFromPosition(beginningOfDocument, selection.start.toLong()))
         val end = assertNotNull(positionFromPosition(beginningOfDocument, selection.end.toLong()))
         selectedTextRange = textRangeFromPosition(start, end)
-        sendActionsForControlEvents(UIControlEventEditingChanged)
+        val targets = allTargets()
+        if (!expectsEditingTarget) {
+            assertTrue(targets.isEmpty())
+            return
+        }
+        assertEquals(1, targets.size)
+        val target = assertIs<NSObject>(targets.single())
+        assertSame<Any?>(delegate, target)
+        val actions = assertNotNull(actionsForTarget(target, UIControlEventEditingChanged))
+        assertEquals(1, actions.size)
+        val action = assertIs<String>(actions.single())
+        val selector = assertNotNull(sel_registerName(action))
+        assertTrue(target.respondsToSelector(selector), "Editing target must respond to $action")
+
+        // The standalone test runner has no UIApplication to dispatch the registered action.
+        target.performSelectorOnMainThread(selector, this, true)
     }
 
     private fun UITextField.selection(): TextRange {
