@@ -2,6 +2,7 @@ import dev.babananick.birch.convention.gtkLinkerOpts
 import dev.babananick.birch.convention.isHostNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeHostTest
 
 plugins {
     id("birch.gtk")
@@ -37,4 +38,9 @@ kotlin {
             implementation(libs.coroutines.test)
         }
     }
+}
+
+val gtkTestInputMethod = providers.environmentVariable("GTK_IM_MODULE").orElse("simple")
+tasks.withType<KotlinNativeHostTest>().matching { it.name == "linuxX64Test" }.configureEach {
+    environment("GTK_IM_MODULE", gtkTestInputMethod.get())
 }

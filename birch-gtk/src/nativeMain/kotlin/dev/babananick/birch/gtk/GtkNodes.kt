@@ -21,6 +21,7 @@ import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.image.ImageNetworkEngine
@@ -30,6 +31,8 @@ import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.OverlayDefaults
 import dev.babananick.birch.core.widgets.OverlayDismissReason
+import dev.babananick.birch.core.widgets.hasTextFieldTapToFocus
+import dev.babananick.birch.core.widgets.requestTextFieldFocusOnTap
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.gtk.cinterop.birch_gtk_key_escape
 import dev.babananick.birch.gtk.cinterop.birch_gtk_widget_add_click_controller
@@ -354,6 +357,7 @@ internal class GtkHostContext(
 
     val measurer: LayoutMeasurer = object : LayoutMeasurer {
         override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node) {
+            is GtkTextFieldNode -> node.measureNativeOuter()
             is GtkTextNode -> {
                 val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 measureGtkWidget(node.widget, explicitW ?: -1)
@@ -383,6 +387,7 @@ internal class GtkHostContext(
         }
 
         override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? = when (node) {
+            is GtkTextFieldNode -> node.measureNativeOuter(maxWidth)
             is GtkTextNode -> {
                 val explicitW = node.resolvedModifier.width.takeIf { it.isSpecified }?.value?.roundToInt()
                 if (explicitW != null || !maxWidth.isFinite() || maxWidth <= 0f) {
@@ -477,7 +482,7 @@ internal class GtkHostContext(
     }
 }
 
-private fun sinkWidget(raw: CPointer<GtkWidget>?, nodeId: Long, vararg classes: String): CPointer<GtkWidget> {
+internal fun sinkWidget(raw: CPointer<GtkWidget>?, nodeId: Long, vararg classes: String): CPointer<GtkWidget> {
     @Suppress("UNCHECKED_CAST")
     val sunk = birch_gtk_object_ref_sink(raw) as CPointer<GtkWidget>
     birch_gtk_widget_set_name(sunk, "birch-n$nodeId")
@@ -878,8 +883,44 @@ internal class GtkColumnNode(private val ctx: GtkHostContext) : BirchColumnNode(
     override val widget: CPointer<GtkWidget> get() = helper.widget
     override val isDisposed: Boolean get() = helper.isDisposed
 
-    override fun onInserted() = syncContainerPeer(this, nodeId, widget, style, ctx)
-    override fun onUpdated() = syncContainerPeer(this, nodeId, widget, style, ctx)
+    private var tapController: COpaquePointer? = null
+    private var deactivated = false
+
+    private fun sync() {
+        if (isDisposed || deactivated) return
+        syncContainerPeer(this, nodeId, widget, style, ctx)
+        if (modifier.hasTextFieldTapToFocus) {
+            if (tapController == null) {
+                val ref = StableRef.create(this)
+                GtkTextFieldNode.activeStableRefs++
+                tapController = birch_gtk_widget_add_click_controller(
+                    widget, 1, fieldTap, ref.asCPointer(), disposeFieldRef,
+                )
+            }
+        } else {
+            detachFieldTap()
+        }
+    }
+
+    private fun detachFieldTap() {
+        val controller = tapController ?: return
+        tapController = null
+        birch_gtk_widget_remove_controller(widget, controller)
+    }
+
+    override fun onInserted() = sync()
+    override fun onUpdated() = sync()
+    override fun onDeactivate() {
+        deactivated = true
+        detachFieldTap()
+        super.onDeactivate()
+    }
+
+    override fun onReuse() {
+        deactivated = false
+        sync()
+        super.onReuse()
+    }
     override fun onChildUpdated(child: BirchNode) = ctx.markDirty()
     override fun onChildInserted(index: Int, child: BirchNode) = helper.onChildInserted(index, child)
     override fun onChildrenRemoved(index: Int, count: Int) = helper.onChildrenRemoved(index, count)
@@ -892,7 +933,20 @@ internal class GtkColumnNode(private val ctx: GtkHostContext) : BirchColumnNode(
         disposePeer()
         super.onRemoved()
     }
-    override fun disposePeer() = helper.disposePeer()
+    override fun disposePeer() {
+        detachFieldTap()
+        helper.disposePeer()
+    }
+
+    private companion object {
+        val fieldTap = staticCFunction { _: Double, _: Double, ptr: COpaquePointer? ->
+            val node = ptr?.asStableRef<GtkColumnNode>()?.get()
+            if (node != null && !node.isDisposed && !node.deactivated) {
+                node.modifier.requestTextFieldFocusOnTap()
+            }
+            Unit
+        }
+    }
 }
 
 internal class GtkRowNode(private val ctx: GtkHostContext) : BirchRowNode(), GtkWidgetNode {
@@ -2639,6 +2693,7 @@ private class GtkOverlaySupport(
         val ref = StableRef.create(owner)
         clickController = birch_gtk_widget_add_click_controller(
             scrimWidget,
+            0,
             gtkOverlayScrimClickCallback,
             ref.asCPointer(),
             gtkVoidDisposeCallback,
@@ -2959,6 +3014,7 @@ internal class GtkWidgetFactory(private val ctx: GtkHostContext) : WidgetFactory
     override fun flowColumn(): BirchFlowColumnNode = GtkFlowColumnNode(ctx)
     override fun lazyList(): BirchLazyListNode = GtkLazyListNode(ctx)
     override fun text(): BirchTextNode = GtkTextNode(ctx)
+    override fun textField(): BirchTextFieldNode = GtkTextFieldNode(ctx)
     override fun button(): BirchButtonNode = GtkButtonNode(ctx)
     override fun switch(): BirchSwitchNode = GtkSwitchNode(ctx)
     override fun checkbox(): BirchCheckboxNode = GtkCheckboxNode(ctx)

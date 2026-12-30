@@ -24,6 +24,7 @@ import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
 import dev.babananick.birch.core.BirchSwitchNode
+import dev.babananick.birch.core.BirchTextFieldNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.WidgetFactory
@@ -119,6 +120,8 @@ internal class TrackingGtkWidgetFactory(
     override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn() as GtkFlowColumnNode)
     override fun lazyList(): BirchLazyListNode = track(delegate.lazyList() as GtkLazyListNode)
     override fun text(): BirchTextNode = track(delegate.text() as GtkTextNode)
+    // A text field can replace its native widget, so its tests guard the current editor explicitly.
+    override fun textField(): BirchTextFieldNode = delegate.textField()
     override fun button(): BirchButtonNode = track(delegate.button() as GtkButtonNode)
     override fun switch(): BirchSwitchNode = track(delegate.switch() as GtkSwitchNode)
     override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox() as GtkCheckboxNode)
