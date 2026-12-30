@@ -42,6 +42,7 @@ import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.padding
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.widgets.BasicDialog
+import dev.babananick.birch.core.widgets.BottomSheetDetent
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Host
@@ -63,6 +64,7 @@ import kotlinx.cinterop.cValue
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectMake
+import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.UIScrollView
 import platform.UIKit.UISemanticContentAttributeForceRightToLeft
 import platform.UIKit.UIStackView
@@ -190,6 +192,32 @@ private fun iosDisposeExtra(node: BirchNode) {
 }
 
 class UIKitRendererContractTest : RendererContractTest() {
+    @Test
+    fun sizeChangesReuseBirchConstraintsAndLeaveHostConstraintsActive() {
+        val label = UIKitTextNode()
+        val hostMinimum = label.view.widthAnchor.constraintGreaterThanOrEqualToConstant(10.0)
+        hostMinimum.active = true
+        fun dimensions() = label.view.constraints.filterIsInstance<NSLayoutConstraint>()
+            .filter { it.firstItem == label.view && it.secondItem == null && it != hostMinimum }
+        try {
+            label.modifier = Modifier.size(30.dp, 40.dp)
+            val width = dimensions().single { it.constant == 30.0 }
+            val height = dimensions().single { it.constant == 40.0 }
+            label.onInserted()
+            label.modifier = Modifier.size(50.dp, 60.dp)
+            assertEquals(setOf(width, height), dimensions().toSet())
+            assertEquals(50.0, width.constant)
+            assertEquals(60.0, height.constant)
+            label.modifier = Modifier
+            assertTrue(dimensions().isEmpty())
+            assertTrue(hostMinimum.active)
+        } finally {
+            hostMinimum.active = false
+            label.disposePeer()
+            label.disposePeer()
+        }
+    }
+
     override fun createHarness(): RendererContractHarness {
         val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
         return StandaloneRendererHarness(
@@ -384,6 +412,46 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
         } finally {
             harness.dispose()
         }
+    }
+
+    @Test
+    fun swiftuiOverlaysKeepTypeSpecificValuesAndUseTheLatestDismissHandler() {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = SwiftUIKitWidgetFactory(bridge)
+        val dialog = factory.dialog().apply { modal = false }
+        val sheet = factory.bottomSheet().apply { detent = BottomSheetDetent.Expanded }
+        val popup = factory.popup().apply {
+            focusable = false
+            offsetX = (-12).dp
+            offsetY = 8.dp
+        }
+        for (node in listOf(dialog, sheet, popup)) {
+            val snapshot = (node as SwiftUIPeerOwner).swift
+            node.presented = true
+            node.onDismissRequest = { error("stale dismiss handler") }
+            var requests = 0
+            node.onDismissRequest = { requests++ }
+            node.onInserted()
+            assertTrue(snapshot.overlayPresented)
+            assertEquals(node === sheet, snapshot.overlayModal)
+            if (node === sheet) assertEquals(BottomSheetDetent.Expanded.ordinal, snapshot.overlayDetent)
+            if (node === popup) {
+                assertEquals(-12.0, snapshot.overlayOffsetX)
+                assertEquals(8.0, snapshot.overlayOffsetY)
+            }
+            node.onDeactivate()
+            snapshot.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
+            assertEquals(0, requests)
+            node.onReuse()
+            snapshot.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
+            assertEquals(1, requests)
+            node.onRelease()
+            node.onRelease()
+            snapshot.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
+            assertEquals(1, requests)
+            assertTrue(snapshot in bridge.disposedNodes)
+        }
+        (factory.root() as SwiftUIPeerOwner).disposePeer()
     }
 
     @Test

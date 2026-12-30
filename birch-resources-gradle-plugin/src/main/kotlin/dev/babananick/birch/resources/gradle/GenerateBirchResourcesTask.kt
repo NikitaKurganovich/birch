@@ -2,6 +2,7 @@ package dev.babananick.birch.resources.gradle
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.stream.Collectors
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -52,13 +53,7 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
-        // Asset-scan diagnostics (unsupported drawable extension, duplicate font,
-        // unresolved @color/, night-only color, ...) must fail the build exactly
-        // like the Web/Apple/Desktop generators instead of being dropped.
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
 
         val output = outputDir.asFile.get().toPath()
         cleanGeneratedKotlin(output)
@@ -133,4 +128,15 @@ abstract class GenerateBirchResourcesTask : DefaultTask() {
             for (stale in staleFiles) Files.deleteIfExists(stale)
         }
     }
+}
+
+/** All targets surface asset scan errors together with locale and placeholder diagnostics. */
+internal fun scanAndValidateResources(input: Path?, fallbackLocale: String): BirchResourcesGenerator.ScanResult {
+    val diagnostics = mutableListOf<String>()
+    val scan = BirchResourcesGenerator.scan(input, fallbackLocale, diagnostics)
+    diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale)
+    if (diagnostics.isNotEmpty()) {
+        throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+    }
+    return scan
 }

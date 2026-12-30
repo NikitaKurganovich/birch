@@ -157,6 +157,14 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         kind == BirchKind.dialog || kind == BirchKind.bottomSheet || kind == BirchKind.popup
     }
 
+    var isActiveOverlay: Bool {
+        isOverlayKind && (overlayPresented || overlayProgress > 0.001)
+    }
+
+    var containsActiveOverlay: Bool {
+        isActiveOverlay || children.contains { $0.containsActiveOverlay }
+    }
+
     var overlayScrimColor: Color? { color(overlayScrimArgb) }
 
     init(kind: Int, kotlinNode: SwiftUINode) {
@@ -172,29 +180,6 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     /// Copies the Kotlin peer's snapshot into the published properties, only
     /// publishing when a value actually changed.
     func refresh(from node: SwiftUINode) {
-        if text != node.text { text = node.text }
-        let nextFontSize = CGFloat(node.fontSize)
-        let fontSizeChanged = fontSize != nextFontSize
-        if fontSizeChanged { fontSize = nextFontSize }
-        let nextFontWeight = Int(node.fontWeight)
-        let fontWeightChanged = fontWeightIndex != nextFontWeight
-        if fontWeightChanged { fontWeightIndex = nextFontWeight }
-        let nextTextAlign = Int(node.textAlign)
-        if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
-        let nextFontKind = Int(node.fontKind)
-        let fontKindChanged = fontKind != nextFontKind
-        if fontKindChanged { fontKind = nextFontKind }
-        let fontFamilyChanged = fontFamilyName != node.fontFamilyName
-        if fontFamilyChanged { fontFamilyName = node.fontFamilyName }
-        let fontDataChanged = fontDataBase64 != node.fontDataBase64
-        if fontDataChanged { fontDataBase64 = node.fontDataBase64 }
-        let fontFileChanged = fontFilePath != node.fontFilePath
-        if fontFileChanged { fontFilePath = node.fontFilePath }
-        let fontHandleChanged = fontHandle !== node.fontHandle
-        if fontHandleChanged { fontHandle = node.fontHandle }
-        if fontSizeChanged || fontWeightChanged || fontKindChanged || fontFamilyChanged || fontDataChanged || fontFileChanged || fontHandleChanged {
-            updateResolvedFont()
-        }
         if backgroundArgb != node.backgroundArgb { backgroundArgb = node.backgroundArgb }
         if foregroundArgb != node.foregroundArgb { foregroundArgb = node.foregroundArgb }
         if borderColorArgb != node.borderColorArgb { borderColorArgb = node.borderColorArgb }
@@ -203,18 +188,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         let nextBorderWidth = CGFloat(node.borderWidth)
         if borderWidth != nextBorderWidth { borderWidth = nextBorderWidth }
         if opacity != node.opacity { opacity = node.opacity }
-        let nextGap = CGFloat(node.gap)
-        if gap != nextGap { gap = nextGap }
-        let nextArrangement = Int(node.arrangement)
-        if arrangement != nextArrangement { arrangement = nextArrangement }
-        let nextCrossAlignment = Int(node.crossAlignment)
-        if crossAlignment != nextCrossAlignment { crossAlignment = nextCrossAlignment }
-        let nextBoxAnchor = Int(node.boxAnchor)
-        if boxAnchor != nextBoxAnchor { boxAnchor = nextBoxAnchor }
         if grow != node.grow { grow = node.grow }
-        if enabled != node.enabled { enabled = node.enabled }
-        if checked != node.checked { checked = node.checked }
-        if selected != node.selected { selected = node.selected }
         let nextPadding = CGFloat(node.padding)
         if padding != nextPadding { padding = nextPadding }
         let nextPaddingStart = CGFloat(node.paddingStart)
@@ -241,6 +215,67 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if width != nextWidth { width = nextWidth }
         let nextHeight = CGFloat(node.height)
         if height != nextHeight { height = nextHeight }
+
+        // A node's kind is fixed. Keep unrelated strings and handles on the Kotlin side.
+        switch kind {
+        case BirchKind.text:
+            refreshText(node)
+        case BirchKind.image:
+            refreshImage(node)
+        case BirchKind.column, BirchKind.row, BirchKind.scroll, BirchKind.lazyList:
+            let nextGap = CGFloat(node.gap)
+            if gap != nextGap { gap = nextGap }
+            let nextArrangement = Int(node.arrangement)
+            if arrangement != nextArrangement { arrangement = nextArrangement }
+            let nextCrossAlignment = Int(node.crossAlignment)
+            if crossAlignment != nextCrossAlignment { crossAlignment = nextCrossAlignment }
+            if kind == BirchKind.lazyList { refreshLazyList(node) }
+        case BirchKind.box:
+            let nextBoxAnchor = Int(node.boxAnchor)
+            if boxAnchor != nextBoxAnchor { boxAnchor = nextBoxAnchor }
+        case BirchKind.button, BirchKind.switchControl, BirchKind.checkbox, BirchKind.radioButton:
+            if enabled != node.enabled { enabled = node.enabled }
+            if checked != node.checked { checked = node.checked }
+            if selected != node.selected { selected = node.selected }
+        case BirchKind.host, BirchKind.slot:
+            if hostView !== node.hostView { hostView = node.hostView }
+            if hostController !== node.hostController { hostController = node.hostController }
+            if slotName != node.slotName { slotName = node.slotName }
+        case BirchKind.dialog, BirchKind.bottomSheet, BirchKind.popup:
+            refreshOverlay(node)
+        default:
+            break
+        }
+    }
+
+    private func refreshText(_ node: SwiftUINode) {
+        if text != node.text { text = node.text }
+        let nextFontSize = CGFloat(node.fontSize)
+        let fontSizeChanged = fontSize != nextFontSize
+        if fontSizeChanged { fontSize = nextFontSize }
+        let nextFontWeight = Int(node.fontWeight)
+        let fontWeightChanged = fontWeightIndex != nextFontWeight
+        if fontWeightChanged { fontWeightIndex = nextFontWeight }
+        let nextTextAlign = Int(node.textAlign)
+        if textAlignIndex != nextTextAlign { textAlignIndex = nextTextAlign }
+        let nextFontKind = Int(node.fontKind)
+        let fontKindChanged = fontKind != nextFontKind
+        if fontKindChanged { fontKind = nextFontKind }
+        let fontFamilyChanged = fontFamilyName != node.fontFamilyName
+        if fontFamilyChanged { fontFamilyName = node.fontFamilyName }
+        let nextFontData = node.fontDataBase64
+        let fontDataChanged = fontDataBase64 != nextFontData
+        if fontDataChanged { fontDataBase64 = nextFontData }
+        let fontFileChanged = fontFilePath != node.fontFilePath
+        if fontFileChanged { fontFilePath = node.fontFilePath }
+        let fontHandleChanged = fontHandle !== node.fontHandle
+        if fontHandleChanged { fontHandle = node.fontHandle }
+        if fontSizeChanged || fontWeightChanged || fontKindChanged || fontFamilyChanged || fontDataChanged || fontFileChanged || fontHandleChanged {
+            updateResolvedFont()
+        }
+    }
+
+    private func refreshLazyList(_ node: SwiftUINode) {
         let nextOrientation = Int(node.orientation)
         if orientation != nextOrientation { orientation = nextOrientation }
         let nextLazyCount = Int(node.lazyItemCount)
@@ -251,13 +286,18 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if scrollToTargetIndex != nextScrollTarget { scrollToTargetIndex = nextScrollTarget }
         let nextScrollVersion = Int(node.scrollToVersion)
         if scrollToVersion != nextScrollVersion { scrollToVersion = nextScrollVersion }
+    }
 
-        let handleChanged = handleImage !== node.imageHandle
-        if handleChanged { handleImage = node.imageHandle }
-        let imageSourceChanged = imageDataBase64 != node.imageDataBase64 || imagePath != node.imagePath || handleChanged
-        if imageDataBase64 != node.imageDataBase64 { imageDataBase64 = node.imageDataBase64 }
-        if imagePath != node.imagePath { imagePath = node.imagePath }
-        if handleChanged { decodedImage = node.imageHandle }
+    private func refreshImage(_ node: SwiftUINode) {
+        let nextHandle = node.imageHandle
+        let nextB64 = node.imageDataBase64
+        let nextPath = node.imagePath
+        let handleChanged = handleImage !== nextHandle
+        if handleChanged { handleImage = nextHandle }
+        let imageSourceChanged = imageDataBase64 != nextB64 || imagePath != nextPath || handleChanged
+        if imageDataBase64 != nextB64 { imageDataBase64 = nextB64 }
+        if imagePath != nextPath { imagePath = nextPath }
+        if handleChanged { decodedImage = nextHandle }
         if imageURL != node.imageURL { imageURL = node.imageURL }
         let nextContentScale = Int(node.contentScaleIndex)
         if contentScaleIndex != nextContentScale { contentScaleIndex = nextContentScale }
@@ -265,8 +305,6 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
         if imageSourceChanged {
             cancelPendingImageDecode()
-            let nextB64 = node.imageDataBase64
-            let nextPath = node.imagePath
             if nextB64.isEmpty && nextPath.isEmpty {
                 if handleImage == nil && decodedImage != nil { decodedImage = nil }
             } else {
@@ -289,7 +327,10 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
                 DispatchQueue.global(qos: .userInitiated).async(execute: workItem)
             }
         }
+    }
 
+    private func refreshOverlay(_ node: SwiftUINode) {
+        let wasActive = isActiveOverlay
         if overlayPresented != node.overlayPresented { overlayPresented = node.overlayPresented }
         if overlayProgress != node.overlayProgress { overlayProgress = node.overlayProgress }
         if overlayModal != node.overlayModal { overlayModal = node.overlayModal }
@@ -310,14 +351,7 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
         if overlayTransformScale != nextScale { overlayTransformScale = nextScale }
         let nextSlideY = CGFloat(node.overlayTransformSlideY)
         if overlayTransformSlideY != nextSlideY { overlayTransformSlideY = nextSlideY }
-
-        if hostView !== node.hostView { hostView = node.hostView }
-        if hostController !== node.hostController { hostController = node.hostController }
-        if slotName != node.slotName { slotName = node.slotName }
-
-        if isOverlayKind {
-            bridge?.syncOverlays()
-        }
+        if wasActive != isActiveOverlay { bridge?.syncOverlays() }
     }
 
     // MARK: style helpers
@@ -1182,6 +1216,8 @@ func birch2DAlignment(_ ordinal: Int) -> SwiftUI.Alignment {
 public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge {
 
     private var models: [ObjectIdentifier: BirchNodeModel] = [:]
+    // Conservative until reset, including temporarily detached movable content.
+    private var mayHaveOverlays = false
     @Published public var rootModel: BirchNodeModel?
     @Published public var activeOverlays: [BirchNodeModel] = []
     @Published public var slots: [String: AnyView] = [:]
@@ -1199,6 +1235,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
     public func reset() {
         models.values.forEach { $0.cancelPendingImageDecode() }
         models.removeAll()
+        mayHaveOverlays = false
         rootModel = nil
         if !activeOverlays.isEmpty {
             activeOverlays = []
@@ -1224,15 +1261,13 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
             existing.refresh(from: node)
             if existing.kind == BirchKind.root && rootModel !== existing {
                 rootModel = existing
-            }
-            if existing.isOverlayKind {
                 syncOverlays()
             }
             return
         }
         let model = BirchNodeModel(kind: Int(node.kind), kotlinNode: node)
-        model.bridge = self
         model.refresh(from: node)
+        model.bridge = self
         if model.kind == BirchKind.button || model.kind == BirchKind.radioButton {
             let node = node
             model.onTap = { node.performClick() }
@@ -1241,8 +1276,11 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
             model.onCheckedChange = { next in node.performCheckedChange(value: next) }
         }
         models[key] = model
-        if model.kind == BirchKind.root { rootModel = model }
-        if model.isOverlayKind { syncOverlays() }
+        if model.isOverlayKind { mayHaveOverlays = true }
+        if model.kind == BirchKind.root {
+            rootModel = model
+            syncOverlays()
+        }
     }
 
     func model(for node: SwiftUINode) -> BirchNodeModel? {
@@ -1253,18 +1291,19 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         guard let p = models[ObjectIdentifier(parent)],
               let c = models[ObjectIdentifier(child)] else { return }
         p.children.insert(c, at: min(Int(index), p.children.count))
-        syncOverlays()
+        if mayHaveOverlays && c.containsActiveOverlay { syncOverlays() }
     }
 
     public func didRemoveChildren(parent: SwiftUINode, index: Int32, count: Int32) {
         guard let p = models[ObjectIdentifier(parent)] else { return }
         let lo = max(0, min(Int(index), p.children.count))
         let hi = max(lo, min(Int(index) + Int(count), p.children.count))
+        let removesOverlay = !activeOverlays.isEmpty && p.children[lo..<hi].contains { $0.containsActiveOverlay }
         p.children.removeSubrange(lo..<hi)
         // Compose may detach a subtree temporarily for movable content and attach the
         // same Swift model instances again during late apply. Permanent disposal arrives
         // through didDispose; only that callback purges the model registry.
-        syncOverlays()
+        if removesOverlay { syncOverlays() }
     }
 
     public func didMoveChildren(parent: SwiftUINode, from: Int32, to: Int32, count: Int32) {
@@ -1274,10 +1313,10 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         let moving = Array(p.children[from_..<hi])
         p.children.removeSubrange(from_..<hi)
         let target = max(0, min(Int(to), p.children.count))
-        for (offset, m) in moving.enumerated() {
-            p.children.insert(m, at: min(target + offset, p.children.count))
+        p.children.insert(contentsOf: moving, at: target)
+        if activeOverlays.count > 1 && moving.contains(where: { $0.containsActiveOverlay }) {
+            syncOverlays()
         }
-        syncOverlays()
     }
 
     public func didUpdate(node: SwiftUINode) {
@@ -1291,12 +1330,13 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
             removed.children.forEach(purge)
             if rootModel === removed {
                 rootModel = nil
+                syncOverlays()
             }
         }
-        syncOverlays()
     }
 
     func syncOverlays() {
+        guard mayHaveOverlays || !activeOverlays.isEmpty else { return }
         var collected: [BirchNodeModel] = []
         if let root = rootModel {
             collectActiveOverlays(in: root, into: &collected)
@@ -1310,7 +1350,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
 
     private func collectActiveOverlays(in node: BirchNodeModel, into output: inout [BirchNodeModel]) {
         for child in node.children {
-            if child.isOverlayKind && (child.overlayPresented || child.overlayProgress > 0.001) {
+            if child.isActiveOverlay {
                 output.append(child)
             }
             collectActiveOverlays(in: child, into: &output)

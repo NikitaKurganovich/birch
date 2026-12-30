@@ -216,20 +216,18 @@ public class BirchHostContainerView : UIView(frame = cValue<CGRect> {}) {
 internal class UIKitHostNode(
     private val slotRegistry: UIKitSlotRegistry? = null,
 ) : BirchHostNode(), UIKitPeer {
-    private val lifecycle = IosLifecycleState()
+    override val lifecycle = UIKitPeerState()
     private val container = BirchHostContainerView()
     override val view: UIView get() = container
-    override val isDisposed: Boolean get() = lifecycle.isDisposed
 
     private var delegate: UIKitHostDelegate? = null
     private var mountedSpecClass: KClass<out UIKitHostSpec>? = null
     private var activeSlotName: String? = null
     private var activeSlotUnsubscribe: (() -> Unit)? = null
     private var mountedSlotView: UIView? = null
-    private var disposed: Boolean = false
 
     private fun sync() {
-        if (disposed) return
+        if (isDisposed) return
         applyStyle(container, style)
         applySizeConstraints()
         applyScale(container, this)
@@ -265,7 +263,7 @@ internal class UIKitHostNode(
             unmountActiveSlot()
             activeSlotName = slotName
             activeSlotUnsubscribe = slotRegistry?.addListener(slotName) {
-                if (!disposed && activeSlotName == slotName) {
+                if (!isDisposed && activeSlotName == slotName) {
                     refreshSlotView(slotName)
                 }
             }
@@ -317,13 +315,12 @@ internal class UIKitHostNode(
 
     override fun onReuse() {
         super.onReuse()
-        if (!disposed && (spec is UIKitHostSpec || spec is BirchNativeSlotSpec)) {
+        if (!isDisposed && (spec is UIKitHostSpec || spec is BirchNativeSlotSpec)) {
             sync()
         }
     }
 
     override fun disposePeer() = lifecycle.dispose {
-        disposed = true
         unmountActiveDelegate()
         unmountActiveSlot()
     }

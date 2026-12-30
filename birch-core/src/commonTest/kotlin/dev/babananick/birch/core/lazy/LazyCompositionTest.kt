@@ -511,6 +511,98 @@ class LazyCompositionTest {
     }
 
     @Test
+    fun viewportBindsPendingScrollBeforeMeasuringAndDetachesReplacedDrivers() {
+        val scrolls = mutableListOf<Float>()
+        val passes = mutableListOf<List<Int>>()
+        val node = object : BirchViewportListNode() {
+            override fun onScrollApplied(offset: Float) {
+                scrolls += offset
+            }
+
+            override fun onCommitted() {
+                configureViewport(100f)
+                ensureDriverBound()
+                bindMeasuredWindow { slots ->
+                    passes += slots.map { it.index }
+                    for (slot in slots) viewport.recordMeasurementAndAnchor(slot.index, 25f)
+                }
+                publishState()
+            }
+        }
+        val first = LazyListState(2, 5f)
+        val second = LazyListState(8, 1f)
+        try {
+            node.parentCompositionContext = recomposer
+            node.itemProvider = LazyListScopeImpl().apply { items(30) {} }.build()
+            node.overscan = 0
+            node.estimatedItemSize = 50.dp
+            node.state = first
+            node.dispatchCommitted()
+            assertEquals(listOf(105f), scrolls)
+            assertEquals(listOf((2..4).toList(), (2..6).toList()), passes)
+            assertEquals(2, first.firstVisibleItemIndex)
+            assertEquals(5f, first.firstVisibleItemScrollOffset)
+            val driver = first.currentDriver()
+            passes.clear()
+            node.dispatchCommitted()
+            assertEquals(listOf((2..6).toList()), passes)
+            assertSame(driver, first.currentDriver())
+
+            node.state = second
+            assertNull(first.currentDriver())
+            node.dispatchCommitted()
+            assertEquals(listOf(105f, 201f), scrolls)
+            assertEquals(8, second.firstVisibleItemIndex)
+            assertEquals(1f, second.firstVisibleItemScrollOffset)
+        } finally {
+            node.onRelease()
+        }
+        assertNull(second.currentDriver())
+    }
+
+    @Test
+    fun repeatedWindowStillObservesKeysTypesAndReentrantReleases() {
+        val (host, manager) = newManager()
+        val keys = mutableListOf("a", "b", "c", "d")
+        var type = "old"
+        var releaseDuringLookup = false
+        val provider = LazyListScopeImpl().apply {
+            items(keys.size, key = { keys[it] }, contentType = {
+                if (releaseDuringLookup) manager.releaseSlot("b")
+                type
+            }) { index ->
+                CompositionLocalProvider(LocalWidgetFactory provides factory) { Text(keys[index]) }
+            }
+        }.build()
+        try {
+            manager.bindWindow(0..2, provider, 1, recomposer)
+            val original = manager.activeSlotsInOrder()
+            releaseDuringLookup = true
+            type = "new"
+            host.orientation = Orientation.Horizontal
+            manager.bindWindow(0..2, provider, 1, recomposer)
+            assertEquals(original, manager.activeSlotsInOrder())
+            assertTrue(original.all { it.contentType == "new" && it.root.orientation == Orientation.Horizontal })
+            assertTrue(host.detachedKeys.isEmpty())
+
+            releaseDuringLookup = false
+            keys[0] = "b"
+            assertFailsWith<IllegalArgumentException> { manager.bindWindow(0..2, provider, 1, recomposer) }
+            keys[1] = "a"
+            manager.bindWindow(0..2, provider, 1, recomposer)
+            assertEquals(listOf(original[1], original[0], original[2]), manager.activeSlotsInOrder())
+            manager.prefetchRange(3..3, provider, 1, recomposer)
+            manager.bindWindow(0..2, provider, 1, recomposer)
+            assertEquals(0, manager.prefetchedSlotCount)
+            manager.releaseSlot("b")
+            assertEquals(2, manager.activeSlotCount)
+        } finally {
+            manager.disposeAll()
+        }
+        assertEquals(manager.createdSlotsCount, manager.disposedSlotsCount)
+    }
+
+    @Test
     fun failedBindExpansionDisposesFreshSlotKeepsPriorWindowAndStaysRetryable() {
         val (_, manager) = newManager()
         val provider = CountingProvider(itemCount = 4)

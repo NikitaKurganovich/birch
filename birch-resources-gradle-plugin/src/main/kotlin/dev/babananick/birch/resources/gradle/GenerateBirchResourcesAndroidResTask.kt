@@ -15,7 +15,6 @@ import kotlin.io.path.isDirectory
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -50,12 +49,7 @@ abstract class GenerateBirchResourcesAndroidResTask : DefaultTask() {
         Files.createDirectories(output)
         if (input == null || !input.isDirectory()) return
 
-        // Surface asset-scan + placeholder diagnostics like the other generators;
-        // silently dropping them shipped broken res/ output.
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
         writeValues(scan, output, fallbackLocale.get())
         writeColors(scan, output)
         copyDrawables(input, output)

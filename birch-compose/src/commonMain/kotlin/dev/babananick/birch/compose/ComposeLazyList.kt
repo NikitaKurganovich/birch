@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState as rememberCompose
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.UiComposable
@@ -122,8 +124,13 @@ internal fun ComposeDirectLazyList(
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
 
-    val initialIndex = state.firstVisibleItemIndex
-    val initialOffsetPx = (state.firstVisibleItemScrollOffset * density).roundToInt().coerceAtLeast(0)
+    // Only seed the saved Compose state. Observing these reads would invalidate
+    // this entire wrapper whenever the collector below publishes a scroll.
+    val (initialIndex, initialOffsetPx) = remember(state, density) {
+        Snapshot.withoutReadObservation {
+            state.firstVisibleItemIndex to (state.firstVisibleItemScrollOffset * density).roundToInt().coerceAtLeast(0)
+        }
+    }
     val composeState = rememberComposeLazyListState(
         initialFirstVisibleItemIndex = initialIndex,
         initialFirstVisibleItemScrollOffset = initialOffsetPx,
@@ -143,7 +150,7 @@ internal fun ComposeDirectLazyList(
         }
     }
 
-    LaunchedEffect(state, composeState, orientation) {
+    LaunchedEffect(state, composeState, orientation, density) {
         snapshotFlow {
             Triple(
                 composeState.layoutInfo,

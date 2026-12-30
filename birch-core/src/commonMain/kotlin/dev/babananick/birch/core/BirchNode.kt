@@ -22,7 +22,9 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
     public var parent: BirchNode? = null
         internal set
     internal var applier: BirchApplier? = null
+        private set
     internal var isAttached: Boolean = false
+        private set
     private var detachedOwner: BirchRootNode? = null
 
     /** True once [onRemoved] has been delivered for the current departure from the tree. */
@@ -128,7 +130,11 @@ public abstract class BirchNode : ComposeNodeLifecycleCallback {
         parent?.onChildUpdated(this)
     }
 
-    private fun propagateAttachment(activeApplier: BirchApplier?, attached: Boolean) {
+    // down() claims an entire existing subtree, including children of movable
+    // content. A bottom-up insert can then skip descendants already owned by
+    // this applier until the branch actually enters the attached tree.
+    internal fun propagateAttachment(activeApplier: BirchApplier?, attached: Boolean) {
+        if (activeApplier != null && applier === activeApplier && isAttached == attached && !removalDelivered) return
         if (activeApplier != null) {
             applier = activeApplier
         }
@@ -309,7 +315,7 @@ public open class BirchRootNode : BirchContainerNode() {
     internal fun forgetDetached(node: BirchNode) { detachedSubtrees -= node }
 
     init {
-        isAttached = true
+        propagateAttachment(null, attached = true)
     }
 
     /** Hook fired at the end of an apply pass ([BirchApplier.onEndChanges]). */

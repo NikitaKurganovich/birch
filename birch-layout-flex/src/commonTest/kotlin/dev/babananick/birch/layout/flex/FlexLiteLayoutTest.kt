@@ -167,6 +167,27 @@ class FlexLiteLayoutTest {
     }
 
     @Test
+    fun rowGrowAndPaddingStayFiniteAcrossExtremeConstraints() {
+        val row = FlexTestRowNode().apply {
+            modifier = Modifier.padding(2.dp)
+            arrangement = Arrangement.spacedBy(3.dp)
+        }
+        val fixed = spacer(20f, 5f)
+        val first = text("", Modifier.grow(1f))
+        val second = text("x".repeat(10_001), Modifier.grow(2f))
+        attach(row, fixed, first, second)
+        for (width in listOf(-1f, 0f, 1f, 120f, Int.MAX_VALUE.toFloat())) {
+            val result = engine.layoutSubtree(row, LayoutRect(0f, 0f, width, 60f), fakeTextMeasurer)
+            val a = result.rectOf(first)
+            val b = result.rectOf(second)
+            assertTrue(a.width.isFinite() && b.width.isFinite() && b.x.isFinite())
+            assertEquals(((width - 30f).coerceAtLeast(0f) * (1f / 3f)), a.width)
+            assertEquals(a.width * 2, b.width)
+            assertEquals(a.x + (a.width + 3f), b.x)
+        }
+    }
+
+    @Test
     fun boxOverlayAnchorsAndGrowFill() {
         val box = FlexTestBoxNode().apply {
             modifier = Modifier.padding(10.dp).size(220.dp, 120.dp)

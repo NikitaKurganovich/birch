@@ -15,6 +15,15 @@ class FontSourceTest {
         assertEquals(a.hashCode(), b.hashCode())
         assertNotEquals(a, c)
         assertNotEquals(a, d)
+        assertEquals(a.payloadKey, b.payloadKey)
+        assertEquals(a.payloadKey, d.payloadKey)
+        assertNotEquals(a.payloadKey, c.payloadKey)
+        // Byte arrays with colliding 32-bit content hashes must not share a face.
+        val x = FontSource.Bytes(byteArrayOf(0, 31))
+        val y = FontSource.Bytes(byteArrayOf(1, 0))
+        assertEquals(x.hashCode(), y.hashCode())
+        assertNotEquals(x.payloadKey, y.payloadKey)
+        assertEquals("14695981039346656037_0", FontSource.Bytes(byteArrayOf()).payloadKey)
     }
 
     @Test

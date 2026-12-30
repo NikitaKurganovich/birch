@@ -1,8 +1,8 @@
 package dev.babananick.birch.core.widgets
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.Updater
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -10,13 +10,12 @@ import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchBottomSheetNode
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchDialogNode
+import dev.babananick.birch.core.BirchOverlayNode
 import dev.babananick.birch.core.BirchPopupNode
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.DeviceTheme
-import dev.babananick.birch.core.style.LocalBirchTheme
-import dev.babananick.birch.core.style.LocalBirchThemeSync
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.style.SolidColor
 import dev.babananick.birch.core.style.StyleKey
@@ -130,19 +129,29 @@ public object BottomSheetDefaults {
 }
 
 @Composable
+private fun OverlayState.bindVisibility(
+    visible: Boolean,
+    animation: OverlayAnimation,
+    onDismissRequest: () -> Unit,
+): (OverlayDismissReason) -> Unit {
+    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+    SyncDeclarativeVisibility(visible, this, animation)
+    return remember { { _: OverlayDismissReason -> currentOnDismiss() } }
+}
+
+private fun <T : BirchOverlayNode> Updater<T>.setPresentation(state: OverlayState, animation: OverlayAnimation) {
+    set(state.targetVisible) { this.presented = it }
+    set(state.progress) { this.animationProgress = it }
+    set(animation) { this.animation = it }
+}
+
+@Composable
 private fun slottedOverlayStyle(
     key: StyleKey,
     inline: StyleSpec?,
     fallback: (DeviceTheme) -> StyleSpec,
 ): StyleSpec {
-    val theme = LocalBirchTheme.current
-    val sync = LocalBirchThemeSync.current
-    if (sync != null) {
-        DisposableEffect(sync, theme) {
-            sync(theme)
-            onDispose {}
-        }
-    }
+    val theme = currentWidgetTheme()
     val deviceTheme = LocalDeviceTheme.current
     return inline ?: theme.style(key) ?: fallback(deviceTheme)
 }
@@ -202,17 +211,14 @@ public fun BasicDialog(
     ReusableComposeNode<BirchDialogNode, BirchApplier>(
         factory = { factory.dialog() },
         update = {
-            set(state.targetVisible) { this.presented = it }
-            set(state.progress) { this.animationProgress = it }
-            set(effectiveAnimation) { this.animation = it }
+            setPresentation(state, effectiveAnimation)
             set(onDismissRequest) { this.onDismissRequest = it }
             set(properties.dismissOnOutsideClick) { this.dismissOnOutsideClick = it }
             set(properties.dismissOnEscape) { this.dismissOnEscape = it }
             set(properties.scrimColor) { this.scrimColor = it }
             set(properties.alignment) { this.alignment = it }
             set(properties.modal) { this.modal = it }
-            set(modifier) { this.modifier = it }
-            set(effectiveStyle) { this.style = it }
+            setAppearance(modifier, effectiveStyle)
         },
         content = wrappedContent,
     )
@@ -234,9 +240,7 @@ public fun BasicDialog(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val state = rememberDialogState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     BasicDialog(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -313,9 +317,7 @@ public fun AlertDialog(
     style: StyleSpec? = null,
 ) {
     val state = rememberDialogState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     AlertDialog(
         state = state,
         confirmButton = confirmButton,
@@ -431,9 +433,7 @@ public fun BasicBottomSheet(
     ReusableComposeNode<BirchBottomSheetNode, BirchApplier>(
         factory = { factory.bottomSheet() },
         update = {
-            set(state.targetVisible) { this.presented = it }
-            set(state.progress) { this.animationProgress = it }
-            set(effectiveAnimation) { this.animation = it }
+            setPresentation(state, effectiveAnimation)
             set(state.detent) { this.detent = it }
             set(properties.allowedDetents) { this.allowedDetents = it }
             set(properties.dismissOnSwipe) { this.dismissOnSwipe = it }
@@ -442,8 +442,7 @@ public fun BasicBottomSheet(
             set(properties.dismissOnOutsideClick) { this.dismissOnOutsideClick = it }
             set(properties.dismissOnEscape) { this.dismissOnEscape = it }
             set(properties.scrimColor) { this.scrimColor = it }
-            set(modifier) { this.modifier = it }
-            set(effectiveStyle) { this.style = it }
+            setAppearance(modifier, effectiveStyle)
         },
         content = wrappedContent,
     )
@@ -466,10 +465,8 @@ public fun BasicBottomSheet(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val state = rememberBottomSheetState(initiallyVisible = visible, initialDetent = detent)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
     SyncDeclarativeDetent(detent = detent, state = state)
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     BasicBottomSheet(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -544,10 +541,8 @@ public fun BottomSheet(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val state = rememberBottomSheetState(initiallyVisible = visible, initialDetent = detent)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
     SyncDeclarativeDetent(detent = detent, state = state)
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     BottomSheet(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -659,9 +654,7 @@ public fun BasicPopup(
     ReusableComposeNode<BirchPopupNode, BirchApplier>(
         factory = { factory.popup() },
         update = {
-            set(state.targetVisible) { this.presented = it }
-            set(state.progress) { this.animationProgress = it }
-            set(effectiveAnimation) { this.animation = it }
+            setPresentation(state, effectiveAnimation)
             set(alignment) { this.alignment = it }
             set(offsetX) { this.offsetX = it }
             set(offsetY) { this.offsetY = it }
@@ -670,8 +663,7 @@ public fun BasicPopup(
             set(properties.dismissOnOutsideClick) { this.dismissOnOutsideClick = it }
             set(properties.dismissOnEscape) { this.dismissOnEscape = it }
             set(properties.scrimColor) { this.scrimColor = it }
-            set(modifier) { this.modifier = it }
-            set(effectiveStyle) { this.style = it }
+            setAppearance(modifier, effectiveStyle)
         },
         content = wrappedContent,
     )
@@ -696,9 +688,7 @@ public fun BasicPopup(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val state = rememberPopupState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     BasicPopup(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -780,9 +770,7 @@ public fun Popup(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val state = rememberPopupState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val dismissAdapter = state.bindVisibility(visible, animation, onDismissRequest)
     Popup(
         state = state,
         onDismissRequest = dismissAdapter,
