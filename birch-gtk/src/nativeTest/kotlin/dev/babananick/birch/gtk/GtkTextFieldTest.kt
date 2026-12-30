@@ -16,6 +16,7 @@ import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.ui.Modifier
+import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.dp
 import dev.babananick.birch.core.ui.height
 import dev.babananick.birch.core.widgets.BasicTextField
@@ -389,9 +390,11 @@ class GtkTextFieldTest {
     @Test
     fun multilineUsesUnicodeOffsetsAndGrowsOnlyToTheConfiguredLineBounds() = withMountedFields {
         val state = TextFieldState()
+        var textStyle by mutableStateOf(TextStyle())
         setContent {
             BasicTextField(
                 state,
+                textStyle = textStyle,
                 minLines = 2,
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -404,20 +407,35 @@ class GtkTextFieldTest {
         assertNotEquals(node.widget, view)
         assertEquals(node.widget, birch_gtk_widget_get_parent(view))
         assertEquals(BIRCH_GTK_INPUT_PURPOSE_PHONE, birch_gtk_text_view_get_input_purpose(view))
-        val lineHeight = birch_gtk_text_view_get_line_height(view)
-        val emptyHeight = node.measureNativeOuter(300f).height
-        assertTrue(emptyHeight >= 2f * lineHeight)
-        state.edit { append("a\nb\nc") }
-        pump()
-        val threeLines = node.measureNativeOuter(300f).height
-        assertTrue(threeLines > emptyHeight)
-        state.edit { append("\nd\ne\nf\ng") }
-        pump()
-        val clampedHeight = node.measureNativeOuter(300f).height
-        assertTrue(clampedHeight > threeLines)
-        state.edit { append("\nh\ni\nj") }
-        pump()
-        assertEquals(clampedHeight, node.measureNativeOuter(300f).height)
+        fun assertHeight(lines: Int, lineHeight: Float): Float {
+            val height = node.measureNativeOuter(300f).height
+            assertEquals(maxOf(nativeHeight(node.widget, 300), lines * lineHeight), height)
+            return height
+        }
+
+        fun assertLineBounds(lineHeight: Float): Boolean {
+            state.edit { replace(0, length, "") }
+            pump()
+            val emptyHeight = assertHeight(2, lineHeight)
+            state.edit { append("a\nb\nc") }
+            pump()
+            val threeLines = assertHeight(3, lineHeight)
+            state.edit { append("\nd") }
+            pump()
+            val fourLines = assertHeight(4, lineHeight)
+            state.edit { append("\ne\nf\ng") }
+            pump()
+            assertEquals(fourLines, assertHeight(4, lineHeight))
+            return emptyHeight < threeLines && threeLines < fourLines
+        }
+
+        val nativeLineHeight = birch_gtk_text_view_get_line_height(view).coerceAtLeast(1).toFloat()
+        if (!assertLineBounds(nativeLineHeight)) {
+            // Small fonts can leave several lines below the scrolled window's native minimum height.
+            val explicitLineHeight = nativeHeight(node.widget, 300) + nativeLineHeight
+            textStyle = TextStyle(lineHeight = explicitLineHeight.dp)
+            assertTrue(assertLineBounds(explicitLineHeight))
+        }
 
         val large = "😀אe\u0301" + "x".repeat(49_995)
         assertEquals(50_000, large.length)
@@ -707,6 +725,9 @@ class GtkTextFieldTest {
             context.flushPendingUpdates()
             drainGtkLoop()
         }
+
+        fun nativeHeight(widget: CPointer<GtkWidget>, width: Int): Float =
+            context.measureGtkWidget(widget, width).height
 
         fun guard(widget: CPointer<GtkWidget>): CPointer<GtkWidget> {
             if (guards.add(widget)) birch_gtk_object_ref(widget)
