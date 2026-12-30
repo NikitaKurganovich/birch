@@ -22,8 +22,7 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
     private val dirtyNodes = LinkedHashSet<BirchNode>()
 
     init {
-        birchRoot.applier = this
-        birchRoot.isAttached = true
+        birchRoot.propagateAttachment(this, attached = true)
     }
 
     override fun onBeginChanges() {
@@ -32,7 +31,7 @@ public open class BirchApplier(root: BirchRootNode) : AbstractApplier<BirchNode>
 
     override fun down(node: BirchNode) {
         if (applyingChanges && node.applier == null) {
-            node.applier = this
+            node.propagateAttachment(this, attached = false)
         }
         super.down(node)
     }

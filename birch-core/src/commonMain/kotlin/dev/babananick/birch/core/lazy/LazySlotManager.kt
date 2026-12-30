@@ -69,6 +69,8 @@ public class LazySlotManager(
     private val prefetchedSlots = LinkedHashMap<Any, LazyItemSlot>()
     // Keys remain protected through composition, host callbacks, and rollback.
     private val protectedKeys = mutableSetOf<Any>()
+    // A bind cannot nest. Keep its existing key view while callbacks may release or prefetch.
+    private var bindingKeys: Set<Any> = emptySet()
     private var bindingOrAcquiring = false
     private var prefetching = false
     private val recycledPools = mutableMapOf<Any?, ArrayDeque<LazyItemSlot>>()
@@ -144,8 +146,18 @@ public class LazySlotManager(
             }
         }
 
-        protectedKeys.addAll(targetKeys.keys)
+        bindingKeys = targetKeys.keys
         try {
+            // A scroll inside the same window needs no ownership changes. Keys and
+            // types may be computed from mutable data, even on the same provider.
+            if (prefetchedSlots.isEmpty() && sameActiveOrder(targetKeys)) {
+                for ((key, index) in targetKeys) {
+                    val slot = activeSlots.getValue(key)
+                    updateSlotContent(slot, index, provider.contentType(index), provider, providerVersion)
+                }
+                return
+            }
+
             // Phase 1: deactivate outgoing active slots FIRST so they can be reused by incoming items.
             val outgoing = activeSlots.keys.filter { it !in targetKeys }
             for (key in outgoing) {
@@ -231,8 +243,14 @@ public class LazySlotManager(
                 throw failure
             }
         } finally {
-            protectedKeys.removeAll(targetKeys.keys)
+            bindingKeys = emptySet()
         }
+    }
+
+    private fun sameActiveOrder(target: Map<Any, Int>): Boolean {
+        if (activeSlots.size != target.size) return false
+        val keys = activeSlots.keys.iterator()
+        return target.keys.all { it == keys.next() }
     }
 
     /** Native-pull acquisition for [index] (used by Android / SwiftUI backends). */
@@ -326,7 +344,7 @@ public class LazySlotManager(
     /** Releases an active or prefetched slot identified by [key] into the pool (or disposes it). */
     public fun releaseSlot(key: Any) {
         host.withSlotOperation {
-            if (key in protectedKeys) return@withSlotOperation
+            if (key in bindingKeys || key in protectedKeys) return@withSlotOperation
             val active = activeSlots.remove(key)
             if (active != null) {
                 deactivateAndPoolSlot(active)
@@ -374,14 +392,14 @@ public class LazySlotManager(
             }
         }
 
-        val stale = prefetchedSlots.keys.filter { it !in wantedKeys && it !in protectedKeys }
+        val stale = prefetchedSlots.keys.filter { it !in wantedKeys && it !in bindingKeys && it !in protectedKeys }
         for (key in stale) {
             val slot = prefetchedSlots.remove(key) ?: continue
             poolOrDisposeDeactivated(slot, alreadyDeactivated = false)
         }
 
         for ((key, index) in wantedKeys) {
-            if (key in activeSlots || !protectedKeys.add(key)) continue
+            if (key in activeSlots || key in bindingKeys || !protectedKeys.add(key)) continue
             try {
                 val contentType = provider.contentType(index)
                 val existing = prefetchedSlots[key]

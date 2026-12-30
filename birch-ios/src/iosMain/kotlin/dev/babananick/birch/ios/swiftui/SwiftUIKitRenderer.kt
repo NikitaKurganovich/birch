@@ -17,6 +17,7 @@ import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
+import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
@@ -39,13 +40,11 @@ import dev.babananick.birch.core.ui.FontSource
 import dev.babananick.birch.core.ui.FontWeight
 import dev.babananick.birch.core.ui.Orientation
 import dev.babananick.birch.core.ui.TextAlign
-import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.effectiveAlignment
 import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.resolveVisualTransform
 import dev.babananick.birch.interop.BirchNativeSlotSpec
 import dev.babananick.birch.ios.BirchHostContainerView
-import dev.babananick.birch.ios.IosLifecycleState
 import dev.babananick.birch.ios.UIKitHostDelegate
 import dev.babananick.birch.ios.UIKitHostSpec
 import kotlinx.coroutines.CancellationException
@@ -108,18 +107,9 @@ internal fun BirchNode.fillModifierInto(target: SwiftUINode) {
 private val fontDataBase64Cache = HashMap<String, String>()
 private const val FONT_DATA_BASE64_CACHE_LIMIT = 64
 
-private fun fontPayloadKey(data: ByteArray): String {
-    var hash = -0x340d631b7bdddcdbL
-    for (b in data) {
-        hash = hash xor (b.toLong() and 0xffL)
-        hash *= 0x100000001b3L
-    }
-    return "${hash.toULong()}_${data.size}"
-}
-
 @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
 private fun fontDataBase64For(source: FontSource.Bytes): String {
-    val key = fontPayloadKey(source.data)
+    val key = source.payloadKey
     fontDataBase64Cache[key]?.let { return it }
     val encoded = kotlin.io.encoding.Base64.Default.encode(source.data)
     if (fontDataBase64Cache.size >= FONT_DATA_BASE64_CACHE_LIMIT) fontDataBase64Cache.clear()
@@ -172,8 +162,8 @@ internal fun BirchTextNode.textStyleInto(target: SwiftUINode) {
     }
 }
 
-internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Triple<Int, Double, Int> {
-    val kind = when (arrangement) {
+private fun BirchStackNode.fillStackInto(target: SwiftUINode) {
+    target.arrangement = when (arrangement) {
         is Arrangement.SpacedBy -> SwiftUINode.ARRANGEMENT_SPACED_BY
         is Arrangement.Start -> SwiftUINode.ARRANGEMENT_START
         is Arrangement.End -> SwiftUINode.ARRANGEMENT_END
@@ -182,15 +172,15 @@ internal fun stackValuesOf(arrangement: Arrangement, alignment: Alignment): Trip
         is Arrangement.SpaceAround -> SwiftUINode.ARRANGEMENT_SPACE_AROUND
         is Arrangement.SpaceEvenly -> SwiftUINode.ARRANGEMENT_SPACE_EVENLY
     }
-    val gap = (arrangement as? Arrangement.SpacedBy)?.space?.value ?: 0f
-    val cross = arrangement.effectiveAlignment(alignment)
-    val crossInt = when (cross) {
+    target.gap = (arrangement as? Arrangement.SpacedBy)?.space?.value?.toDouble() ?: 0.0
+    target.crossAlignment = when (arrangement.effectiveAlignment(alignment)) {
         Alignment.Fill -> SwiftUINode.CROSS_FILL
         Alignment.Start -> SwiftUINode.CROSS_START
         Alignment.Center -> SwiftUINode.CROSS_CENTER
         Alignment.End -> SwiftUINode.CROSS_END
     }
-    return Triple(kind, gap.toDouble(), crossInt)
+    fillStyleInto(target)
+    fillModifierInto(target)
 }
 
 // Peers
@@ -203,65 +193,51 @@ internal interface SwiftUIPeerOwner {
     fun disposePeer()
 }
 
-private class SwiftUIPeerState(
+private open class SwiftUIPeerState(
     private val bridge: SwiftUIBridge,
     val swift: SwiftUINode,
     alreadyCreated: Boolean = false,
 ) {
-    val lifecycle = IosLifecycleState()
     private var created: Boolean = alreadyCreated
-    val isDisposed: Boolean get() = lifecycle.isDisposed
+    var isDisposed: Boolean = false
+        private set
 
-    fun ensureCreated(fill: () -> Unit) {
-        if (lifecycle.isDisposed || created) return
+    inline fun ensureCreated(fill: () -> Unit) {
+        if (isDisposed || created) return
         created = true
         fill()
         bridge.didCreate(swift)
     }
 
-    fun onInserted(fill: () -> Unit) {
-        if (lifecycle.isDisposed) return
-        if (!created) {
-            created = true
-            fill()
-            bridge.didCreate(swift)
-        } else {
-            fill()
-            bridge.didUpdate(swift)
-        }
+    inline fun sync(fill: () -> Unit) {
+        if (isDisposed) return
+        if (!created) return ensureCreated(fill)
+        fill()
+        bridge.didUpdate(swift)
     }
 
-    fun onUpdated(fill: () -> Unit) {
-        if (lifecycle.isDisposed) return
-        if (!created) {
-            created = true
-            fill()
-            bridge.didCreate(swift)
-        } else {
-            fill()
-            bridge.didUpdate(swift)
-        }
+    fun attach(index: Int, child: BirchNode) {
+        val owner = child as? SwiftUIPeerOwner ?: return
+        owner.ensureCreated()
+        bridge.didAttach(swift, owner.swift, index)
     }
+
+    fun remove(index: Int, count: Int) = bridge.didRemoveChildren(swift, index, count)
+    fun move(from: Int, to: Int, count: Int) = bridge.didMoveChildren(swift, from, to, count)
 
     fun dispose(extra: (() -> Unit)? = null) {
-        lifecycle.dispose {
-            extra?.invoke()
-            bridge.didDispose(swift)
-        }
+        if (isDisposed) return
+        isDisposed = true
+        extra?.invoke()
+        bridge.didDispose(swift)
     }
-}
-
-private fun BirchNode.swiftChild(child: BirchNode): SwiftUINode? {
-    val owner = child as? SwiftUIPeerOwner ?: return null
-    owner.ensureCreated()
-    return owner.swift
 }
 
 /**
  * Root: a full-frame vertical stack. [onInserted] never fires for the root —
  * the factory reports its creation explicitly.
  */
-internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNode(), SwiftUIPeerOwner {
+internal class SwiftUIRootPeer(bridge: SwiftUIBridge) : BirchRootNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_ROOT)
     private val peerState = SwiftUIPeerState(bridge, swift, alreadyCreated = true)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -269,21 +245,21 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
     override fun ensureCreated() {}
 
     override fun onUpdated() {
-        peerState.onUpdated {
+        peerState.sync {
             fillStyleInto(swift)
             fillModifierInto(swift)
         }
     }
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
+        peerState.remove(index, count)
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+        peerState.move(from, to, count)
 
     override fun disposePeer() = peerState.dispose()
     override fun onRelease() {
@@ -296,187 +272,122 @@ internal class SwiftUIRootPeer(private val bridge: SwiftUIBridge) : BirchRootNod
     }
 }
 
-internal class SwiftUIColumnPeer(private val bridge: SwiftUIBridge) : BirchColumnNode(), SwiftUIPeerOwner {
+internal class SwiftUIColumnPeer(bridge: SwiftUIBridge) : BirchColumnNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_COLUMN)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
-        fillStyleInto(swift)
-        fillModifierInto(swift)
-    }
+    private fun fill() = fillStackInto(swift)
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIRowPeer(private val bridge: SwiftUIBridge) : BirchRowNode(), SwiftUIPeerOwner {
+internal class SwiftUIRowPeer(bridge: SwiftUIBridge) : BirchRowNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_ROW)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
-        fillStyleInto(swift)
-        fillModifierInto(swift)
-    }
+    private fun fill() = fillStackInto(swift)
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIFlowRowPeer(private val bridge: SwiftUIBridge) : BirchFlowRowNode(), SwiftUIPeerOwner {
+internal class SwiftUIFlowRowPeer(bridge: SwiftUIBridge) : BirchFlowRowNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_ROW)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
-        fillStyleInto(swift)
-        fillModifierInto(swift)
-    }
+    private fun fill() = fillStackInto(swift)
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIFlowColumnPeer(private val bridge: SwiftUIBridge) : BirchFlowColumnNode(), SwiftUIPeerOwner {
+internal class SwiftUIFlowColumnPeer(bridge: SwiftUIBridge) : BirchFlowColumnNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_COLUMN)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
-        fillStyleInto(swift)
-        fillModifierInto(swift)
-    }
+    private fun fill() = fillStackInto(swift)
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIScrollPeer(private val bridge: SwiftUIBridge) : BirchScrollNode(), SwiftUIPeerOwner {
+internal class SwiftUIScrollPeer(bridge: SwiftUIBridge) : BirchScrollNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_SCROLL)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
-        fillStyleInto(swift)
-        fillModifierInto(swift)
-    }
+    private fun fill() = fillStackInto(swift)
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIBoxPeer(private val bridge: SwiftUIBridge) : BirchBoxNode(), SwiftUIPeerOwner {
+internal class SwiftUIBoxPeer(bridge: SwiftUIBridge) : BirchBoxNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_BOX)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -488,28 +399,22 @@ internal class SwiftUIBoxPeer(private val bridge: SwiftUIBridge) : BirchBoxNode(
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNode(), SwiftUIPeerOwner {
+internal class SwiftUITextPeer(bridge: SwiftUIBridge) : BirchTextNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_TEXT)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -523,20 +428,16 @@ internal class SwiftUITextPeer(private val bridge: SwiftUIBridge) : BirchTextNod
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButtonNode(), SwiftUIPeerOwner {
+internal class SwiftUIButtonPeer(bridge: SwiftUIBridge) : BirchButtonNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_BUTTON)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -550,25 +451,18 @@ internal class SwiftUIButtonPeer(private val bridge: SwiftUIBridge) : BirchButto
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) =
-        bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) =
-        bridge.didMoveChildren(swift, from, to, count)
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
 
     override fun disposePeer() = peerState.dispose {
         swift.clickHandler = null
         onClick = {}
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
     }
 
     override fun onRemoved() {
@@ -649,8 +543,8 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
     }
 
     override fun ensureCreated() = peerState.ensureCreated { fill(forceSource = false) }
-    override fun onInserted() = peerState.onInserted { fill(forceSource = false) }
-    override fun onUpdated() = peerState.onUpdated { fill(forceSource = false) }
+    override fun onInserted() = peerState.sync { fill(forceSource = false) }
+    override fun onUpdated() = peerState.sync { fill(forceSource = false) }
 
     override fun onDeactivate() {
         deactivated = true
@@ -663,7 +557,7 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
     override fun onReuse() {
         deactivated = false
         if (!peerState.isDisposed) {
-            peerState.onUpdated { fill(forceSource = pendingReloadOnReuse) }
+            peerState.sync { fill(forceSource = pendingReloadOnReuse) }
         }
         super.onReuse()
     }
@@ -675,18 +569,13 @@ internal class SwiftUIImagePeer(private val bridge: SwiftUIBridge) : dev.babanan
         lastAppliedEngine = null
     }
 
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpacerNode(), SwiftUIPeerOwner {
+internal class SwiftUISpacerPeer(bridge: SwiftUIBridge) : BirchSpacerNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_SPACER)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -697,20 +586,16 @@ internal class SwiftUISpacerPeer(private val bridge: SwiftUIBridge) : BirchSpace
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
     override fun disposePeer() = peerState.dispose()
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
     override fun onRemoved() {
         disposePeer()
         super.onRemoved()
     }
 }
 
-internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitchNode(), SwiftUIPeerOwner {
+internal class SwiftUISwitchPeer(bridge: SwiftUIBridge) : BirchSwitchNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_SWITCH)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -724,17 +609,12 @@ internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitc
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
 
     override fun disposePeer() = peerState.dispose {
         swift.checkedChangeHandler = null
         onCheckedChange = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
     }
 
     override fun onRemoved() {
@@ -743,7 +623,7 @@ internal class SwiftUISwitchPeer(private val bridge: SwiftUIBridge) : BirchSwitc
     }
 }
 
-internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchCheckboxNode(), SwiftUIPeerOwner {
+internal class SwiftUICheckboxPeer(bridge: SwiftUIBridge) : BirchCheckboxNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_CHECKBOX)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -757,17 +637,12 @@ internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchChe
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
 
     override fun disposePeer() = peerState.dispose {
         swift.checkedChangeHandler = null
         onCheckedChange = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
     }
 
     override fun onRemoved() {
@@ -776,7 +651,7 @@ internal class SwiftUICheckboxPeer(private val bridge: SwiftUIBridge) : BirchChe
     }
 }
 
-internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : BirchRadioButtonNode(), SwiftUIPeerOwner {
+internal class SwiftUIRadioButtonPeer(bridge: SwiftUIBridge) : BirchRadioButtonNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_RADIO_BUTTON)
     private val peerState = SwiftUIPeerState(bridge, swift)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -790,17 +665,12 @@ internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : Birch
     }
 
     override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
 
     override fun disposePeer() = peerState.dispose {
         swift.clickHandler = null
         onClick = null
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
     }
 
     override fun onRemoved() {
@@ -809,7 +679,7 @@ internal class SwiftUIRadioButtonPeer(private val bridge: SwiftUIBridge) : Birch
     }
 }
 
-internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
+internal class SwiftUILazySlotPeer(bridge: SwiftUIBridge) : BirchLazySlotNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_LAZY_SLOT)
     private val peerState = SwiftUIPeerState(bridge, swift, alreadyCreated = true)
     override val isDisposed: Boolean get() = peerState.isDisposed
@@ -817,17 +687,17 @@ internal class SwiftUILazySlotPeer(private val bridge: SwiftUIBridge) : BirchLaz
     override fun ensureCreated() {}
 
     override fun onChildInserted(index: Int, child: BirchNode) {
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
         super.onChildInserted(index, child)
     }
 
     override fun onChildrenRemoved(index: Int, count: Int) {
-        bridge.didRemoveChildren(swift, index, count)
+        peerState.remove(index, count)
         super.onChildrenRemoved(index, count)
     }
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        bridge.didMoveChildren(swift, from, to, count)
+        peerState.move(from, to, count)
         super.onChildrenMoved(from, to, count)
     }
 
@@ -896,10 +766,7 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
     }
 
     private fun fill() {
-        val (kind, gap, cross) = stackValuesOf(arrangement, alignment)
-        swift.arrangement = kind
-        swift.gap = gap
-        swift.crossAlignment = cross
+        fillStackInto(swift)
         swift.orientation = if (orientation == Orientation.Vertical) {
             SwiftUINode.ORIENTATION_VERTICAL
         } else {
@@ -907,16 +774,14 @@ internal class SwiftUILazyListPeer(private val bridge: SwiftUIBridge) : BirchLaz
         }
         swift.lazyItemCount = itemProvider.itemCount
         swift.lazyVersion = providerVersion
-        fillStyleInto(swift)
-        fillModifierInto(swift)
     }
 
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun onInserted() = peerState.sync(::fill)
+    override fun onUpdated() = peerState.sync(::fill)
 
     override fun onCommitted() {
         ensureDriverBound()
-        peerState.onUpdated(::fill)
+        peerState.sync(::fill)
     }
 
     private fun ensureDriverBound() {
@@ -1045,12 +910,12 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
 
     override fun onInserted() {
         syncHostDelegate()
-        peerState.onInserted(::fill)
+        peerState.sync(::fill)
     }
 
     override fun onUpdated() {
         syncHostDelegate()
-        peerState.onUpdated(::fill)
+        peerState.sync(::fill)
     }
 
     override fun onDeactivate() {
@@ -1087,204 +952,125 @@ internal class SwiftUIHostPeer(private val bridge: SwiftUIBridge) : BirchHostNod
     }
 }
 
-private fun BirchOverlayNode.fillOverlaySnapshot(
-    target: SwiftUINode,
-    modal: Boolean,
-    alignmentOrdinal: Int,
-    detentOrdinal: Int,
-    offsetXPt: Double,
-    offsetYPt: Double,
-    deactivated: Boolean,
-    isDisposed: Boolean,
-    isActive: () -> Boolean,
-) {
-    fillStyleInto(target)
-    fillModifierInto(target)
-    val visual = animation.resolveVisualTransform(
-        progress = animationProgress,
-        defaultSlideYFraction = if (this is BirchBottomSheetNode) 1f else 0f,
-        defaultInitialScale = if (this is BirchDialogNode) 0.92f else 1f,
-    )
-    target.overlayPresented = !deactivated && !isDisposed && (presented || animationProgress > 0f)
-    target.overlayProgress = animationProgress.toDouble()
-    target.overlayModal = modal
-    target.overlayDismissOnOutsideClick = dismissOnOutsideClick
-    target.overlayScrimArgb = scrimColor?.argbSnapshot() ?: -1L
-    target.overlayAlignment = alignmentOrdinal
-    target.overlayDetent = detentOrdinal
-    target.overlayOffsetX = offsetXPt
-    target.overlayOffsetY = offsetYPt
-    target.overlayTransformAlpha = visual.alpha.toDouble()
-    target.overlayTransformScale = visual.scale.toDouble()
-    target.overlayTransformSlideY = visual.slideYFraction.toDouble()
-    target.dismissHandler = { reasonOrdinal ->
-        if (isActive()) {
-            val reason = OverlayDismissReason.entries.getOrNull(reasonOrdinal) ?: OverlayDismissReason.OutsideClick
-            onDismissRequest?.invoke(reason)
+private class SwiftUIOverlayState(
+    bridge: SwiftUIBridge,
+    swift: SwiftUINode,
+    private val node: BirchOverlayNode,
+) : SwiftUIPeerState(bridge, swift) {
+    private var deactivated = false
+
+    init {
+        swift.dismissHandler = { ordinal ->
+            if (!isDisposed && !deactivated) {
+                val reason = OverlayDismissReason.entries.getOrNull(ordinal) ?: OverlayDismissReason.OutsideClick
+                node.onDismissRequest?.invoke(reason)
+            }
         }
     }
+
+    private fun fill() {
+        node.fillStyleInto(swift)
+        node.fillModifierInto(swift)
+        val visual = node.animation.resolveVisualTransform(
+            progress = node.animationProgress,
+            defaultSlideYFraction = if (node is BirchBottomSheetNode) 1f else 0f,
+            defaultInitialScale = if (node is BirchDialogNode) 0.92f else 1f,
+        )
+        swift.overlayPresented = !deactivated && (node.presented || node.animationProgress > 0f)
+        swift.overlayProgress = node.animationProgress.toDouble()
+        swift.overlayDismissOnOutsideClick = node.dismissOnOutsideClick
+        swift.overlayScrimArgb = node.scrimColor?.argbSnapshot() ?: -1L
+        swift.overlayTransformAlpha = visual.alpha.toDouble()
+        swift.overlayTransformScale = visual.scale.toDouble()
+        swift.overlayTransformSlideY = visual.slideYFraction.toDouble()
+        when (node) {
+            is BirchDialogNode -> {
+                swift.overlayModal = node.modal
+                swift.overlayAlignment = node.alignment.ordinal
+            }
+            is BirchBottomSheetNode -> swift.overlayDetent = node.detent.ordinal
+            is BirchPopupNode -> {
+                swift.overlayModal = node.focusable
+                swift.overlayAlignment = node.alignment.ordinal
+                swift.overlayOffsetX = node.offsetX.value.takeIf { it.isFinite() }?.toDouble() ?: 0.0
+                swift.overlayOffsetY = node.offsetY.value.takeIf { it.isFinite() }?.toDouble() ?: 0.0
+            }
+        }
+    }
+
+    fun ensureCreated() = ensureCreated(::fill)
+    fun sync() = sync(::fill)
+
+    fun setDeactivated(value: Boolean) {
+        deactivated = value
+        sync()
+    }
+
+    fun disposeOverlay() = dispose {
+        swift.overlayPresented = false
+        swift.dismissHandler = null
+        node.onDismissRequest = null
+    }
 }
 
-internal class SwiftUIDialogPeer(private val bridge: SwiftUIBridge) : BirchDialogNode(), SwiftUIPeerOwner {
+internal class SwiftUIDialogPeer(bridge: SwiftUIBridge) : BirchDialogNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_DIALOG)
-    private val peerState = SwiftUIPeerState(bridge, swift)
-    private var deactivated = false
+    private val peerState = SwiftUIOverlayState(bridge, swift, this)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() = fillOverlaySnapshot(
-        target = swift,
-        modal = modal,
-        alignmentOrdinal = alignment.ordinal,
-        detentOrdinal = 0,
-        offsetXPt = 0.0,
-        offsetYPt = 0.0,
-        deactivated = deactivated,
-        isDisposed = peerState.isDisposed,
-        isActive = { !peerState.isDisposed && !deactivated },
-    )
-
-    override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun ensureCreated() = peerState.ensureCreated()
+    override fun onInserted() = peerState.sync()
+    override fun onUpdated() = peerState.sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) = bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = bridge.didMoveChildren(swift, from, to, count)
-    override fun onDeactivate() {
-        deactivated = true
-        fill()
-        bridge.didUpdate(swift)
-        super.onDeactivate()
-    }
-    override fun onReuse() {
-        deactivated = false
-        fill()
-        bridge.didUpdate(swift)
-        super.onReuse()
-    }
-    override fun disposePeer() = peerState.dispose {
-        swift.overlayPresented = false
-        swift.dismissHandler = null
-        onDismissRequest = null
-    }
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
+    override fun onDeactivate() = peerState.setDeactivated(true)
+    override fun onReuse() = peerState.setDeactivated(false)
+    override fun disposePeer() = peerState.disposeOverlay()
+    override fun onRemoved() = disposePeer()
 }
 
-internal class SwiftUIBottomSheetPeer(private val bridge: SwiftUIBridge) : BirchBottomSheetNode(), SwiftUIPeerOwner {
+internal class SwiftUIBottomSheetPeer(bridge: SwiftUIBridge) : BirchBottomSheetNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_BOTTOM_SHEET)
-    private val peerState = SwiftUIPeerState(bridge, swift)
-    private var deactivated = false
+    private val peerState = SwiftUIOverlayState(bridge, swift, this)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() = fillOverlaySnapshot(
-        target = swift,
-        modal = true,
-        alignmentOrdinal = 4,
-        detentOrdinal = detent.ordinal,
-        offsetXPt = 0.0,
-        offsetYPt = 0.0,
-        deactivated = deactivated,
-        isDisposed = peerState.isDisposed,
-        isActive = { !peerState.isDisposed && !deactivated },
-    )
-
-    override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun ensureCreated() = peerState.ensureCreated()
+    override fun onInserted() = peerState.sync()
+    override fun onUpdated() = peerState.sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) = bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = bridge.didMoveChildren(swift, from, to, count)
-    override fun onDeactivate() {
-        deactivated = true
-        fill()
-        bridge.didUpdate(swift)
-        super.onDeactivate()
-    }
-    override fun onReuse() {
-        deactivated = false
-        fill()
-        bridge.didUpdate(swift)
-        super.onReuse()
-    }
-    override fun disposePeer() = peerState.dispose {
-        swift.overlayPresented = false
-        swift.dismissHandler = null
-        onDismissRequest = null
-    }
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
+    override fun onDeactivate() = peerState.setDeactivated(true)
+    override fun onReuse() = peerState.setDeactivated(false)
+    override fun disposePeer() = peerState.disposeOverlay()
+    override fun onRemoved() = disposePeer()
 }
 
-internal class SwiftUIPopupPeer(private val bridge: SwiftUIBridge) : BirchPopupNode(), SwiftUIPeerOwner {
+internal class SwiftUIPopupPeer(bridge: SwiftUIBridge) : BirchPopupNode(), SwiftUIPeerOwner {
     override val swift = SwiftUINode(SwiftUINode.KIND_POPUP)
-    private val peerState = SwiftUIPeerState(bridge, swift)
-    private var deactivated = false
+    private val peerState = SwiftUIOverlayState(bridge, swift, this)
     override val isDisposed: Boolean get() = peerState.isDisposed
 
-    private fun fill() = fillOverlaySnapshot(
-        target = swift,
-        modal = focusable,
-        alignmentOrdinal = alignment.ordinal,
-        detentOrdinal = 0,
-        offsetXPt = if (offsetX.isSpecified && offsetX.value.isFinite()) offsetX.value.toDouble() else 0.0,
-        offsetYPt = if (offsetY.isSpecified && offsetY.value.isFinite()) offsetY.value.toDouble() else 0.0,
-        deactivated = deactivated,
-        isDisposed = peerState.isDisposed,
-        isActive = { !peerState.isDisposed && !deactivated },
-    )
-
-    override fun ensureCreated() = peerState.ensureCreated(::fill)
-    override fun onInserted() = peerState.onInserted(::fill)
-    override fun onUpdated() = peerState.onUpdated(::fill)
+    override fun ensureCreated() = peerState.ensureCreated()
+    override fun onInserted() = peerState.sync()
+    override fun onUpdated() = peerState.sync()
     override fun onChildInserted(index: Int, child: BirchNode) {
         ensureCreated()
-        swiftChild(child)?.let { bridge.didAttach(swift, it, index) }
+        peerState.attach(index, child)
     }
-    override fun onChildrenRemoved(index: Int, count: Int) = bridge.didRemoveChildren(swift, index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = bridge.didMoveChildren(swift, from, to, count)
-    override fun onDeactivate() {
-        deactivated = true
-        fill()
-        bridge.didUpdate(swift)
-        super.onDeactivate()
-    }
-    override fun onReuse() {
-        deactivated = false
-        fill()
-        bridge.didUpdate(swift)
-        super.onReuse()
-    }
-    override fun disposePeer() = peerState.dispose {
-        swift.overlayPresented = false
-        swift.dismissHandler = null
-        onDismissRequest = null
-    }
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
+    override fun onChildrenRemoved(index: Int, count: Int) = peerState.remove(index, count)
+    override fun onChildrenMoved(from: Int, to: Int, count: Int) = peerState.move(from, to, count)
+    override fun onDeactivate() = peerState.setDeactivated(true)
+    override fun onReuse() = peerState.setDeactivated(false)
+    override fun disposePeer() = peerState.disposeOverlay()
+    override fun onRemoved() = disposePeer()
 }
 
 // Factory

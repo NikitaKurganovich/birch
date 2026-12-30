@@ -95,11 +95,13 @@ internal class ItemExtentStore(
         return best
     }
 
+    fun hasMeasurement(index: Int, size: Float): Boolean =
+        index in 0 until itemCount && abs(measuredSizes[index] - size) < 0.5f
+
     /** Records an observed extent for item [index] in O(log N). Returns true if changed. */
     fun recordMeasurement(index: Int, size: Float): Boolean {
-        if (index !in 0 until itemCount || !size.isFinite() || size < 0f) return false
+        if (index !in 0 until itemCount || !size.isFinite() || size < 0f || hasMeasurement(index, size)) return false
         val old = measuredSizes[index]
-        if (!old.isNaN() && abs(old - size) < 0.5f) return false
 
         if (old.isNaN()) {
             measuredSizes[index] = size
@@ -223,6 +225,9 @@ public class LazyViewportWindow(
     public fun offsetOf(index: Int): Float = extentStore.offsetOf(index)
 
     public fun sizeOf(index: Int): Float = extentStore.sizeOf(index)
+
+    /** True only for a recorded extent within the layout tolerance, never for an estimate. */
+    public fun hasMeasurement(index: Int, size: Float): Boolean = extentStore.hasMeasurement(index, size)
 
     public fun configure(
         itemCount: Int,

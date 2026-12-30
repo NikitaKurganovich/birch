@@ -8,6 +8,7 @@ import dev.babananick.birch.core.ui.dp
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -83,6 +84,43 @@ class ApplierTest {
         branch.onRelease()
         assertEquals(1, branch.removals)
         assertEquals(1, leaf.removals)
+    }
+
+    @Test
+    fun detachedBranchMigratesToNewApplierBeforeItsParentIsInserted() {
+        val original = BirchRootNode()
+        val first = BirchApplier(original)
+        val branch = TestColumnNode()
+        val leaf = TestTextNode()
+        branch.insertChildAt(0, leaf)
+        first.insertBottomUp(0, branch)
+        first.onBeginChanges()
+        first.remove(0, 1)
+        first.onEndChanges()
+        assertNull(leaf.applier)
+
+        val root = BirchRootNode()
+        val second = BirchApplier(root)
+        val outer = TestColumnNode()
+        second.onBeginChanges()
+        second.down(outer)
+        second.down(branch)
+        assertSame(second, leaf.applier)
+        assertFalse(leaf.isAttached)
+        second.up()
+        second.insertBottomUp(0, branch)
+        second.up()
+        second.insertBottomUp(0, outer)
+        second.onEndChanges()
+        first.clear()
+        assertTrue(leaf.isAttached)
+        assertSame(leaf, root.childAt(0).childAt(0).childAt(0))
+        assertEquals(0, leaf.removals)
+        second.clear()
+        second.clear()
+        assertEquals(1, leaf.removals)
+        assertEquals(1, branch.removals)
+        assertNull(leaf.applier)
     }
 
     @Test

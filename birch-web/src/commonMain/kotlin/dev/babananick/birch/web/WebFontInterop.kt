@@ -82,16 +82,8 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
 private val fontDataUrlCache = HashMap<String, String>()
 private const val FONT_DATA_URL_CACHE_LIMIT = 32
 
-private fun contentKey(data: ByteArray): String {
-    var hash = 0xcbf29ce484222325uL
-    for (b in data) {
-        hash = (hash xor b.toUByte().toULong()) * 0x100000001b3uL
-    }
-    return "${data.size}:${hash.toString(16)}"
-}
-
 private fun fontDataUrlFor(source: FontSource.Bytes): String {
-    val key = contentKey(source.data)
+    val key = source.payloadKey
     fontDataUrlCache[key]?.let { return it }
     val encoded = fontDataUrl(source.data)
     if (fontDataUrlCache.size >= FONT_DATA_URL_CACHE_LIMIT) fontDataUrlCache.clear()

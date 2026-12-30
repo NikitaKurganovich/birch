@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.Updater
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
@@ -18,10 +19,12 @@ import dev.babananick.birch.core.BirchFlowRowNode
 import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchLayoutNode
 import dev.babananick.birch.core.image.BirchImageNode
+import dev.babananick.birch.core.BirchNode
 import dev.babananick.birch.core.BirchRadioButtonNode
 import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchScrollNode
 import dev.babananick.birch.core.BirchSpacerNode
+import dev.babananick.birch.core.BirchStackNode
 import dev.babananick.birch.core.BirchSwitchNode
 import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.LocalBirchDirectRenderer
@@ -30,6 +33,7 @@ import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.LocalBirchImageNetworkEngine
 import dev.babananick.birch.core.LocalWidgetFactory
+import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalBirchThemeSync
@@ -77,9 +81,19 @@ internal fun ProvideContainerContentStyle(
     }
 }
 
-/** Resolves a component's effective style: inline > theme default > empty. */
+internal fun <T : BirchNode> Updater<T>.setAppearance(modifier: Modifier, style: StyleSpec) {
+    set(modifier) { this.modifier = it }
+    set(style) { this.style = it }
+}
+
+private fun <T : BirchStackNode> Updater<T>.setStackPlacement(arrangement: Arrangement, alignment: Alignment) {
+    set(arrangement) { this.arrangement = it }
+    set(alignment) { this.alignment = it }
+}
+
+/** Observe the actual widget scope, including nested LocalBirchTheme providers. */
 @Composable
-internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
+internal fun currentWidgetTheme(): BirchTheme {
     val theme = LocalBirchTheme.current
     val sync = LocalBirchThemeSync.current
     if (sync != null) {
@@ -88,6 +102,13 @@ internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
             onDispose {}
         }
     }
+    return theme
+}
+
+/** Resolves a component's effective style: inline > theme default > empty. */
+@Composable
+internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
+    val theme = currentWidgetTheme()
     val base = theme.style(key)
     return when {
         base == null -> inline ?: StyleSpec()
@@ -124,8 +145,7 @@ public fun Box(
         factory = { factory.box() },
         update = {
             set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
         content = { BoxScope.Instance.wrappedContent() },
     )
@@ -188,8 +208,7 @@ public fun Layout(
         ReusableComposeNode<BirchScrollNode, BirchApplier>(
             factory = { factory.scrollColumn() },
             update = {
-                set(viewportModifier) { this.modifier = it }
-                set(effective) { this.style = it }
+                setAppearance(viewportModifier, effective)
             },
         ) {
             emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec(), { movableBody(wrappedContent) }, factory)
@@ -225,8 +244,7 @@ private fun emitCustomLayoutNode(
         factory = { factory.layout() },
         update = {
             set(measurePolicy) { this.layoutPolicy = it }
-            set(modifier) { this.modifier = it }
-            set(style) { this.style = it }
+            setAppearance(modifier, style)
         },
         content = content,
     )
@@ -284,10 +302,8 @@ public fun Column(
     ReusableComposeNode<BirchColumnNode, BirchApplier>(
         factory = { factory.column() },
         update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setStackPlacement(arrangement, alignment)
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -323,11 +339,9 @@ public fun FlowRow(
     ReusableComposeNode<BirchFlowRowNode, BirchApplier>(
         factory = { factory.flowRow() },
         update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
+            setStackPlacement(arrangement, alignment)
             set(crossAxisSpacing) { this.crossAxisSpacing = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -362,11 +376,9 @@ public fun FlowColumn(
     ReusableComposeNode<BirchFlowColumnNode, BirchApplier>(
         factory = { factory.flowColumn() },
         update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
+            setStackPlacement(arrangement, alignment)
             set(crossAxisSpacing) { this.crossAxisSpacing = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -399,10 +411,8 @@ public fun ScrollableColumn(
     ReusableComposeNode<BirchScrollNode, BirchApplier>(
         factory = { factory.scrollColumn() },
         update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setStackPlacement(arrangement, alignment)
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -435,10 +445,8 @@ public fun Row(
     ReusableComposeNode<BirchRowNode, BirchApplier>(
         factory = { factory.row() },
         update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setStackPlacement(arrangement, alignment)
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -513,8 +521,7 @@ public fun Button(
         update = {
             set(onClick) { this.onClick = it }
             set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
         content = wrappedContent,
     )
@@ -547,8 +554,7 @@ public fun Switch(
             set(checked) { this.checked = it }
             set(onCheckedChange) { this.onCheckedChange = it }
             set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
     )
 }
@@ -580,8 +586,7 @@ public fun Checkbox(
             set(checked) { this.checked = it }
             set(onCheckedChange) { this.onCheckedChange = it }
             set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
     )
 }
@@ -612,8 +617,7 @@ public fun RadioButton(
             set(selected) { this.selected = it }
             set(onClick) { this.onClick = it }
             set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
     )
 }
@@ -671,8 +675,7 @@ public fun Image(
             set(source) { this.source = it }
             set(contentScale) { this.contentScale = it }
             set(contentDescription) { this.contentDescription = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
             set(resolvedEngine) { this.networkEngine = it }
         },
     )
@@ -701,8 +704,7 @@ public fun Host(
         factory = { factory.host() },
         update = {
             set(spec) { this.spec = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
+            setAppearance(modifier, effective)
         },
     )
 }

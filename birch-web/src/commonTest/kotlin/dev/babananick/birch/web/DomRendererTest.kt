@@ -3,6 +3,7 @@ package dev.babananick.birch.web
 import dev.babananick.birch.core.BirchButtonNode
 import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchOverlayNode
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -35,15 +36,19 @@ import dev.babananick.birch.interop.BirchScreen
 import dev.babananick.birch.test.RendererContractHarness
 import dev.babananick.birch.test.RendererContractTest
 import dev.babananick.birch.test.StandaloneRendererHarness
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
+import org.w3c.dom.events.Event
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -554,6 +559,34 @@ class DomRendererTest : RendererContractTest() {
     }
 
     @Test
+    fun movingLayoutIntoAnOrdinaryColumnEnablesSiblingNotifications() = layoutTest(240, 320) { f ->
+        val policy = f.policy(100f, 140f)
+        val moved = movableContentOf { Layout(measurePolicy = policy) {} }
+        val inSecond = mutableStateOf(false)
+        val height = mutableStateOf(30.dp)
+        f.harness.setContent {
+            Column(Modifier.size(240.dp, 160.dp)) { if (!inSecond.value) moved() }
+            Column(Modifier.size(240.dp, 160.dp)) {
+                Spacer(Modifier.size(40.dp, height.value))
+                if (inSecond.value) moved()
+            }
+        }
+        f.harness.pump()
+        val layout = f.harness.root.childAt(0).childAt(0) as DomLayoutNode
+        inSecond.value = true
+        f.harness.pump()
+        assertSame(layout, f.harness.root.childAt(1).childAt(1))
+        assertEquals(130f, policy.maxHeight)
+        height.value = 90.dp
+        f.harness.pump()
+        assertEquals(70f, policy.maxHeight)
+        inSecond.value = false
+        f.harness.pump()
+        assertSame(layout, f.harness.root.childAt(0).childAt(0))
+        assertEquals(160f, policy.maxHeight)
+    }
+
+    @Test
     fun domLayoutNodeInvalidatesOnSiblingOnlySizeChange() = layoutTest(240, 160) { f ->
         val siblingHeight = mutableStateOf(30.dp)
         val policy = f.policy(100f, 100f)
@@ -861,6 +894,84 @@ class DomRendererTest : RendererContractTest() {
         } finally {
             harness.dispose()
             mountContainer.remove()
+        }
+    }
+
+    @Test
+    fun controlledInputsRestoreModelValueAndStopDispatchingWhenDetached() {
+        val factory = DomWidgetFactory()
+        val toggle = factory.switch() as DomSwitchNode
+        val checkbox = factory.checkbox() as DomCheckboxNode
+        val radio = factory.radioButton() as DomRadioButtonNode
+        val calls = mutableListOf<String>()
+        repeat(3) { version ->
+            toggle.onCheckedChange = { calls += "toggle $version $it" }
+            checkbox.onCheckedChange = { calls += "box $version $it" }
+            radio.onClick = { calls += "radio $version" }
+        }
+        val nodes = listOf<DomCheckable>(toggle, checkbox, radio)
+        val inputs = nodes.map { it.el as HTMLInputElement }
+        assertEquals("switch", inputs[0].getAttribute("role"))
+        assertEquals("checkbox", inputs[1].type)
+        assertEquals("radio", inputs[2].type)
+        for (input in inputs) {
+            input.checked = true
+            input.dispatchEvent(Event("change"))
+            assertFalse(input.checked)
+        }
+        assertEquals(listOf("toggle 2 true", "box 2 true", "radio 2"), calls)
+        calls.clear()
+        toggle.enabled = false
+        inputs.first().dispatchEvent(Event("click"))
+        assertTrue(calls.isEmpty())
+        toggle.enabled = true
+        for (node in listOf<BirchNode>(toggle, checkbox, radio)) {
+            val el = (node as DomCheckable).el
+            node.onDeactivate()
+            el.dispatchEvent(Event("click"))
+            assertTrue(calls.isEmpty())
+            node.onReuse()
+            node.onReuse()
+            el.dispatchEvent(Event("click"))
+            assertEquals(1, calls.size)
+            calls.clear()
+            node.onRelease()
+            node.onRelease()
+            node.onReuse()
+            el.dispatchEvent(Event("click"))
+            assertTrue(calls.isEmpty())
+        }
+        assertNull(toggle.onCheckedChange)
+        assertNull(checkbox.onCheckedChange)
+        assertNull(radio.onClick)
+    }
+
+    @Test
+    fun dialogAndSheetUseLiveDismissHandlersAcrossReuseAndRelease() {
+        val factory = DomWidgetFactory()
+        val dialog = factory.dialog() as DomDialogNode
+        val sheet = factory.bottomSheet() as DomBottomSheetNode
+        for (node in listOf<BirchOverlayNode>(dialog, sheet)) {
+            val el = (node as DomOverlayNode).el
+            val calls = mutableListOf<String>()
+            node.onDismissRequest = { calls += "stale" }
+            node.onDismissRequest = { calls += it.name }
+            el.dispatchEvent(Event("cancel"))
+            el.dispatchEvent(Event("click"))
+            assertEquals(listOf("EscapeOrBack", "OutsideClick"), calls)
+            node.onDeactivate()
+            el.dispatchEvent(Event("click"))
+            node.onReuse()
+            node.onReuse()
+            node.dismissOnEscape = false
+            el.dispatchEvent(Event("cancel"))
+            el.dispatchEvent(Event("click"))
+            assertEquals(3, calls.size)
+            node.onRelease()
+            node.onRelease()
+            assertNull(node.onDismissRequest)
+            el.dispatchEvent(Event("click"))
+            assertEquals(3, calls.size)
         }
     }
 

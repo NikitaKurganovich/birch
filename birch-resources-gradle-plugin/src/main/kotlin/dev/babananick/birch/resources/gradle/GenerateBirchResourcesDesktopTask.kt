@@ -43,10 +43,7 @@ abstract class GenerateBirchResourcesDesktopTask : DefaultTask() {
         require(configuredMode in setOf("embedded", "external", "external-dir", "auto")) { "Desktop packagingMode must be auto, embedded, or external-dir" }
         val mode = if (configuredMode == "external-dir") "external" else configuredMode
         val input = inputDir.orNull?.asFile?.toPath()
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) throw GradleException("Birch resource validation failed:\n - ${diagnostics.joinToString("\n - ")}")
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
         val output = outputDir.asFile.get().toPath()
         output.deleteRecursively()
         val options = BirchDesktopResourcesEmitter.DesktopOptions(

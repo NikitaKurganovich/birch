@@ -140,19 +140,8 @@ internal fun gtkPaintCss(paint: Paint): List<String> = when (paint) {
  * CSS generics), so it resolves to null here.
  */
 internal object GtkFontRegistry {
-    private data class ByteFontKey(val hash: ULong, val size: Int)
-
-    private val bytesFamilies = mutableMapOf<ByteFontKey, String>()
+    private val bytesFamilies = mutableMapOf<String, String>()
     private val fileFamilies = mutableMapOf<String, String>()
-
-    private fun fnv1a64(data: ByteArray): ULong {
-        var hash = 14695981039346656037UL
-        for (b in data) {
-            hash = hash xor (b.toUByte().toULong())
-            hash *= 1099511628211UL
-        }
-        return hash
-    }
 
     fun cssFamily(source: FontSource): String? = when (source) {
         // Generic keywords are emitted unquoted by [buildNodeRuleCss]; quoting
@@ -163,7 +152,7 @@ internal object GtkFontRegistry {
             if (source.data.isEmpty()) {
                 source.familyHint
             } else {
-                val key = ByteFontKey(fnv1a64(source.data), source.data.size)
+                val key = source.payloadKey
                 bytesFamilies[key] ?: run {
                     val registered = source.data.usePinned { pinned ->
                         birch_gtk_font_register_bytes(

@@ -34,6 +34,18 @@ public sealed interface FontSource {
     ) : FontSource {
         private val cachedHashCode: Int = data.contentHashCode() * 31 + (familyHint?.hashCode() ?: 0)
 
+        /**
+         * Opaque renderer cache key for the immutable bytes, independent of [familyHint].
+         * Keep the unsigned decimal hash and size used by the iOS font file cache.
+         */
+        public val payloadKey: String by lazy {
+            var hash = 0xcbf29ce484222325uL
+            for (byte in data) {
+                hash = (hash xor byte.toUByte().toULong()) * 0x100000001b3uL
+            }
+            "${hash}_${data.size}"
+        }
+
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is Bytes) return false

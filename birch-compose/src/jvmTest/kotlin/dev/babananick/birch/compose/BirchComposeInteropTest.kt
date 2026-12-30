@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -37,6 +38,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight as ComposeFontWeight
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -64,6 +67,7 @@ import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.LazyRow
 import dev.babananick.birch.core.lazy.items
+import dev.babananick.birch.core.lazy.LazyListState
 import dev.babananick.birch.core.lazy.rememberLazyListState
 import dev.babananick.birch.core.style.BirchPresetThemes
 import dev.babananick.birch.core.style.DefaultStyleKeys
@@ -104,10 +108,12 @@ import dev.babananick.birch.core.layout.LayoutConstraints
 import dev.babananick.birch.core.layout.LayoutPolicy
 import dev.babananick.birch.core.layout.layout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val LocalCustomTag = compositionLocalOf { "default-tag" }
@@ -273,6 +279,91 @@ class BirchComposeInteropTest {
         onNodeWithTag("birch-box-target")
             .assertWidthIsEqualTo(100.composeDp)
             .assertHeightIsEqualTo(50.composeDp)
+    }
+
+    @Test
+    fun directListSeedsPositionAndKeepsPublishingScrollAfterStateReplacement() = runComposeUiTest {
+        val first = LazyListState(3, 2f)
+        val second = LazyListState(8, 1f)
+        var state by mutableStateOf(first)
+        var mounted by mutableStateOf(true)
+        setContent {
+            MaterialTheme {
+                if (mounted) {
+                    BirchView(modifier = ComposeModifier.composeWidth(320.composeDp).composeHeight(180.composeDp)) {
+                        LazyColumn(modifier = BirchModifier.grow(1f), state = state) {
+                            items(100, key = { "row-$it" }) { index ->
+                                BirchText("row $index", modifier = BirchModifier.height(40.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("row 3").assertIsDisplayed()
+        runOnIdle {
+            assertEquals(3, first.firstVisibleItemIndex)
+            assertEquals(2f, first.firstVisibleItemScrollOffset)
+            first.currentDriver()!!.scrollToItem(15, 4f)
+        }
+        runOnIdle {
+            assertEquals(15, first.firstVisibleItemIndex)
+            assertEquals(4f, first.firstVisibleItemScrollOffset)
+            state = second
+        }
+        onNodeWithText("row 8").assertIsDisplayed()
+        runOnIdle {
+            assertNull(first.currentDriver())
+            assertEquals(8, second.firstVisibleItemIndex)
+            assertEquals(1f, second.firstVisibleItemScrollOffset)
+            mounted = false
+        }
+        runOnIdle { assertNull(second.currentDriver()) }
+    }
+
+    @Test
+    fun directRowRestoresSavedScrollAndReportsDpAfterDensityChanges() = runComposeUiTest {
+        var state by mutableStateOf(LazyListState())
+        runBlocking { state.scrollToItem(5, 4f) }
+        var mounted by mutableStateOf(true)
+        var density by mutableStateOf(1f)
+        setContent {
+            val holder = rememberSaveableStateHolder()
+            if (mounted) holder.SaveableStateProvider("row") {
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    BirchView(modifier = ComposeModifier.testTag("row").composeWidth(240.composeDp).composeHeight(50.composeDp)) {
+                        LazyRow(modifier = BirchModifier.height(50.dp), state = state) {
+                            items(100) { index -> BirchText("item $index", modifier = BirchModifier.width(60.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("item 5").assertIsDisplayed()
+        runOnIdle {
+            assertEquals(5, state.firstVisibleItemIndex)
+            assertEquals(4f, state.firstVisibleItemScrollOffset)
+        }
+        onNodeWithTag("row").performTouchInput { swipeLeft() }
+        val scrolledTo = runOnIdle {
+            assertTrue(state.firstVisibleItemIndex > 5)
+            mounted = false
+            state.firstVisibleItemIndex
+        }
+        runOnIdle {
+            state = LazyListState()
+            mounted = true
+        }
+        runOnIdle {
+            assertEquals(scrolledTo, state.firstVisibleItemIndex)
+            density = 2f
+        }
+        runOnIdle { state.currentDriver()!!.scrollToItem(20, 3f) }
+        runOnIdle {
+            assertEquals(20, state.firstVisibleItemIndex)
+            assertEquals(3f, state.firstVisibleItemScrollOffset)
+            assertEquals(60f, state.layoutInfo.visibleItemsInfo.first().size)
+        }
     }
 
     @Test

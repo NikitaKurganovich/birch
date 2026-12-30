@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancel
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LazyViewportWindowTest {
@@ -45,6 +46,19 @@ class LazyViewportWindowTest {
         assertEquals(1, store.indexAtOffset(24f))
         assertEquals(2, store.indexAtOffset(88f))
         assertEquals(99_999, store.indexAtOffset(store.totalContentSize() + 500f))
+    }
+
+    @Test
+    fun viewportDistinguishesEstimatesAndUnchangedMeasurementsFromZeroScrollDelta() {
+        val viewport = LazyViewportWindow()
+        viewport.configure(10, 0f, 1, 40f, Orientation.Vertical, 100f, providerOf(10))
+        assertFalse(viewport.hasMeasurement(0, 40f))
+        assertEquals(0f, viewport.recordMeasurementAndAnchor(0, 40f))
+        assertTrue(viewport.hasMeasurement(0, 40.49f))
+        assertFalse(viewport.hasMeasurement(0, 40.5f))
+        assertEquals(0f, viewport.recordMeasurementAndAnchor(0, 60f))
+        assertEquals(60f, viewport.offsetOf(1))
+        assertFalse(viewport.hasMeasurement(1, 60f))
     }
 
     @Test
