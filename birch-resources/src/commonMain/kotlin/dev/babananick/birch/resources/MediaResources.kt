@@ -1,17 +1,19 @@
 package dev.babananick.birch.resources
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.FontSource
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Light/dark variants for a localized resource; [dark] falls back to [light]. */
+@Immutable
 public data class LightDarkResource<T>(
     public val light: T,
     public val dark: T? = null,
@@ -26,6 +28,7 @@ public data class LightDarkResource<T>(
 public typealias DensityImageVariants = Map<Float, ImageSource>
 
 /** In-memory non-string resources. Generated/native resource packs can provide richer variants later. */
+@Immutable
 public data class ResourceMediaCatalog(
     /** key → light/dark ARGB color. */
     public val colors: Map<String, LightDarkResource<Color>> = emptyMap(),
@@ -93,7 +96,7 @@ public data class ResourceMediaCatalog(
 
 /** Non-string localized resources; merge with [LocalResourceCatalog] for strings/plurals/arrays. */
 public val LocalResourceMediaCatalog: ProvidableCompositionLocal<ResourceMediaCatalog> =
-    compositionLocalOf { ResourceMediaCatalog.Empty }
+    staticCompositionLocalOf { ResourceMediaCatalog.Empty }
 
 /** Light/dark color resource resolved against [currentDarkMode]. */
 @Composable
@@ -125,12 +128,24 @@ public fun imageResource(resource: DrawableResource): ImageSource {
 
 private fun selectDensityImage(variants: DensityImageVariants, densityScale: Float): ImageSource? {
     if (variants.isEmpty()) return null
-    val validScales = variants.keys.filter { it.isFinite() && it > 0f }
-    if (validScales.isEmpty()) return null
-    val requested = densityScale.takeIf { it.isFinite() && it > 0f } ?: 1f
-    val atOrAbove = validScales.filter { it >= requested }.minOrNull()
-    val selected = atOrAbove ?: validScales.maxOrNull() ?: return null
-    return variants[selected]
+    val requested = if (densityScale.isFinite() && densityScale > 0f) densityScale else 1f
+    var bestAtOrAboveScale = Float.POSITIVE_INFINITY
+    var bestAtOrAbove: ImageSource? = null
+    var bestBelowScale = Float.NEGATIVE_INFINITY
+    var bestBelow: ImageSource? = null
+    for ((scale, source) in variants) {
+        if (!scale.isFinite() || scale <= 0f) continue
+        if (scale >= requested) {
+            if (scale < bestAtOrAboveScale) {
+                bestAtOrAboveScale = scale
+                bestAtOrAbove = source
+            }
+        } else if (scale > bestBelowScale) {
+            bestBelowScale = scale
+            bestBelow = source
+        }
+    }
+    return bestAtOrAbove ?: bestBelow
 }
 
 /**

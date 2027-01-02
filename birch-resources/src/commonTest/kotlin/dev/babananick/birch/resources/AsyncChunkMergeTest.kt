@@ -3,20 +3,8 @@ package dev.babananick.birch.resources
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.mutableStateOf
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchRadioButtonNode
-import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchRuntime
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
 import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CoroutineDispatcher
@@ -155,6 +143,42 @@ class AsyncChunkMergeTest {
         BirchAsyncResources.reset()
     }
 
+    @Test
+    fun stringResourceReattachesAcrossRegistryResetWithoutPerCallDisposableEffect() = runTest {
+        val runtime = testRuntime()
+        val inlined = ResourceCatalog(strings = mapOf("greeting" to mapOf("en" to "Hello")))
+        var rendered = ""
+        val mount = runtime.mount(ChunkMergeNoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides inlined,
+                LocalResourceEnvironment provides ResourceEnvironment(localeTags = listOf("es")),
+            ) {
+                rendered = stringResource(StringResource("greeting"))
+            }
+        }
+        assertEquals("Hello", rendered)
+
+        // Reset clears listeners; subsequent chunk installs must still update active compositions
+        // after recomposition or new mount re-ensures the shared bridge listener.
+        BirchAsyncResources.reset()
+        val mount2 = runtime.mount(ChunkMergeNoOpWidgetFactory) {
+            CompositionLocalProvider(
+                LocalResourceCatalog provides inlined,
+                LocalResourceEnvironment provides ResourceEnvironment(localeTags = listOf("es")),
+            ) {
+                rendered = stringResource(StringResource("greeting"))
+            }
+        }
+        BirchAsyncResources.installLoadedCatalog(
+            "es",
+            ResourceCatalog(strings = mapOf("greeting" to mapOf("es" to "Hola"))),
+        )
+        testScheduler.runCurrent()
+        assertEquals("Hola", rendered)
+        mount2.dispose()
+        mount.dispose()
+    }
+
     /** Mirror of the stringResource merge: inlined catalog + installed chunk locales. */
     private fun mergedGreetingTranslations(inlined: ResourceCatalog): Map<String, String> {
         val strings = LinkedHashMap(inlined.strings)
@@ -171,17 +195,4 @@ private object ChunkMergeNoOpFrameClock : MonotonicFrameClock {
     override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(0L)
 }
 
-private object ChunkMergeNoOpWidgetFactory : WidgetFactory {
-    override fun root(): BirchRootNode = object : BirchRootNode() {}
-    override fun box(): BirchBoxNode = object : BirchBoxNode() {}
-    override fun column(): BirchColumnNode = object : BirchColumnNode() {}
-    override fun row(): BirchRowNode = object : BirchRowNode() {}
-    override fun scrollColumn(): BirchScrollNode = object : BirchScrollNode() {}
-    override fun lazyList(): BirchLazyListNode = object : BirchLazyListNode() {}
-    override fun text(): BirchTextNode = object : BirchTextNode() {}
-    override fun button(): BirchButtonNode = object : BirchButtonNode() {}
-    override fun switch(): BirchSwitchNode = object : BirchSwitchNode() {}
-    override fun checkbox(): BirchCheckboxNode = object : BirchCheckboxNode() {}
-    override fun radioButton(): BirchRadioButtonNode = object : BirchRadioButtonNode() {}
-    override fun spacer(): BirchSpacerNode = object : BirchSpacerNode() {}
-}
+private object ChunkMergeNoOpWidgetFactory : WidgetFactory

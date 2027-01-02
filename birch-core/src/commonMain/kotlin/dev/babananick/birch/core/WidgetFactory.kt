@@ -2,107 +2,29 @@ package dev.babananick.birch.core
 
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
-import dev.babananick.birch.core.BirchLayoutNode
-import dev.babananick.birch.core.image.BirchImageNode
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 
 /**
- * Produces the platform widget nodes for a renderer. Each renderer module ships one
- * implementation; tests ship their own in-memory one. The factory is provided to
- * composition through [LocalWidgetFactory].
+ * Produces platform [BirchNode]s / [BirchPeer]s for a renderer. Each renderer module
+ * ships one implementation; headless tests can use [WidgetFactory] directly (or
+ * override only [createPeer]).
  */
 public interface WidgetFactory {
-    public fun root(): BirchRootNode
-    public fun box(): BirchBoxNode
-    public fun column(): BirchColumnNode
-    public fun row(): BirchRowNode
-    public fun scrollColumn(): BirchScrollNode
+    /** Creates the native peer for [kind], or `null` for headless/in-memory nodes. */
+    public fun createPeer(kind: BirchNodeKind): BirchPeer? = null
 
-    /**
-     * Creates a custom-layout container ([BirchLayoutNode]; `dev.babananick.birch.core.widgets.Layout`).
-     * Default throws so existing custom and test factories remain source-compatible
-     * until they opt in; renderers without custom-layout support can return a
-     * plain container that lays out children at intrinsic size overlay-at-top-start.
-     */
-    public fun layout(): BirchLayoutNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchLayoutNode.",
-        )
+    /** Creates the tree root node. */
+    public fun createRoot(): BirchRootNode = BirchRootNode(createPeer(BirchNodeKind.Root))
 
-    /**
-     * Creates a flow-row container (children wrap onto new lines). Default
-     * implementation throws so existing custom and test factories remain
-     * source-compatible until they opt in; renderers without flow support can
-     * return a plain [row] subclass.
-     */
-    public fun flowRow(): BirchFlowRowNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchFlowRowNode.",
-        )
+    /** Creates a lazy virtualized list node. */
+    public fun createLazyList(): BirchLazyListNode = BirchLazyListNode(createPeer(BirchNodeKind.LazyList))
 
-    /**
-     * Creates a flow-column container (children wrap onto new columns). Default
-     * implementation throws so existing custom and test factories remain
-     * source-compatible until they opt in; renderers without flow support can
-     * return a plain [column] subclass.
-     */
-    public fun flowColumn(): BirchFlowColumnNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchFlowColumnNode.",
-        )
-    public fun lazyList(): BirchLazyListNode
-    public fun text(): BirchTextNode
-    public fun button(): BirchButtonNode
-    public fun switch(): BirchSwitchNode
-    public fun checkbox(): BirchCheckboxNode
-    public fun radioButton(): BirchRadioButtonNode
-    public fun spacer(): BirchSpacerNode
-
-    /**
-     * Creates a top-layer dialog overlay node. Default throws so existing custom
-     * and test factories remain source-compatible until they opt in.
-     */
-    public fun dialog(): BirchDialogNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchDialogNode.",
-        )
-
-    /**
-     * Creates a top-layer bottom-sheet overlay node. Default throws so existing
-     * custom and test factories remain source-compatible until they opt in.
-     */
-    public fun bottomSheet(): BirchBottomSheetNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchBottomSheetNode.",
-        )
-
-    /**
-     * Creates a top-layer popup overlay node. Default throws so existing custom
-     * and test factories remain source-compatible until they opt in.
-     */
-    public fun popup(): BirchPopupNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchPopupNode.",
-        )
-
-    /**
-     * Creates a foreign host leaf node. Default implementation throws so existing
-     * custom and test factories remain source-compatible until they opt in.
-     */
-    public fun host(): BirchHostNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchHostNode.",
-        )
-
-    /**
-     * Creates an image leaf node rendered with the platform's native image view.
-     * Default implementation throws so existing custom and test factories remain
-     * source-compatible until they opt in.
-     */
-    public fun image(): BirchImageNode =
-        throw UnsupportedOperationException(
-            "${this::class.simpleName ?: "WidgetFactory"} does not support BirchImageNode.",
-        )
+    /** Creates a node of the requested [kind]. */
+    public fun createNode(kind: BirchNodeKind): BirchNode = when (kind) {
+        BirchNodeKind.Root -> createRoot()
+        BirchNodeKind.LazyList -> createLazyList()
+        else -> BirchNode(kind, createPeer(kind))
+    }
 }
 
 public val LocalWidgetFactory: ProvidableCompositionLocal<WidgetFactory> =
@@ -116,9 +38,7 @@ public val LocalWidgetFactory: ProvidableCompositionLocal<WidgetFactory> =
 
 /**
  * The composition's root node, provided by standalone hosts (`BirchComposition`,
- * `LinkedBirchComposition`). `null` in direct-renderer mode (`BirchView(ComposeDirect)`)
- * where widgets emit directly into the host toolkit's applier without allocating
- * a `BirchNode` tree.
+ * `LinkedBirchComposition`). `null` in direct-renderer mode (`BirchView(ComposeDirect)`).
  */
 public val LocalBirchRoot: ProvidableCompositionLocal<BirchRootNode?> =
     staticCompositionLocalOf { null }

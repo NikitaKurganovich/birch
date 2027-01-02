@@ -10,10 +10,13 @@ public data class LocaleTag(
     public val region: String? = null,
 ) {
     /** Canonical `language[-Script][-REGION]` rendering. */
-    public fun toCanonicalString(): String = buildString {
-        append(language)
-        if (script != null) append('-').append(script)
-        if (region != null) append('-').append(region)
+    public fun toCanonicalString(): String {
+        if (script == null && region == null) return language
+        return buildString(language.length + (script?.length?.plus(1) ?: 0) + (region?.length?.plus(1) ?: 0)) {
+            append(language)
+            if (script != null) append('-').append(script)
+            if (region != null) append('-').append(region)
+        }
     }
 
     public companion object {
@@ -22,36 +25,28 @@ public data class LocaleTag(
             if (trimmed.isEmpty()) return null
             // Accept `_` separators and Android `b+sr+Latn` style minimally.
             val normalized = trimmed.replace('_', '-')
-            if (normalized.startsWith("b+") || normalized.startsWith("B+")) {
-                val parts = normalized.drop(2).split('+').filter { it.isNotEmpty() }
-                if (parts.isEmpty()) return null
-                val language = normalizeLanguage(parts[0]) ?: return null
-                if (language.length !in 2..3) return null
-                var script: String? = null
-                var region: String? = null
-                for (part in parts.drop(1)) {
-                    if (part.length == 1) break
-                    when {
-                        script == null && region == null && part.length == 4 && part.all { it.isAsciiLetter() } ->
-                            script = part.first().uppercaseChar() + part.drop(1).lowercase()
-                        region == null -> region = normalizeRegion(part)
-                        else -> { /* extra variants ignored in baseline */ }
-                    }
-                }
-                return LocaleTag(language, script, region)
+            val isAndroidB = normalized.startsWith("b+") || normalized.startsWith("B+")
+            val parts = if (isAndroidB) {
+                normalized.substring(2).split('+')
+            } else {
+                normalized.split('-')
             }
-            val parts = normalized.split('-').filter { it.isNotEmpty() }
-            if (parts.isEmpty()) return null
-            val language = normalizeLanguage(parts[0]) ?: return null
+            var firstIdx = 0
+            while (firstIdx < parts.size && parts[firstIdx].isEmpty()) firstIdx++
+            if (firstIdx >= parts.size) return null
+            val language = normalizeLanguage(parts[firstIdx]) ?: return null
+            if (isAndroidB && language.length !in 2..3) return null
             var script: String? = null
             var region: String? = null
-            for (part in parts.drop(1)) {
+            for (idx in (firstIdx + 1) until parts.size) {
+                val part = parts[idx]
+                if (part.isEmpty()) continue
                 if (part.length == 1) break
                 when {
                     script == null && region == null && part.length == 4 && part.all { it.isAsciiLetter() } ->
-                        script = part.first().uppercaseChar() + part.drop(1).lowercase()
+                        script = part.first().uppercaseChar() + part.substring(1).lowercase()
                     region == null -> region = normalizeRegion(part)
-                    else -> { /* variants / extensions ignored in baseline */ }
+                    else -> { /* extra variants / extensions ignored in baseline */ }
                 }
             }
             return LocaleTag(language, script, region)
@@ -69,10 +64,10 @@ public data class LocaleTag(
         }
 
         private fun normalizeRegion(raw: String): String? {
-            val cleaned = if (raw.length == 3 && raw.first().lowercaseChar() == 'r' &&
-                raw.drop(1).all { it.isAsciiLetter() }
+            val cleaned = if (raw.length == 3 && raw[0].lowercaseChar() == 'r' &&
+                raw[1].isAsciiLetter() && raw[2].isAsciiLetter()
             ) {
-                raw.drop(1)
+                raw.substring(1)
             } else {
                 raw
             }
@@ -88,8 +83,38 @@ public data class LocaleTag(
     }
 }
 
+/**
+ * Zero-allocation fast path returning [rawTag] verbatim when it is already a
+ * canonical 2-letter language (`"en"`) or `ll-RR` (`"en-US"`) tag (excluding
+ * legacy aliases `iw`/`in`/`ji`). Returns `null` otherwise so callers fall
+ * back to full [LocaleTag.parse].
+ */
+internal fun fastCanonicalSimpleTag(rawTag: String): String? {
+    val len = rawTag.length
+    if (len == 2) {
+        val c0 = rawTag[0]
+        val c1 = rawTag[1]
+        if (c0 in 'a'..'z' && c1 in 'a'..'z' && !isLegacyAlias(c0, c1)) return rawTag
+        return null
+    }
+    if (len == 5 && rawTag[2] == '-') {
+        val c0 = rawTag[0]
+        val c1 = rawTag[1]
+        val r0 = rawTag[3]
+        val r1 = rawTag[4]
+        if (c0 in 'a'..'z' && c1 in 'a'..'z' && r0 in 'A'..'Z' && r1 in 'A'..'Z' && !isLegacyAlias(c0, c1)) {
+            return rawTag
+        }
+    }
+    return null
+}
+
+private fun isLegacyAlias(c0: Char, c1: Char): Boolean =
+    (c0 == 'i' && (c1 == 'w' || c1 == 'n')) || (c0 == 'j' && c1 == 'i')
+
 /** Canonical rendering of [rawTag], or `null` if it can't be parsed. */
-public fun normalizeLocaleTag(rawTag: String): String? = LocaleTag.parse(rawTag)?.toCanonicalString()
+public fun normalizeLocaleTag(rawTag: String): String? =
+    fastCanonicalSimpleTag(rawTag) ?: LocaleTag.parse(rawTag)?.toCanonicalString()
 
 /**
  * Ordered fallback chain for [rawTag], most specific first, without duplicates:
@@ -102,8 +127,12 @@ public fun normalizeLocaleTag(rawTag: String): String? = LocaleTag.parse(rawTag)
  * fallback.
  */
 public fun localeFallbackChain(rawTag: String): List<String> {
+    val fast = fastCanonicalSimpleTag(rawTag)
+    if (fast != null && fast.length == 2 && likelyScript(fast, null) == null) {
+        return listOf(fast)
+    }
     val tag = LocaleTag.parse(rawTag) ?: return emptyList()
-    val chain = mutableListOf<String>()
+    val chain = ArrayList<String>(4)
     fun add(candidate: LocaleTag) {
         val rendered = candidate.toCanonicalString()
         if (rendered !in chain) chain.add(rendered)
@@ -157,7 +186,72 @@ public fun bestLocaleMatch(
     preferredTags: List<String>,
     availableTags: List<String>,
     fallbackTag: String? = null,
-): String? = bestLocaleMatches(preferredTags, availableTags, fallbackTag).firstOrNull()
+): String? = bestLocaleMatch(preferredTags, availableTags as Collection<String>, fallbackTag)
+
+internal fun bestLocaleMatch(
+    preferredTags: List<String>,
+    availableTags: Collection<String>,
+    fallbackTag: String? = null,
+): String? {
+    if (availableTags.isEmpty()) return null
+    if (availableTags.size <= 16) {
+        fun findExact(candidate: String): String? {
+            for (tag in availableTags) {
+                if (tag == candidate || normalizeLocaleTag(tag) == candidate) return tag
+            }
+            return null
+        }
+
+        fun searchTag(rawTag: String): String? {
+            val fast = fastCanonicalSimpleTag(rawTag)
+            if (fast != null) {
+                if (fast.length == 2 && likelyScript(fast, null) == null) {
+                    return findExact(fast)
+                }
+                if (fast.length == 5) {
+                    val lang = fast.substring(0, 2)
+                    if (likelyScript(lang, fast.substring(3, 5)) == null) {
+                        return findExact(fast) ?: findExact(lang)
+                    }
+                }
+            }
+            for (candidate in localeFallbackChain(rawTag)) {
+                findExact(candidate)?.let { return it }
+            }
+            return null
+        }
+
+        for (i in preferredTags.indices) {
+            searchTag(preferredTags[i])?.let { return it }
+        }
+        if (fallbackTag != null) searchTag(fallbackTag)?.let { return it }
+        return null
+    }
+
+    val available = LinkedHashMap<String, String>(availableTags.size)
+    for (tag in availableTags) {
+        val canonical = normalizeLocaleTag(tag) ?: continue
+        if (canonical !in available) available[canonical] = tag
+    }
+    if (available.isEmpty()) return null
+
+    fun matchFirst(rawTag: String): String? {
+        val fast = fastCanonicalSimpleTag(rawTag)
+        if (fast != null && fast.length == 2 && likelyScript(fast, null) == null) {
+            return available[fast]
+        }
+        for (candidate in localeFallbackChain(rawTag)) {
+            available[candidate]?.let { return it }
+        }
+        return null
+    }
+
+    for (i in preferredTags.indices) {
+        matchFirst(preferredTags[i])?.let { return it }
+    }
+    if (fallbackTag != null) matchFirst(fallbackTag)?.let { return it }
+    return null
+}
 
 /**
  * Every available match for [preferredTags], most specific first, without
@@ -172,10 +266,16 @@ public fun bestLocaleMatches(
     preferredTags: List<String>,
     availableTags: List<String>,
     fallbackTag: String? = null,
+): List<String> = bestLocaleMatches(preferredTags, availableTags as Collection<String>, fallbackTag)
+
+internal fun bestLocaleMatches(
+    preferredTags: List<String>,
+    availableTags: Collection<String>,
+    fallbackTag: String? = null,
 ): List<String> {
     if (availableTags.isEmpty()) return emptyList()
     // canonical -> first-provided original spelling
-    val available = LinkedHashMap<String, String>()
+    val available = LinkedHashMap<String, String>(availableTags.size)
     for (tag in availableTags) {
         val canonical = normalizeLocaleTag(tag) ?: continue
         if (canonical !in available) available[canonical] = tag
@@ -192,7 +292,7 @@ public fun bestLocaleMatches(
         }
     }
 
-    for (preferred in preferredTags) matchChain(preferred)
+    for (i in preferredTags.indices) matchChain(preferredTags[i])
     if (fallbackTag != null) matchChain(fallbackTag)
     return matches
 }

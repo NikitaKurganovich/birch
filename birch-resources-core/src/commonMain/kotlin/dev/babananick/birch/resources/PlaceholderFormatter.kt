@@ -19,6 +19,7 @@ import kotlin.math.floor
  * runtime check guards hand-written templates).
  */
 public fun formatPlaceholders(template: String, args: List<Any?>): String {
+    if ('%' !in template) return template
     val out = StringBuilder(template.length + 16)
     for (part in parsePlaceholdersCached(template)) {
         when (part) {

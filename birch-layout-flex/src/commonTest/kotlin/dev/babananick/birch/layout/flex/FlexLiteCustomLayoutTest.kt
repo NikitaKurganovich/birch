@@ -2,9 +2,8 @@ package dev.babananick.birch.layout.flex
 
 import androidx.compose.runtime.Composable
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchLayoutNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.layout.LayoutConstraints
 import dev.babananick.birch.core.layout.LayoutPolicy
 import dev.babananick.birch.core.layout.LayoutSize
@@ -19,14 +18,13 @@ import dev.babananick.birch.core.widgets.Text
 import dev.babananick.birch.test.StandaloneRendererHarness
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class FlexLiteCustomLayoutTest {
 
     private val measurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize {
+        override fun measureText(node: BirchNode): LayoutSize {
             // deterministic fake: 8px per char, 16px line height
             return LayoutSize(node.text.length * 8f, 16f)
         }
@@ -61,7 +59,7 @@ class FlexLiteCustomLayoutTest {
         ) { harness, engine ->
             val root = harness.root
             val result = engine.layout(root, 500f, 500f, measurer)
-            val layoutNode = assertIs<BirchLayoutNode>(root.childAt(0))
+            val layoutNode = root.childAt(0).also { assertEquals(BirchNodeKind.Layout, it.kind) }
             val a = layoutNode.children[0]
             val b = layoutNode.children[1]
 
@@ -98,7 +96,7 @@ class FlexLiteCustomLayoutTest {
             },
         ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
-            val node = assertIs<BirchLayoutNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.Layout, it.kind) }
             // own size 24x16; root stretches cross-axis width (Fill) to full width
             assertEquals(16f, result.rectOf(node).height)
             val kids = node.children
@@ -122,7 +120,7 @@ class FlexLiteCustomLayoutTest {
             },
         ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
-            val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
+            val scroll = harness.root.childAt(0).also { assertEquals(BirchNodeKind.Scroll, it.kind) }
             assertEquals(100f, result.rectOf(scroll).height)
             val contentHeight = result.contentHeightOf(scroll)
             assertTrue(contentHeight >= 1000f - 1f, "scroll content height = $contentHeight")
@@ -144,7 +142,7 @@ class FlexLiteCustomLayoutTest {
             },
         ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
-            val node = assertIs<BirchLayoutNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.Layout, it.kind) }
             val child = node.children[0]
             // content origin inset by padding
             assertEquals(10f, result.rectOf(child).x - result.rectOf(node).x)
@@ -185,8 +183,8 @@ class FlexLiteCustomLayoutTest {
             },
         ) { harness, engine ->
             val result = engine.layout(harness.root, 500f, 500f, measurer)
-            val scroll = assertIs<BirchScrollNode>(harness.root.childAt(0))
-            val layoutNode = assertIs<BirchLayoutNode>(scroll.childAt(0))
+            val scroll = harness.root.childAt(0).also { assertEquals(BirchNodeKind.Scroll, it.kind) }
+            val layoutNode = scroll.childAt(0).also { assertEquals(BirchNodeKind.Layout, it.kind) }
             // 4 placed items in 3 columns = 2 rows * 30 + 8 = 68f (would be 0f if width was Infinity!)
             assertEquals(68f, result.contentHeightOf(scroll))
             // Root Column alignment fills the cross axis, so the bounded grid width is the 500f root width.

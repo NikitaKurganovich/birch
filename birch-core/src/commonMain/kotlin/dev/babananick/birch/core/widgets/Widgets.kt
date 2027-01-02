@@ -2,37 +2,27 @@ package dev.babananick.birch.core.widgets
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchFlowColumnNode
-import dev.babananick.birch.core.BirchFlowRowNode
-import dev.babananick.birch.core.BirchHostNode
-import dev.babananick.birch.core.BirchLayoutNode
-import dev.babananick.birch.core.image.BirchImageNode
-import dev.babananick.birch.core.BirchRadioButtonNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.image.ContentScale
 import dev.babananick.birch.core.image.ImageNetworkEngine
 import dev.babananick.birch.core.image.ImageSource
 import dev.babananick.birch.core.image.LocalBirchImageNetworkEngine
 import dev.babananick.birch.core.LocalWidgetFactory
+import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.LocalBirchTheme
 import dev.babananick.birch.core.style.LocalBirchThemeSync
+import dev.babananick.birch.core.style.LocalBirchThemeSyncController
 import dev.babananick.birch.core.style.StyleKey
 import dev.babananick.birch.core.style.StyleSpec
 import dev.babananick.birch.core.ui.Arrangement
@@ -52,8 +42,17 @@ import dev.babananick.birch.core.ui.forEachElement
 import dev.babananick.birch.core.ui.scrollable
 import dev.babananick.birch.core.ui.withoutScrollableElements
 
-internal val LocalContentForeground = compositionLocalOf<Color?> { null }
-internal val LocalContentTextStyle = compositionLocalOf<TextStyle?> { null }
+@Immutable
+internal data class ContainerContentStyle(
+    val foreground: Color? = null,
+    val textStyle: TextStyle? = null,
+) {
+    companion object {
+        val Empty: ContainerContentStyle = ContainerContentStyle()
+    }
+}
+
+internal val LocalContainerContentStyle = compositionLocalOf { ContainerContentStyle.Empty }
 
 @Composable
 @BirchComposable
@@ -62,35 +61,51 @@ internal fun ProvideContainerContentStyle(
     textStyle: TextStyle?,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val inheritedForeground = LocalContentForeground.current
-    val inheritedText = LocalContentTextStyle.current
-    val mergedText = when {
-        textStyle == null -> inheritedText
-        inheritedText == null -> textStyle
-        else -> inheritedText.merge(textStyle)
+    val inherited = LocalContainerContentStyle.current
+    val next = if (foreground == null && textStyle == null) {
+        inherited
+    } else {
+        val mergedText = when {
+            textStyle == null -> inherited.textStyle
+            inherited.textStyle == null -> textStyle
+            else -> inherited.textStyle.merge(textStyle)
+        }
+        val nextFg = foreground ?: inherited.foreground
+        if (nextFg == inherited.foreground && mergedText == inherited.textStyle) {
+            inherited
+        } else {
+            ContainerContentStyle(foreground = nextFg, textStyle = mergedText)
+        }
     }
     CompositionLocalProvider(
-        LocalContentForeground provides (foreground ?: inheritedForeground),
-        LocalContentTextStyle provides mergedText,
-    ) {
-        content()
+        LocalContainerContentStyle provides next,
+        content = content,
+    )
+}
+
+@Composable
+internal fun syncResolvedTheme(theme: BirchTheme) {
+    val controller = LocalBirchThemeSyncController.current
+    if (controller != null) {
+        if (controller.needsSync(theme)) {
+            SideEffect {
+                if (controller.needsSync(theme)) controller.sync(theme)
+            }
+        }
+        return
     }
+    val sync = LocalBirchThemeSync.current ?: return
+    SideEffect { sync(theme) }
 }
 
 /** Resolves a component's effective style: inline > theme default > empty. */
 @Composable
 internal fun componentStyle(key: StyleKey, inline: StyleSpec?): StyleSpec {
     val theme = LocalBirchTheme.current
-    val sync = LocalBirchThemeSync.current
-    if (sync != null) {
-        DisposableEffect(sync, theme) {
-            sync(theme)
-            onDispose {}
-        }
-    }
+    syncResolvedTheme(theme)
     val base = theme.style(key)
     return when {
-        base == null -> inline ?: StyleSpec()
+        base == null -> inline ?: StyleSpec.Empty
         inline == null -> base
         else -> base.merge(inline)
     }
@@ -111,24 +126,28 @@ public fun Box(
     content: @Composable @BirchComposable BoxScope.() -> Unit = {},
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable BoxScope.() -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Box(modifier, alignment, effective, wrappedContent)
+        direct.Box(modifier, alignment, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) {
+                content()
+            }
+        }
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchBoxNode, BirchApplier>(
-        factory = { factory.box() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Box) },
         update = {
-            set(alignment) { this.alignment = it }
+            set(alignment) { this.alignment2D = it }
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
-        content = { BoxScope.Instance.wrappedContent() },
-    )
+    ) {
+        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) {
+            BoxScope.Instance.content()
+        }
+    }
 }
 
 
@@ -164,12 +183,11 @@ public fun Layout(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Layout(modifier, measurePolicy, effective, wrappedContent)
+        direct.Layout(modifier, measurePolicy, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
     val factory = LocalWidgetFactory.current
@@ -185,19 +203,27 @@ public fun Layout(
     }
     if (scrollable == Orientation.Vertical) {
         val (viewportModifier, contentPaddingModifier) = splitScrollableModifiers(modifier.withoutScrollableElements())
-        ReusableComposeNode<BirchScrollNode, BirchApplier>(
-            factory = { factory.scrollColumn() },
+        ReusableComposeNode<BirchNode, BirchApplier>(
+            factory = { factory.createNode(BirchNodeKind.Scroll) },
             update = {
                 set(viewportModifier) { this.modifier = it }
                 set(effective) { this.style = it }
             },
         ) {
-            emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec(), { movableBody(wrappedContent) }, factory)
+            emitCustomLayoutNode(contentPaddingModifier, measurePolicy, StyleSpec.Empty, factory) {
+                ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) {
+                    movableBody(content)
+                }
+            }
         }
         return
     }
 
-    emitCustomLayoutNode(modifier, measurePolicy, effective, { movableBody(wrappedContent) }, factory)
+    emitCustomLayoutNode(modifier, measurePolicy, effective, factory) {
+        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) {
+            movableBody(content)
+        }
+    }
 }
 
 private fun splitScrollableModifiers(modifier: Modifier): Pair<Modifier, Modifier> {
@@ -218,11 +244,11 @@ private fun emitCustomLayoutNode(
     modifier: Modifier,
     measurePolicy: LayoutPolicy,
     style: StyleSpec,
-    content: @Composable @BirchComposable () -> Unit,
     factory: dev.babananick.birch.core.WidgetFactory,
+    content: @Composable @BirchComposable () -> Unit,
 ) {
-    ReusableComposeNode<BirchLayoutNode, BirchApplier>(
-        factory = { factory.layout() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Layout) },
         update = {
             set(measurePolicy) { this.layoutPolicy = it }
             set(modifier) { this.modifier = it }
@@ -257,6 +283,81 @@ public fun ScrollableLayout(
     )
 }
 
+@Composable
+@BirchComposable
+private fun StackContainerNode(
+    kind: BirchNodeKind,
+    modifier: Modifier,
+    arrangement: Arrangement,
+    alignment: Alignment,
+    foreground: Color?,
+    effective: StyleSpec,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(kind) },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+    ) {
+        ProvideContainerContentStyle(foreground = foreground, textStyle = effective.textStyle, content = content)
+    }
+}
+
+@Composable
+@BirchComposable
+private fun FlowContainerNode(
+    kind: BirchNodeKind,
+    modifier: Modifier,
+    arrangement: Arrangement,
+    alignment: Alignment,
+    crossAxisSpacing: Dp,
+    foreground: Color?,
+    effective: StyleSpec,
+    content: @Composable @BirchComposable () -> Unit,
+) {
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(kind) },
+        update = {
+            set(arrangement) { this.arrangement = it }
+            set(alignment) { this.alignment = it }
+            set(crossAxisSpacing) { this.crossAxisSpacing = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+    ) {
+        ProvideContainerContentStyle(foreground = foreground, textStyle = effective.textStyle, content = content)
+    }
+}
+
+@Composable
+@BirchComposable
+private fun ToggleControlNode(
+    kind: BirchNodeKind,
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier,
+    enabled: Boolean,
+    effective: StyleSpec,
+) {
+    val factory = LocalWidgetFactory.current
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(kind) },
+        update = {
+            set(checked) { this.checked = it }
+            set(onCheckedChange) { this.onCheckedChange = it }
+            set(enabled) { this.enabled = it }
+            set(modifier) { this.modifier = it }
+            set(effective) { this.style = it }
+        },
+    )
+}
+
 /**
  * Vertical stack. [arrangement] places children along the main axis
  * ([dev.babananick.birch.core.ui.Arrangement.spacedBy] carries a fixed gap); [alignment] places
@@ -272,25 +373,14 @@ public fun Column(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Column(modifier, arrangement, alignment, effective, wrappedContent)
+        direct.Column(modifier, arrangement, alignment, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchColumnNode, BirchApplier>(
-        factory = { factory.column() },
-        update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-        content = wrappedContent,
-    )
+    StackContainerNode(BirchNodeKind.Column, modifier, arrangement, alignment, style?.foreground, effective, content)
 }
 
 /**
@@ -311,26 +401,14 @@ public fun FlowRow(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.FlowRow(modifier, arrangement, alignment, crossAxisSpacing, effective, wrappedContent)
+        direct.FlowRow(modifier, arrangement, alignment, crossAxisSpacing, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchFlowRowNode, BirchApplier>(
-        factory = { factory.flowRow() },
-        update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(crossAxisSpacing) { this.crossAxisSpacing = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-        content = wrappedContent,
-    )
+    FlowContainerNode(BirchNodeKind.FlowRow, modifier, arrangement, alignment, crossAxisSpacing, style?.foreground, effective, content)
 }
 
 /**
@@ -350,26 +428,14 @@ public fun FlowColumn(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.FlowColumn(modifier, arrangement, alignment, crossAxisSpacing, effective, wrappedContent)
+        direct.FlowColumn(modifier, arrangement, alignment, crossAxisSpacing, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchFlowColumnNode, BirchApplier>(
-        factory = { factory.flowColumn() },
-        update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(crossAxisSpacing) { this.crossAxisSpacing = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-        content = wrappedContent,
-    )
+    FlowContainerNode(BirchNodeKind.FlowColumn, modifier, arrangement, alignment, crossAxisSpacing, style?.foreground, effective, content)
 }
 
 /**
@@ -387,25 +453,14 @@ public fun ScrollableColumn(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.ScrollableColumn(modifier, arrangement, alignment, effective, wrappedContent)
+        direct.ScrollableColumn(modifier, arrangement, alignment, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchScrollNode, BirchApplier>(
-        factory = { factory.scrollColumn() },
-        update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-        content = wrappedContent,
-    )
+    StackContainerNode(BirchNodeKind.Scroll, modifier, arrangement, alignment, style?.foreground, effective, content)
 }
 
 /**
@@ -423,25 +478,14 @@ public fun Row(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Surface, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle) { content() }
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Row(modifier, arrangement, alignment, effective, wrappedContent)
+        direct.Row(modifier, arrangement, alignment, effective) {
+            ProvideContainerContentStyle(foreground = style?.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchRowNode, BirchApplier>(
-        factory = { factory.row() },
-        update = {
-            set(arrangement) { this.arrangement = it }
-            set(alignment) { this.alignment = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-        content = wrappedContent,
-    )
+    StackContainerNode(BirchNodeKind.Row, modifier, arrangement, alignment, style?.foreground, effective, content)
 }
 
 @Composable
@@ -449,12 +493,13 @@ public fun Row(
 public fun Text(
     text: String,
     modifier: Modifier = Modifier,
-    textStyle: TextStyle = TextStyle(),
+    textStyle: TextStyle = TextStyle.Default,
     style: StyleSpec? = null,
 ) {
     val resolvedStyle = componentStyle(DefaultStyleKeys.Text, style)
-    val contentFg = LocalContentForeground.current
-    val inheritedTextStyle = LocalContentTextStyle.current
+    val inheritedContent = LocalContainerContentStyle.current
+    val contentFg = inheritedContent.foreground
+    val inheritedTextStyle = inheritedContent.textStyle
     val mergedBaseTextStyle = when {
         inheritedTextStyle != null && resolvedStyle.textStyle != null ->
             inheritedTextStyle.merge(resolvedStyle.textStyle)
@@ -468,18 +513,22 @@ public fun Text(
         ?: inheritedTextStyle?.color
         ?: resolvedStyle.foreground
         ?: resolvedStyle.textStyle?.color
-    val effective = resolvedStyle.copy(
-        foreground = effectiveForeground,
-        textStyle = mergedBaseTextStyle,
-    )
+    val effective = if (effectiveForeground == resolvedStyle.foreground && mergedBaseTextStyle == resolvedStyle.textStyle) {
+        resolvedStyle
+    } else {
+        resolvedStyle.copy(
+            foreground = effectiveForeground,
+            textStyle = mergedBaseTextStyle,
+        )
+    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Text(text, modifier, textStyle, effective)
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchTextNode, BirchApplier>(
-        factory = { factory.text() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Text) },
         update = {
             set(text) { this.text = it }
             set(modifier) { this.modifier = it }
@@ -499,25 +548,25 @@ public fun Button(
     content: @Composable @BirchComposable () -> Unit,
 ) {
     val effective = componentStyle(DefaultStyleKeys.Button, style)
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = effective.foreground, textStyle = effective.textStyle, content = content)
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
-        direct.Button(onClick, modifier, enabled, effective, wrappedContent)
+        direct.Button(onClick, modifier, enabled, effective) {
+            ProvideContainerContentStyle(foreground = effective.foreground, textStyle = effective.textStyle, content = content)
+        }
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchButtonNode, BirchApplier>(
-        factory = { factory.button() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Button) },
         update = {
             set(onClick) { this.onClick = it }
             set(enabled) { this.enabled = it }
             set(modifier) { this.modifier = it }
             set(effective) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(foreground = effective.foreground, textStyle = effective.textStyle, content = content)
+    }
 }
 
 /**
@@ -540,17 +589,7 @@ public fun Switch(
         direct.Switch(checked, onCheckedChange, modifier, enabled, effective)
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchSwitchNode, BirchApplier>(
-        factory = { factory.switch() },
-        update = {
-            set(checked) { this.checked = it }
-            set(onCheckedChange) { this.onCheckedChange = it }
-            set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-    )
+    ToggleControlNode(BirchNodeKind.Switch, checked, onCheckedChange, modifier, enabled, effective)
 }
 
 /**
@@ -573,17 +612,7 @@ public fun Checkbox(
         direct.Checkbox(checked, onCheckedChange, modifier, enabled, effective)
         return
     }
-    val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchCheckboxNode, BirchApplier>(
-        factory = { factory.checkbox() },
-        update = {
-            set(checked) { this.checked = it }
-            set(onCheckedChange) { this.onCheckedChange = it }
-            set(enabled) { this.enabled = it }
-            set(modifier) { this.modifier = it }
-            set(effective) { this.style = it }
-        },
-    )
+    ToggleControlNode(BirchNodeKind.Checkbox, checked, onCheckedChange, modifier, enabled, effective)
 }
 
 /**
@@ -606,8 +635,8 @@ public fun RadioButton(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchRadioButtonNode, BirchApplier>(
-        factory = { factory.radioButton() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.RadioButton) },
         update = {
             set(selected) { this.selected = it }
             set(onClick) { this.onClick = it }
@@ -627,8 +656,8 @@ public fun Spacer(modifier: Modifier = Modifier) {
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchSpacerNode, BirchApplier>(
-        factory = { factory.spacer() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Spacer) },
         update = {
             set(modifier) { this.modifier = it }
         },
@@ -665,8 +694,8 @@ public fun Image(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchImageNode, BirchApplier>(
-        factory = { factory.image() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Image) },
         update = {
             set(source) { this.source = it }
             set(contentScale) { this.contentScale = it }
@@ -697,8 +726,8 @@ public fun Host(
         return
     }
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchHostNode, BirchApplier>(
-        factory = { factory.host() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Host) },
         update = {
             set(spec) { this.spec = it }
             set(modifier) { this.modifier = it }

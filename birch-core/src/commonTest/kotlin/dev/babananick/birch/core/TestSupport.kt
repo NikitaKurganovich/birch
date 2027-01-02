@@ -42,13 +42,6 @@ public class BudgetFrameClock : FramePulseClock() {
     }
 }
 
-public class TestRootNode : BirchRootNode()
-public class TestBoxNode : BirchBoxNode()
-public class TestColumnNode : BirchColumnNode()
-public class TestRowNode : BirchRowNode()
-public class TestFlowRowNode : BirchFlowRowNode()
-public class TestFlowColumnNode : BirchFlowColumnNode()
-public class TestScrollNode : BirchScrollNode()
 public class TestLazyListNode : BirchLazyListNode() {
     public val attachedKeys: MutableList<Any> = mutableListOf()
     public val detachedKeys: MutableList<Any> = mutableListOf()
@@ -66,50 +59,21 @@ public class TestLazyListNode : BirchLazyListNode() {
         disposedKeys += slot.key
     }
 }
-public class TestTextNode : BirchTextNode()
-public class TestButtonNode : BirchButtonNode()
-public class TestSwitchNode : BirchSwitchNode()
-public class TestCheckboxNode : BirchCheckboxNode()
-public class TestRadioButtonNode : BirchRadioButtonNode()
-public class TestLayoutNode : BirchLayoutNode()
-public class TestSpacerNode : BirchSpacerNode()
-public class TestDialogNode : BirchDialogNode()
-public class TestBottomSheetNode : BirchBottomSheetNode()
-public class TestPopupNode : BirchPopupNode()
-public class TestImageNode : dev.babananick.birch.core.image.BirchImageNode()
 
 public class TestWidgetFactory : WidgetFactory {
-    override fun root(): BirchRootNode = TestRootNode()
-    override fun box(): BirchBoxNode = TestBoxNode()
-    override fun column(): BirchColumnNode = TestColumnNode()
-    override fun row(): BirchRowNode = TestRowNode()
-    override fun scrollColumn(): BirchScrollNode = TestScrollNode()
-    override fun flowRow(): BirchFlowRowNode = TestFlowRowNode()
-    override fun flowColumn(): BirchFlowColumnNode = TestFlowColumnNode()
-    override fun lazyList(): BirchLazyListNode = TestLazyListNode()
-    override fun text(): BirchTextNode = TestTextNode()
-    override fun button(): BirchButtonNode = TestButtonNode()
-    override fun switch(): BirchSwitchNode = TestSwitchNode()
-    override fun checkbox(): BirchCheckboxNode = TestCheckboxNode()
-    override fun radioButton(): BirchRadioButtonNode = TestRadioButtonNode()
-    override fun spacer(): BirchSpacerNode = TestSpacerNode()
-    override fun layout(): BirchLayoutNode = TestLayoutNode()
-    override fun dialog(): BirchDialogNode = TestDialogNode()
-    override fun bottomSheet(): BirchBottomSheetNode = TestBottomSheetNode()
-    override fun popup(): BirchPopupNode = TestPopupNode()
-    override fun image(): dev.babananick.birch.core.image.BirchImageNode = TestImageNode()
+    override fun createLazyList(): BirchLazyListNode = TestLazyListNode()
 }
 
-/** Column that records container hook invocations. */
-public class RecordingColumnNode : BirchColumnNode() {
+/** Column node that records container hook invocations. */
+public class RecordingColumnNode : BirchNode(BirchNodeKind.Column) {
     public val log: MutableList<String> = mutableListOf()
 
     override fun onInserted() { log += "inserted" }
     override fun onRemoved() { log += "removed" }
     override fun onChildInserted(index: Int, child: BirchNode) { log += "insert@$index" }
-    override fun onChildrenRemoved(index: Int, count: Int) { log += "remove@$index:$count" }
+    override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) { log += "remove@$index:$count" }
     override fun onChildrenMoved(from: Int, to: Int, count: Int) { log += "move@$from>$to:$count" }
-    override fun onUpdated() { log += "updated" }
+    override fun onUpdated(changedMask: Int) { log += "updated" }
 }
 
 /**
@@ -138,40 +102,55 @@ public interface RecordingBirchNode {
     public fun dispose()
 }
 
-internal class RecordingNodeState(
+public class RecordingPeer(
     private val backend: RecordingFakeBackend,
-    val tag: String,
+    kindLabel: String,
     initialListenersConnected: Boolean = false,
-) {
-    var isDisposed: Boolean = false
+    private val onDisposeExtra: ((BirchNode?) -> Unit)? = null,
+) : BirchPeer, RecordingBirchNode {
+    override val tag: String = backend.nextTag(kindLabel)
+    override var isDisposed: Boolean = false
         private set
-    var disposeCount: Int = 0
+    override var disposeCount: Int = 0
         private set
-    var listenersConnected: Boolean = initialListenersConnected
+    override var listenersConnected: Boolean = initialListenersConnected
         private set
+    public val updatedMasks: MutableList<Int> = mutableListOf()
+    private var boundNode: BirchNode? = null
 
     init {
         backend.activeNativeHandles++
     }
 
-    fun recordInserted() {
+    override fun onInserted(node: BirchNode) {
+        boundNode = node
         backend.ops += "attach:$tag"
     }
 
-    fun recordChildInserted(index: Int, child: BirchNode) {
-        val childTag = (child as? RecordingBirchNode)?.tag ?: child::class.simpleName
+    override fun onUpdated(node: BirchNode, changedMask: Int) {
+        boundNode = node
+        updatedMasks += changedMask
+    }
+
+    override fun onChildInserted(parent: BirchNode, index: Int, child: BirchNode) {
+        val childTag = (child.peer as? RecordingBirchNode)?.tag ?: child.kind.name
         backend.ops += "insert:$tag@$index->$childTag"
     }
 
-    fun recordChildrenRemoved(index: Int, count: Int) {
+    override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
         backend.ops += "remove:$tag@$index:$count"
     }
 
-    fun recordChildrenMoved(from: Int, to: Int, count: Int) {
+    override fun onChildrenMoved(parent: BirchNode, from: Int, to: Int, count: Int) {
         backend.ops += "move:$tag@$from>$to:$count"
     }
 
-    fun dispose(onDispose: (() -> Unit)? = null) {
+    override fun onRemoved(node: BirchNode) {
+        boundNode = node
+        dispose()
+    }
+
+    override fun dispose() {
         if (isDisposed) return
         isDisposed = true
         disposeCount++
@@ -179,281 +158,68 @@ internal class RecordingNodeState(
         backend.activeNativeHandles--
         backend.totalDisposals++
         backend.disposalOrder += tag
-        onDispose?.invoke()
+        onDisposeExtra?.invoke(boundNode)
     }
 }
 
-public class RecordingRootFake(backend: RecordingFakeBackend) : BirchRootNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Root"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
+public val BirchNode.recording: RecordingPeer get() = peer as RecordingPeer
+public val BirchNode.recordingOrNull: RecordingPeer? get() = peer as? RecordingPeer
 
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
+public fun BirchNode.simulateNativeClick(): Boolean {
+    val rec = peer as? RecordingPeer ?: return false
+    if (rec.isDisposed || !rec.listenersConnected || !enabled) return false
+    onClick?.invoke()
+    return true
 }
 
-public class RecordingBoxFake(backend: RecordingFakeBackend) : BirchBoxNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Box"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingColumnFake(backend: RecordingFakeBackend) : BirchColumnNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Column"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingRowFake(backend: RecordingFakeBackend) : BirchRowNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Row"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingScrollFake(backend: RecordingFakeBackend) : BirchScrollNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Scroll"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingLazySlotFake(private val backend: RecordingFakeBackend) : BirchLazySlotNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("LazySlot"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onChildInserted(index: Int, child: BirchNode) {
-        state.recordChildInserted(index, child)
-        super.onChildInserted(index, child)
-    }
-
-    override fun onChildrenRemoved(index: Int, count: Int) {
-        state.recordChildrenRemoved(index, count)
-        super.onChildrenRemoved(index, count)
-    }
-
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        state.recordChildrenMoved(from, to, count)
-        super.onChildrenMoved(from, to, count)
-    }
-
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingLazyListFake(private val backend: RecordingFakeBackend) : BirchLazyListNode(), RecordingBirchNode {
-    private val nodeState = RecordingNodeState(backend, backend.nextTag("LazyList"))
-    override val tag: String get() = nodeState.tag
-    override val isDisposed: Boolean get() = nodeState.isDisposed
-    override val disposeCount: Int get() = nodeState.disposeCount
-    override val listenersConnected: Boolean get() = nodeState.listenersConnected
-
-    override fun createSlotNode(): BirchLazySlotNode = RecordingLazySlotFake(backend)
+public class RecordingLazyListFake(
+    private val backend: RecordingFakeBackend,
+) : BirchLazyListNode(
+    RecordingPeer(backend, "LazyList"),
+) {
+    override fun createSlotNode(): BirchLazySlotNode =
+        BirchLazySlotNode(RecordingPeer(backend, "LazySlot"))
 
     override fun onSlotDisposed(slot: LazyItemSlot) {
-        (slot.root as? RecordingLazySlotFake)?.dispose()
+        slot.root.recordingOrNull?.dispose()
     }
 
-    override fun onInserted() = nodeState.recordInserted()
     override fun onRemoved() {
-        dispose()
+        recording.dispose()
         super.onRemoved()
     }
-
-    override fun dispose() = nodeState.dispose {
-        slotManager.disposeAll()
-    }
 }
 
-public class RecordingTextFake(backend: RecordingFakeBackend) : BirchTextNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Text"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingButtonFake(backend: RecordingFakeBackend) : BirchButtonNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Button"), initialListenersConnected = true)
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    public fun simulateNativeClick(): Boolean {
-        if (isDisposed || !listenersConnected || !enabled) return false
-        onClick()
-        return true
-    }
-
-    override fun onInserted() = state.recordInserted()
-    override fun onChildInserted(index: Int, child: BirchNode) = state.recordChildInserted(index, child)
-    override fun onChildrenRemoved(index: Int, count: Int) = state.recordChildrenRemoved(index, count)
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) = state.recordChildrenMoved(from, to, count)
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose {
-        onClick = {}
-    }
-}
-
-public class RecordingSwitchFake(backend: RecordingFakeBackend) : BirchSwitchNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Switch"), initialListenersConnected = true)
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose {
-        onCheckedChange = null
-    }
-}
-
-public class RecordingCheckboxFake(backend: RecordingFakeBackend) : BirchCheckboxNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Checkbox"), initialListenersConnected = true)
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose {
-        onCheckedChange = null
-    }
-}
-
-public class RecordingRadioButtonFake(backend: RecordingFakeBackend) : BirchRadioButtonNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("RadioButton"), initialListenersConnected = true)
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose {
-        onClick = null
-    }
-}
-
-public class RecordingSpacerFake(backend: RecordingFakeBackend) : BirchSpacerNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Spacer"))
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose()
-}
-
-public class RecordingHostFake(backend: RecordingFakeBackend) : BirchHostNode(), RecordingBirchNode {
-    private val state = RecordingNodeState(backend, backend.nextTag("Host"), initialListenersConnected = true)
-    override val tag: String get() = state.tag
-    override val isDisposed: Boolean get() = state.isDisposed
-    override val disposeCount: Int get() = state.disposeCount
-    override val listenersConnected: Boolean get() = state.listenersConnected
-
-    override fun onInserted() = state.recordInserted()
-    override fun onRemoved() = dispose()
-    override fun dispose() = state.dispose {
-        spec = null
-    }
-}
-
-public class RecordingWidgetFactory(
+public open class RecordingWidgetFactory(
     public val backend: RecordingFakeBackend = RecordingFakeBackend(),
 ) : WidgetFactory {
-    override fun root(): BirchRootNode = RecordingRootFake(backend)
-    override fun box(): BirchBoxNode = RecordingBoxFake(backend)
-    override fun column(): BirchColumnNode = RecordingColumnFake(backend)
-    override fun row(): BirchRowNode = RecordingRowFake(backend)
-    override fun scrollColumn(): BirchScrollNode = RecordingScrollFake(backend)
-    override fun flowRow(): BirchFlowRowNode = object : BirchFlowRowNode() {}
-    override fun flowColumn(): BirchFlowColumnNode = object : BirchFlowColumnNode() {}
-    override fun lazyList(): BirchLazyListNode = RecordingLazyListFake(backend)
-    override fun text(): BirchTextNode = RecordingTextFake(backend)
-    override fun button(): BirchButtonNode = RecordingButtonFake(backend)
-    override fun switch(): BirchSwitchNode = RecordingSwitchFake(backend)
-    override fun checkbox(): BirchCheckboxNode = RecordingCheckboxFake(backend)
-    override fun radioButton(): BirchRadioButtonNode = RecordingRadioButtonFake(backend)
-    override fun spacer(): BirchSpacerNode = RecordingSpacerFake(backend)
-    override fun layout(): BirchLayoutNode = object : BirchLayoutNode() {}
-    override fun host(): BirchHostNode = RecordingHostFake(backend)
-    override fun dialog(): BirchDialogNode = TestDialogNode()
-    override fun bottomSheet(): BirchBottomSheetNode = TestBottomSheetNode()
-    override fun popup(): BirchPopupNode = TestPopupNode()
+    override fun createPeer(kind: BirchNodeKind): BirchPeer? = when (kind) {
+        BirchNodeKind.FlowRow, BirchNodeKind.FlowColumn, BirchNodeKind.Layout,
+        BirchNodeKind.Dialog, BirchNodeKind.BottomSheet, BirchNodeKind.Popup,
+        BirchNodeKind.Image -> null
+        BirchNodeKind.Button -> RecordingPeer(backend, "Button", initialListenersConnected = true) { it?.onClick = null }
+        BirchNodeKind.Switch -> RecordingPeer(backend, "Switch", initialListenersConnected = true) { it?.onCheckedChange = null }
+        BirchNodeKind.Checkbox -> RecordingPeer(backend, "Checkbox", initialListenersConnected = true) { it?.onCheckedChange = null }
+        BirchNodeKind.RadioButton -> RecordingPeer(backend, "RadioButton", initialListenersConnected = true) { it?.onClick = null }
+        BirchNodeKind.Host -> RecordingPeer(backend, "Host", initialListenersConnected = true) { it?.spec = null }
+        else -> RecordingPeer(backend, kind.name)
+    }
+
+    override fun createLazyList(): BirchLazyListNode = RecordingLazyListFake(backend)
 }
 
 /**
  * Harness managing a standalone composition over [RecordingWidgetFactory] with
  * deterministic frame pumping and a strict recomposition frame cap.
- *
- * @param clock frame clock used for recomposition scheduling.
- * @param customFactory factory backing the composition; defaults to a
- *   [RecordingWidgetFactory] over [backend].
- * @param provideLocals when `true` (default) [setContent] provides
- *   [LocalWidgetFactory] and [LocalBirchRoot]; set to `false` for direct-renderer
- *   style tests that must compose without any root/factory providers.
  */
 public class RecompositionBudgetHarness(
     public val backend: RecordingFakeBackend = RecordingFakeBackend(),
     public val clock: BudgetFrameClock = BudgetFrameClock(),
-    customFactory: RecordingWidgetFactory? = null,
+    customFactory: WidgetFactory? = null,
     public val provideLocals: Boolean = true,
 ) {
-    public val factory: RecordingWidgetFactory = customFactory ?: RecordingWidgetFactory(backend)
-    public val root: RecordingRootFake = factory.root() as RecordingRootFake
+    public val factory: WidgetFactory = customFactory ?: RecordingWidgetFactory(backend)
+    public val root: BirchRootNode = factory.createRoot()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
     private val composition = Composition(BirchApplier(root), recomposer)
@@ -509,7 +275,7 @@ public class RecompositionBudgetHarness(
             recomposer.cancel()
             scope.cancel()
             root.clearChildren()
-            root.dispose()
+            root.onRemoved()
         }
     }
 }

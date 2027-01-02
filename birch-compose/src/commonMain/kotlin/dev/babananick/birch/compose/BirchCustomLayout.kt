@@ -51,20 +51,22 @@ internal fun toComposeMeasurePolicy(
     val captured = mutableListOf<CapturedPlacement>()
 
     val birchMeasurables = measurables.map { cmp ->
-        val intrW = try {
-            cmp.maxIntrinsicWidth(Constraints.Infinity).toFloat() / d
-        } catch (_: IllegalStateException) {
-            0f
-        }
-        val intrH = try {
-            cmp.maxIntrinsicHeight(Constraints.Infinity).toFloat() / d
-        } catch (_: IllegalStateException) {
-            0f
-        }
         var measuredPlaceable: androidx.compose.ui.layout.Placeable? = null
         BirchMeasurable(
             node = null,
-            intrinsicSize = LayoutSize(intrW, intrH),
+            intrinsicSizeProvider = {
+                val intrW = try {
+                    cmp.maxIntrinsicWidth(Constraints.Infinity).toFloat() / d
+                } catch (_: IllegalStateException) {
+                    0f
+                }
+                val intrH = try {
+                    cmp.maxIntrinsicHeight(Constraints.Infinity).toFloat() / d
+                } catch (_: IllegalStateException) {
+                    0f
+                }
+                LayoutSize(intrW, intrH)
+            },
             measureBlock = { birchC ->
                 val placeable = measuredPlaceable ?: cmp.measure(birchC.toCompose(density)).also {
                     measuredPlaceable = it

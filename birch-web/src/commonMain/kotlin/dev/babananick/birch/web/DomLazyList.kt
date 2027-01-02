@@ -1,6 +1,6 @@
 package dev.babananick.birch.web
 
-import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchPropFlags
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.lazy.LazyItemSlot
@@ -13,47 +13,23 @@ import dev.babananick.birch.core.ui.Orientation
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
-import org.w3c.dom.Node
 import org.w3c.dom.events.Event
 import kotlin.math.abs
 
 internal class DomLazySlotNode(
-    override val el: HTMLElement,
+    slotEl: HTMLElement,
+    postApplyQueue: DomPostApplyQueue? = null,
     private val onContentChanged: () -> Unit,
-) : BirchLazySlotNode(), DomWidgetNode {
+) : BirchLazySlotNode(peer = DomPeer(slotEl, postApplyQueue, resetOnInsert = true)) {
+    val el: HTMLElement get() = domEl
     override fun onSlotContentChanged() = onContentChanged()
-
-    override fun onChildInserted(index: Int, child: BirchNode) {
-        val childWidget = child as DomWidgetNode
-        val childEl = childWidget.el
-        resetChildPlacement(childWidget)
-        el.insertBefore(childEl, el.children.item(index) as? Node)
-        if (isElementConnected(el)) notifyDomSubtreeAttached(child)
-        super.onChildInserted(index, child)
-    }
-
-    override fun onChildrenRemoved(index: Int, count: Int) {
-        repeat(count) {
-            el.children.item(index)?.let { el.removeChild(it) }
-        }
-        super.onChildrenRemoved(index, count)
-    }
-
-    override fun onChildrenMoved(from: Int, to: Int, count: Int) {
-        val moved = (from until from + count).mapNotNull { el.children.item(it) }
-        for (i in count - 1 downTo 0) el.children.item(from + i)?.let { el.removeChild(it) }
-        var insertAt = to
-        for (node in moved) {
-            el.insertBefore(node, el.children.item(insertAt) as? Node)
-            insertAt++
-        }
-        super.onChildrenMoved(from, to, count)
-    }
 }
 
-internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(), DomWidgetNode {
-    override val el: HTMLElement get() = peer.el
-    override val domPeer: DomPeer get() = peer
+internal class DomLazyListNode(
+    private val domPeerInstance: DomPeer,
+    private val postApplyQueue: DomPostApplyQueue? = null,
+) : BirchLazyListNode(peer = domPeerInstance) {
+    val el: HTMLElement get() = domPeerInstance.el
 
     private val canvas: HTMLElement = (document.createElement("div") as HTMLElement).apply {
         classList.add("birch-lazy-canvas")
@@ -109,7 +85,7 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
         val slotEl = (document.createElement("div") as HTMLElement).apply {
             classList.add("birch-lazy-item")
         }
-        return DomLazySlotNode(slotEl) {
+        return DomLazySlotNode(slotEl, postApplyQueue) {
             if (!disposed) {
                 scheduleMeasure(passes = 1)
             }
@@ -131,16 +107,16 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
     }
 
     override fun onInserted() {
-        syncContainerStyles()
+        syncContainerStyles(BirchPropFlags.ALL)
     }
 
-    override fun onUpdated() {
-        syncContainerStyles()
+    override fun onUpdated(changedMask: Int) {
+        syncContainerStyles(changedMask)
     }
 
     override fun onCommitted() {
         if (disposed) return
-        syncContainerStyles()
+        syncContainerStyles(BirchPropFlags.ALL)
         configureViewport()
         ensureDriverBound()
         bindAndRender()
@@ -188,15 +164,17 @@ internal class DomLazyListNode(private val peer: DomPeer) : BirchLazyListNode(),
         super.onRemoved()
     }
 
-    private fun syncContainerStyles() {
-        peer.applyStyle(style)
-        peer.applyModifier(resolvedModifier)
-        if (orientation == Orientation.Vertical) {
-            peer.set("overflow-y", "auto")
-            peer.set("overflow-x", "hidden")
-        } else {
-            peer.set("overflow-x", "auto")
-            peer.set("overflow-y", "hidden")
+    private fun syncContainerStyles(changedMask: Int) {
+        if (changedMask and BirchPropFlags.STYLE != 0) domPeerInstance.applyStyle(style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) domPeerInstance.applyModifier(resolvedModifier)
+        if (changedMask and BirchPropFlags.LAZY != 0) {
+            if (orientation == Orientation.Vertical) {
+                domPeerInstance.set("overflow-y", "auto")
+                domPeerInstance.set("overflow-x", "hidden")
+            } else {
+                domPeerInstance.set("overflow-x", "auto")
+                domPeerInstance.set("overflow-y", "hidden")
+            }
         }
     }
 

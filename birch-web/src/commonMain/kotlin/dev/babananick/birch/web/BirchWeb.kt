@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.babananick.birch.web
 
 import androidx.compose.runtime.Composable
@@ -13,20 +15,36 @@ import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.asBirchRoot
 import dev.babananick.birch.core.devtools.FrameMonitor
 import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.BirchThemeSync
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalBirchTheme
-import dev.babananick.birch.core.style.LocalBirchThemeSync
+import dev.babananick.birch.core.style.LocalBirchThemeSyncController
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.ui.Color
 import dev.babananick.birch.core.ui.Dp
 import kotlinx.browser.document
 import kotlinx.browser.window
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLLinkElement
 import org.w3c.dom.MediaQueryList
 import org.w3c.dom.events.Event
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * Microtask-backed main-thread dispatcher for Web (`js(IR)` and `wasmJs`).
+ * Dispatching snapshot apply notifications and recomposer wakeups via
+ * `queueMicrotask` instead of `Dispatchers.Default` (`setTimeout`) eliminates
+ * browser macrotask timer clamping between state writes and the next
+ * `requestAnimationFrame`.
+ */
+internal object WebMicrotaskDispatcher : CoroutineDispatcher() {
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        scheduleMicrotask { block.run() }
+    }
+}
 
 /** Frame clock driven by requestAnimationFrame (js(IR) and wasmJs). */
 internal object RafFrameClock : FramePulseClock() {
@@ -67,7 +85,7 @@ internal object BirchWebRuntime {
         get() = mutableDeviceTheme
 
     val runtime: BirchRuntime = BirchRuntime(
-        mainDispatcher = Dispatchers.Default,
+        mainDispatcher = WebMicrotaskDispatcher,
         frameClock = RafFrameClock,
         deviceTheme = mutableDeviceTheme,
         deviceLocale = mutableDeviceLocale,
@@ -106,12 +124,33 @@ internal object BirchWebRuntime {
     }
 }
 
-internal expect fun readNavigatorLanguages(): List<String>
+private fun navigatorLanguagesJoined(): String = js(
+    "(typeof navigator !== 'undefined' && navigator.languages ? navigator.languages.join(',') : '')"
+)
+
+private fun navigatorLanguageString(): String = js(
+    "(typeof navigator !== 'undefined' ? (navigator.language || '') : '')"
+)
+
+private fun createAbortJs(): JsAny? = js("(typeof window !== 'undefined') ? new AbortController() : null")
+
+private fun addLanguageChangeListenerJs(cb: (Event) -> Unit, controller: JsAny): Unit =
+    js("window.addEventListener('languagechange', cb, { signal: controller.signal })")
+
+private fun abortControllerJs(controller: JsAny): Unit = js("controller.abort()")
+
+internal fun readNavigatorLanguages(): List<String> =
+    navigatorLanguagesJoined().split(',').filter { it.isNotBlank() }
 
 /** Subscribe to `languagechange`; returns an unsubscribe lambda. No-op when `window` is unavailable. */
-internal expect fun observeWindowLanguageChange(cb: (Event) -> Unit): () -> Unit
+internal fun observeWindowLanguageChange(cb: (Event) -> Unit): () -> Unit {
+    val controller = createAbortJs() ?: return {}
+    addLanguageChangeListenerJs(cb, controller)
+    return { abortControllerJs(controller) }
+}
 
-internal expect fun readNavigatorLanguage(): String?
+internal fun readNavigatorLanguage(): String? =
+    navigatorLanguageString().takeIf { it.isNotBlank() }
 
 /** Current browser locale preference (`navigator.languages` + `navigator.language`). */
 public fun currentBrowserDeviceLocale(): DeviceLocale {
@@ -430,8 +469,10 @@ public fun ensureBirchWebBaseStyles(injectGlobalBodyStyles: Boolean = false) {
     }
 }
 
+private val CSS_TOKEN_NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
+
 internal fun cssTokenName(name: String): String =
-    name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+    name.lowercase().replace(CSS_TOKEN_NON_ALNUM_REGEX, "-").trim('-')
 
 private fun syncThemeVars(
     target: HTMLElement?,
@@ -485,25 +526,30 @@ public fun ThemeCssSync(
     val lastAppliedHolder = remember(targetElement) { arrayOf<BirchTheme?>(null) }
 
     val onThemeResolved = remember(targetElement) {
-        { resolved: BirchTheme ->
-            val current = lastAppliedHolder[0]
-            if ((resolved !== BirchTheme.Empty || current == null || current === BirchTheme.Empty) &&
-                current !== resolved
-            ) {
-                lastAppliedHolder[0] = resolved
-                syncThemeVars(targetElement, resolved, appliedThemeVars)
+        object : BirchThemeSync {
+            override fun needsSync(theme: BirchTheme): Boolean {
+                val current = lastAppliedHolder[0]
+                return (theme !== BirchTheme.Empty || current == null || current === BirchTheme.Empty) &&
+                    current !== theme
+            }
+
+            override fun sync(theme: BirchTheme) {
+                if (needsSync(theme)) {
+                    lastAppliedHolder[0] = theme
+                    syncThemeVars(targetElement, theme, appliedThemeVars)
+                }
             }
         }
     }
 
     if (content != null) {
-        CompositionLocalProvider(LocalBirchThemeSync provides onThemeResolved) {
+        CompositionLocalProvider(LocalBirchThemeSyncController provides onThemeResolved) {
             content()
         }
     }
 
     DisposableEffect(targetElement, outerTheme) {
-        onThemeResolved(outerTheme)
+        onThemeResolved.sync(outerTheme)
         onDispose {}
     }
 

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier as ComposeModifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -41,6 +43,7 @@ import dev.babananick.birch.core.ui.ResolvedSafeArea
 import dev.babananick.birch.core.ui.TextAlign
 import dev.babananick.birch.core.ui.TextStyle
 import dev.babananick.birch.core.ui.resolve
+import dev.babananick.birch.core.widgets.OverlayVisualTransform
 
 internal fun FontWeight.toCompose(): androidx.compose.ui.text.font.FontWeight =
     when (this) {
@@ -73,7 +76,12 @@ internal fun TextAlign.toCompose(): androidx.compose.ui.text.style.TextAlign =
 internal expect fun FontSource.toComposeFontFamily(): androidx.compose.ui.text.font.FontFamily
 
 @Composable
-internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle {
+internal fun TextStyle.toComposeTextStyle(
+    colorOverride: ComposeColor? = null,
+): androidx.compose.ui.text.TextStyle {
+    if (this == TextStyle.Default && (colorOverride == null || colorOverride == ComposeColor.Unspecified)) {
+        return androidx.compose.ui.text.TextStyle.Default
+    }
     val lineSize: TextUnit =
         if (fontSize.isSpecified) fontSize.value.sp else TextUnit.Unspecified
     val lineHeightValue: TextUnit =
@@ -86,7 +94,7 @@ internal fun TextStyle.toComposeTextStyle(): androidx.compose.ui.text.TextStyle 
         fontFamily = fontSource?.toComposeFontFamily() ?: fontFamily?.toCompose(),
         textAlign = alignment,
         lineHeight = lineHeightValue,
-        color = color?.toComposeColor() ?: ComposeColor.Unspecified,
+        color = colorOverride ?: color?.toComposeColor() ?: ComposeColor.Unspecified,
     )
 }
 
@@ -142,20 +150,67 @@ internal fun visualLayer(resolved: ResolvedModifier, style: StyleSpec): ComposeM
     }
 }
 
+/**
+ * Single combined hardware layer for overlay surfaces (scale + opacity + overlay animation).
+ */
+internal fun overlayVisualLayer(
+    resolved: ResolvedModifier,
+    style: StyleSpec,
+    visual: OverlayVisualTransform,
+): ComposeModifier {
+    val scale = resolved.scale
+    val baseAlpha = style.opacity ?: 1f
+    val combinedAlpha = baseAlpha * visual.alpha
+    val combinedScaleX = (scale?.scaleX ?: 1f) * visual.scale
+    val combinedScaleY = (scale?.scaleY ?: 1f) * visual.scale
+    if (combinedAlpha >= 1f && combinedScaleX == 1f && combinedScaleY == 1f && visual.slideYFraction == 0f) {
+        return ComposeModifier
+    }
+    return ComposeModifier.graphicsLayer {
+        alpha = combinedAlpha
+        scaleX = combinedScaleX
+        scaleY = combinedScaleY
+        translationY = visual.slideYFraction * size.height
+    }
+}
+
 /** Resolves logical and physical padding for Compose content padding. */
 internal fun ResolvedModifier.contentPaddingOrNull(): PaddingValues? =
-    if (hasAnyPadding) ResolvedPaddingValues(this) else null
+    if (hasAnyPadding) {
+        ResolvedPaddingValues(
+            leftLtr = resolvedLeft(isRtl = false),
+            rightLtr = resolvedRight(isRtl = false),
+            leftRtl = resolvedLeft(isRtl = true),
+            rightRtl = resolvedRight(isRtl = true),
+            top = resolvedTop,
+            bottom = resolvedBottom,
+        )
+    } else {
+        null
+    }
 
-private data class ResolvedPaddingValues(val resolved: ResolvedModifier) : PaddingValues {
+@Immutable
+private data class ResolvedPaddingValues(
+    val leftLtr: Float,
+    val rightLtr: Float,
+    val leftRtl: Float,
+    val rightRtl: Float,
+    val top: Float,
+    val bottom: Float,
+) : PaddingValues {
     override fun calculateLeftPadding(layoutDirection: LayoutDirection): ComposeDp =
-        resolved.resolvedLeft(isRtl = layoutDirection == LayoutDirection.Rtl).dp
+        (if (layoutDirection == LayoutDirection.Rtl) leftRtl else leftLtr).dp
 
     override fun calculateRightPadding(layoutDirection: LayoutDirection): ComposeDp =
-        resolved.resolvedRight(isRtl = layoutDirection == LayoutDirection.Rtl).dp
+        (if (layoutDirection == LayoutDirection.Rtl) rightRtl else rightLtr).dp
 
-    override fun calculateTopPadding(): ComposeDp = resolved.resolvedTop.dp
-    override fun calculateBottomPadding(): ComposeDp = resolved.resolvedBottom.dp
+    override fun calculateTopPadding(): ComposeDp = top.dp
+    override fun calculateBottomPadding(): ComposeDp = bottom.dp
 }
+
+@Composable
+internal fun rememberResolvedModifier(modifier: BirchModifier): ResolvedModifier =
+    remember(modifier) { modifier.resolve() }
 
 /** Applies the resolved width and height. */
 internal fun ResolvedModifier.toComposeSizeModifier(): ComposeModifier {
@@ -200,14 +255,20 @@ internal fun birchBoxModifier(
     modifier: BirchModifier,
     style: StyleSpec,
     isForeignHost: Boolean = false,
+    extraBeforeInset: ComposeModifier = ComposeModifier,
 ): ComposeModifier {
-    val resolved = modifier.resolve()
-    return ComposeModifier
-        .birchChildLayoutData(resolved, isForeignHost = isForeignHost)
-        .then(visualLayer(resolved, style))
-        .then(resolved.toComposeSizeModifier())
-        .then(style.paintModifier())
-        .then(resolved.toComposeInsetModifier())
+    val resolved = rememberResolvedModifier(modifier)
+    val base = remember(resolved, style, isForeignHost, extraBeforeInset) {
+        var m: ComposeModifier = ComposeModifier
+            .birchChildLayoutData(resolved, isForeignHost = isForeignHost)
+            .then(visualLayer(resolved, style))
+            .then(resolved.toComposeSizeModifier())
+            .then(style.paintModifier())
+            .then(extraBeforeInset)
+        resolved.contentPaddingOrNull()?.let { m = m.padding(it) }
+        m
+    }
+    return if (resolved.safeArea.isAny) base.withSafeArea(resolved.safeArea) else base
 }
 
 internal fun Alignment.toComposeHorizontalAlignment(): androidx.compose.ui.Alignment.Horizontal =
@@ -245,7 +306,7 @@ internal fun Arrangement.toVerticalComposeArrangement():
     androidx.compose.foundation.layout.Arrangement.Vertical =
     when (this) {
         is Arrangement.SpacedBy ->
-            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toComposeDp())
+            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toSafeNonNegativeComposeDp())
         is Arrangement.Start ->
             androidx.compose.foundation.layout.Arrangement.Top
         is Arrangement.End ->
@@ -264,7 +325,7 @@ internal fun Arrangement.toHorizontalComposeArrangement():
     androidx.compose.foundation.layout.Arrangement.Horizontal =
     when (this) {
         is Arrangement.SpacedBy ->
-            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toComposeDp())
+            androidx.compose.foundation.layout.Arrangement.spacedBy(space.toSafeNonNegativeComposeDp())
         is Arrangement.Start ->
             androidx.compose.foundation.layout.Arrangement.Start
         is Arrangement.End ->

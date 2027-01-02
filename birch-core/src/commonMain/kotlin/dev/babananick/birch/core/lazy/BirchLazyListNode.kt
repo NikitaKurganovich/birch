@@ -2,7 +2,9 @@ package dev.babananick.birch.core.lazy
 
 import androidx.compose.runtime.CompositionContext
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchStackNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
+import dev.babananick.birch.core.BirchPropFlags
 import dev.babananick.birch.core.LazyCompositionFailureCoordinator
 import dev.babananick.birch.core.ui.Dp
 import dev.babananick.birch.core.ui.Orientation
@@ -15,13 +17,13 @@ import dev.babananick.birch.core.ui.dp
  * `BirchApplier` children; instead it manages per-item `ReusableComposition` slots
  * through [slotManager] over [itemProvider].
  */
-public abstract class BirchLazyListNode : BirchStackNode() {
+public open class BirchLazyListNode(peer: BirchPeer? = null) : BirchNode(BirchNodeKind.LazyList, peer) {
     /** Main-axis layout direction ([Orientation.Vertical] or [Orientation.Horizontal]). */
     public open var orientation: Orientation = Orientation.Vertical
         set(value) {
             if (field != value) {
                 field = value
-                notifyPropertyChanged()
+                markPropertyDirty(BirchPropFlags.LAZY)
             }
         }
 
@@ -31,7 +33,7 @@ public abstract class BirchLazyListNode : BirchStackNode() {
             val clamped = value.coerceAtLeast(0)
             if (field != clamped) {
                 field = clamped
-                notifyPropertyChanged()
+                markPropertyDirty(BirchPropFlags.LAZY)
             }
         }
 
@@ -40,7 +42,7 @@ public abstract class BirchLazyListNode : BirchStackNode() {
         set(value) {
             if (field != value) {
                 field = value
-                notifyPropertyChanged()
+                markPropertyDirty(BirchPropFlags.LAZY)
             }
         }
 

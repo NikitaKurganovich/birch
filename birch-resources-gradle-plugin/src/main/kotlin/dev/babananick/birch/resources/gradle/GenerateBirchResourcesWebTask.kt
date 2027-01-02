@@ -2,9 +2,7 @@ package dev.babananick.birch.resources.gradle
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.stream.Collectors
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -51,12 +49,7 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
 
     @TaskAction fun generate() {
         val input = if (inputDir.isPresent) inputDir.asFile.get().toPath() else null
-        val diagnostics = mutableListOf<String>()
-        val scan = BirchResourcesGenerator.scan(input, fallbackLocale.get(), diagnostics)
-        diagnostics += BirchResourcesGenerator.validate(scan, fallbackLocale.get())
-        if (diagnostics.isNotEmpty()) {
-            throw GradleException("Birch resource validation failed:\n - " + diagnostics.joinToString("\n - "))
-        }
+        val scan = scanAndValidateResources(input, fallbackLocale.get())
 
         val options = BirchWebResourcesEmitter.WebOptions(
             localizationMode = localizationMode.get(),
@@ -65,16 +58,7 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
             emitTypeScriptFacade = emitTypeScriptFacade.get(),
         )
         val outputRoot = webOutputDir.asFile.get().toPath()
-        if (Files.isDirectory(outputRoot)) {
-            Files.walk(outputRoot).use { stream ->
-                val entries = stream.sorted(Comparator.reverseOrder()).collect(Collectors.toList())
-                for (stale in entries) {
-                    if (stale != outputRoot) {
-                        Files.deleteIfExists(stale)
-                    }
-                }
-            }
-        }
+        cleanDirectoryContents(outputRoot)
         val split = BirchWebResourcesEmitter.writeDistribution(
             scan = scan,
             options = options,
@@ -97,12 +81,7 @@ abstract class GenerateBirchResourcesWebTask : DefaultTask() {
         // inflating the Kotlin/JS bundle.
         val dataOutput = webCatalogDataOutputDir.asFile.get().toPath()
         Files.createDirectories(dataOutput)
-        Files.walk(dataOutput).use { stream ->
-            val entries = stream.sorted(Comparator.reverseOrder()).filter { Files.isRegularFile(it) }.collect(Collectors.toList())
-            for (stale in entries) {
-                Files.deleteIfExists(stale)
-            }
-        }
+        cleanDirectoryContents(dataOutput)
         Files.writeString(
             dataOutput.resolve(objectName.get() + "CatalogData.kt"),
             BirchResourcesGenerator.generateCatalogData(

@@ -10,11 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchButtonNode
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.LocalWidgetFactory
@@ -36,7 +35,6 @@ import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Host
 import dev.babananick.birch.core.widgets.Image
 import dev.babananick.birch.core.image.ImageSource
-import dev.babananick.birch.core.image.BirchImageNode
 import dev.babananick.birch.core.widgets.Row
 import dev.babananick.birch.core.widgets.Spacer
 import dev.babananick.birch.core.widgets.Text
@@ -88,7 +86,7 @@ public interface RendererContractHarness {
     public val root: BirchRootNode
     public fun setContent(content: @Composable @BirchComposable () -> Unit)
     public fun pump(maxFrames: Int = 16): Int
-    public fun triggerButtonClick(button: BirchButtonNode)
+    public fun triggerButtonClick(button: BirchNode)
     public fun isNodeDisposed(node: BirchNode): Boolean? = null
     public fun disposeNodeExtra(node: BirchNode) {
         node.onRemoved()
@@ -107,7 +105,7 @@ public interface RendererContractHarness {
  */
 public open class StandaloneRendererHarness(
     protected val factory: WidgetFactory,
-    private val onClickButton: (BirchButtonNode) -> Unit,
+    private val onClickButton: (BirchNode) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
     beforePump: () -> Unit = {},
     afterPulse: () -> Unit = {},
@@ -126,7 +124,7 @@ public open class StandaloneRendererHarness(
     )
     private val scope = CoroutineScope(dispatcher + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    override val root: BirchRootNode = factory.root()
+    override val root: BirchRootNode = factory.createRoot()
     private val applier = BirchApplier(root)
     private val composition = Composition(applier, recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
@@ -151,7 +149,7 @@ public open class StandaloneRendererHarness(
 
     override fun pump(maxFrames: Int): Int = clock.pumpFrames(maxFrames)
 
-    override fun triggerButtonClick(button: BirchButtonNode) = onClickButton(button)
+    override fun triggerButtonClick(button: BirchNode) = onClickButton(button)
 
     override fun isNodeDisposed(node: BirchNode): Boolean? = nodeDisposedState(node)
 
@@ -225,10 +223,11 @@ public abstract class RendererContractTest {
         }
 
         val col = harness.root.childAt(0)
-        val nodeA = col.childAt(0) as BirchTextNode
-        val nodeB = col.childAt(1) as BirchTextNode
-        val nodeC = col.childAt(2) as BirchTextNode
-        val nodeD = col.childAt(3) as BirchTextNode
+        val nodeA = col.childAt(0)
+        val nodeB = col.childAt(1)
+        val nodeC = col.childAt(2)
+        val nodeD = col.childAt(3)
+        assertEquals(BirchNodeKind.Text, nodeA.kind)
         harness.verifyNativeChildTexts(col, listOf("A", "B", "C", "D", "Branch-A"))
 
         // Reorder [A, B, C, D] -> [D, B, A, C] reusing exact Birch & native child nodes.
@@ -244,7 +243,8 @@ public abstract class RendererContractTest {
         // Middle insert -> [D, B, X, A, C]
         items = listOf("D", "B", "X", "A", "C")
         assertEquals(1, harness.pump())
-        val nodeX = col.childAt(2) as BirchTextNode
+        val nodeX = col.childAt(2)
+        assertEquals(BirchNodeKind.Text, nodeX.kind)
         assertEquals("X", nodeX.text)
         assertSame(nodeA, col.childAt(3))
         assertSame(nodeC, col.childAt(4))
@@ -268,7 +268,7 @@ public abstract class RendererContractTest {
         harness.verifyDetached(nodeC)
         harness.isNodeDisposed(nodeA)?.let { assertFalse(it) }
         harness.isNodeDisposed(nodeB)?.let { assertFalse(it) }
-        assertEquals(listOf("B", "A"), col.children.take(2).map { (it as BirchTextNode).text })
+        assertEquals(listOf("B", "A"), col.children.take(2).map { it.text })
 
         // 6 conditional toggle cycles without child-count drift
         repeat(6) { cycle ->
@@ -301,7 +301,8 @@ public abstract class RendererContractTest {
         }
 
         val col = harness.root.childAt(0)
-        val btn = col.childAt(0) as BirchButtonNode
+        val btn = col.childAt(0)
+        assertEquals(BirchNodeKind.Button, btn.kind)
 
         count = 1
         assertEquals(1, harness.pump())
@@ -389,7 +390,8 @@ public abstract class RendererContractTest {
         fun currentScreenNodes(): List<BirchNode> {
             val col = box.childAt(0)
             val title = col.childAt(0)
-            val btn = col.childAt(1) as BirchButtonNode
+            val btn = col.childAt(1)
+            assertEquals(BirchNodeKind.Button, btn.kind)
             val label = btn.childAt(0)
             val host = col.childAt(2)
             return listOf(col, title, btn, label, host)
@@ -403,7 +405,7 @@ public abstract class RendererContractTest {
             harness.isNodeDisposed(n)?.let { assertTrue(it) }
             harness.verifyDetached(n)
         }
-        harness.triggerButtonClick(detailsNodes[2] as BirchButtonNode)
+        harness.triggerButtonClick(detailsNodes[2])
         assertEquals(1, activeClicks)
 
         stack = listOf("Home", "Settings")
@@ -413,7 +415,7 @@ public abstract class RendererContractTest {
             harness.isNodeDisposed(n)?.let { assertTrue(it) }
             harness.verifyDetached(n)
         }
-        harness.triggerButtonClick(settingsNodes[2] as BirchButtonNode)
+        harness.triggerButtonClick(settingsNodes[2])
         assertEquals(2, activeClicks)
 
         stack = listOf("Home")
@@ -423,7 +425,7 @@ public abstract class RendererContractTest {
             harness.verifyDetached(n)
         }
         val restoredHomeNodes = currentScreenNodes()
-        harness.triggerButtonClick(restoredHomeNodes[2] as BirchButtonNode)
+        harness.triggerButtonClick(restoredHomeNodes[2])
         assertEquals(3, activeClicks)
 
         harness.dispose()
@@ -445,7 +447,7 @@ public abstract class RendererContractTest {
         }
         harness.pump()
 
-        val imageNodes = harness.root.children.filterIsInstance<BirchImageNode>()
+        val imageNodes = harness.root.children.filter { it.kind == BirchNodeKind.Image }
         assertEquals(1, imageNodes.size)
         val image = imageNodes.single()
         assertEquals("logo", image.contentDescription)
@@ -463,11 +465,11 @@ public abstract class RendererContractTest {
             show = true
             harness.pump()
         }
-        assertEquals(1, harness.root.children.count { it is BirchImageNode })
+        assertEquals(1, harness.root.children.count { it.kind == BirchNodeKind.Image })
 
         show = false
         harness.pump()
-        assertEquals(0, harness.root.children.count { it is BirchImageNode })
+        assertEquals(0, harness.root.children.count { it.kind == BirchNodeKind.Image })
         image.let { harness.isNodeDisposed(it)?.let { d -> assertTrue(d) } }
 
         harness.dispose()

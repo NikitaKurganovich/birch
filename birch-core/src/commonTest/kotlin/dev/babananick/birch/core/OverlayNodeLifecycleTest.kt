@@ -19,9 +19,9 @@ class OverlayNodeLifecycleTest {
 
     @AfterTest fun tearDown() = h.dispose()
 
-    private fun firstDialog(): BirchDialogNode {
-        fun walk(n: BirchNode): BirchDialogNode? {
-            if (n is BirchDialogNode) return n
+    private fun firstDialog(): BirchNode {
+        fun walk(n: BirchNode): BirchNode? {
+            if (n.kind == BirchNodeKind.Dialog) return n
             n.children.forEach { walk(it)?.let { d -> return d } }
             return null
         }
@@ -67,9 +67,9 @@ class OverlayNodeLifecycleTest {
         h.pumpFrames()
         repeat(5) {
             on = false; h.pumpFrames()
-            assertTrue(h.root.children.none { it is BirchDialogNode })
+            assertTrue(h.root.children.none { it.kind == BirchNodeKind.Dialog })
             on = true; h.pumpFrames()
-            assertEquals(1, h.root.children.count { it is BirchDialogNode })
+            assertEquals(1, h.root.children.count { it.kind == BirchNodeKind.Dialog })
         }
     }
 
@@ -84,7 +84,7 @@ class OverlayNodeLifecycleTest {
         h.pumpFrames()
         val dialog = firstDialog()
         assertEquals(1, dialog.children.size)
-        val leaf = dialog.childAt(0) as RecordingTextFake
+        val leaf = dialog.childAt(0)
         on = false
         h.pumpFrames()
 
@@ -96,7 +96,7 @@ class OverlayNodeLifecycleTest {
         // The former child is fully unlinked: no parent, removed exactly once, disposed.
         assertEquals(null, leaf.parent)
         assertEquals(1, leaf.removals)
-        assertEquals(1, leaf.disposeCount)
+        assertEquals(1, leaf.recording.disposeCount)
     }
 
     @Test
@@ -114,19 +114,19 @@ class OverlayNodeLifecycleTest {
             }
         }
         h.pumpFrames()
-        fun findButton(node: BirchNode): RecordingButtonFake? {
-            if (node is RecordingButtonFake) return node
+        fun findButton(node: BirchNode): BirchNode? {
+            if (node.kind == BirchNodeKind.Button) return node
             for (child in node.children) findButton(child)?.let { return it }
             return null
         }
         val button = findButton(firstDialog())!!
-        assertEquals("action-0", (button.childAt(0) as RecordingTextFake).text)
+        assertEquals("action-0", button.childAt(0).text)
 
         version = 1
         h.pumpFrames()
         version = 2
         h.pumpFrames()
-        assertEquals("action-2", (button.childAt(0) as RecordingTextFake).text)
+        assertEquals("action-2", button.childAt(0).text)
         assertTrue(button.simulateNativeClick())
         assertEquals(listOf(2), seen)
     }

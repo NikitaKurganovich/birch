@@ -245,4 +245,37 @@ class GtkCssTest {
         requireNotNull(unresolvedRule)
         assertFalse(unresolvedRule.contains("font-family"))
     }
+
+    @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+    @Test
+    fun pooledRuleTemplatesShareClassesAvoidRedundantFlushesAndCompactUnusedRules() {
+        val manager = GtkStyleSheetManager(
+            display = null,
+            defaultStyles = false,
+            initialDeviceTheme = DeviceTheme.Light,
+        )
+        val templateA = buildNodeRuleTemplate(
+            style = style { background(Color(0xFF112233u)); cornerRadius = 8.dp },
+            nodeTextStyle = null,
+            resolvedModifier = Modifier.padding(4.dp).resolve(),
+            emitModifierPadding = true,
+        )
+        val templateB = buildNodeRuleTemplate(
+            style = style { background(Color(0xFF445566u)); cornerRadius = 4.dp },
+            nodeTextStyle = null,
+            resolvedModifier = Modifier.resolve(),
+            emitModifierPadding = false,
+        )
+        requireNotNull(templateA)
+        requireNotNull(templateB)
+        assertEquals(templateA, buildNodeRuleTemplate(
+            style = style { background(Color(0xFF112233u)); cornerRadius = 8.dp },
+            nodeTextStyle = null,
+            resolvedModifier = Modifier.padding(4.dp).resolve(),
+            emitModifierPadding = true,
+        ))
+        assertTrue(templateA.render(".birch-r1").startsWith(".birch-r1 {"))
+        assertFalse(manager.flush())
+        manager.dispose()
+    }
 }

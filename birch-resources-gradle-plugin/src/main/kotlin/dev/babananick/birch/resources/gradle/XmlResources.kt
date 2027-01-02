@@ -6,17 +6,22 @@ import org.w3c.dom.Node
 
 /** Hardened XML helpers shared by the string and asset scanners. */
 internal object XmlResources {
+    private val builderLocal: ThreadLocal<javax.xml.parsers.DocumentBuilder> = ThreadLocal.withInitial {
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        factory.isXIncludeAware = false
+        factory.isExpandEntityReferences = false
+        factory.newDocumentBuilder()
+    }
 
     /** Parses [path] and returns the `<resources>` root; doctype/entities are rejected. */
     fun readResourcesRoot(path: Path): Element {
         try {
-            val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            factory.isXIncludeAware = false
-            factory.isExpandEntityReferences = false
-            val document = factory.newDocumentBuilder().parse(path.toFile())
+            val builder = builderLocal.get()
+            builder.reset()
+            val document = builder.parse(path.toFile())
             val root = document.documentElement ?: throw IllegalArgumentException("Missing root")
             require(root.tagName == "resources") { "Expected <resources> root in $path" }
             return root

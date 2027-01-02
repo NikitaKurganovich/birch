@@ -106,16 +106,37 @@ private fun Float.safe(): Float = if (isNaN()) 0f else this
  * the child's own subtree is (re)laid out inside the rect it is finally
  * placed with.
  */
-public class BirchMeasurable public constructor(
+public class BirchMeasurable private constructor(
     /**
      * The composed child node, when the renderer has a [BirchNode] tree.
      * `null` on renderers that emit directly into another toolkit's applier.
      */
     public val node: BirchNode?,
-    /** Intrinsic outer size (including the child's own padding/size modifiers). */
-    public val intrinsicSize: LayoutSize,
+    eagerIntrinsicSize: LayoutSize?,
+    private val intrinsicSizeProvider: (() -> LayoutSize)?,
     private val measureBlock: (LayoutConstraints) -> BirchPlaceable,
 ) {
+    private var cachedIntrinsicSize: LayoutSize? = eagerIntrinsicSize
+
+    public constructor(
+        node: BirchNode?,
+        intrinsicSize: LayoutSize,
+        measureBlock: (LayoutConstraints) -> BirchPlaceable,
+    ) : this(node, intrinsicSize, null, measureBlock)
+
+    /** Lazy variant that avoids computing intrinsic dimensions unless queried by the [LayoutPolicy]. */
+    public constructor(
+        node: BirchNode?,
+        intrinsicSizeProvider: () -> LayoutSize,
+        measureBlock: (LayoutConstraints) -> BirchPlaceable,
+    ) : this(node, null, intrinsicSizeProvider, measureBlock)
+
+    /** Intrinsic outer size (including the child's own padding/size modifiers). */
+    public val intrinsicSize: LayoutSize
+        get() = cachedIntrinsicSize ?: (intrinsicSizeProvider?.invoke() ?: LayoutSize.Zero).also {
+            cachedIntrinsicSize = it
+        }
+
     public val intrinsicWidth: Float get() = intrinsicSize.width
     public val intrinsicHeight: Float get() = intrinsicSize.height
 

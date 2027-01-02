@@ -17,11 +17,6 @@ import platform.posix.LC_ALL
 import platform.posix.getenv
 import platform.posix.setlocale
 
-private val localeChangeDisposeCallback = staticCFunction { ptr: COpaquePointer? ->
-    ptr?.asStableRef<Any>()?.dispose()
-    Unit
-}
-
 private val localePollCallback = staticCFunction { ptr: COpaquePointer? ->
     val observer = ptr?.asStableRef<GtkDeviceLocaleObserver>()?.get()
     if (observer == null || observer.isDisposed) 0 else {
@@ -41,7 +36,7 @@ internal class GtkDeviceLocaleObserver {
 
     init {
         val ref = StableRef.create(this)
-        sourceId = birch_gtk_timeout_add(1000u, localePollCallback, ref.asCPointer(), localeChangeDisposeCallback)
+        sourceId = birch_gtk_timeout_add(1000u, localePollCallback, ref.asCPointer(), gtkDisposeStableRefCallback)
         if (sourceId == 0u) {
             ref.dispose()
         }

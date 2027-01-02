@@ -124,7 +124,7 @@ internal fun LazyList(
         val nodeRef = remember { arrayOfNulls<BirchLazyListNode>(1) }
 
         ReusableComposeNode<BirchLazyListNode, BirchApplier>(
-            factory = { factory.lazyList() },
+            factory = { factory.createLazyList() },
             update = {
                 set(nodeRef) { it[0] = this }
                 set(orientation) { this.orientation = it }

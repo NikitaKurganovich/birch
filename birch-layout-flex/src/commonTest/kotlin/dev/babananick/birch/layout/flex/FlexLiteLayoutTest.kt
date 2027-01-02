@@ -1,8 +1,10 @@
 package dev.babananick.birch.layout.flex
 
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.layout.LayoutSize
+import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.BirchLazySlotNode
 import dev.babananick.birch.core.ui.AlignElement
 import dev.babananick.birch.core.ui.Alignment
@@ -28,8 +30,8 @@ class FlexLiteLayoutTest {
 
     private val engine = FlexLiteLayoutEngine()
 
-    private fun text(value: String, modifier: Modifier = Modifier): FlexTestTextNode =
-        FlexTestTextNode().apply {
+    private fun text(value: String, modifier: Modifier = Modifier): BirchNode =
+        BirchNode(BirchNodeKind.Text).apply {
             text = value
             this.modifier = modifier
         }
@@ -39,7 +41,7 @@ class FlexLiteLayoutTest {
         val defaultMeasurer = object : LayoutMeasurer {}
         val label = text("label")
         val paddedLabel = text("padded", Modifier.padding(all = 5.dp))
-        val root = FlexTestColumnNode().apply { alignment = Alignment.Start }
+        val root = BirchNode(BirchNodeKind.Column).apply { alignment = Alignment.Start }
         attach(root, label, paddedLabel)
 
         assertEquals(LayoutSize.Zero, defaultMeasurer.measureText(label))
@@ -55,8 +57,8 @@ class FlexLiteLayoutTest {
     @Test
     fun columnArrangementsDistributeSpaceAlongVerticalAxis() {
         fun layoutColumn(arrangement: Arrangement): List<LayoutRect> {
-            val root = FlexTestRootNode()
-            val col = FlexTestColumnNode().apply {
+            val root = BirchRootNode()
+            val col = BirchNode(BirchNodeKind.Column).apply {
                 this.arrangement = arrangement
                 this.alignment = Alignment.Start
                 this.modifier = Modifier.grow(1f)
@@ -107,8 +109,8 @@ class FlexLiteLayoutTest {
 
     @Test
     fun rowCrossAxisAlignmentAndSpacedByOverride() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode().apply {
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row).apply {
             modifier = Modifier.size(200.dp, 100.dp)
             alignment = Alignment.Start
             arrangement = Arrangement.spacedBy(10.dp, Alignment.End)
@@ -123,7 +125,7 @@ class FlexLiteLayoutTest {
         assertEquals(LayoutRect(40f, 70f, 40f, 30f), result.rectOf(b))
 
         // Alignment.Center & Alignment.Fill
-        val centerRow = FlexTestRowNode().apply {
+        val centerRow = BirchNode(BirchNodeKind.Row).apply {
             modifier = Modifier.size(200.dp, 100.dp)
             alignment = Alignment.Center
         }
@@ -139,18 +141,18 @@ class FlexLiteLayoutTest {
 
     @Test
     fun growWeightsDistributeRemainingSpaceAndAllowShrinkingScrollViewport() {
-        val root = FlexTestRootNode()
-        val col = FlexTestColumnNode().apply {
+        val root = BirchRootNode()
+        val col = BirchNode(BirchNodeKind.Column).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(10.dp)
         }
         val header = spacer(100f, 30f)
-        val scroll = FlexTestScrollNode().apply {
+        val scroll = BirchNode(BirchNodeKind.Scroll).apply {
             modifier = Modifier.grow(1f)
             arrangement = Arrangement.spacedBy(5.dp)
         }
         attach(scroll, *Array(10) { text("item $it") })
-        val footer = FlexTestSpacerNode().apply { modifier = Modifier.grow(2f) }
+        val footer = BirchNode(BirchNodeKind.Spacer).apply { modifier = Modifier.grow(2f) }
         attach(col, header, scroll, footer)
         attach(root, col)
 
@@ -168,14 +170,14 @@ class FlexLiteLayoutTest {
 
     @Test
     fun boxOverlayAnchorsAndGrowFill() {
-        val box = FlexTestBoxNode().apply {
+        val box = BirchNode(BirchNodeKind.Box).apply {
             modifier = Modifier.padding(10.dp).size(220.dp, 120.dp)
-            alignment = Alignment2D.Center
+            alignment2D = Alignment2D.Center
         }
         val centered = spacer(20f, 20f)
         val topEnd = spacer(30f, 10f, Modifier.then(AlignElement(Alignment2D.TopEnd)))
         val bottomStart = spacer(30f, 10f, Modifier.then(AlignElement(Alignment2D.BottomStart)))
-        val fill = FlexTestSpacerNode().apply { modifier = Modifier.grow(1f) }
+        val fill = BirchNode(BirchNodeKind.Spacer).apply { modifier = Modifier.grow(1f) }
         attach(box, centered, topEnd, bottomStart, fill)
 
         // Inner rect is (10, 10, 200, 100)
@@ -202,8 +204,8 @@ class FlexLiteLayoutTest {
         assertEquals(LayoutInsets(17f, 0f, 0f, 0f), mixed.toLayoutSpec(isRtl = false).padding)
         assertEquals(LayoutInsets(5f, 0f, 12f, 0f), mixed.toLayoutSpec(isRtl = true).padding)
 
-        val root = FlexTestRootNode()
-        val column = FlexTestColumnNode().apply {
+        val root = BirchRootNode()
+        val column = BirchNode(BirchNodeKind.Column).apply {
             modifier = mixed
             alignment = Alignment.Start
         }
@@ -215,7 +217,7 @@ class FlexLiteLayoutTest {
         assertEquals(17f, ltr.rectOf(child).x)
 
         val perNodeRtlMeasurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = fakeTextMeasurer.measureText(node)
+            override fun measureText(node: BirchNode): LayoutSize = fakeTextMeasurer.measureText(node)
             override fun isRtl(node: BirchNode): Boolean = node === column
         }
         val perNode = engine.layout(root, 100f, 40f, perNodeRtlMeasurer)
@@ -230,7 +232,7 @@ class FlexLiteLayoutTest {
     fun paddingAndSizeModifiersComposeWithNativeOuterOverride() {
         val label = text("Hello", Modifier.padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 6.dp))
         val explicitLabel = text("Hello", Modifier.width(120.dp).height(44.dp))
-        val button = FlexTestButtonNode().apply {
+        val button = BirchNode(BirchNodeKind.Button).apply {
             attach(this, text("Go"))
         }
 
@@ -241,10 +243,10 @@ class FlexLiteLayoutTest {
 
         // Native outer measurement override (e.g. GtkLabel/GtkButton)
         val nativeMeasurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = LayoutSize(50f, 20f)
-            override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node) {
-                is BirchTextNode -> LayoutSize(64f, 28f)
-                is FlexTestButtonNode -> LayoutSize(88f, 40f)
+            override fun measureText(node: BirchNode): LayoutSize = LayoutSize(50f, 20f)
+            override fun measureNativeOuter(node: BirchNode): LayoutSize? = when (node.kind) {
+                BirchNodeKind.Text -> LayoutSize(64f, 28f)
+                BirchNodeKind.Button -> LayoutSize(88f, 40f)
                 else -> null
             }
         }
@@ -255,18 +257,18 @@ class FlexLiteLayoutTest {
 
     @Test
     fun lazyListHasZeroIntrinsicSizeAndRespectsGrowAndExplicitSize() {
-        val emptyLazy = FlexTestLazyListNode()
+        val emptyLazy = BirchLazyListNode()
         assertEquals(LayoutSize.Zero, engine.measureOuterSize(emptyLazy, fakeTextMeasurer))
 
-        val explicitLazy = FlexTestLazyListNode().apply {
+        val explicitLazy = BirchLazyListNode().apply {
             modifier = Modifier.size(320.dp, 240.dp)
         }
         assertEquals(LayoutSize(320f, 240f), engine.measureOuterSize(explicitLazy, fakeTextMeasurer))
 
-        val root = FlexTestRootNode()
-        val col = FlexTestColumnNode().apply { modifier = Modifier.grow(1f) }
+        val root = BirchRootNode()
+        val col = BirchNode(BirchNodeKind.Column).apply { modifier = Modifier.grow(1f) }
         val header = spacer(100f, 40f)
-        val grownLazy = FlexTestLazyListNode().apply { modifier = Modifier.grow(1f) }
+        val grownLazy = BirchLazyListNode().apply { modifier = Modifier.grow(1f) }
         val footer = spacer(100f, 60f)
         attach(col, header, grownLazy, footer)
         attach(root, col)
@@ -300,18 +302,18 @@ class FlexLiteLayoutTest {
 
     @Test
     fun nestedColumnsReuseIdenticalTextMeasurementsWithinOnePass() {
-        val root = FlexTestRootNode()
+        val root = BirchRootNode()
         var parent: BirchNode = root
         repeat(5) {
-            val column = FlexTestColumnNode()
+            val column = BirchNode(BirchNodeKind.Column)
             attach(parent, column)
             parent = column
         }
-        attach(parent, *Array(100) { FlexTestTextNode() })
+        attach(parent, *Array(100) { BirchNode(BirchNodeKind.Text) })
         var calls = 0
         val measurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = error("unexpected unbounded request")
-            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+            override fun measureText(node: BirchNode): LayoutSize = error("unexpected unbounded request")
+            override fun measureText(node: BirchNode, maxWidth: Float): LayoutSize {
                 assertEquals(300f, maxWidth)
                 calls++
                 return LayoutSize(10f, 10f)
@@ -324,9 +326,9 @@ class FlexLiteLayoutTest {
 
     @Test
     fun measurementsRefreshForDifferentConstraintsWithinOnePass() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode().apply { modifier = Modifier.grow(1f) }
-        val column = FlexTestColumnNode().apply {
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row).apply { modifier = Modifier.grow(1f) }
+        val column = BirchNode(BirchNodeKind.Column).apply {
             modifier = Modifier.grow(1f)
             alignment = Alignment.Start
         }
@@ -338,12 +340,12 @@ class FlexLiteLayoutTest {
         var unboundedCalls = 0
         val boundedWidths = mutableListOf<Float>()
         val measurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize {
+            override fun measureText(node: BirchNode): LayoutSize {
                 unboundedCalls++
                 return LayoutSize(200f, 20f)
             }
 
-            override fun measureText(node: BirchTextNode, maxWidth: Float): LayoutSize {
+            override fun measureText(node: BirchNode, maxWidth: Float): LayoutSize {
                 boundedWidths += maxWidth
                 return LayoutSize(minOf(200f, maxWidth), 40f)
             }
@@ -357,9 +359,9 @@ class FlexLiteLayoutTest {
 
     @Test
     fun nativeOverrideMeasurementsRefreshForDifferentWidthsWithinPass() {
-        val root = FlexTestRootNode()
-        val row = FlexTestRowNode().apply { modifier = Modifier.grow(1f) }
-        val column = FlexTestColumnNode().apply {
+        val root = BirchRootNode()
+        val row = BirchNode(BirchNodeKind.Row).apply { modifier = Modifier.grow(1f) }
+        val column = BirchNode(BirchNodeKind.Column).apply {
             modifier = Modifier.grow(1f)
             alignment = Alignment.Start
         }
@@ -371,15 +373,15 @@ class FlexLiteLayoutTest {
         var unboundedCalls = 0
         val boundedWidths = mutableListOf<Float>()
         val nativeMeasurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize = error("native override expected")
+            override fun measureText(node: BirchNode): LayoutSize = error("native override expected")
             override fun measureNativeOuter(node: BirchNode): LayoutSize? =
-                if (node is BirchTextNode) {
+                if (node.kind == BirchNodeKind.Text) {
                     unboundedCalls++
                     LayoutSize(200f, 20f)
                 } else null
 
             override fun measureNativeOuter(node: BirchNode, maxWidth: Float): LayoutSize? =
-                if (node is BirchTextNode) {
+                if (node.kind == BirchNodeKind.Text) {
                     boundedWidths += maxWidth
                     LayoutSize(minOf(200f, maxWidth), 30f)
                 } else null
@@ -393,15 +395,15 @@ class FlexLiteLayoutTest {
 
     @Test
     fun measurementsRefreshAfterContentChangesAcrossPasses() {
-        val root = FlexTestRootNode()
-        val column = FlexTestColumnNode().apply { alignment = Alignment.Start }
-        val label = FlexTestTextNode().apply { text = "a" }
+        val root = BirchRootNode()
+        val column = BirchNode(BirchNodeKind.Column).apply { alignment = Alignment.Start }
+        val label = BirchNode(BirchNodeKind.Text).apply { text = "a" }
         attach(column, label)
         attach(root, column)
 
         var calls = 0
         val measurer = object : LayoutMeasurer {
-            override fun measureText(node: BirchTextNode): LayoutSize {
+            override fun measureText(node: BirchNode): LayoutSize {
                 calls++
                 return LayoutSize(node.text.length * 10f, 20f)
             }
@@ -411,7 +413,7 @@ class FlexLiteLayoutTest {
         val second = engine.layout(root, 300f, 200f, measurer)
         assertEquals(30f, second.rectOf(label).width)
 
-        val extra = FlexTestTextNode().apply { text = "zz" }
+        val extra = BirchNode(BirchNodeKind.Text).apply { text = "zz" }
         attach(column, extra)
         val third = engine.layout(root, 300f, 200f, measurer)
         assertEquals(30f, third.rectOf(label).width)
@@ -423,7 +425,7 @@ class FlexLiteLayoutTest {
 
     @Test
     fun scaleElementReflectsTheCurrentResolvedModifier() {
-        val node = FlexTestTextNode().apply { modifier = Modifier.scale(2f).scale(3f) }
+        val node = BirchNode(BirchNodeKind.Text).apply { modifier = Modifier.scale(2f).scale(3f) }
         assertEquals(ScaleElement(3f, 3f), node.scaleElement())
 
         node.modifier = Modifier.scale(2f).scale(1f)

@@ -462,4 +462,51 @@ class LazyViewportWindowTest {
         assertEquals(70f, viewport.sizeOf(2))
         assertEquals(40f, viewport.sizeOf(4))
     }
+
+    @Test
+    fun sparseExtentStoreHandlesOutOfOrderMeasurementsResizesAndExtremeInputs() {
+        val store = ItemExtentStore(initialItemCount = 100_000, gap = 2f, defaultEstimate = 50f)
+
+        // Out-of-order sparse measurements far apart in a 100k dataset.
+        assertTrue(store.recordMeasurement(99_999, 120f))
+        assertTrue(store.recordMeasurement(0, 30f))
+        assertTrue(store.recordMeasurement(50_000, 90f))
+        // Average = (120 + 30 + 90) / 3 = 80f
+        assertEquals(80f, store.estimatedSize)
+
+        // Offset of 0 = 0; offset of 1 = 30 + 2 = 32; offset of 50_000 = 30 + 49_999 * 80 + 50_000 * 2
+        assertEquals(0f, store.offsetOf(0))
+        assertEquals(32f, store.offsetOf(1))
+        val expected50k = 30f + 49_999 * 80f + 50_000 * 2f
+        assertEquals(expected50k, store.offsetOf(50_000), 1f)
+        assertEquals(50_000, store.indexAtOffset(expected50k))
+
+        // Update an already measured entry in-place without duplicating sparse rows.
+        assertTrue(store.recordMeasurement(50_000, 60f))
+        assertEquals(70f, store.estimatedSize) // (120 + 30 + 60) / 3
+        assertEquals(60f, store.sizeOf(50_000))
+
+        // Boundary and extreme offset queries must never throw.
+        assertEquals(0, store.indexAtOffset(-1000f))
+        assertEquals(0, store.indexAtOffset(Float.NaN))
+        assertEquals(0, store.indexAtOffset(Float.NEGATIVE_INFINITY))
+        assertEquals(0, store.indexAtOffset(Float.POSITIVE_INFINITY))
+        assertEquals(99_999, store.indexAtOffset(Float.MAX_VALUE))
+
+        // Resizing with preserved entries filters out-of-range indices and seeds valid ones.
+        store.resize(10, preservedSizesByIndex = mapOf(0 to 30f, 50_000 to 60f, -1 to 20f))
+        assertEquals(10, store.itemCount)
+        assertEquals(30f, store.sizeOf(0))
+        assertEquals(30f, store.estimatedSize)
+        assertEquals(1, store.measuredCount)
+
+        // Resizing without preserved entries clears measurements back to defaultEstimate.
+        store.resize(10)
+        assertEquals(0, store.measuredCount)
+        assertEquals(50f, store.estimatedSize)
+
+        store.resize(0)
+        assertEquals(0f, store.totalContentSize())
+        assertEquals(0, store.indexAtOffset(100f))
+    }
 }

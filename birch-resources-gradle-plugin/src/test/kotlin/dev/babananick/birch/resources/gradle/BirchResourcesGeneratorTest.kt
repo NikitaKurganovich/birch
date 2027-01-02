@@ -150,18 +150,10 @@ class BirchResourcesGeneratorTest {
             "BetaRes",
             fallbackLocale = "de",
         )
-        assertTrue(
-            webAlpha.contains(
-                "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.alpha\", asyncLocaleChunkUrls, \"en\")",
-            ),
-            webAlpha,
-        )
-        assertTrue(
-            webBeta.contains(
-                "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.beta\", asyncLocaleChunkUrls, \"de\")",
-            ),
-            webBeta,
-        )
+        assertTrue(webAlpha.contains("moduleAnchor = \"com.example.alpha\""), webAlpha)
+        assertTrue(webAlpha.contains("fallbackLocale = \"en\""), webAlpha)
+        assertTrue(webBeta.contains("moduleAnchor = \"com.example.beta\""), webBeta)
+        assertTrue(webBeta.contains("fallbackLocale = \"de\""), webBeta)
     }
 
     @Test fun generatedStringFormattersCarryTypedPlaceholderSignatures() {

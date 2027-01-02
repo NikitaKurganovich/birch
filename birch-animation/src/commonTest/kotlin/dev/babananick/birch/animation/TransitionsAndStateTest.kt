@@ -8,20 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.LocalBirchRoot
 import dev.babananick.birch.core.LocalWidgetFactory
@@ -64,181 +55,54 @@ private class AnimClock : FramePulseClock() {
 private class AnimFakeBackend {
     var activeHandles: Int = 0
     private var seq = 1
-    fun nextTag(kind: String): String = "$kind#${seq++}"
+    fun nextTag(kind: BirchNodeKind): String = "${kind.name}#${seq++}"
 }
 
-private class AnimLifecycle(
+private class AnimPeer(
     private val backend: AnimFakeBackend,
-    val tag: String,
-    initialListener: Boolean = false,
-) {
+    val kind: BirchNodeKind,
+) : BirchPeer {
+    val tag: String = backend.nextTag(kind)
     var isDisposed = false
         private set
     var disposeCount = 0
         private set
-    var listenersConnected = initialListener
+    var listenersConnected = kind == BirchNodeKind.Button || kind.isToggle || kind == BirchNodeKind.Host
         private set
 
     init {
         backend.activeHandles++
     }
 
-    fun dispose(extra: (() -> Unit)? = null) {
+    fun dispose(node: BirchNode? = null) {
         if (isDisposed) return
         isDisposed = true
         disposeCount++
         listenersConnected = false
         backend.activeHandles--
-        extra?.invoke()
+        node?.let { n ->
+            if (n.kind == BirchNodeKind.Button || n.kind == BirchNodeKind.RadioButton) n.onClick = null
+            if (n.kind == BirchNodeKind.Switch || n.kind == BirchNodeKind.Checkbox) n.onCheckedChange = null
+            if (n.kind == BirchNodeKind.Host) n.spec = null
+            if (n is BirchLazyListNode) n.slotManager.disposeAll()
+        }
     }
+
+    override fun onRemoved(node: BirchNode) = dispose(node)
 }
 
-private interface AnimTrackedNode {
-    val isDisposed: Boolean
-    val disposeCount: Int
-    val listenersConnected: Boolean
-    fun disposePeer()
-}
+private val BirchNode.animPeer: AnimPeer get() = peer as AnimPeer
 
-private class AnimRootFake(backend: AnimFakeBackend) : BirchRootNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Root"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimBoxFake(backend: AnimFakeBackend) : BirchBoxNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Box"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimColFake(backend: AnimFakeBackend) : BirchColumnNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Col"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimRowFake(backend: AnimFakeBackend) : BirchRowNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Row"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimScrollFake(backend: AnimFakeBackend) : BirchScrollNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Scroll"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimLazyFake(backend: AnimFakeBackend) : BirchLazyListNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Lazy"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-    override fun disposePeer() = life.dispose { slotManager.disposeAll() }
-}
-
-private class AnimTextFake(backend: AnimFakeBackend) : BirchTextNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Text"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimBtnFake(backend: AnimFakeBackend) : BirchButtonNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Btn"), initialListener = true)
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    fun simulateClick(): Boolean {
-        if (isDisposed || !listenersConnected || !enabled) return false
-        onClick()
-        return true
-    }
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onClick = {} }
-}
-
-private class AnimSwitchFake(backend: AnimFakeBackend) : BirchSwitchNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Switch"), initialListener = true)
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onCheckedChange = null }
-}
-
-private class AnimCheckboxFake(backend: AnimFakeBackend) : BirchCheckboxNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Checkbox"), initialListener = true)
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onCheckedChange = null }
-}
-
-private class AnimRadioButtonFake(backend: AnimFakeBackend) : BirchRadioButtonNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("RadioButton"), initialListener = true)
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onClick = null }
-}
-
-private class AnimSpacerFake(backend: AnimFakeBackend) : BirchSpacerNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Spacer"))
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class AnimHostFake(backend: AnimFakeBackend) : BirchHostNode(), AnimTrackedNode {
-    private val life = AnimLifecycle(backend, backend.nextTag("Host"), initialListener = true)
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { spec = null }
+private fun BirchNode.simulateButtonClick(): Boolean {
+    val p = animPeer
+    if (p.isDisposed || !p.listenersConnected || !enabled) return false
+    onClick?.invoke()
+    return true
 }
 
 private class AnimWidgetFactory(val backend: AnimFakeBackend = AnimFakeBackend()) : WidgetFactory {
-    override fun root(): BirchRootNode = AnimRootFake(backend)
-    override fun box(): BirchBoxNode = AnimBoxFake(backend)
-    override fun column(): BirchColumnNode = AnimColFake(backend)
-    override fun row(): BirchRowNode = AnimRowFake(backend)
-    override fun scrollColumn(): BirchScrollNode = AnimScrollFake(backend)
-    override fun lazyList(): BirchLazyListNode = AnimLazyFake(backend)
-    override fun text(): BirchTextNode = AnimTextFake(backend)
-    override fun button(): BirchButtonNode = AnimBtnFake(backend)
-    override fun switch(): BirchSwitchNode = AnimSwitchFake(backend)
-    override fun checkbox(): BirchCheckboxNode = AnimCheckboxFake(backend)
-    override fun radioButton(): BirchRadioButtonNode = AnimRadioButtonFake(backend)
-    override fun spacer(): BirchSpacerNode = AnimSpacerFake(backend)
-    override fun host(): BirchHostNode = AnimHostFake(backend)
+    override fun createPeer(kind: BirchNodeKind): BirchPeer = AnimPeer(backend, kind)
+    override fun createLazyList(): BirchLazyListNode = BirchLazyListNode(peer = AnimPeer(backend, BirchNodeKind.LazyList))
 }
 
 private class AnimHarness {
@@ -247,7 +111,7 @@ private class AnimHarness {
     val factory = AnimWidgetFactory(backend)
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    val root = factory.root() as AnimRootFake
+    val root: BirchRootNode = factory.createRoot()
     private val applier = BirchApplier(root)
     private val composition = Composition(applier, recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
@@ -283,7 +147,7 @@ private class AnimHarness {
             recomposer.cancel()
             scope.cancel()
             applier.clear()
-            root.disposePeer()
+            root.animPeer.dispose(root)
         }
     }
 }
@@ -309,16 +173,17 @@ class TransitionsAndStateTest {
                 }
             }
 
-            val crossfadeBox = harness.root.childAt(0) as AnimBoxFake
-            val seenBoxes = mutableListOf<AnimBoxFake>()
-            seenBoxes += crossfadeBox.childAt(0) as AnimBoxFake
+            val crossfadeBox = harness.root.childAt(0)
+            assertEquals(BirchNodeKind.Box, crossfadeBox.kind)
+            val seenBoxes = mutableListOf<BirchNode>()
+            seenBoxes += crossfadeBox.childAt(0)
 
             val swaps = listOf("B", "C", "A", "B", "C")
             for (next in swaps) {
                 screen = next
                 harness.pumpFrames(maxFrames = 30, stepNanos = 16_000_000L)
                 assertEquals(1, crossfadeBox.childCount, "Expected 1 child after Crossfade settled to $next")
-                val activeWrapper = crossfadeBox.childAt(0) as AnimBoxFake
+                val activeWrapper = crossfadeBox.childAt(0)
                 assertEquals(1f, activeWrapper.style.opacity ?: 1f, 0.001f)
                 seenBoxes += activeWrapper
             }
@@ -329,15 +194,15 @@ class TransitionsAndStateTest {
             count = 2
             harness.pumpFrames(maxFrames = 10)
 
-            val activeWrapper = crossfadeBox.childAt(0) as AnimBoxFake
-            val activeBtn = activeWrapper.childAt(0) as AnimBtnFake
-            assertTrue(activeBtn.simulateClick())
+            val activeWrapper = crossfadeBox.childAt(0)
+            val activeBtn = activeWrapper.childAt(0)
+            assertTrue(activeBtn.simulateButtonClick())
             assertEquals("C:2", clicked)
 
             for (box in seenBoxes) {
                 if (box !== activeWrapper) {
-                    assertTrue(box.isDisposed)
-                    assertEquals(1, box.disposeCount)
+                    assertTrue(box.animPeer.isDisposed)
+                    assertEquals(1, box.animPeer.disposeCount)
                 }
             }
 
@@ -368,20 +233,20 @@ class TransitionsAndStateTest {
                 }
             }
 
-            val buttons = mutableListOf<AnimBtnFake>()
+            val buttons = mutableListOf<BirchNode>()
             repeat(5) {
                 assertEquals(1, harness.root.childCount)
-                val wrapper = harness.root.childAt(0) as AnimBoxFake
-                val btn = wrapper.childAt(0) as AnimBtnFake
+                val wrapper = harness.root.childAt(0)
+                val btn = wrapper.childAt(0)
                 buttons += btn
 
                 visible = false
                 harness.pumpFrames(maxFrames = 30, stepNanos = 16_000_000L)
                 assertEquals(0, harness.root.childCount)
-                assertTrue(wrapper.isDisposed)
-                assertTrue(btn.isDisposed)
-                assertEquals(1, btn.disposeCount)
-                assertFalse(btn.listenersConnected)
+                assertTrue(wrapper.animPeer.isDisposed)
+                assertTrue(btn.animPeer.isDisposed)
+                assertEquals(1, btn.animPeer.disposeCount)
+                assertFalse(btn.animPeer.listenersConnected)
 
                 visible = true
                 harness.pumpFrames(maxFrames = 30, stepNanos = 16_000_000L)
@@ -393,8 +258,8 @@ class TransitionsAndStateTest {
             count = 2
             harness.pumpFrames(maxFrames = 10)
 
-            val activeBtn = (harness.root.childAt(0) as AnimBoxFake).childAt(0) as AnimBtnFake
-            assertTrue(activeBtn.simulateClick())
+            val activeBtn = harness.root.childAt(0).childAt(0)
+            assertTrue(activeBtn.simulateButtonClick())
             assertEquals(2, clickedCount)
 
             harness.dispose()

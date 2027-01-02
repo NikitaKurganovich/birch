@@ -103,6 +103,10 @@ public data class TextStyle(
             else -> fontSource
         },
     )
+
+    public companion object {
+        public val Default: TextStyle = TextStyle()
+    }
 }
 
 /** Logical structural insets backing [Modifier.padding]. */

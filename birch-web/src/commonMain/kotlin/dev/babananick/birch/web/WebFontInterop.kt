@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.js.ExperimentalWasmJsInterop::class)
+
 package dev.babananick.birch.web
 
 import dev.babananick.birch.core.ui.FontFamily
@@ -5,33 +7,145 @@ import dev.babananick.birch.core.ui.FontSource
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
+private val FONT_FILE_SANITIZE_REGEX = Regex("[^A-Za-z0-9_-]+")
+
+private fun registerCssFontFaceJs(familyName: JsString, url: JsString): Unit = js(
+    """(() => {
+        try {
+            const registry = (globalThis.__birchFontFaces = globalThis.__birchFontFaces || new Map());
+            const name = familyName.toString();
+            const sourceUrl = url.toString();
+            const key = name + "|" + sourceUrl;
+            const previous = registry.get(key);
+            if (previous && (previous.failed || (previous.url === sourceUrl))) return;
+            if (previous) {
+                registry.delete(key);
+                try { if (document.fonts && previous.face) document.fonts.delete(previous.face); } catch (e) {}
+            }
+            if (typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) return;
+            const quoted = '"' + name.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\A ').replace(/\r/g, '\\D ').replace(/\f/g, '\\C ').replace(/\u0000/g, '') + '"';
+            const face = new FontFace(quoted, 'url(' + JSON.stringify(sourceUrl) + ')');
+            registry.set(key, { url: sourceUrl, face: face, failed: false });
+            document.fonts.add(face);
+            Promise.resolve(face.load()).catch(() => {
+                const current = registry.get(key);
+                if (current && current.face === face) {
+                    registry.set(key, { url: sourceUrl, face: null, failed: true });
+                    try { if (document.fonts) document.fonts.delete(face); } catch (e) {}
+                }
+            });
+        } catch (e) {}
+    })()"""
+)
+
+private fun acquireBlobObjectUrlJs(blob: JsAny): String = js(
+    """(() => {
+        try {
+            if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return '';
+            const byBlob = (globalThis.__birchBlobUrls = globalThis.__birchBlobUrls || new Map());
+            const byUrl = (globalThis.__birchBlobUrlsByUrl = globalThis.__birchBlobUrlsByUrl || new Map());
+            const entry = byBlob.get(blob);
+            if (entry) { entry.count++; return entry.url; }
+            const newUrl = URL.createObjectURL(blob);
+            byBlob.set(blob, { url: newUrl, count: 1 });
+            byUrl.set(newUrl, blob);
+            return newUrl;
+        } catch (e) {
+            return '';
+        }
+    })()"""
+)
+
+private fun releaseBlobObjectUrlJs(url: JsString): Unit = js(
+    """(() => {
+        try {
+            if (typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+            const byBlob = (globalThis.__birchBlobUrls = globalThis.__birchBlobUrls || new Map());
+            const byUrl = (globalThis.__birchBlobUrlsByUrl = globalThis.__birchBlobUrlsByUrl || new Map());
+            const blob = byUrl.get(url.toString());
+            if (!blob) return;
+            const entry = byBlob.get(blob);
+            if (!entry) return;
+            entry.count--;
+            if (entry.count <= 0) {
+                URL.revokeObjectURL(url.toString());
+                byBlob.delete(blob);
+                byUrl.delete(url.toString());
+            }
+        } catch (e) {}
+    })()"""
+)
+
+private fun isBlobHandleJs(handle: JsAny): Boolean = js(
+    """(() => {
+        try {
+            return typeof Blob !== 'undefined' && handle instanceof Blob;
+        } catch (e) {
+            return false;
+        }
+    })()"""
+)
+
+private fun platformFontFamilyJs(handle: JsAny?): String = js(
+    """(() => {
+        try {
+            const h = handle;
+            const raw = (h && typeof h.family === 'string' && h.family) ? h.family : (h && h.family ? String(h.family) : '');
+            if (!raw) return '';
+            const escaped = raw.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\A ').replace(/\r/g, '\\D ').replace(/\f/g, '\\C ').replace(/\u0000/g, '');
+            return '"' + escaped + '"';
+        } catch (e) {}
+        return '';
+    })()"""
+)
+
+private fun platformImageUrlJs(handle: JsAny?): String = js(
+    """(() => {
+        try {
+            const h = handle;
+            if (typeof h === 'string') return h;
+            if (h && typeof h.src === 'string' && h.src) return h.src;
+            if (h && typeof h.toDataURL === 'function') return h.toDataURL();
+        } catch (e) {}
+        return '';
+    })()"""
+)
+
+private fun createTestBlobJs(content: JsString): JsAny = js("new Blob([content.toString()])")
+
 /**
  * Registers a CSS `@font-face` for [familyName] at [url] with the document.
- *
- * [url] is also the registration identity: byte fonts pass a content-carrying
- * data URL, so changed payloads under an unchanged [familyName] (for example
- * the same [FontSource.Bytes.familyHint]) replace the previously registered
- * face instead of being dropped as a duplicate.
  */
-internal expect fun registerCssFontFace(familyName: String, url: String)
+internal fun registerCssFontFace(familyName: String, url: String) {
+    registerCssFontFaceJs(familyName.toJsString(), url.toJsString())
+}
 
 /** Mint (or reuse) an object URL for [blob], tracking the reference count. */
-internal expect fun acquireBlobObjectUrl(blob: Any): String?
+internal fun acquireBlobObjectUrl(blob: Any): String? {
+    val handle = blob as? JsAny ?: return null
+    return acquireBlobObjectUrlJs(handle).takeIf { it.isNotBlank() }
+}
 
 /** Release one previously acquired blob object URL; revokes when the count reaches 0. */
-internal expect fun releaseBlobObjectUrl(url: String)
+internal fun releaseBlobObjectUrl(url: String) {
+    releaseBlobObjectUrlJs(url.toJsString())
+}
 
 /** True when [handle] is a Blob (a reference-counted object URL source). */
-internal expect fun isBlobHandle(handle: Any): Boolean
+internal fun isBlobHandle(handle: Any): Boolean =
+    (handle as? JsAny)?.let { isBlobHandleJs(it) } ?: false
 
 /** Test-only helper: creates a Blob with [content]. */
-internal expect fun createTestBlob(content: String): Any
+internal fun createTestBlob(content: String): Any =
+    createTestBlobJs(content.toJsString())
 
 /** CSS `font-family` value for a non-string platform font handle (e.g. a JS `FontFace.family`), or null. */
-internal expect fun platformFontFamilyCss(handle: Any): String?
+internal fun platformFontFamilyCss(handle: Any): String? =
+    platformFontFamilyJs(handle as? JsAny).takeIf { it.isNotBlank() }
 
 /** URL for a non-string platform image handle (e.g. `HTMLImageElement.src`, canvas data URL), or null. */
-internal expect fun platformImageSourceUrl(handle: Any): String?
+internal fun platformImageSourceUrl(handle: Any): String? =
+    platformImageUrlJs(handle as? JsAny).takeIf { it.isNotBlank() }
 
 internal fun cssQuotedFontFamily(name: String): String {
     val escaped = buildString {
@@ -61,7 +175,7 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
     }
     is FontSource.FilePath -> {
         val base = source.path.substringAfterLast('/').substringAfterLast('\\')
-            .substringBeforeLast('.').replace(Regex("[^A-Za-z0-9_-]+"), "-")
+            .substringBeforeLast('.').replace(FONT_FILE_SANITIZE_REGEX, "-")
         val familyName = (base.takeIf { it.isNotBlank() } ?: "BirchFont") +
             "-${source.path.hashCode().toUInt().toString(16)}"
         registerCssFontFace(familyName, source.path)
@@ -73,12 +187,6 @@ internal fun cssFontFamilyFromSource(source: FontSource): String = when (source)
     }
 }
 
-/**
- * Base64 data URLs are computed once per distinct [FontSource.Bytes] payload,
- * not once per text-node style application. Kotlin array equality/hashCode are
- * reference-based (and would retain every payload), so the cache keys on a
- * 64-bit content hash + length string and is bounded against churn.
- */
 private val fontDataUrlCache = HashMap<String, String>()
 private const val FONT_DATA_URL_CACHE_LIMIT = 32
 

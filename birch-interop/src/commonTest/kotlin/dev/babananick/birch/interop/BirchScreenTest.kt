@@ -6,20 +6,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchRuntime
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.FramePulseClock
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.lazy.BirchLazyListNode
@@ -51,35 +42,7 @@ private class InteropManualFrameClock : MonotonicFrameClock {
     }
 }
 
-private class TestRoot : BirchRootNode()
-private class TestBox : BirchBoxNode()
-private class TestCol : BirchColumnNode()
-private class TestRow : BirchRowNode()
-private class TestScroll : BirchScrollNode()
-private class TestLazy : BirchLazyListNode()
-private class TestText : BirchTextNode()
-private class TestBtn : BirchButtonNode()
-private class TestSwitch : BirchSwitchNode()
-private class TestCheckbox : BirchCheckboxNode()
-private class TestRadioButton : BirchRadioButtonNode()
-private class TestSpacer : BirchSpacerNode()
-private class TestHost : BirchHostNode()
-
-private class InteropTestWidgetFactory : WidgetFactory {
-    override fun root(): BirchRootNode = TestRoot()
-    override fun box(): BirchBoxNode = TestBox()
-    override fun column(): BirchColumnNode = TestCol()
-    override fun row(): BirchRowNode = TestRow()
-    override fun scrollColumn(): BirchScrollNode = TestScroll()
-    override fun lazyList(): BirchLazyListNode = TestLazy()
-    override fun text(): BirchTextNode = TestText()
-    override fun button(): BirchButtonNode = TestBtn()
-    override fun switch(): BirchSwitchNode = TestSwitch()
-    override fun checkbox(): BirchCheckboxNode = TestCheckbox()
-    override fun radioButton(): BirchRadioButtonNode = TestRadioButton()
-    override fun spacer(): BirchSpacerNode = TestSpacer()
-    override fun host(): BirchHostNode = TestHost()
-}
+private class InteropTestWidgetFactory : WidgetFactory
 
 private class InteropBudgetClock : FramePulseClock() {
     private var nanos = 0L
@@ -106,193 +69,57 @@ private class InteropTrackingBackend {
     fun nextTag(kind: String): String = "$kind#${seq++}"
 }
 
-private interface InteropTrackedNode {
-    val tag: String
-    val isDisposed: Boolean
-    val disposeCount: Int
-    val listenersConnected: Boolean
-    fun disposePeer()
-}
-
-private class InteropNodeLifecycle(
+private class InteropTrackedPeer(
     private val backend: InteropTrackingBackend,
-    val tag: String,
-    hasListener: Boolean = false,
-) {
+    kind: BirchNodeKind,
+) : BirchPeer {
+    val tag: String = backend.nextTag(kind.name)
     var isDisposed: Boolean = false
         private set
     var disposeCount: Int = 0
         private set
-    var listenersConnected: Boolean = hasListener
+    var listenersConnected: Boolean =
+        kind == BirchNodeKind.Button || kind.isToggle || kind == BirchNodeKind.Host
         private set
 
     init {
         backend.activeHandles++
     }
 
-    fun dispose(extra: (() -> Unit)? = null) {
+    override fun onRemoved(node: BirchNode) {
+        disposePeer(node)
+    }
+
+    fun disposePeer(node: BirchNode? = null) {
         if (isDisposed) return
         isDisposed = true
         disposeCount++
         listenersConnected = false
         backend.activeHandles--
         backend.disposalOrder += tag
-        extra?.invoke()
+        if (node != null) {
+            when (node.kind) {
+                BirchNodeKind.Button, BirchNodeKind.RadioButton -> node.onClick = null
+                BirchNodeKind.Switch, BirchNodeKind.Checkbox -> node.onCheckedChange = null
+                BirchNodeKind.Host -> node.spec = null
+                BirchNodeKind.LazyList -> (node as? BirchLazyListNode)?.slotManager?.disposeAll()
+                else -> Unit
+            }
+        }
     }
 }
 
-private class TrackedRoot(backend: InteropTrackingBackend) : BirchRootNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Root"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
+private val BirchNode.trackedPeer: InteropTrackedPeer get() = peer as InteropTrackedPeer
 
-private class TrackedBox(backend: InteropTrackingBackend) : BirchBoxNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Box"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedCol(backend: InteropTrackingBackend) : BirchColumnNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Col"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedRow(backend: InteropTrackingBackend) : BirchRowNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Row"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedScroll(backend: InteropTrackingBackend) : BirchScrollNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Scroll"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedLazy(backend: InteropTrackingBackend) : BirchLazyListNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Lazy"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
-    }
-    override fun disposePeer() = life.dispose { slotManager.disposeAll() }
-}
-
-private class TrackedText(backend: InteropTrackingBackend) : BirchTextNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Text"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedBtn(backend: InteropTrackingBackend) : BirchButtonNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Btn"), hasListener = true)
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    fun simulateClick(): Boolean {
-        if (isDisposed || !listenersConnected || !enabled) return false
-        onClick()
-        return true
-    }
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onClick = {} }
-}
-
-private class TrackedSwitch(backend: InteropTrackingBackend) : BirchSwitchNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Switch"), hasListener = true)
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onCheckedChange = null }
-}
-
-private class TrackedCheckbox(backend: InteropTrackingBackend) : BirchCheckboxNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Checkbox"), hasListener = true)
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onCheckedChange = null }
-}
-
-private class TrackedRadioButton(backend: InteropTrackingBackend) : BirchRadioButtonNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("RadioButton"), hasListener = true)
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { onClick = null }
-}
-
-private class TrackedSpacer(backend: InteropTrackingBackend) : BirchSpacerNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Spacer"))
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose()
-}
-
-private class TrackedHost(backend: InteropTrackingBackend) : BirchHostNode(), InteropTrackedNode {
-    private val life = InteropNodeLifecycle(backend, backend.nextTag("Host"), hasListener = true)
-    override val tag: String get() = life.tag
-    override val isDisposed: Boolean get() = life.isDisposed
-    override val disposeCount: Int get() = life.disposeCount
-    override val listenersConnected: Boolean get() = life.listenersConnected
-    override fun onRemoved() = disposePeer()
-    override fun disposePeer() = life.dispose { spec = null }
+private fun BirchNode.simulateTrackedClick(): Boolean {
+    val p = trackedPeer
+    if (p.isDisposed || !p.listenersConnected || !enabled) return false
+    onClick?.invoke()
+    return true
 }
 
 private class TrackedWidgetFactory(val backend: InteropTrackingBackend) : WidgetFactory {
-    override fun root(): BirchRootNode = TrackedRoot(backend)
-    override fun box(): BirchBoxNode = TrackedBox(backend)
-    override fun column(): BirchColumnNode = TrackedCol(backend)
-    override fun row(): BirchRowNode = TrackedRow(backend)
-    override fun scrollColumn(): BirchScrollNode = TrackedScroll(backend)
-    override fun lazyList(): BirchLazyListNode = TrackedLazy(backend)
-    override fun text(): BirchTextNode = TrackedText(backend)
-    override fun button(): BirchButtonNode = TrackedBtn(backend)
-    override fun switch(): BirchSwitchNode = TrackedSwitch(backend)
-    override fun checkbox(): BirchCheckboxNode = TrackedCheckbox(backend)
-    override fun radioButton(): BirchRadioButtonNode = TrackedRadioButton(backend)
-    override fun spacer(): BirchSpacerNode = TrackedSpacer(backend)
-    override fun host(): BirchHostNode = TrackedHost(backend)
+    override fun createPeer(kind: BirchNodeKind): BirchPeer = InteropTrackedPeer(backend, kind)
 }
 
 private data class SampleProps(
@@ -370,16 +197,16 @@ class BirchScreenTest {
             },
         )
 
-        val col = mounted.mount.rootNode.childAt(0) as TestCol
-        val textNode = col.childAt(0) as TestText
-        val btnNode = col.childAt(1) as TestBtn
-        val hostNode = col.childAt(2) as TestHost
+        val col = mounted.mount.rootNode.childAt(0)
+        val textNode = col.childAt(0)
+        val btnNode = col.childAt(1)
+        val hostNode = col.childAt(2)
 
         assertEquals("Hello:0:Light:false", textNode.text)
         assertEquals(BirchNativeSlotSpec("billing"), hostNode.spec)
 
         // Mutate internal remember state
-        btnNode.onClick()
+        btnNode.onClick?.invoke()
         clock.sendFrame()
         assertEquals("Hello:1:Light:false", textNode.text)
 
@@ -478,10 +305,9 @@ class BirchScreenTest {
             widgetFactory = factory,
             initialProps = SampleProps(title = "S", slotName = "slot", confirmOpen = false, count = 0),
             events = object : SampleEvents { override fun onAction() {} },
-            onDispose = { (mountedRootOrNull(factory, mountedRootRef = null)) },
         )
-        val root = mounted.mount.rootNode as TrackedRoot
-        val initialBtn = root.childAt(0) as TrackedBtn
+        val root = mounted.mount.rootNode
+        val initialBtn = root.childAt(0)
 
         mounted.handle.update(SampleProps(title = "S", slotName = "slot", confirmOpen = false, count = 1))
         assertEquals(1, clock.pumpFrames())
@@ -489,15 +315,15 @@ class BirchScreenTest {
         assertEquals(1, clock.pumpFrames())
 
         assertSame(initialBtn, root.childAt(0))
-        assertTrue(initialBtn.simulateClick())
+        assertTrue(initialBtn.simulateTrackedClick())
         assertEquals(2, observedButtonCount)
         assertTrue(mounted.handle.dispatchBack())
         assertEquals(2, observedBackCount)
 
         mounted.handle.dispose()
         mounted.handle.dispose()
-        root.disposePeer()
-        assertFalse(initialBtn.simulateClick())
+        root.trackedPeer.disposePeer(root)
+        assertFalse(initialBtn.simulateTrackedClick())
         assertEquals(0, backend.activeHandles)
     }
 
@@ -534,12 +360,12 @@ class BirchScreenTest {
             initialProps = SampleProps(title = "A", slotName = "slotA", confirmOpen = true, count = 0),
             events = object : SampleEvents { override fun onAction() { actionCalls++ } },
         )
-        val root = mounted.mount.rootNode as TrackedRoot
-        val outerCol = root.childAt(0) as TrackedCol
-        val allSeen = mutableListOf<InteropTrackedNode>()
+        val root = mounted.mount.rootNode
+        val outerCol = root.childAt(0)
+        val allSeen = mutableListOf<InteropTrackedPeer>()
 
         fun captureTree(node: BirchNode) {
-            if (node is InteropTrackedNode) allSeen += node
+            (node.peer as? InteropTrackedPeer)?.let { allSeen += it }
             for (c in node.children) captureTree(c)
         }
         captureTree(outerCol)
@@ -561,9 +387,9 @@ class BirchScreenTest {
         assertTrue(mounted.handle.dispatchBack())
         assertEquals(1, actionCalls)
 
-        val liveNow = mutableSetOf<InteropTrackedNode>()
+        val liveNow = mutableSetOf<InteropTrackedPeer>()
         fun collectLive(node: BirchNode) {
-            if (node is InteropTrackedNode) liveNow += node
+            (node.peer as? InteropTrackedPeer)?.let { liveNow += it }
             for (c in node.children) collectLive(c)
         }
         collectLive(root)
@@ -577,12 +403,8 @@ class BirchScreenTest {
 
         mounted.handle.dispose()
         mounted.handle.dispose()
-        root.disposePeer()
-        root.disposePeer()
+        root.trackedPeer.disposePeer(root)
+        root.trackedPeer.disposePeer(root)
         assertEquals(0, backend.activeHandles)
     }
-}
-
-private fun mountedRootOrNull(factory: TrackedWidgetFactory, mountedRootRef: TrackedRoot?) {
-    mountedRootRef?.disposePeer()
 }

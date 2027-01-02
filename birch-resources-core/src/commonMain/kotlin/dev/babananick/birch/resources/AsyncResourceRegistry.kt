@@ -120,16 +120,11 @@ public object BirchAsyncResources {
         anchoredFileUrls.updateCompat { current ->
             val merged = LinkedHashMap(current)
             for ((key, url) in urls) {
-                val composite = anchoredFileKey(anchor, key)
+                val composite = resourceCatalogKey(anchor, key)
                 if (key.isNotBlank() && url.isNotBlank() && composite !in merged) merged[composite] = url
             }
             merged
         }
-    }
-
-    private fun anchoredFileKey(moduleAnchor: String, key: String): String {
-        val path = moduleAnchor.replace('.', '/').trim('/')
-        return "$path\u0000$key"
     }
 
     private fun canonicalTag(tag: String): String = normalizeLocaleTag(tag) ?: tag.trim()
@@ -164,7 +159,7 @@ public object BirchAsyncResources {
     public fun fileUrl(key: String, moduleAnchor: String): String? {
         val anchor = moduleAnchor.trim()
         if (anchor.isNotEmpty()) {
-            anchoredFileUrls.load()[anchoredFileKey(anchor, key)]?.let { return it }
+            anchoredFileUrls.load()[resourceCatalogKey(anchor, key)]?.let { return it }
         }
         return fileUrl(key)
     }
@@ -367,16 +362,26 @@ public object BirchAsyncResources {
     }
 
     /**
+     * Ensures [listener] is registered without allocating a removal handle when
+     * it is already present. Used by long-lived bridges (such as `:birch-resources`).
+     */
+    public fun ensureListener(listener: () -> Unit) {
+        val current = listeners.load()
+        for (i in current.indices) {
+            if (current[i] === listener) return
+        }
+        listeners.updateCompat { existing ->
+            if (existing.any { it === listener }) existing else existing + listener
+        }
+    }
+
+    /**
      * Registers [listener] invoked after every revision change. Returns a
      * removal handle; call it to unsubscribe (Compose readers do this on
      * disposal).
      */
     public fun addListener(listener: () -> Unit): () -> Unit {
-        if (listeners.load().none { it === listener }) {
-            listeners.updateCompat { current ->
-                if (current.any { it === listener }) current else current + listener
-            }
-        }
+        ensureListener(listener)
         return {
             if (listeners.load().any { it === listener }) {
                 listeners.updateCompat { current -> current.filter { it !== listener } }
@@ -464,7 +469,7 @@ public object BirchAsyncResources {
                     ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key must be a JSON object")
                 val categories = LinkedHashMap<PluralCategory, String>()
                 for ((categoryName, templateValue) in categoryObj) {
-                    val category = pluralCategoryFromName(categoryName)
+                    val category = PluralCategory.fromNameOrNull(categoryName, ignoreCase = true)
                         ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key has unknown category '$categoryName'")
                     val template = templateValue.asStringOrNull()
                         ?: throw IllegalArgumentException("Locale chunk '$tag' plurals.$key.$categoryName must be a string")
@@ -502,16 +507,6 @@ public object BirchAsyncResources {
             fallbackLocale = fallbackLocale?.takeIf { it.isNotBlank() } ?: "en",
             moduleFallbacks = moduleFallbacks,
         )
-    }
-
-    private fun pluralCategoryFromName(name: String): PluralCategory? = when (name.lowercase()) {
-        "zero" -> PluralCategory.Zero
-        "one" -> PluralCategory.One
-        "two" -> PluralCategory.Two
-        "few" -> PluralCategory.Few
-        "many" -> PluralCategory.Many
-        "other" -> PluralCategory.Other
-        else -> null
     }
 }
 

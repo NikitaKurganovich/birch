@@ -1,7 +1,6 @@
 package dev.babananick.birch.resources.gradle
 
 import dev.babananick.birch.resources.PlaceholderType
-import dev.babananick.birch.resources.placeholderSignature
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -57,11 +56,7 @@ internal object BirchWebResourcesEmitter {
      */
     fun hybridSplit(scan: BirchResourcesGenerator.ScanResult, options: WebOptions, fallbackLocale: String): HybridSplit {
         val explicit = options.inlineLocales
-        val available = (
-            scan.strings.values.flatMap { it.keys } +
-                scan.plurals.values.flatMap { it.keys } +
-                scan.stringArrays.values.flatMap { it.keys }
-            ).toSet()
+        val available = collectScanLocales(scan)
         return when (options.localizationMode) {
             "inline-all" -> HybridSplit(inlinedLocales = available, asyncLocales = emptySet())
             "async-all" -> HybridSplit(
@@ -199,13 +194,7 @@ internal object BirchWebResourcesEmitter {
      * `#rrggbb` / `#rrggbbaa`. Emitting `#aarrggbb` verbatim made CSS parse the
      * alpha channel as red and drop the real red channel.
      */
-    fun cssColor(normalizedHex: String): String {
-        val raw = normalizedHex.removePrefix("#")
-        if (raw.length != 8) return normalizedHex
-        val alpha = raw.substring(0, 2)
-        val rgb = raw.substring(2)
-        return if (alpha.equals("FF", ignoreCase = true)) "#$rgb" else "#$rgb$alpha"
-    }
+    fun cssColor(normalizedHex: String): String = argbToRgbaHex(normalizedHex, omitOpaqueAlpha = true)
 
     /** `@font-face` / CSS `font-family` name for a font resource key. */
     fun fontCssFamily(key: String): String = key
@@ -781,46 +770,21 @@ internal object BirchWebResourcesEmitter {
     )
 
     private fun typedSignature(baseTemplate: String): TypedSignature {
-        val requirements = try {
-            placeholderSignature(baseTemplate)
-        } catch (_: IllegalArgumentException) {
-            emptyMap()
-        }
-        val argumentCount = requirements.keys.maxOrNull() ?: 0
-        val parameters = mutableListOf<String>()
-        val tsParameters = mutableListOf<String>()
-        val arguments = mutableListOf<String>()
-        for (index in 1..argumentCount) {
-            val type = requirements[index]
-            parameters += "arg$index"
-            arguments += "arg$index"
-            tsParameters += when (type) {
-                PlaceholderType.String -> "arg$index: string"
-                PlaceholderType.Integer -> "arg$index: number"
-                PlaceholderType.Float -> "arg$index: number"
-                null -> "arg$index: string | number"
+        val types = resolvePlaceholderTypes(baseTemplate)
+        val args = List(types.size) { "arg${it + 1}" }
+        val tsParams = types.mapIndexed { idx, type ->
+            val tsType = when (type) {
+                PlaceholderType.String -> "string"
+                PlaceholderType.Integer, PlaceholderType.Float -> "number"
+                null -> "string | number"
             }
+            "arg${idx + 1}: $tsType"
         }
-        return TypedSignature(parameters.joinToString(", "), tsParameters.joinToString(", "), arguments)
+        return TypedSignature(args.joinToString(", "), tsParams.joinToString(", "), args)
     }
 
     /** lowerCamelCase facade name for a resource key (`welcome_message` → `welcomeMessage`). */
-    fun tsFunctionName(key: String): String {
-        val parts = key.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-        val out = StringBuilder()
-        for (part in parts) {
-            if (out.isEmpty()) {
-                out.append(part.first().lowercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            } else {
-                out.append(part.first().uppercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            }
-        }
-        if (out.isEmpty()) out.append("_")
-        if (out.first().isDigit()) out.insert(0, '_')
-        return out.toString()
-    }
+    fun tsFunctionName(key: String): String = lowerCamelCase(key)
 
     // ---------- Kotlin web source set ----------
 
@@ -838,136 +802,57 @@ internal object BirchWebResourcesEmitter {
         val module = modulePath(packageName)
         append("package ").append(packageName).append("\n\n")
         append("import dev.babananick.birch.core.ui.FontSource\n")
-        append("import dev.babananick.birch.resources.BirchAsyncResources\n")
-        append("import dev.babananick.birch.resources.ColorResource\n")
-        append("import dev.babananick.birch.resources.DrawableResource\n")
-        append("import dev.babananick.birch.resources.FileResource\n")
+        append("import dev.babananick.birch.resources.BirchWebFontEntry\n")
+        append("import dev.babananick.birch.resources.BirchWebImageEntry\n")
+        append("import dev.babananick.birch.resources.BirchWebResourcePack\n")
         append("import dev.babananick.birch.resources.FontResource\n\n")
         append("// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
-        append("/**\n")
-        append(" * Web handles for the `$DISTRIBUTION_DIRECTORY` distribution emitted next to the\n")
-        append(" * JS/Wasm bundle. Native TS/ESM hosts consume the same files through\n")
-        append(" * `birch-resources.mjs` + `birch-resources.d.ts`.\n")
-        append(" */\n")
-        append(visibility).append(" object ").append(objectName).append("Web {\n")
-
-        append("    /** Locales compiled into the Kotlin/JS lookup tables (synchronous first frame). */\n")
-        append("    public val inlinedLocales: Set<String> = setOf(")
+        append(visibility).append(" object ").append(objectName).append("Web : BirchWebResourcePack(\n")
+        append("    moduleAnchor = ").append(kt(packageName)).append(",\n")
+        append("    fallbackLocale = ").append(kt(fallbackLocale)).append(",\n")
+        append("    inlinedLocales = setOf(")
         append(split.inlinedLocales.sorted().joinToString(", ") { kt(it) })
-        append(")\n\n")
-
-        append("    /** Locales shipped as `locales/<tag>.json` chunks loaded via [preloadLocale]. */\n")
-        append("    public val asyncLocales: Set<String> = setOf(")
+        append("),\n")
+        append("    asyncLocales = setOf(")
         append(split.asyncLocales.sorted().joinToString(", ") { kt(it) })
-        append(")\n\n")
-
-        append("    /** Distribution stylesheet URL relative to the bundle root (link it from document `<head>`). */\n")
-        append("    public const val stylesheetUrl: String = \"$DISTRIBUTION_DIRECTORY/$STYLESHEET_NAME\"\n\n")
-
-        append("    /**\n")
-        append("     * Registers locale-chunk and file-asset URLs into [BirchAsyncResources].\n")
-        append("     * Idempotent; call once during web bootstrap before first resolution.\n")
-        append("     */\n")
-        append("    public fun registerRuntimeResources() {\n")
-        append("        BirchAsyncResources.markInlinedLocales(inlinedLocales)\n")
-        append("        BirchAsyncResources.registerLocaleChunkUrls(")
-            .append(kt(packageName)).append(", asyncLocaleChunkUrls, ").append(kt(fallbackLocale)).append(")\n")
-        append("        BirchAsyncResources.registerFileUrls(\"").append(escapeKotlinString(packageName)).append("\", fileAssetUrls)\n")
-        append("    }\n\n")
-
-        append("    /** CSS custom property (`var(--res-color-<name>)`) for a color resource. */\n")
-        append("    public fun cssVar(color: ColorResource): String =\n")
-        append("        \"var(--res-color-\" + cssColorToken(color.key) + \")\"\n\n")
-
-        append("    /** Light-mode asset URL for an image resource. */\n")
-        append("    public fun url(image: DrawableResource): String = imageEntries.getValue(image.key).url\n\n")
-
-        append("    /** Dark-mode asset URL, or `null` when no `-night` variant shipped. */\n")
-        append("    public fun darkUrl(image: DrawableResource): String? = imageEntries.getValue(image.key).darkUrl\n\n")
-
-        append("    /** Light-mode `srcSet` for density variants (`... 1x, ... 2x`), or `null`. */\n")
-        append("    public fun srcSet(image: DrawableResource): String? = imageEntries.getValue(image.key).srcSet\n\n")
-        append("    /** Dark-mode `srcSet` for density variants, or `null` when no dark densities shipped. */\n")
-        append("    public fun darkSrcSet(image: DrawableResource): String? = imageEntries.getValue(image.key).darkSrcSet\n\n")
-        append("    /** Theme-selectable `srcSet`: dark set in dark mode when a dark asset exists, else the light set. */\n")
-        append("    public fun srcSet(image: DrawableResource, darkMode: Boolean): String? {\n")
-        append("        val entry = imageEntries.getValue(image.key)\n")
-        append("        return if (darkMode && entry.darkUrl != null) entry.darkSrcSet else entry.srcSet\n")
-        append("    }\n\n")
-
-        append("    /** `@font-face` family name matching the emitted stylesheet. */\n")
-        append("    public fun fontFamily(font: FontResource): String = fontEntries.getValue(font.key).family\n\n")
-
-        append("    /** Font asset URL. */\n")
-        append("    public fun url(font: FontResource): String = fontEntries.getValue(font.key).url\n\n")
-
-        append("    /** [FontSource] rendering this font through the document-level `@font-face`. */\n")
-        append("    public fun fontSource(font: FontResource): FontSource = FontSource.Named(fontFamily(font))\n\n")
-
-        append("    /** Raw file asset URL. */\n")
-        append("    public fun url(file: FileResource): String = fileAssetUrls.getValue(file.key)\n\n")
-
-        append("    /** Fetches and installs the async locale chunk for [tag] (no-op when inlined/loaded). */\n")
-        append("    public suspend fun preloadLocale(tag: String): Unit = BirchAsyncResources.preloadLocale(tag)\n\n")
-
-        append("    private data class WebImageEntry(val url: String, val darkUrl: String?, val srcSet: String?, val darkSrcSet: String?)\n\n")
-        append("    private data class WebFontEntry(val family: String, val url: String)\n\n")
-
-        append("    private val asyncLocaleChunkUrls: Map<String, String> = mapOf(")
+        append("),\n")
+        append("    asyncLocaleChunkUrls = mapOf(")
         append(split.asyncLocales.sorted().joinToString(", ") { locale ->
             kt(locale) + " to " + kt("$DISTRIBUTION_DIRECTORY/$module/locales/$locale.json")
         })
-        append(")\n\n")
-
-        append("    private val fileAssetUrls: Map<String, String> = mapOf(")
+        append("),\n")
+        append("    fileAssetUrls = mapOf(")
         append(scan.files.keys.sorted().joinToString(", ") { key ->
             kt(key) + " to " + kt("$DISTRIBUTION_DIRECTORY/$module/files/$key")
         })
-        append(")\n\n")
-
-        append("    private val imageEntries: Map<String, WebImageEntry> = mapOf(")
+        append("),\n")
+        append("    imageEntries = mapOf(")
         append(scan.images.keys.sorted().joinToString(", ") { key ->
             val asset = scan.images.getValue(key)
             val universal = universalVariant(asset)
             val dark = darkVariant(asset)
             val srcSet = lightDensitySrcSet(asset)
             val darkSrcSet = darkDensitySrcSet(asset)
-            buildString {
-                append(kt(key))
-                append(" to WebImageEntry(")
-                append(kt("$DISTRIBUTION_DIRECTORY/${imageUrl(universal)}"))
-                append(", ")
-                append(dark?.let { kt("$DISTRIBUTION_DIRECTORY/${imageUrl(it)}") } ?: "null")
-                append(", ")
-                append(srcSet?.let { kt(rootSrcSet(it)) } ?: "null")
-                append(", ")
-                append(darkSrcSet?.let { kt(rootSrcSet(it)) } ?: "null")
-                append(")")
-            }
+            "${kt(key)} to BirchWebImageEntry(" +
+                "${kt("$DISTRIBUTION_DIRECTORY/${imageUrl(universal)}")}, " +
+                "${dark?.let { kt("$DISTRIBUTION_DIRECTORY/${imageUrl(it)}") } ?: "null"}, " +
+                "${srcSet?.let { kt(rootSrcSet(it)) } ?: "null"}, " +
+                "${darkSrcSet?.let { kt(rootSrcSet(it)) } ?: "null"})"
         })
-        append(")\n\n")
-
-        append("    private val fontEntries: Map<String, WebFontEntry> = mapOf(")
+        append("),\n")
+        append("    fontEntries = mapOf(")
         append(scan.fonts.keys.sorted().joinToString(", ") { key ->
             val font = scan.fonts.getValue(key)
-            buildString {
-                append(kt(key))
-                append(" to WebFontEntry(")
-                append(kt(fontCssFamily(key)))
-                append(", ")
-                append(kt("$DISTRIBUTION_DIRECTORY/fonts/${font.relativePath.substringAfterLast('/')}"))
-                append(")")
-            }
+            "${kt(key)} to BirchWebFontEntry(${kt(fontCssFamily(key))}, ${kt("$DISTRIBUTION_DIRECTORY/fonts/${font.relativePath.substringAfterLast('/')}")})"
         })
-        append(")\n\n")
-
-        append("    private fun cssColorToken(key: String): String =\n")
-        append("        key.lowercase().replace(Regex(\"[^a-z0-9]+\"), \"-\").trim('-')\n")
+        append("),\n")
+        append(") {\n")
+        append("    /** Distribution stylesheet URL relative to the bundle root (link it from document `<head>`). */\n")
+        append("    public const val stylesheetUrl: String = \"$DISTRIBUTION_DIRECTORY/$STYLESHEET_NAME\"\n\n")
+        append("    /** [FontSource] rendering this font through the document-level `@font-face`. */\n")
+        append("    public fun fontSource(font: FontResource): FontSource = FontSource.Named(fontFamily(font))\n")
         append("}\n")
     }
-
-    private fun escapeKotlinString(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
 
     /** Prefixes every candidate URL in a distribution-relative `srcset` with the distribution root. */
     fun rootSrcSet(srcSet: String): String = srcSet.split(", ").joinToString(", ") { candidate ->
@@ -976,17 +861,5 @@ internal object BirchWebResourcesEmitter {
             "$DISTRIBUTION_DIRECTORY/${candidate.substring(0, space)}${candidate.substring(space)}"
     }
 
-    private fun kt(value: String): String = buildString {
-        append('"')
-        for (c in value) when (c) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '$' -> append("\\$")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> append(c)
-        }
-        append('"')
-    }
+    private fun kt(value: String): String = ktString(value)
 }

@@ -233,20 +233,18 @@ class BirchWebResourcesEmitterTest {
             objectName = "Res",
             fallbackLocale = "en",
         )
+        assertContains(source, "public object ResWeb : BirchWebResourcePack(")
+        assertContains(source, "moduleAnchor = \"com.example.web.app\"")
+        assertContains(source, "fallbackLocale = \"en\"")
         assertContains(source, "\"fr\" to \"birch-resources/com/example/web/app/locales/fr.json\"")
         assertContains(source, "\"onboarding.json\" to \"birch-resources/com/example/web/app/files/onboarding.json\"")
         assertContains(
             source,
-            "BirchAsyncResources.registerLocaleChunkUrls(\"com.example.web.app\", asyncLocaleChunkUrls, \"en\")",
-        )
-        assertContains(source, "BirchAsyncResources.registerFileUrls(\"com.example.web.app\", fileAssetUrls)")
-        assertContains(
-            source,
-            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", null, " +
+            "BirchWebImageEntry(\"birch-resources/images/badge-mdpi.png\", null, " +
                 "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\", null)",
         )
-        assertContains(source, "public fun darkSrcSet(image: DrawableResource): String?")
-        assertContains(source, "public fun srcSet(image: DrawableResource, darkMode: Boolean): String?")
+        assertContains(source, "public const val stylesheetUrl: String = \"birch-resources/birch-resources.css\"")
+        assertContains(source, "public fun fontSource(font: FontResource): FontSource = FontSource.Named(fontFamily(font))")
     }
 
     @Test fun darkAndLightDensitySetsExposeSeparateSlotsAndRootKotlinPaths() {
@@ -297,17 +295,16 @@ class BirchWebResourcesEmitterTest {
         val kotlin = BirchWebResourcesEmitter.generateWebKotlin(scan, split, "com.example.web.app", "Res")
         assertContains(
             kotlin,
-            "WebImageEntry(\"birch-resources/images/badge-mdpi.png\", \"birch-resources/images/night/badge-mdpi.png\", " +
+            "BirchWebImageEntry(\"birch-resources/images/badge-mdpi.png\", \"birch-resources/images/night/badge-mdpi.png\", " +
                 "\"birch-resources/images/badge-mdpi.png 1x, birch-resources/images/badge-xhdpi.png 2x\", " +
                 "\"birch-resources/images/night/badge-mdpi.png 1x, birch-resources/images/night/badge-xhdpi.png 2x\")",
         )
         assertContains(
             kotlin,
-            "WebImageEntry(\"birch-resources/images/light_only.png\", null, " +
+            "BirchWebImageEntry(\"birch-resources/images/light_only.png\", null, " +
                 "\"birch-resources/images/light_only-mdpi.png 1x\", null)",
         )
         assertContains(mjs, "forDarkModeSrcSet(dark) { return dark && darkUrl ? darkSrcSet : srcSet; },")
-        assertContains(kotlin, "return if (darkMode && entry.darkUrl != null) entry.darkSrcSet else entry.srcSet")
     }
 
     @Test fun writeDistributionNamespacesChunksAndFilesAcrossModules() {
@@ -411,6 +408,6 @@ class BirchWebResourcesEmitterTest {
         val generated = outDir.resolve("AppResWeb.kt")
         assertTrue(Files.isRegularFile(generated))
         val content = Files.readString(generated)
-        assertContains(content, "internal object AppResWeb {")
+        assertContains(content, "internal object AppResWeb : BirchWebResourcePack(")
     }
 }

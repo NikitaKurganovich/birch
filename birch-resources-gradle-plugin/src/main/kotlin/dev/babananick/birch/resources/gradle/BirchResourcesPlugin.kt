@@ -389,12 +389,7 @@ class BirchResourcesPlugin : Plugin<Project> {
 
     internal companion object {
         /** `shared-ui` → `SharedUiResources` (bundle file: `SharedUiResources.bundle`). */
-        @JvmStatic fun defaultAppleBundleName(moduleName: String): String {
-            val parts = moduleName.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-            val pascal = parts.joinToString("") { part ->
-                part.first().uppercaseChar() + part.drop(1)
-            }.ifEmpty { "Birch" }
-            return (if (pascal.first().isDigit()) "_$pascal" else pascal) + "Resources"
-        }
+        @JvmStatic fun defaultAppleBundleName(moduleName: String): String =
+            upperCamelCase(moduleName, fallback = "Birch") + "Resources"
     }
 }

@@ -1,23 +1,24 @@
 package dev.babananick.birch.web
 
-import dev.babananick.birch.core.BirchHostNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchPropFlags
 import dev.babananick.birch.interop.BirchNativeSlotSpec
 import kotlinx.browser.document
 import org.w3c.dom.HTMLElement
 import kotlin.reflect.KClass
 
 /**
- * Imperative lifecycle delegate for foreign UI mounted inside a [BirchHostNode]
+ * Imperative lifecycle delegate for foreign UI mounted inside a `Host` [BirchNode]
  * on the Web DOM renderer.
  */
 public interface DomHostDelegate {
-    public fun mount(container: HTMLElement, node: BirchHostNode)
-    public fun update(container: HTMLElement, node: BirchHostNode)
-    public fun unmount(container: HTMLElement, node: BirchHostNode)
+    public fun mount(container: HTMLElement, node: BirchNode)
+    public fun update(container: HTMLElement, node: BirchNode)
+    public fun unmount(container: HTMLElement, node: BirchNode)
 }
 
 /**
- * Payload assigned to [BirchHostNode.spec] on the Web DOM renderer.
+ * Payload assigned to [BirchNode.spec] on the Web DOM renderer.
  * Provides a factory for the [DomHostDelegate] managing the embedded content.
  */
 public interface DomHostSpec {
@@ -60,14 +61,12 @@ internal class WebSlotRegistry(
     }
 }
 
-internal class DomHostNode(
-    private val peer: DomPeer,
+internal class DomHostPeer(
+    el: HTMLElement,
     private val slotRegistry: WebSlotRegistry? = null,
     private val useShadowSlotProjection: Boolean = false,
-) : BirchHostNode(), DomWidgetNode {
-    override val el: HTMLElement get() = peer.el
-    override val domPeer: DomPeer get() = peer
-
+    postApplyQueue: DomPostApplyQueue? = null,
+) : DomPeer(el, postApplyQueue) {
     private var delegate: DomHostDelegate? = null
     private var mountedSpecClass: KClass<out DomHostSpec>? = null
     private var activeSlotName: String? = null
@@ -77,44 +76,50 @@ internal class DomHostNode(
     private var deactivated: Boolean = false
     private var needsSync: Boolean = false
 
-    private fun sync(forceConnectedCheck: Boolean = true) {
+    init {
+        postApplyQueue?.registerSpecialNode()
+    }
+
+    private fun sync(node: BirchNode, changedMask: Int, forceConnectedCheck: Boolean = true) {
         if (disposed || deactivated) return
-        peer.applyStyle(style)
-        peer.applyModifier(resolvedModifier)
+        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(node.style)
+        if (changedMask and BirchPropFlags.MODIFIER != 0) applyModifier(node.resolvedModifier)
         if (forceConnectedCheck && !isElementConnected(el)) {
             needsSync = true
+            postApplyQueue?.enqueueHost(node)
             return
         }
         needsSync = false
+        postApplyQueue?.removeHost(node)
 
-        when (val currentSpec = spec) {
+        when (val currentSpec = node.spec) {
             is BirchNativeSlotSpec -> {
-                unmountDelegate()
+                unmountDelegate(node)
                 syncNativeSlot(currentSpec.name)
             }
             is DomHostSpec -> {
                 unmountNativeSlot()
                 val active = delegate
                 if (active == null || mountedSpecClass != currentSpec::class) {
-                    unmountDelegate()
+                    unmountDelegate(node)
                     val created = currentSpec.createDelegate()
                     delegate = created
                     mountedSpecClass = currentSpec::class
-                    created.mount(el, this)
+                    created.mount(el, node)
                 } else {
-                    active.update(el, this)
+                    active.update(el, node)
                 }
             }
             else -> {
-                unmountDelegate()
+                unmountDelegate(node)
                 unmountNativeSlot()
             }
         }
     }
 
-    internal fun ensureMountedIfDeferred(allowDisconnected: Boolean = false) {
+    internal fun ensureMountedIfDeferred(node: BirchNode, allowDisconnected: Boolean = false) {
         if (!disposed && !deactivated && needsSync && (allowDisconnected || isElementConnected(el))) {
-            sync(forceConnectedCheck = !allowDisconnected)
+            sync(node, BirchPropFlags.ALL, forceConnectedCheck = !allowDisconnected)
         }
     }
 
@@ -163,11 +168,11 @@ internal class DomHostNode(
         }
     }
 
-    private fun unmountDelegate() {
+    private fun unmountDelegate(node: BirchNode) {
         val active = delegate ?: return
         delegate = null
         mountedSpecClass = null
-        active.unmount(el, this)
+        active.unmount(el, node)
     }
 
     private fun unmountNativeSlot() {
@@ -183,38 +188,34 @@ internal class DomHostNode(
         el.classList.remove("birch-slot")
     }
 
-    private fun disposePeer() {
+    override fun onInserted(node: BirchNode) = sync(node, BirchPropFlags.ALL)
+
+    override fun onUpdated(node: BirchNode, changedMask: Int) {
+        if (changedMask == BirchPropFlags.CALLBACK) return
+        sync(node, changedMask)
+    }
+
+    override fun onDeactivate(node: BirchNode) {
+        deactivated = true
+        needsSync = false
+        postApplyQueue?.removeHost(node)
+        unmountDelegate(node)
+        unmountNativeSlot()
+    }
+
+    override fun onReuse(node: BirchNode) {
+        deactivated = false
+        needsSync = (node.spec is DomHostSpec || node.spec is BirchNativeSlotSpec)
+        if (needsSync) postApplyQueue?.enqueueHost(node)
+    }
+
+    override fun onRemoved(node: BirchNode) {
         if (disposed) return
         disposed = true
         needsSync = false
-        unmountDelegate()
+        postApplyQueue?.removeHost(node)
+        postApplyQueue?.unregisterSpecialNode()
+        unmountDelegate(node)
         unmountNativeSlot()
-    }
-
-    override fun onInserted() = sync()
-    override fun onUpdated() = sync()
-
-    override fun onDeactivate() {
-        deactivated = true
-        needsSync = false
-        unmountDelegate()
-        unmountNativeSlot()
-        super.onDeactivate()
-    }
-
-    override fun onReuse() {
-        deactivated = false
-        needsSync = (spec is DomHostSpec || spec is BirchNativeSlotSpec)
-        super.onReuse()
-    }
-
-    override fun onRelease() {
-        disposePeer()
-        super.onRelease()
-    }
-
-    override fun onRemoved() {
-        disposePeer()
-        super.onRemoved()
     }
 }

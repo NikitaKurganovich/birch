@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.SolidColor
 import dev.babananick.birch.core.style.style
@@ -91,48 +92,48 @@ class GtkLifecycleAndRefcountTest {
         val ctx = GtkHostContext(manager, onTreeDirty = {})
         val factory = GtkWidgetFactory(ctx)
 
-        val root = factory.root() as GtkRootNode
-        val box = factory.box() as GtkBoxNode
-        val col = factory.column() as GtkColumnNode
-        val row = factory.row() as GtkRowNode
-        val scroll = factory.scrollColumn() as GtkScrollNode
-        val lazy = factory.lazyList() as GtkLazyListNode
-        val text = factory.text() as GtkTextNode
-        val button = factory.button() as GtkButtonNode
-        val spacer = factory.spacer() as GtkSpacerNode
+        val root = factory.createRoot()
+        val box = factory.createNode(BirchNodeKind.Box)
+        val col = factory.createNode(BirchNodeKind.Column)
+        val row = factory.createNode(BirchNodeKind.Row)
+        val scroll = factory.createNode(BirchNodeKind.Scroll)
+        val lazy = factory.createLazyList()
+        val text = factory.createNode(BirchNodeKind.Text)
+        val button = factory.createNode(BirchNodeKind.Button)
+        val spacer = factory.createNode(BirchNodeKind.Spacer)
 
-        assertEquals(1u, birch_gtk_object_ref_count(root.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(box.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(col.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(row.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(scroll.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(lazy.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(text.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(button.widget))
-        assertEquals(1u, birch_gtk_object_ref_count(spacer.widget))
+        assertEquals(1u, birch_gtk_object_ref_count(root.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(box.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(col.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(row.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(scroll.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(lazy.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(text.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(button.gtkWidget))
+        assertEquals(1u, birch_gtk_object_ref_count(spacer.gtkWidget))
 
-        assertEquals(1, birch_gtk_widget_has_css_class(root.widget, "birch-root"))
-        assertEquals(1, birch_gtk_widget_has_css_class(box.widget, "birch-box"))
-        assertEquals(1, birch_gtk_widget_has_css_class(col.widget, "birch-column"))
-        assertEquals(1, birch_gtk_widget_has_css_class(row.widget, "birch-row"))
-        assertEquals(1, birch_gtk_widget_has_css_class(scroll.widget, "birch-scroll"))
-        assertEquals(1, birch_gtk_widget_has_css_class(scroll.widget, "birch-column"))
-        assertEquals(1, birch_gtk_widget_has_css_class(lazy.widget, "birch-lazy-list"))
-        assertEquals(1, birch_gtk_widget_has_css_class(lazy.widget, "birch-lazy-vertical"))
-        assertEquals(1, birch_gtk_widget_has_css_class(text.widget, "birch-text"))
-        assertEquals(1, birch_gtk_widget_has_css_class(button.widget, "birch-button"))
-        assertEquals(1, birch_gtk_widget_has_css_class(spacer.widget, "birch-spacer"))
+        assertEquals(1, birch_gtk_widget_has_css_class(root.gtkWidget, "birch-root"))
+        assertEquals(1, birch_gtk_widget_has_css_class(box.gtkWidget, "birch-box"))
+        assertEquals(1, birch_gtk_widget_has_css_class(col.gtkWidget, "birch-column"))
+        assertEquals(1, birch_gtk_widget_has_css_class(row.gtkWidget, "birch-row"))
+        assertEquals(1, birch_gtk_widget_has_css_class(scroll.gtkWidget, "birch-scroll"))
+        assertEquals(1, birch_gtk_widget_has_css_class(scroll.gtkWidget, "birch-column"))
+        assertEquals(1, birch_gtk_widget_has_css_class(lazy.gtkWidget, "birch-lazy-list"))
+        assertEquals(1, birch_gtk_widget_has_css_class(lazy.gtkWidget, "birch-lazy-vertical"))
+        assertEquals(1, birch_gtk_widget_has_css_class(text.gtkWidget, "birch-text"))
+        assertEquals(1, birch_gtk_widget_has_css_class(button.gtkWidget, "birch-button"))
+        assertEquals(1, birch_gtk_widget_has_css_class(spacer.gtkWidget, "birch-spacer"))
 
         val nodes = listOf(spacer, button, text, lazy, scroll, row, col, box, root)
-        nodes.forEach { birch_gtk_object_ref(it.widget) }
+        nodes.forEach { birch_gtk_object_ref(it.gtkWidget) }
         try {
-            nodes.forEach { it.disposePeer() }
+            nodes.forEach { it.disposeGtkPeer() }
             nodes.forEach { node ->
-                assertTrue(node.isDisposed)
-                assertEquals(1u, birch_gtk_object_ref_count(node.widget))
+                assertTrue(node.isGtkDisposed)
+                assertEquals(1u, birch_gtk_object_ref_count(node.gtkWidget))
             }
         } finally {
-            nodes.forEach { birch_gtk_object_unref(it.widget) }
+            nodes.forEach { birch_gtk_object_unref(it.gtkWidget) }
         }
         manager.dispose()
         drainMainLoop()
@@ -197,38 +198,38 @@ class GtkLifecycleAndRefcountTest {
             )
             assertTrue(rootLayout.rectOf(rootNode).width == 400f)
 
-            val mainCol = rootNode.children[0] as GtkColumnNode
-            val tapLabel = mainCol.children[0] as GtkTextNode
-            val row = mainCol.children[1] as GtkRowNode
-            val incButton = row.children[0] as GtkButtonNode
-            val multiButton = row.children[1] as GtkButtonNode
-            val bannerBox = mainCol.children[2] as GtkBoxNode
+            val mainCol = rootNode.children[0]
+            val tapLabel = mainCol.children[0]
+            val row = mainCol.children[1]
+            val incButton = row.children[0]
+            val multiButton = row.children[1]
+            val bannerBox = mainCol.children[2]
 
-            assertEquals("Taps: 0", birch_gtk_label_get_text(tapLabel.widget)?.toKString())
-            assertNotNull(birch_gtk_widget_get_parent(bannerBox.widget))
-            assertTrue(birch_gtk_object_ref_count(bannerBox.widget) >= 2u)
-            assertNotNull(birch_gtk_widget_get_parent(multiButton.children[0].let { (it as GtkWidgetNode).widget }))
+            assertEquals("Taps: 0", birch_gtk_label_get_text(tapLabel.gtkWidget)?.toKString())
+            assertNotNull(birch_gtk_widget_get_parent(bannerBox.gtkWidget))
+            assertTrue(birch_gtk_object_ref_count(bannerBox.gtkWidget) >= 2u)
+            assertNotNull(birch_gtk_widget_get_parent(multiButton.children[0].gtkWidget))
 
             val heldNodes = listOf(mainCol, tapLabel, row, incButton, multiButton)
-            heldNodes.forEach { birch_gtk_object_ref(it.widget) }
+            heldNodes.forEach { birch_gtk_object_ref(it.gtkWidget) }
             try {
-                // Hold a test reference on bannerBox.widget so we can safely verify
+                // Hold a test reference on bannerBox.gtkWidget so we can safely verify
                 // unparenting and zero leaked peer references after removal.
-                birch_gtk_object_ref(bannerBox.widget)
+                birch_gtk_object_ref(bannerBox.gtkWidget)
                 try {
                     // Emit real GTK "clicked" signals on both buttons and pump main loop + frame clock.
-                    birch_gtk_button_emit_clicked(incButton.widget)
-                    birch_gtk_button_emit_clicked(multiButton.widget)
+                    birch_gtk_button_emit_clicked(incButton.gtkWidget)
+                    birch_gtk_button_emit_clicked(multiButton.gtkWidget)
                     drainMainLoop()
                     clock.pulse(16_666_666L)
                     drainMainLoop()
 
-                    assertEquals("Taps: 1", birch_gtk_label_get_text(tapLabel.widget)?.toKString())
-                    assertTrue(bannerBox.isDisposed)
-                    assertNull(birch_gtk_widget_get_parent(bannerBox.widget))
-                    assertEquals(1u, birch_gtk_object_ref_count(bannerBox.widget))
+                    assertEquals("Taps: 1", birch_gtk_label_get_text(tapLabel.gtkWidget)?.toKString())
+                    assertTrue(bannerBox.isGtkDisposed)
+                    assertNull(birch_gtk_widget_get_parent(bannerBox.gtkWidget))
+                    assertEquals(1u, birch_gtk_object_ref_count(bannerBox.gtkWidget))
                 } finally {
-                    birch_gtk_object_unref(bannerBox.widget)
+                    birch_gtk_object_unref(bannerBox.gtkWidget)
                 }
 
                 session.birchRoot.dispose()
@@ -236,12 +237,12 @@ class GtkLifecycleAndRefcountTest {
                 drainMainLoop()
 
                 heldNodes.forEach { node ->
-                    assertTrue(node.isDisposed)
-                    assertNull(birch_gtk_widget_get_parent(node.widget))
-                    assertEquals(1u, birch_gtk_object_ref_count(node.widget))
+                    assertTrue(node.isGtkDisposed)
+                    assertNull(birch_gtk_widget_get_parent(node.gtkWidget))
+                    assertEquals(1u, birch_gtk_object_ref_count(node.gtkWidget))
                 }
             } finally {
-                heldNodes.forEach { birch_gtk_object_unref(it.widget) }
+                heldNodes.forEach { birch_gtk_object_unref(it.gtkWidget) }
             }
         } finally {
             session?.birchRoot?.dispose()

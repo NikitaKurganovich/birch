@@ -2,20 +2,8 @@ package dev.babananick.birch.resources
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchRadioButtonNode
-import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
 import dev.babananick.birch.core.BirchRuntime
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.style.DeviceLocale
 import dev.babananick.birch.core.style.DeviceTheme
 import kotlin.coroutines.ContinuationInterceptor
@@ -142,17 +130,4 @@ private object ModuleScopeFrameClock : androidx.compose.runtime.MonotonicFrameCl
     override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R = onFrame(0L)
 }
 
-private object ModuleScopeWidgetFactory : WidgetFactory {
-    override fun root(): BirchRootNode = object : BirchRootNode() {}
-    override fun box(): BirchBoxNode = object : BirchBoxNode() {}
-    override fun column(): BirchColumnNode = object : BirchColumnNode() {}
-    override fun row(): BirchRowNode = object : BirchRowNode() {}
-    override fun scrollColumn(): BirchScrollNode = object : BirchScrollNode() {}
-    override fun lazyList(): BirchLazyListNode = object : BirchLazyListNode() {}
-    override fun text(): BirchTextNode = object : BirchTextNode() {}
-    override fun button(): BirchButtonNode = object : BirchButtonNode() {}
-    override fun switch(): BirchSwitchNode = object : BirchSwitchNode() {}
-    override fun checkbox(): BirchCheckboxNode = object : BirchCheckboxNode() {}
-    override fun radioButton(): BirchRadioButtonNode = object : BirchRadioButtonNode() {}
-    override fun spacer(): BirchSpacerNode = object : BirchSpacerNode() {}
-}
+private object ModuleScopeWidgetFactory : WidgetFactory

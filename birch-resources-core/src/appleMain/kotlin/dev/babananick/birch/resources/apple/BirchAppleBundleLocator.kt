@@ -88,9 +88,6 @@ public object BirchAppleBundleLocator {
     private fun loadedBundles(): List<NSBundle> =
         (NSBundle.allBundles + NSBundle.allFrameworks).mapNotNull { it as? NSBundle }
 
-    private fun hostsManifest(bundle: NSBundle): Boolean =
-        bundle.pathForResource(MANIFEST_NAME, ofType = null, inDirectory = null, forLocalization = null) != null
-
     /** Reads the `bundleName` field of the bundle manifest (pure-Kotlin JSON). */
     private fun manifestBundleName(bundle: NSBundle): String? {
         val path = bundle.pathForResource(MANIFEST_NAME, ofType = null, inDirectory = null, forLocalization = null)

@@ -10,38 +10,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.babananick.birch.core.BirchBottomSheetNode
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
-import dev.babananick.birch.core.BirchDialogNode
-import dev.babananick.birch.core.BirchFlowColumnNode
-import dev.babananick.birch.core.BirchFlowRowNode
-import dev.babananick.birch.core.BirchHostNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchPopupNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
-import dev.babananick.birch.core.style.BirchTheme
-import dev.babananick.birch.core.style.DeviceTheme
-import dev.babananick.birch.interop.BirchScreenHandle
-import dev.babananick.birch.core.image.BirchImageNode
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.items
+import dev.babananick.birch.core.style.BirchTheme
+import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.widgets.BasicDialog
+import dev.babananick.birch.core.widgets.Box
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Host
@@ -49,12 +37,13 @@ import dev.babananick.birch.core.widgets.OverlayDismissReason
 import dev.babananick.birch.core.widgets.Row
 import dev.babananick.birch.core.widgets.ScrollableColumn
 import dev.babananick.birch.core.widgets.Text
+import dev.babananick.birch.interop.BirchScreenHandle
 import dev.babananick.birch.ios.swiftui.SwiftUIBridge
-import dev.babananick.birch.ios.swiftui.SwiftUIButtonPeer
-import dev.babananick.birch.ios.swiftui.SwiftUIDialogPeer
 import dev.babananick.birch.ios.swiftui.SwiftUIKitWidgetFactory
 import dev.babananick.birch.ios.swiftui.SwiftUINode
-import dev.babananick.birch.ios.swiftui.SwiftUIPeerOwner
+import dev.babananick.birch.ios.swiftui.SwiftUIPeer
+import dev.babananick.birch.ios.swiftui.disposeSwiftUIPeer
+import dev.babananick.birch.ios.swiftui.swiftNode
 import dev.babananick.birch.test.RendererContractHarness
 import dev.babananick.birch.test.RendererContractTest
 import dev.babananick.birch.test.StandaloneRendererHarness
@@ -68,10 +57,8 @@ import platform.UIKit.UISemanticContentAttributeForceRightToLeft
 import platform.UIKit.UIStackView
 import platform.UIKit.UIView
 import platform.UIKit.UIWindow
-import kotlin.experimental.ExperimentalNativeApi
 import kotlin.native.ref.WeakReference
 import kotlin.native.runtime.GC
-import kotlin.native.runtime.NativeRuntimeApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -103,6 +90,7 @@ private class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})
     val ops = mutableListOf<String>()
     val createdNodes = mutableSetOf<SwiftUINode>()
+    val updatedNodes = mutableListOf<SwiftUINode>()
     val disposedNodes = mutableSetOf<SwiftUINode>()
 
     override fun rootContainerView(): UIView = container
@@ -117,7 +105,10 @@ private class RecordingSwiftUIBridge : SwiftUIBridge {
     }
     override fun didRemoveChildren(parent: SwiftUINode, index: Int, count: Int) { ops += "remove@$index:$count" }
     override fun didMoveChildren(parent: SwiftUINode, from: Int, to: Int, count: Int) { ops += "move@$from>$to:$count" }
-    override fun didUpdate(node: SwiftUINode) { ops += "update" }
+    override fun didUpdate(node: SwiftUINode) {
+        updatedNodes += node
+        ops += "update"
+    }
     override fun didDispose(node: SwiftUINode) {
         disposedNodes += node
         ops += "dispose"
@@ -139,54 +130,39 @@ private class TrackingIosWidgetFactory(
         return node
     }
 
-    override fun root(): BirchRootNode = track(delegate.root())
-    override fun box(): BirchBoxNode = track(delegate.box())
-    override fun column(): BirchColumnNode = track(delegate.column())
-    override fun row(): BirchRowNode = track(delegate.row())
-    override fun scrollColumn(): BirchScrollNode = track(delegate.scrollColumn())
-    override fun flowRow(): BirchFlowRowNode = track(delegate.flowRow())
-    override fun flowColumn(): BirchFlowColumnNode = track(delegate.flowColumn())
-    override fun lazyList(): BirchLazyListNode = track(delegate.lazyList())
-    override fun text(): BirchTextNode = track(delegate.text())
-    override fun button(): BirchButtonNode = track(delegate.button())
-    override fun switch(): BirchSwitchNode = track(delegate.switch())
-    override fun checkbox(): BirchCheckboxNode = track(delegate.checkbox())
-    override fun radioButton(): BirchRadioButtonNode = track(delegate.radioButton())
-    override fun spacer(): BirchSpacerNode = track(delegate.spacer())
-    override fun host(): BirchHostNode = track(delegate.host())
-    override fun image(): BirchImageNode = track(delegate.image())
-    override fun dialog(): BirchDialogNode = track(delegate.dialog())
-    override fun bottomSheet(): BirchBottomSheetNode = track(delegate.bottomSheet())
-    override fun popup(): BirchPopupNode = track(delegate.popup())
+    override fun createRoot(): BirchRootNode = track(delegate.createRoot())
+    override fun createNode(kind: BirchNodeKind): BirchNode = track(delegate.createNode(kind))
+    override fun createLazyList(): BirchLazyListNode = track(delegate.createLazyList())
+    override fun createPeer(kind: BirchNodeKind): BirchPeer? = delegate.createPeer(kind)
 
     fun verifyAllDisposed() {
         for (ref in tracked) {
             val node = ref.get() ?: continue
-            val disposed = when (node) {
-                is UIKitPeer -> node.isDisposed
-                is SwiftUIPeerOwner -> node.isDisposed
-                else -> error("Unexpected iOS node type: ${node::class.simpleName}")
+            val disposed = when (val p = node.peer) {
+                is UIKitPeer -> p.isDisposed
+                is SwiftUIPeer -> p.isDisposed
+                else -> error("Unexpected iOS peer type: ${p?.let { it::class.simpleName }}")
             }
-            assertTrue(disposed, "Expected iOS peer ${node::class.simpleName} to be disposed")
+            assertTrue(disposed, "Expected iOS peer for ${node.kind} to be disposed")
         }
         tracked.clear()
     }
 }
 
-private fun iosNodeDisposed(node: BirchNode): Boolean? = when (node) {
-    is UIKitPeer -> node.isDisposed
-    is SwiftUIPeerOwner -> node.isDisposed
+private fun iosNodeDisposed(node: BirchNode): Boolean? = when (val p = node.peer) {
+    is UIKitPeer -> p.isDisposed
+    is SwiftUIPeer -> p.isDisposed
     else -> null
 }
 
 private fun iosDisposeRoot(root: BirchRootNode) {
-    (root as? UIKitPeer)?.disposePeer()
-    (root as? SwiftUIPeerOwner)?.disposePeer()
+    root.disposeUIKitPeer()
+    root.disposeSwiftUIPeer()
 }
 
 private fun iosDisposeExtra(node: BirchNode) {
-    (node as? UIKitPeer)?.disposePeer()
-    (node as? SwiftUIPeerOwner)?.disposePeer()
+    node.disposeUIKitPeer()
+    node.disposeSwiftUIPeer()
 }
 
 class UIKitRendererContractTest : RendererContractTest() {
@@ -194,7 +170,7 @@ class UIKitRendererContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
         return StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -205,7 +181,7 @@ class UIKitRendererContractTest : RendererContractTest() {
     @Test
     fun subtreeInsertedIntoMountedRtlStackKeepsPhysicalPaddingOnTheLeft() {
         val harness = createHarness()
-        val root = (harness.root as UIKitRootNode).view
+        val root = harness.root.uiKitView
         val window = UIWindow(frame = CGRectMake(0.0, 0.0, 320.0, 480.0))
         try {
             root.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft
@@ -218,14 +194,14 @@ class UIKitRendererContractTest : RendererContractTest() {
                     Column(modifier = Modifier.padding(start = 12.dp).absolutePadding(left = 5.dp)) {}
                 }
             }
-            val inner = harness.root.childAt(0).childAt(0) as UIKitColumnNode
-            assertEquals(window, inner.view.window)
-            inner.view.layoutMargins.useContents {
+            val innerView = harness.root.childAt(0).childAt(0).uiKitView
+            assertEquals(window, innerView.window)
+            innerView.layoutMargins.useContents {
                 assertEquals(5.0, left)
                 assertEquals(12.0, right)
             }
             root.layoutIfNeeded()
-            inner.view.layoutMargins.useContents {
+            innerView.layoutMargins.useContents {
                 assertEquals(5.0, left)
                 assertEquals(12.0, right)
             }
@@ -241,7 +217,7 @@ class UIKitRendererContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -253,8 +229,7 @@ class UIKitRendererContractTest : RendererContractTest() {
                     Text("Inside ScrollableColumn")
                 }
             }
-            val scrollNode = harness.root.childAt(0) as UIKitScrollNode
-            val scrollView = scrollNode.view as UIScrollView
+            val scrollView = harness.root.childAt(0).uiKitView as UIScrollView
             assertTrue(scrollView.constraints.isNotEmpty(), "Expected layout guide constraints on UIScrollView")
             assertEquals(1, scrollView.subviews.count { it is UIStackView })
         } finally {
@@ -268,7 +243,7 @@ class UIKitRendererContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -293,17 +268,17 @@ class UIKitRendererContractTest : RendererContractTest() {
                 }
             }
             val col = harness.root.childAt(0)
-            val dialog = col.childAt(0) as UIKitDialogNode
-            val rootView = (harness.root as UIKitRootNode).view
-            assertTrue(dialog.view.hidden, "Inline placeholder view should remain hidden")
-            assertTrue(dialog.support.scrimView.superview === rootView)
-            assertTrue(dialog.support.surfaceStack.superview === rootView)
+            val dialogPeer = col.childAt(0).peer as UIKitOverlayPeer
+            val rootView = harness.root.uiKitView
+            assertTrue(dialogPeer.view.hidden, "Inline placeholder view should remain hidden")
+            assertTrue(dialogPeer.scrimView.superview === rootView)
+            assertTrue(dialogPeer.surfaceStack.superview === rootView)
 
-            dialog.support.tapSink.onScrimTap()
+            dialogPeer.simulateScrimTap()
             assertEquals(1, dismissCount)
             harness.pump()
-            assertNull(dialog.support.scrimView.superview)
-            assertNull(dialog.support.surfaceStack.superview)
+            assertNull(dialogPeer.scrimView.superview)
+            assertNull(dialogPeer.surfaceStack.superview)
         } finally {
             harness.dispose()
         }
@@ -315,7 +290,7 @@ class UIKitRendererContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -338,6 +313,53 @@ class UIKitRendererContractTest : RendererContractTest() {
         }
         harness.afterDisposeVerify()
     }
+
+    @Test
+    fun uikitBoxPeerKeepsConstraintsStableOnPaddingOrScaleOnlyUpdate() {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var pad by mutableStateOf(4)
+        var scaleVal by mutableStateOf(1f)
+        var growChild by mutableStateOf(false)
+        try {
+            harness.setContent {
+                Box(modifier = Modifier.size(200.dp, 200.dp), alignment = Alignment2D.Center) {
+                    val base = if (growChild) Modifier.grow(1f) else Modifier
+                    Text("Hi", modifier = base.padding(pad.dp).scale(scaleVal))
+                }
+            }
+            val boxView = harness.root.childAt(0).uiKitView
+            val initialConstraints = boxView.constraints.toList()
+            assertTrue(initialConstraints.isNotEmpty())
+
+            // Changing only padding and scale must reuse the existing placement constraints.
+            pad = 12
+            scaleVal = 1.5f
+            harness.pump()
+            val afterPadScale = boxView.constraints.toList()
+            assertEquals(initialConstraints.size, afterPadScale.size)
+            assertTrue(
+                initialConstraints.all { prev -> afterPadScale.any { it === prev } },
+                "Expected Box placement constraints to stay intact on padding/scale-only child update",
+            )
+
+            // Switching child to grow(1f) must rebuild placement constraints to fill all 4 edges.
+            growChild = true
+            harness.pump()
+            val afterGrow = boxView.constraints.toList()
+            assertEquals(initialConstraints.size + 2, afterGrow.size)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
 }
 
 class SwiftUiBridgeContractTest : RendererContractTest() {
@@ -345,7 +367,7 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(RecordingSwiftUIBridge()))
         return StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            onClickButton = { it.swiftNode.performClick() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -359,7 +381,7 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            onClickButton = { it.swiftNode.performClick() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -392,7 +414,7 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
         val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            onClickButton = { it.swiftNode.performClick() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,
@@ -416,14 +438,76 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
                     }
                 }
             }
-            val dialogPeer = harness.root.childAt(0).childAt(0) as SwiftUIDialogPeer
-            assertEquals(SwiftUINode.KIND_DIALOG, dialogPeer.swift.kind)
-            assertTrue(dialogPeer.swift.overlayPresented)
+            val dialogSwift = harness.root.childAt(0).childAt(0).swiftNode
+            assertEquals(SwiftUINode.KIND_DIALOG, dialogSwift.kind)
+            assertTrue(dialogSwift.overlayPresented)
 
-            dialogPeer.swift.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
+            dialogSwift.performDismiss(OverlayDismissReason.OutsideClick.ordinal)
             assertTrue(dismissed)
             harness.pump()
-            assertTrue(dialogPeer.swift in bridge.disposedNodes)
+            assertTrue(dialogSwift in bridge.disposedNodes)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
+
+    @Test
+    fun swiftUiLazyListAndCallbackOnlyUpdatesAvoidSpuriousBridgeUpdates() {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { it.swiftNode.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var count by mutableStateOf(0)
+        var itemCount by mutableStateOf(5)
+        var tappedWith = -1
+        try {
+            harness.setContent {
+                Column {
+                    Text("Counter $count")
+                    Button(onClick = { tappedWith = count }) {
+                        Text("Tap")
+                    }
+                    LazyColumn(modifier = Modifier.size(200.dp, 120.dp)) {
+                        items(itemCount, key = { it }) { idx -> Text("Row $idx") }
+                    }
+                }
+            }
+            val col = harness.root.childAt(0)
+            val buttonSwift = col.childAt(1).swiftNode
+            val lazyNode = col.childAt(2) as BirchLazyListNode
+            val lazySwift = lazyNode.swiftNode
+
+            bridge.updatedNodes.clear()
+            count = 1
+            harness.pump()
+            lazyNode.onCommitted()
+            assertFalse(
+                lazySwift in bridge.updatedNodes,
+                "Unchanged LazyList must not emit spurious didUpdate on parent recomposition or commit",
+            )
+            assertFalse(
+                buttonSwift in bridge.updatedNodes,
+                "Callback-only Button recomposition must not emit bridge didUpdate",
+            )
+            buttonSwift.performClick()
+            assertEquals(1, tappedWith, "Updated click closure must fire even without bridge didUpdate")
+
+            bridge.updatedNodes.clear()
+            itemCount = 6
+            harness.pump()
+            assertEquals(
+                1,
+                bridge.updatedNodes.count { it === lazySwift },
+                "Item count change must emit exactly one LazyList didUpdate (no duplicate onCommitted update)",
+            )
+            assertEquals(6, lazySwift.lazyItemCount)
         } finally {
             harness.dispose()
         }
@@ -449,17 +533,15 @@ class IosMemoryLeakTest {
     }
 
     private fun mountUIKitAndDisposeWeakRefs(): List<WeakReference<BirchNode>> = autoreleasepool {
-        val harness = UIKitRendererContractTest().let {
-            val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
-            StandaloneRendererHarness(
-                factory = factory,
-                onClickButton = { (it as UIKitButtonNode).tapSink.tap() },
-                nodeDisposedState = ::iosNodeDisposed,
-                extraDisposeNode = ::iosDisposeExtra,
-                onDisposeRoot = ::iosDisposeRoot,
-                afterDisposeHook = { factory.verifyAllDisposed() },
-            )
-        }
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
         harness.setContent {
             Column {
                 Row {
@@ -496,7 +578,7 @@ class IosMemoryLeakTest {
         val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
         val harness = StandaloneRendererHarness(
             factory = factory,
-            onClickButton = { (it as SwiftUIButtonPeer).swift.performClick() },
+            onClickButton = { it.swiftNode.performClick() },
             nodeDisposedState = ::iosNodeDisposed,
             extraDisposeNode = ::iosDisposeExtra,
             onDisposeRoot = ::iosDisposeRoot,

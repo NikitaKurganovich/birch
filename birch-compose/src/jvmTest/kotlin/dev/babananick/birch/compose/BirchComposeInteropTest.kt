@@ -45,21 +45,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp as composeDp
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBoxNode
-import dev.babananick.birch.core.BirchButtonNode
-import dev.babananick.birch.core.BirchCheckboxNode
-import dev.babananick.birch.core.BirchColumnNode
 import dev.babananick.birch.core.BirchContent
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchRadioButtonNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
-import dev.babananick.birch.core.BirchRowNode
-import dev.babananick.birch.core.BirchScrollNode
-import dev.babananick.birch.core.BirchSpacerNode
-import dev.babananick.birch.core.BirchSwitchNode
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.devtools.DevOverlay
+import dev.babananick.birch.core.layout.BirchMeasurable
+import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.LazyRow
@@ -112,33 +106,7 @@ import kotlin.test.assertTrue
 
 private val LocalCustomTag = compositionLocalOf { "default-tag" }
 
-private class DummyRootNode : BirchRootNode()
-private class DummyBoxNode : BirchBoxNode()
-private class DummyColumnNode : BirchColumnNode()
-private class DummyRowNode : BirchRowNode()
-private class DummyScrollNode : BirchScrollNode()
-private class DummyLazyListNode : BirchLazyListNode()
-private class DummyTextNode : BirchTextNode()
-private class DummyButtonNode : BirchButtonNode()
-private class DummySwitchNode : BirchSwitchNode()
-private class DummyCheckboxNode : BirchCheckboxNode()
-private class DummyRadioButtonNode : BirchRadioButtonNode()
-private class DummySpacerNode : BirchSpacerNode()
-
-private class DummyWidgetFactory : WidgetFactory {
-    override fun root(): BirchRootNode = DummyRootNode()
-    override fun box(): BirchBoxNode = DummyBoxNode()
-    override fun column(): BirchColumnNode = DummyColumnNode()
-    override fun row(): BirchRowNode = DummyRowNode()
-    override fun scrollColumn(): BirchScrollNode = DummyScrollNode()
-    override fun lazyList(): BirchLazyListNode = DummyLazyListNode()
-    override fun text(): BirchTextNode = DummyTextNode()
-    override fun button(): BirchButtonNode = DummyButtonNode()
-    override fun switch(): BirchSwitchNode = DummySwitchNode()
-    override fun checkbox(): BirchCheckboxNode = DummyCheckboxNode()
-    override fun radioButton(): BirchRadioButtonNode = DummyRadioButtonNode()
-    override fun spacer(): BirchSpacerNode = DummySpacerNode()
-}
+private class DummyWidgetFactory : WidgetFactory
 
 class BirchComposeInteropTest {
 
@@ -398,12 +366,13 @@ class BirchComposeInteropTest {
         waitForIdle()
         val rootNode = createdLinked!!.rootNode
         assertEquals(1, rootNode.childCount)
-        val col = rootNode.childAt(0) as BirchColumnNode
-        assertEquals("hello", (col.childAt(0) as BirchTextNode).text)
+        val col = rootNode.childAt(0)
+        assertEquals(BirchNodeKind.Column, col.kind)
+        assertEquals("hello", col.childAt(0).text)
 
         textLabel = "updated"
         waitForIdle()
-        assertEquals("updated", (col.childAt(0) as BirchTextNode).text)
+        assertEquals("updated", col.childAt(0).text)
 
         mounted = false
         waitForIdle()
@@ -534,38 +503,13 @@ class BirchComposeInteropTest {
         }
 
         val trackingFactory = object : WidgetFactory {
-            override fun root(): BirchRootNode = DummyRootNode()
-            override fun box(): BirchBoxNode = DummyBoxNode()
-            override fun column(): BirchColumnNode = object : BirchColumnNode() {
-                override fun onRemoved() {
-                    recordDispose("column")
-                    super.onRemoved()
-                }
+            override fun createPeer(kind: BirchNodeKind): BirchPeer? = when (kind) {
+                BirchNodeKind.Column, BirchNodeKind.Row, BirchNodeKind.Text, BirchNodeKind.Button ->
+                    object : BirchPeer {
+                        override fun onRemoved(node: BirchNode) = recordDispose(kind.name.lowercase())
+                    }
+                else -> null
             }
-            override fun row(): BirchRowNode = object : BirchRowNode() {
-                override fun onRemoved() {
-                    recordDispose("row")
-                    super.onRemoved()
-                }
-            }
-            override fun scrollColumn(): BirchScrollNode = DummyScrollNode()
-            override fun lazyList(): BirchLazyListNode = DummyLazyListNode()
-            override fun text(): BirchTextNode = object : BirchTextNode() {
-                override fun onRemoved() {
-                    recordDispose("text")
-                    super.onRemoved()
-                }
-            }
-            override fun button(): BirchButtonNode = object : BirchButtonNode() {
-                override fun onRemoved() {
-                    recordDispose("button")
-                    super.onRemoved()
-                }
-            }
-            override fun switch(): BirchSwitchNode = DummySwitchNode()
-            override fun checkbox(): BirchCheckboxNode = DummyCheckboxNode()
-            override fun radioButton(): BirchRadioButtonNode = DummyRadioButtonNode()
-            override fun spacer(): BirchSpacerNode = DummySpacerNode()
         }
 
         var linkedRef: LinkedBirchComposition? = null
@@ -609,8 +553,8 @@ class BirchComposeInteropTest {
         val linked = linkedRef!!
         val col = linked.rootNode.childAt(0)
         val row = col.childAt(0)
-        val btn = row.childAt(0) as BirchButtonNode
-        btn.onClick()
+        val btn = row.childAt(0)
+        btn.onClick?.invoke()
         assertEquals(2, clicked)
 
         linked.dispose()
@@ -716,24 +660,12 @@ class BirchComposeInteropTest {
     fun linkedBirchCompositionOnAbandonedDisposesRootEvenWhenNeverStarted() = runComposeUiTest {
         var rootRemovedCalls = 0
         val trackingFactory = object : WidgetFactory {
-            private val delegate = DummyWidgetFactory()
-            override fun root(): BirchRootNode = object : BirchRootNode() {
+            override fun createRoot(): BirchRootNode = object : BirchRootNode() {
                 override fun onRemoved() {
                     rootRemovedCalls++
                     super.onRemoved()
                 }
             }
-            override fun box() = delegate.box()
-            override fun column() = delegate.column()
-            override fun row() = delegate.row()
-            override fun scrollColumn() = delegate.scrollColumn()
-            override fun lazyList() = delegate.lazyList()
-            override fun text() = delegate.text()
-            override fun button() = delegate.button()
-            override fun switch() = delegate.switch()
-            override fun checkbox() = delegate.checkbox()
-            override fun radioButton() = delegate.radioButton()
-            override fun spacer() = delegate.spacer()
         }
 
         lateinit var linked: LinkedBirchComposition
@@ -975,5 +907,99 @@ class BirchComposeInteropTest {
                 assertTrue(getTextLayoutResult(textLayouts))
             }
         assertEquals(ComposeFontWeight.Bold, textLayouts.single().layoutInput.style.fontWeight)
+    }
+
+    @Test
+    fun birchMeasurableAndCustomLayoutComputeIntrinsicsLazily() = runComposeUiTest {
+        var providerCalls = 0
+        val lazyMeasurable = BirchMeasurable(
+            node = null,
+            intrinsicSizeProvider = {
+                providerCalls++
+                LayoutSize(42f, 24f)
+            },
+            measureBlock = { error("not measured") },
+        )
+        assertEquals(0, providerCalls, "Provider must not run until intrinsicSize is queried")
+        assertEquals(42f, lazyMeasurable.intrinsicWidth)
+        assertEquals(24f, lazyMeasurable.intrinsicHeight)
+        assertEquals(1, providerCalls, "Provider result must be cached after first query")
+
+        // A LayoutPolicy wrapping a SubcomposeLayout child that never reads intrinsicSize
+        // must not trigger eager intrinsic queries on Compose children.
+        val nonIntrinsicPolicy = LayoutPolicy { measurables, constraints ->
+            val placeables = measurables.map { it.measure(constraints) }
+            val w = placeables.maxOfOrNull { it.width } ?: 0f
+            val h = placeables.maxOfOrNull { it.height } ?: 0f
+            layout(w, h) { placeables.forEach { it.place(0f, 0f) } }
+        }
+        setContent {
+            BirchView(modifier = ComposeModifier.composeWidth(200.composeDp).composeHeight(120.composeDp)) {
+                BirchLayout(
+                    modifier = BirchModifier.size(200.dp, 120.dp),
+                    measurePolicy = nonIntrinsicPolicy,
+                ) {
+                    ComposeView(modifier = BirchModifier.size(160.dp, 80.dp)) {
+                        BoxWithConstraints(ComposeModifier.fillMaxSize()) {
+                            MaterialText("LazyIntrinsicSafe")
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("LazyIntrinsicSafe").assertIsDisplayed()
+    }
+
+    @Test
+    fun birchBoxModifierMemoizesAcrossUnchangedRecompositionsAndSingleChildLayoutsAlignAccurately() = runComposeUiTest {
+        var tick by mutableStateOf(0)
+        val observedModifiers = mutableListOf<ComposeModifier>()
+        val fixedBirchMod = BirchModifier.size(120.dp, 60.dp).padding(8.dp)
+        val fixedStyle = style { background = SolidColor(BirchColor(0xFF112233u)) }
+
+        setContent {
+            @Suppress("UNUSED_VARIABLE")
+            val currentTick = tick
+            val resolvedComposeMod = birchBoxModifier(fixedBirchMod, fixedStyle)
+            observedModifiers += resolvedComposeMod
+
+            BirchView(modifier = ComposeModifier.composeWidth(200.composeDp).composeHeight(200.composeDp)) {
+                BirchBox(
+                    modifier = BirchModifier.size(120.dp, 80.dp),
+                    alignment = Alignment2D.BottomEnd,
+                ) {
+                    BirchBox(modifier = BirchModifier.size(40.dp, 20.dp)) {
+                        BirchText("SingleBox:$currentTick")
+                    }
+                }
+                BirchColumn(
+                    modifier = BirchModifier.size(120.dp, 80.dp),
+                    arrangement = Arrangement.Center,
+                    alignment = Alignment.End,
+                ) {
+                    BirchBox(modifier = BirchModifier.size(40.dp, 20.dp)) {
+                        BirchText("SingleCol:$currentTick")
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(1, observedModifiers.size)
+        onNodeWithText("SingleBox:0")
+            .assertLeftPositionInRootIsEqualTo(80.composeDp)
+            .assertTopPositionInRootIsEqualTo(60.composeDp)
+        onNodeWithText("SingleCol:0")
+            .assertLeftPositionInRootIsEqualTo(80.composeDp)
+            .assertTopPositionInRootIsEqualTo(110.composeDp)
+
+        tick = 1
+        waitForIdle()
+        assertTrue(observedModifiers.size >= 2)
+        assertTrue(
+            observedModifiers[0] === observedModifiers[1],
+            "birchBoxModifier must reuse the exact same ComposeModifier instance when inputs are unchanged",
+        )
+        onNodeWithText("SingleBox:1").assertIsDisplayed()
+        onNodeWithText("SingleCol:1").assertIsDisplayed()
     }
 }

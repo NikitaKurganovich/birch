@@ -5,11 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import dev.babananick.birch.core.BirchColumnNode
 import dev.babananick.birch.core.BirchNode
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.RecompositionBudgetHarness
-import dev.babananick.birch.core.TestColumnNode
 import dev.babananick.birch.core.alignOf
 import dev.babananick.birch.core.growWeight
 import dev.babananick.birch.core.lazy.BirchLazyListNode
@@ -197,13 +195,13 @@ class ModifierContractTest {
     @Test
     fun releasingParentDisposesRemainingDescendantsLastChildFirst() {
         val removed = mutableListOf<String>()
-        val column = object : BirchColumnNode() {
+        val column = object : BirchNode(BirchNodeKind.Column) {
             override fun onRemoved() {
                 assertEquals(0, childCount)
                 removed += "column"
             }
         }
-        fun child(name: String) = object : BirchTextNode() {
+        fun child(name: String) = object : BirchNode(BirchNodeKind.Text) {
             override fun onRemoved() {
                 assertNull(parent)
                 assertFalse(isAttached)
@@ -237,7 +235,7 @@ class ModifierContractTest {
         val arrangement = Arrangement.spacedBy(4.dp, Alignment.End)
         assertEquals(Alignment.End, arrangement.effectiveAlignment(Alignment.Center))
         assertEquals(Alignment.Center, Arrangement.spacedBy(4.dp).effectiveAlignment(Alignment.Center))
-        val column = TestColumnNode().apply { alignment = Alignment.Center }
+        val column = BirchNode(BirchNodeKind.Column).apply { alignment = Alignment.Center }
         assertEquals(Alignment.Center, column.effectiveAlignment)
         column.arrangement = arrangement
         assertEquals(Alignment.End, column.effectiveAlignment)
@@ -306,7 +304,7 @@ class ModifierContractTest {
                 }
             }
 
-            fun textNamed(name: String): BirchTextNode =
+            fun textNamed(name: String): BirchNode =
                 checkNotNull(harness.root.findText(name))
             harness.pumpFrames()
             assertEquals(themeForeground, textNamed("theme").style.foreground)
@@ -417,7 +415,7 @@ class ModifierContractTest {
             lazyRow.bindWindow(0..0)
             lazyInButton.bindWindow(0..0)
 
-            fun slotText(list: BirchLazyListNode, name: String): BirchTextNode =
+            fun slotText(list: BirchLazyListNode, name: String): BirchNode =
                 checkNotNull(list.activeSlotsInOrder().first().root.findText(name))
 
             assertEquals(FontWeight.Bold, slotText(lazyCol, "lazy col").style.textStyle?.fontWeight)
@@ -483,8 +481,8 @@ class ModifierContractTest {
         }
     }
 
-    private fun BirchNode.findText(name: String): BirchTextNode? {
-        if (this is BirchTextNode && text == name) return this
+    private fun BirchNode.findText(name: String): BirchNode? {
+        if (kind == BirchNodeKind.Text && text == name) return this
         return children.firstNotNullOfOrNull { it.findText(name) }
     }
 }

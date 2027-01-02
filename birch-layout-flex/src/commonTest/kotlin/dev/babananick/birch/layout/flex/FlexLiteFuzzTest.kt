@@ -1,7 +1,10 @@
 package dev.babananick.birch.layout.flex
 
-import dev.babananick.birch.core.BirchTextNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
+import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.layout.LayoutSize
+import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.ui.Alignment
 import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Arrangement
@@ -19,7 +22,7 @@ class FlexLiteFuzzTest {
     private val engine = FlexLiteLayoutEngine()
 
     private val measurer = object : LayoutMeasurer {
-        override fun measureText(node: BirchTextNode): LayoutSize =
+        override fun measureText(node: BirchNode): LayoutSize =
             LayoutSize(node.text.length * 8f, 18f)
     }
 
@@ -59,36 +62,36 @@ class FlexLiteFuzzTest {
         for (dim in boundaryDimensions) {
             for (arr in arrangements) {
                 for (align in Alignment.entries) {
-                    val root = FlexTestRootNode()
-                    val col = FlexTestColumnNode().apply {
+                    val root = BirchRootNode()
+                    val col = BirchNode(BirchNodeKind.Column).apply {
                         arrangement = arr
                         alignment = align
                         modifier = Modifier.padding(dim.dp).grow(dim)
                     }
-                    val row = FlexTestRowNode().apply {
+                    val row = BirchNode(BirchNodeKind.Row).apply {
                         arrangement = arr
                         alignment = align
                         modifier = Modifier.size(dim.dp, dim.dp).grow(Float.MAX_VALUE)
                     }
-                    val box = FlexTestBoxNode().apply {
-                        alignment = Alignment2D.Center
+                    val box = BirchNode(BirchNodeKind.Box).apply {
+                        alignment2D = Alignment2D.Center
                         modifier = Modifier.padding(dim.dp)
                     }
-                    val scroll = FlexTestScrollNode().apply {
+                    val scroll = BirchNode(BirchNodeKind.Scroll).apply {
                         arrangement = arr
                         alignment = align
                         modifier = Modifier.grow(1f)
                     }
                     val texts = strings.map { s ->
-                        FlexTestTextNode().apply {
+                        BirchNode(BirchNodeKind.Text).apply {
                             text = s
                             modifier = Modifier.padding(dim.dp).scale(dim)
                         }
                     }
-                    val btn = FlexTestButtonNode().apply {
-                        attach(this, FlexTestTextNode().apply { text = strings.last() })
+                    val btn = BirchNode(BirchNodeKind.Button).apply {
+                        attach(this, BirchNode(BirchNodeKind.Text).apply { text = strings.last() })
                     }
-                    val spacer = FlexTestSpacerNode().apply {
+                    val spacer = BirchNode(BirchNodeKind.Spacer).apply {
                         modifier = Modifier.size(dim.dp, dim.dp)
                     }
 
@@ -96,7 +99,7 @@ class FlexLiteFuzzTest {
                     attach(box, spacer)
                     attach(scroll, btn)
                     attach(col, row, box, scroll)
-                    attach(root, col, FlexTestLazyListNode())
+                    attach(root, col, BirchLazyListNode())
 
                     val result = engine.layout(root, dim, dim, measurer)
                     for ((node, rect) in result.bounds) {

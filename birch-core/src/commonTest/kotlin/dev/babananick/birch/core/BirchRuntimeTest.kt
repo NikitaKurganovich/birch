@@ -32,7 +32,7 @@ class BirchRuntimeTest {
     fun standaloneDisposeDrainsRootEvenWhenDisposableEffectThrows() {
         var root: BirchRootNode? = null
         val factory = object : WidgetFactory by TestWidgetFactory() {
-            override fun root(): BirchRootNode = TestRootNode().also { root = it }
+            override fun createRoot(): BirchRootNode = BirchRootNode().also { root = it }
         }
         var effectDisposals = 0
         val handle = BirchComposition(
@@ -61,7 +61,7 @@ class BirchRuntimeTest {
     fun standaloneInitialCompositionFailureRemainsPrimaryWhenCleanupAlsoThrows() {
         var root: BirchRootNode? = null
         val factory = object : WidgetFactory by TestWidgetFactory() {
-            override fun root(): BirchRootNode = TestRootNode().also { root = it }
+            override fun createRoot(): BirchRootNode = BirchRootNode().also { root = it }
         }
 
         val thrown = assertFailsWith<IllegalStateException> {
@@ -149,15 +149,15 @@ class BirchRuntimeTest {
         assertEquals(1, starts)
         assertEquals(0, stops)
         assertEquals(2, runtime.activeMountCount)
-        assertEquals("A:1:Light", (mountA.rootNode.childAt(0) as TestTextNode).text)
-        assertEquals("B:10:Light", (mountB.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("A:1:Light", mountA.rootNode.childAt(0).text)
+        assertEquals("B:10:Light", mountB.rootNode.childAt(0).text)
 
         countA = 2
         deviceTheme.value = DeviceTheme.Dark
         clock.sendFrame()
 
-        assertEquals("A:2:Dark", (mountA.rootNode.childAt(0) as TestTextNode).text)
-        assertEquals("B:10:Dark", (mountB.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("A:2:Dark", mountA.rootNode.childAt(0).text)
+        assertEquals("B:10:Dark", mountB.rootNode.childAt(0).text)
 
         mountA.dispose()
         mountA.dispose() // idempotent
@@ -166,7 +166,7 @@ class BirchRuntimeTest {
 
         countB = 11
         clock.sendFrame()
-        assertEquals("B:11:Dark", (mountB.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("B:11:Dark", mountB.rootNode.childAt(0).text)
 
         mountB.dispose()
         assertEquals(0, runtime.activeMountCount)
@@ -178,7 +178,7 @@ class BirchRuntimeTest {
         }
         assertEquals(2, starts)
         assertEquals(1, runtime.activeMountCount)
-        assertEquals("C:11", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:11", mountC.rootNode.childAt(0).text)
 
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
@@ -299,11 +299,11 @@ class BirchRuntimeTest {
             Text("B:$value")
         }
         assertEquals(2, starts)
-        assertEquals("B:1", (mount.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("B:1", mount.rootNode.childAt(0).text)
 
         value = 2
         clock.sendFrame()
-        assertEquals("B:2", (mount.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("B:2", mount.rootNode.childAt(0).text)
 
         mount.dispose()
         assertEquals(2, stops)
@@ -356,10 +356,10 @@ class BirchRuntimeTest {
             Text("C:$valueC")
         }
         assertEquals(1, runtime.activeMountCount)
-        assertEquals("C:1", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:1", mountC.rootNode.childAt(0).text)
         valueC = 2
         clock.sendFrame()
-        assertEquals("C:2", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:2", mountC.rootNode.childAt(0).text)
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
     }
@@ -420,10 +420,10 @@ class BirchRuntimeTest {
         assertEquals(0, stops)
 
         val fresh = remounted!!
-        assertEquals("C:1", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:1", fresh.rootNode.childAt(0).text)
         valueC = 2
         clock.sendFrame()
-        assertEquals("C:2", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:2", fresh.rootNode.childAt(0).text)
 
         // The stale generation-A handle is inert: dispose is a no-op that must not touch
         // the surviving generation's mount count, hooks, or host facility bracket.
@@ -504,10 +504,10 @@ class BirchRuntimeTest {
             Text("C:$valueA")
         }
         assertEquals(1, runtime.activeMountCount)
-        assertEquals("C:1", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:1", mountC.rootNode.childAt(0).text)
         valueA = 2
         clock.sendFrame()
-        assertEquals("C:2", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:2", mountC.rootNode.childAt(0).text)
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, starts)
@@ -576,10 +576,10 @@ class BirchRuntimeTest {
             Text("C:$valueA")
         }
         assertEquals(1, runtime.activeMountCount)
-        assertEquals("C:1", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:1", mountC.rootNode.childAt(0).text)
         valueA = 2
         clock.sendFrame()
-        assertEquals("C:2", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:2", mountC.rootNode.childAt(0).text)
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, starts)
@@ -603,7 +603,7 @@ class BirchRuntimeTest {
         }
 
         val badFactory = object : WidgetFactory by TestWidgetFactory() {
-            override fun root(): BirchRootNode = error("factory boom")
+            override fun createRoot(): BirchRootNode = error("factory boom")
         }
         assertFailsWith<IllegalStateException> {
             runtime.mount(badFactory) { Text("B") }
@@ -613,7 +613,7 @@ class BirchRuntimeTest {
         assertEquals(1, runtime.activeMountCount)
         valueA = 2
         clock.sendFrame()
-        assertEquals("A:2", (mountA.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("A:2", mountA.rootNode.childAt(0).text)
 
         mountA.dispose()
         assertEquals(0, runtime.activeMountCount)
@@ -677,10 +677,10 @@ class BirchRuntimeTest {
         }
         assertEquals(1, runtime.activeMountCount)
         assertEquals(2, starts)
-        assertEquals("fresh:1", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:1", fresh.rootNode.childAt(0).text)
         freshValue = 2
         clock.sendFrame()
-        assertEquals("fresh:2", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:2", fresh.rootNode.childAt(0).text)
         fresh.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, stops)
@@ -737,10 +737,10 @@ class BirchRuntimeTest {
         }
         assertEquals(1, runtime.activeMountCount)
         assertEquals(2, starts)
-        assertEquals("fresh:1", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:1", fresh.rootNode.childAt(0).text)
         freshValue = 2
         clock.sendFrame()
-        assertEquals("fresh:2", (fresh.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:2", fresh.rootNode.childAt(0).text)
         fresh.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, stops)
@@ -787,10 +787,10 @@ class BirchRuntimeTest {
         assertEquals(0, stops)
 
         val mounted = fresh!!
-        assertEquals("fresh:1", (mounted.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:1", mounted.rootNode.childAt(0).text)
         freshValue = 2
         clock.sendFrame()
-        assertEquals("fresh:2", (mounted.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("fresh:2", mounted.rootNode.childAt(0).text)
 
         mounted.dispose()
         mounted.dispose() // idempotent
@@ -844,10 +844,10 @@ class BirchRuntimeTest {
         val mountC = runtime.mount(TestWidgetFactory()) {
             Text("C:$valueC")
         }
-        assertEquals("C:1", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:1", mountC.rootNode.childAt(0).text)
         valueC = 2
         clock.sendFrame()
-        assertEquals("C:2", (mountC.rootNode.childAt(0) as TestTextNode).text)
+        assertEquals("C:2", mountC.rootNode.childAt(0).text)
         mountC.dispose()
         assertEquals(0, runtime.activeMountCount)
         assertEquals(2, stops)
@@ -928,7 +928,7 @@ class BirchRuntimeTest {
         val events = mutableListOf<String>()
         var lazyListsCreated = 0
         val factory = object : WidgetFactory by TestWidgetFactory() {
-            override fun lazyList(): BirchLazyListNode =
+            override fun createLazyList(): BirchLazyListNode =
                 RecordingLazyListNode(events, bindOnCommit = lazyListsCreated++ > 0)
         }
         val errors = mutableListOf<Throwable>()
@@ -1113,7 +1113,7 @@ class BirchRuntimeTest {
         val clock = ManualFrameClock()
         val events = mutableListOf<String>()
         val factory = object : WidgetFactory by TestWidgetFactory() {
-            override fun lazyList(): BirchLazyListNode =
+            override fun createLazyList(): BirchLazyListNode =
                 RecordingLazyListNode(events, bindOnCommit = false)
         }
         val errors = mutableListOf<Throwable>()

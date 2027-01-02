@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.UiComposable
@@ -23,7 +24,6 @@ import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalDeviceLocale
-import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.interop.BirchScreen
 import dev.babananick.birch.interop.BirchScreenHandle
 import dev.babananick.birch.interop.BirchScreenState
@@ -143,19 +143,24 @@ public class BirchAndroidView @JvmOverloads constructor(
         val content = contentState ?: return
         val systemDark = isSystemInDarkTheme()
         val colorScheme = if (systemDark) darkColorScheme() else lightColorScheme()
-        val mergedSlots = buildMap<String, @Composable @UiComposable () -> Unit> {
-            putAll(composableSlotsState)
-            for ((name, factory) in viewSlotsState) {
-                put(name) {
-                    key(factory) {
-                        AndroidView(factory = factory)
+        val mergedSlots = remember(composableSlotsState, viewSlotsState) {
+            if (viewSlotsState.isEmpty()) {
+                composableSlotsState
+            } else {
+                buildMap<String, @Composable @UiComposable () -> Unit>(composableSlotsState.size + viewSlotsState.size) {
+                    putAll(composableSlotsState)
+                    for ((name, factory) in viewSlotsState) {
+                        put(name) {
+                            key(factory) {
+                                AndroidView(factory = factory)
+                            }
+                        }
                     }
                 }
             }
         }
         MaterialTheme(colorScheme = colorScheme) {
             CompositionLocalProvider(
-                LocalDeviceTheme provides (if (systemDark) DeviceTheme.Dark else DeviceTheme.Light),
                 LocalDeviceLocale provides rememberDeviceLocale(),
             ) {
                 BirchView(

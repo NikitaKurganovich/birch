@@ -59,19 +59,27 @@ public data class StyleSpec(
     public val opacity: Float? = null,
 ) {
     /** [over] wins on every set field. */
-    public fun merge(over: StyleSpec): StyleSpec = StyleSpec(
-        background = over.background ?: background,
-        foreground = over.foreground ?: foreground,
-        cornerRadius = over.cornerRadius ?: cornerRadius,
-        borderWidth = over.borderWidth ?: borderWidth,
-        borderColor = over.borderColor ?: borderColor,
-        textStyle = when {
-            textStyle == null -> over.textStyle
-            over.textStyle == null -> textStyle
-            else -> textStyle.merge(over.textStyle)
-        },
-        opacity = over.opacity ?: opacity,
-    )
+    public fun merge(over: StyleSpec): StyleSpec {
+        if (over === Empty) return this
+        if (this === Empty) return over
+        return StyleSpec(
+            background = over.background ?: background,
+            foreground = over.foreground ?: foreground,
+            cornerRadius = over.cornerRadius ?: cornerRadius,
+            borderWidth = over.borderWidth ?: borderWidth,
+            borderColor = over.borderColor ?: borderColor,
+            textStyle = when {
+                textStyle == null -> over.textStyle
+                over.textStyle == null -> textStyle
+                else -> textStyle.merge(over.textStyle)
+            },
+            opacity = over.opacity ?: opacity,
+        )
+    }
+
+    public companion object {
+        public val Empty: StyleSpec = StyleSpec()
+    }
 }
 
 /** Marker for the style DSL. */

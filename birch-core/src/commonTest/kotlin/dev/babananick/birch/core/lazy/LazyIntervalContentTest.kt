@@ -1,7 +1,6 @@
 package dev.babananick.birch.core.lazy
 
 import androidx.compose.runtime.Composable
-import dev.babananick.birch.core.BirchTextNode
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.ManualFrameClock
 import dev.babananick.birch.core.TestWidgetFactory
@@ -98,7 +97,7 @@ class LazyIntervalContentTest {
     @Test
     fun itemContentComposesExpectedLocalIndex() {
         val factory = TestWidgetFactory()
-        val root = factory.root()
+        val root = factory.createRoot()
         val clock = ManualFrameClock()
         val scope = CoroutineScope(Dispatchers.Unconfined + clock)
         val recomposer = Recomposer(scope.coroutineContext)
@@ -119,8 +118,8 @@ class LazyIntervalContentTest {
                 }
             }
             assertEquals(2, root.childCount)
-            assertEquals("head", (root.childAt(0) as BirchTextNode).text)
-            assertEquals("item:B", (root.childAt(1) as BirchTextNode).text)
+            assertEquals("head", root.childAt(0).text)
+            assertEquals("item:B", root.childAt(1).text)
             assertTrue(provider.itemCount == 3)
         } finally {
             notifications.dispose()

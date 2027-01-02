@@ -28,8 +28,8 @@ class ApplierTest {
         val applier = BirchApplier(root)
         val recomposer = Recomposer(EmptyCoroutineContext)
         val composition = Composition(applier, recomposer)
-        val branch = object : BirchContainerNode() {}
-        val leaf = TestTextNode()
+        val branch = BirchNode(BirchNodeKind.Column)
+        val leaf = BirchNode(BirchNodeKind.Text)
         val failure = IllegalStateException("effect cleanup failed")
         try {
             composition.setContent {
@@ -58,16 +58,16 @@ class ApplierTest {
     fun releaseUnlinksLastChildAndCleansSubtreeWhenRemovalHookThrows() {
         val unlinkFailure = IllegalStateException("parent removal failed")
         val leafFailure = IllegalStateException("leaf cleanup failed")
-        val parent = object : BirchContainerNode() {
-            override fun onChildrenRemoved(index: Int, count: Int) {
+        val parent = object : BirchNode(BirchNodeKind.Column) {
+            override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) {
                 assertEquals(1, index)
                 assertEquals(1, count)
                 throw unlinkFailure
             }
         }
-        val sibling = TestTextNode()
-        val branch = object : BirchContainerNode() {}
-        val leaf = object : BirchNode() {
+        val sibling = BirchNode(BirchNodeKind.Text)
+        val branch = BirchNode(BirchNodeKind.Column)
+        val leaf = object : BirchNode(BirchNodeKind.Text) {
             override fun onRemoved() = throw leafFailure
         }
         parent.insertChildAt(0, sibling)
@@ -87,13 +87,13 @@ class ApplierTest {
 
     @Test
     fun insertBottomUpBuildsTree() {
-        val root = TestRootNode()
+        val root = BirchRootNode()
         val applier = TestableApplier(root)
 
-        val container = TestColumnNode()
+        val container = BirchNode(BirchNodeKind.Column)
         applier.insertTopDown(0, container)
         applier.setCurrent(container)
-        val leaf = TestTextNode()
+        val leaf = BirchNode(BirchNodeKind.Text)
         applier.insertTopDown(0, leaf)
         assertEquals(0, root.childCount)
         assertEquals(0, container.childCount)
@@ -111,12 +111,12 @@ class ApplierTest {
 
     @Test
     fun removeAndMoveRespectIndices() {
-        val root = TestRootNode()
+        val root = BirchRootNode()
         val applier = TestableApplier(root)
 
-        val a = TestTextNode()
-        val b = TestTextNode()
-        val c = TestTextNode()
+        val a = BirchNode(BirchNodeKind.Text)
+        val b = BirchNode(BirchNodeKind.Text)
+        val c = BirchNode(BirchNodeKind.Text)
         applier.insertBottomUp(0, a)
         applier.insertBottomUp(1, b)
         applier.insertBottomUp(2, c)
@@ -183,13 +183,13 @@ class ApplierTest {
 
     @Test
     fun insertTopDownIsNoOpAndMultiItemMovesPreserveOrder() {
-        val root = TestRootNode()
+        val root = BirchRootNode()
         val applier = TestableApplier(root)
 
-        val a = TestTextNode().apply { text = "A" }
-        val b = TestTextNode().apply { text = "B" }
-        val c = TestTextNode().apply { text = "C" }
-        val d = TestTextNode().apply { text = "D" }
+        val a = BirchNode(BirchNodeKind.Text).apply { text = "A" }
+        val b = BirchNode(BirchNodeKind.Text).apply { text = "B" }
+        val c = BirchNode(BirchNodeKind.Text).apply { text = "C" }
+        val d = BirchNode(BirchNodeKind.Text).apply { text = "D" }
 
         // insertTopDown must be a no-op; insertBottomUp performs the attachment.
         applier.insertTopDown(0, a)
@@ -220,12 +220,13 @@ class ApplierTest {
     @Test
     fun onClearDisposesSubtreeBottomUp() {
         val backend = RecordingFakeBackend()
-        val root = RecordingRootFake(backend)
+        val factory = RecordingWidgetFactory(backend)
+        val root = factory.createRoot()
         val applier = TestableApplier(root)
 
-        val parentCol = RecordingColumnFake(backend)
-        val childRow = RecordingRowFake(backend)
-        val leafText = RecordingTextFake(backend)
+        val parentCol = factory.createNode(BirchNodeKind.Column)
+        val childRow = factory.createNode(BirchNodeKind.Row)
+        val leafText = factory.createNode(BirchNodeKind.Text)
 
         applier.setCurrent(childRow)
         applier.insertBottomUp(0, leafText)
@@ -236,12 +237,12 @@ class ApplierTest {
 
         applier.clear()
         assertEquals(0, root.childCount)
-        assertEquals(listOf(leafText.tag, childRow.tag, parentCol.tag), backend.disposalOrder)
-        assertEquals(1, leafText.disposeCount)
-        assertEquals(1, childRow.disposeCount)
-        assertEquals(1, parentCol.disposeCount)
+        assertEquals(listOf(leafText.recording.tag, childRow.recording.tag, parentCol.recording.tag), backend.disposalOrder)
+        assertEquals(1, leafText.recording.disposeCount)
+        assertEquals(1, childRow.recording.disposeCount)
+        assertEquals(1, parentCol.recording.disposeCount)
 
-        root.dispose()
+        root.recording.dispose()
         assertEquals(0, backend.activeNativeHandles)
     }
 
@@ -304,10 +305,10 @@ class ApplierTest {
         assertTrue(root.log.none { it.startsWith("move@") }, "unexpected log: ${root.log}")
 
         // Applier.move also treats matching pre-removal from/to as a no-op.
-        val appliedRoot = TestRootNode()
+        val appliedRoot = BirchRootNode()
         val applier = TestableApplier(appliedRoot)
-        val na = TestTextNode()
-        val nb = TestTextNode()
+        val na = BirchNode(BirchNodeKind.Text)
+        val nb = BirchNode(BirchNodeKind.Text)
         applier.insertBottomUp(0, na)
         applier.insertBottomUp(1, nb)
         applier.move(0, 0, 1)
@@ -332,19 +333,19 @@ class ApplierTest {
     @Test
     fun removeDetachesParentListBeforeNotifyingContainerAndDisposingSubtreeBottomUp() {
         val events = mutableListOf<String>()
-        lateinit var parent: BirchColumnNode
-        parent = object : BirchColumnNode() {
-            override fun onChildrenRemoved(index: Int, count: Int) {
+        lateinit var parent: BirchNode
+        parent = object : BirchNode(BirchNodeKind.Column) {
+            override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) {
                 // Parent children must already reflect removal, while removed children are not yet disposed.
                 events += "parent.onChildrenRemoved($index,$count,remaining=${children.size})"
             }
         }
-        val child = object : BirchColumnNode() {
+        val child = object : BirchNode(BirchNodeKind.Column) {
             override fun onRemoved() {
                 events += "child.onRemoved"
             }
         }
-        val grandChild = object : BirchTextNode() {
+        val grandChild = object : BirchNode(BirchNodeKind.Text) {
             override fun onRemoved() {
                 events += "grandChild.onRemoved"
             }

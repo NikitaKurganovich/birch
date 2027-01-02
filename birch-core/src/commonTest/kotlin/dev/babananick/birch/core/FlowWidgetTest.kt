@@ -13,7 +13,6 @@ import dev.babananick.birch.core.widgets.Text
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -34,11 +33,12 @@ class FlowWidgetTest {
                 }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowRowNode>(harness.root.childAt(0))
-            assertIs<BirchRowNode>(node) // renders as row where flow is unsupported
+            val node = harness.root.childAt(0)
+            assertEquals(BirchNodeKind.FlowRow, node.kind)
+            assertTrue(node.kind.isFlow && node.kind.isStack)
             assertEquals(Arrangement.spacedBy(8.dp), node.arrangement)
             assertEquals(4f, node.crossAxisSpacing.value)
-            assertEquals(listOf("a", "b", "c"), node.children.filterIsInstance<BirchTextNode>().map { it.text })
+            assertEquals(listOf("a", "b", "c"), node.children.filter { it.kind == BirchNodeKind.Text }.map { it.text })
         } finally {
             harness.dispose()
         }
@@ -55,11 +55,12 @@ class FlowWidgetTest {
                 }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowColumnNode>(harness.root.childAt(0))
-            assertIs<BirchColumnNode>(node)
+            val node = harness.root.childAt(0)
+            assertEquals(BirchNodeKind.FlowColumn, node.kind)
+            assertTrue(node.kind.isFlow && node.kind.isStack)
             assertEquals(Alignment.Center, node.alignment)
             assertEquals(6f, node.crossAxisSpacing.value)
-            assertEquals(listOf("a", "b"), node.children.filterIsInstance<BirchTextNode>().map { it.text })
+            assertEquals(listOf("a", "b"), node.children.filter { it.kind == BirchNodeKind.Text }.map { it.text })
         } finally {
             harness.dispose()
         }
@@ -76,18 +77,19 @@ class FlowWidgetTest {
                 }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowRowNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0)
+            assertEquals(BirchNodeKind.FlowRow, node.kind)
             assertEquals(4, node.childCount)
 
             // Reorder, insert in middle, remove from start/middle/end.
             items = listOf("d", "b", "x", "a", "c")
             harness.pumpFrames()
-            assertEquals(listOf("d", "b", "x", "a", "c"), node.children.filterIsInstance<BirchTextNode>().map { it.text })
+            assertEquals(listOf("d", "b", "x", "a", "c"), node.children.filter { it.kind == BirchNodeKind.Text }.map { it.text })
             assertEquals(5, node.childCount)
 
             items = listOf("x", "c")
             harness.pumpFrames()
-            assertEquals(listOf("x", "c"), node.children.filterIsInstance<BirchTextNode>().map { it.text })
+            assertEquals(listOf("x", "c"), node.children.filter { it.kind == BirchNodeKind.Text }.map { it.text })
             assertEquals(2, node.childCount)
         } finally {
             harness.dispose()
@@ -106,7 +108,7 @@ class FlowWidgetTest {
                 }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowColumnNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.FlowColumn, it.kind) }
             repeat(5) {
                 show = !show
                 harness.pumpFrames()
@@ -125,7 +127,7 @@ class FlowWidgetTest {
             var spacing by mutableStateOf(Dp.Zero)
             harness.setContent { FlowRow(crossAxisSpacing = spacing) { Text("a") } }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowRowNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.FlowRow, it.kind) }
             assertEquals(0f, node.crossAxisSpacing.value)
             spacing = 12.dp
             harness.pumpFrames()
@@ -149,7 +151,7 @@ class FlowWidgetTest {
                 }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowRowNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.FlowRow, it.kind) }
             show = false
             harness.pumpFrames()
             assertEquals(0, harness.root.childCount)
@@ -169,8 +171,8 @@ class FlowWidgetTest {
                 FlowColumn {}
             }
             harness.pumpFrames()
-            assertIs<BirchFlowRowNode>(harness.root.childAt(0))
-            assertIs<BirchFlowColumnNode>(harness.root.childAt(1))
+            assertEquals(BirchNodeKind.FlowRow, harness.root.childAt(0).kind)
+            assertEquals(BirchNodeKind.FlowColumn, harness.root.childAt(1).kind)
             assertEquals(0, harness.root.childAt(0).childCount)
             assertEquals(0, harness.root.childAt(1).childCount)
         } finally {
@@ -186,7 +188,7 @@ class FlowWidgetTest {
                 FlowRow(crossAxisSpacing = Float.MAX_VALUE.dp) { repeat(3) { Text("x".repeat(10_000)) } }
             }
             harness.pumpFrames()
-            val node = assertIs<BirchFlowRowNode>(harness.root.childAt(0))
+            val node = harness.root.childAt(0).also { assertEquals(BirchNodeKind.FlowRow, it.kind) }
             assertTrue(node.crossAxisSpacing.value == Float.MAX_VALUE)
             assertEquals(3, node.childCount)
         } finally {

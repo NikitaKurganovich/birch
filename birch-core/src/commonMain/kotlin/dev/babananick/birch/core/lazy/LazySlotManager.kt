@@ -6,13 +6,14 @@ import androidx.compose.runtime.ReusableComposition
 import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.CleanupFailureCollector
 import dev.babananick.birch.core.captureCleanup
 import dev.babananick.birch.core.ui.Orientation
 
 /** Root container of a single composed lazy item slot. */
-public open class BirchLazySlotNode : BirchRootNode() {
+public open class BirchLazySlotNode(peer: BirchPeer? = null) : BirchRootNode(peer) {
     /** Main-axis orientation inherited from the owning [BirchLazyListNode]. */
     public var orientation: Orientation = Orientation.Vertical
 
@@ -20,18 +21,22 @@ public open class BirchLazySlotNode : BirchRootNode() {
     protected open fun onSlotContentChanged() {}
 
     override fun onChildInserted(index: Int, child: BirchNode) {
+        super.onChildInserted(index, child)
         onSlotContentChanged()
     }
 
-    override fun onChildrenRemoved(index: Int, count: Int) {
+    override fun onChildrenRemoved(index: Int, count: Int, removed: List<BirchNode>) {
+        super.onChildrenRemoved(index, count, removed)
         onSlotContentChanged()
     }
 
     override fun onChildrenMoved(from: Int, to: Int, count: Int) {
+        super.onChildrenMoved(from, to, count)
         onSlotContentChanged()
     }
 
-    override fun onChildUpdated(child: BirchNode) {
+    override fun onChildUpdated(child: BirchNode, changedMask: Int) {
+        super.onChildUpdated(child, changedMask)
         onSlotContentChanged()
     }
 }

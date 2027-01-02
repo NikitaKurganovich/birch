@@ -2,7 +2,6 @@ package dev.babananick.birch.resources.gradle
 
 import dev.babananick.birch.resources.PlaceholderType
 import dev.babananick.birch.resources.PluralCategory
-import dev.babananick.birch.resources.placeholderSignature
 import dev.babananick.birch.resources.validatePlaceholderCompatibility
 import java.io.IOException
 import java.io.UncheckedIOException
@@ -133,14 +132,76 @@ object BirchResourcesGenerator {
     }
 
     private const val CATALOG_CHUNK_SIZE = 50
+    private val PKG_REGEX = Regex("^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
+    private val ID_REGEX = Regex("^[a-zA-Z_][a-zA-Z0-9_]*$")
+    private val LANG_REGEX = Regex("^[a-z]{2,3}$")
+    private val UNSUPPORTED_DIM_REGEX = Regex("(sw|w|h)\\d+(dp|px)")
+    private val UNSUPPORTED_LEADING_QUALIFIERS = setOf(
+        "night", "notnight", "land", "port", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi",
+        "nodpi", "tvdpi", "anydpi", "small", "normal", "large", "xlarge",
+    )
+
+    internal data class RenderedCatalogMembers(
+        val catalogDeclaration: String,
+        val chunkHelpers: String,
+    )
+
+    internal fun renderCatalogMembers(
+        strings: Map<String, Map<String, String>>,
+        plurals: Map<String, Map<String, Map<PluralCategory, String>>>,
+        stringArrays: Map<String, Map<String, List<String>>>,
+        packageName: String,
+        fallbackLocale: String,
+    ): RenderedCatalogMembers {
+        val decl = buildString {
+            append("    public actual val catalog: ResourceCatalog = ResourceCatalog(\n")
+            if (strings.size > CATALOG_CHUNK_SIZE) {
+                append("        strings = buildStrings(),\n")
+            } else {
+                appendStringsCatalog(strings, "        ", "strings", packageName)
+            }
+            if (plurals.size > CATALOG_CHUNK_SIZE) {
+                append("        plurals = buildPlurals(),\n")
+            } else {
+                appendPluralsCatalog(plurals, "        ", "plurals", packageName)
+            }
+            if (stringArrays.size > CATALOG_CHUNK_SIZE) {
+                append("        stringArrays = buildStringArrays(),\n")
+            } else {
+                appendStringArraysCatalog(stringArrays, "        ", "stringArrays", packageName)
+            }
+            append("        fallbackLocale = ").append(kt(fallbackLocale)).append(",\n")
+            if (packageName.isNotBlank()) {
+                append("        moduleFallbacks = mapOf(").append(kt(packageName)).append(" to ")
+                    .append(kt(fallbackLocale)).append("),\n")
+            }
+            append("    )\n\n")
+        }
+        val helpers = buildString {
+            if (strings.size > CATALOG_CHUNK_SIZE) {
+                appendChunkedHelpers("Strings", "Map<String, String>", strings, packageName) { k, v, ind ->
+                    appendStringEntry(k, v, ind, packageName)
+                }
+            }
+            if (plurals.size > CATALOG_CHUNK_SIZE) {
+                appendChunkedHelpers("Plurals", "Map<String, Map<PluralCategory, String>>", plurals, packageName) { k, v, ind ->
+                    appendPluralEntry(k, v, ind, packageName)
+                }
+            }
+            if (stringArrays.size > CATALOG_CHUNK_SIZE) {
+                appendChunkedHelpers("StringArrays", "Map<String, List<String>>", stringArrays, packageName) { k, v, ind ->
+                    appendStringArrayEntry(k, v, ind, packageName)
+                }
+            }
+        }
+        return RenderedCatalogMembers(decl, helpers)
+    }
 
     private fun validateGeneratorConfig(packageName: String, objectName: String, visibility: String) {
-        val pkgRegex = Regex("^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$")
-        val idRegex = Regex("^[a-zA-Z_][a-zA-Z0-9_]*$")
-        require(pkgRegex.matches(packageName)) {
+        require(PKG_REGEX.matches(packageName)) {
             "Invalid Birch resources packageName '$packageName': expected a dot-separated Kotlin package name"
         }
-        require(idRegex.matches(objectName)) {
+        require(ID_REGEX.matches(objectName)) {
             "Invalid Birch resources objectName '$objectName': expected a valid Kotlin identifier"
         }
         require(visibility == "public" || visibility == "internal") {
@@ -270,6 +331,30 @@ object BirchResourcesGenerator {
         resObjectName: String = "Res",
         androidNamespace: String? = null,
         androidResourcesEnabled: Boolean = false,
+    ): String = generateCatalogData(
+        scanResult = scanResult,
+        packageName = packageName,
+        objectName = objectName,
+        fallbackLocale = fallbackLocale,
+        locales = locales,
+        mediaBackend = mediaBackend,
+        resObjectName = resObjectName,
+        androidNamespace = androidNamespace,
+        androidResourcesEnabled = androidResourcesEnabled,
+        preRenderedCatalog = null,
+    )
+
+    internal fun generateCatalogData(
+        scanResult: ScanResult,
+        packageName: String,
+        objectName: String,
+        fallbackLocale: String,
+        locales: Set<String>?,
+        mediaBackend: MediaBackend,
+        resObjectName: String,
+        androidNamespace: String?,
+        androidResourcesEnabled: Boolean,
+        preRenderedCatalog: RenderedCatalogMembers?,
     ): String {
         validateGeneratorConfig(packageName, objectName, "internal")
         fun <V> filterTranslations(translations: Map<String, V>): Map<String, V> =
@@ -339,30 +424,16 @@ object BirchResourcesGenerator {
             if (androidHasNightDrawables) {
                 append("import dev.babananick.birch.core.image.AndroidDrawableHandle\n")
             }
+            val renderedCatalog = preRenderedCatalog ?: renderCatalogMembers(
+                strings = strings,
+                plurals = plurals,
+                stringArrays = stringArrays,
+                packageName = packageName,
+                fallbackLocale = fallbackLocale,
+            )
             append("\n// GENERATED by dev.babananick.birch.resources; DO NOT EDIT.\n")
             append("internal actual object ").append(objectName).append(" {\n")
-            append("    public actual val catalog: ResourceCatalog = ResourceCatalog(\n")
-            if (strings.size > CATALOG_CHUNK_SIZE) {
-                append("        strings = buildStrings(),\n")
-            } else {
-                appendStringsCatalog(strings, "        ", "strings", packageName)
-            }
-            if (plurals.size > CATALOG_CHUNK_SIZE) {
-                append("        plurals = buildPlurals(),\n")
-            } else {
-                appendPluralsCatalog(plurals, "        ", "plurals", packageName)
-            }
-            if (stringArrays.size > CATALOG_CHUNK_SIZE) {
-                append("        stringArrays = buildStringArrays(),\n")
-            } else {
-                appendStringArraysCatalog(stringArrays, "        ", "stringArrays", packageName)
-            }
-            append("        fallbackLocale = ").append(kt(fallbackLocale)).append(",\n")
-            if (packageName.isNotBlank()) {
-                append("        moduleFallbacks = mapOf(").append(kt(packageName)).append(" to ")
-                    .append(kt(fallbackLocale)).append("),\n")
-            }
-            append("    )\n\n")
+            append(renderedCatalog.catalogDeclaration)
             appendMediaCatalogActual(
                 scanResult = scanResult,
                 mediaBackend = mediaBackend,
@@ -372,9 +443,7 @@ object BirchResourcesGenerator {
                 hasUniversalImages = hasUniversalImages,
                 hasDensityImages = hasDensityImages,
             )
-            if (strings.size > CATALOG_CHUNK_SIZE) appendChunkedStringsHelpers(strings, packageName)
-            if (plurals.size > CATALOG_CHUNK_SIZE) appendChunkedPluralsHelpers(plurals, packageName)
-            if (stringArrays.size > CATALOG_CHUNK_SIZE) appendChunkedStringArraysHelpers(stringArrays, packageName)
+            append(renderedCatalog.chunkHelpers)
             append("}\n")
         }
     }
@@ -423,15 +492,9 @@ object BirchResourcesGenerator {
         }
     }
 
-    private fun pluralCategory(quantity: String, key: String): PluralCategory = when (quantity) {
-        "zero" -> PluralCategory.Zero
-        "one" -> PluralCategory.One
-        "two" -> PluralCategory.Two
-        "few" -> PluralCategory.Few
-        "many" -> PluralCategory.Many
-        "other" -> PluralCategory.Other
-        else -> throw IllegalArgumentException("Unknown plural quantity '$quantity' for $key")
-    }
+    private fun pluralCategory(quantity: String, key: String): PluralCategory =
+        PluralCategory.fromNameOrNull(quantity)
+            ?: throw IllegalArgumentException("Unknown plural quantity '$quantity' for $key")
 
     internal fun unescapeAndroid(value: String): String {
         val trimmed = value.trim()
@@ -486,29 +549,51 @@ object BirchResourcesGenerator {
 
     @JvmStatic fun localeFromValuesDirectory(directoryName: String): String {
         val suffix = directoryName.removePrefix("values-")
-        require(suffix.isNotEmpty()) { unsupportedQualifier(directoryName).message ?: "" }
         if (suffix == directoryName || suffix.isEmpty()) throw unsupportedQualifier(directoryName)
-        if (suffix.startsWith("b+") || suffix.startsWith("B+")) return bcp47FromAndroidB(suffix.drop(2), directoryName)
-        require(!suffix.contains("+")) { unsupportedQualifier(directoryName).message ?: "" }
+        if (suffix.startsWith("b+") || suffix.startsWith("B+")) {
+            val parts = suffix.substring(2).split('+')
+            if (parts.isEmpty() || parts[0].isEmpty()) throw unsupportedQualifier(directoryName)
+            return formatLocaleSubtags(parts[0].lowercase(Locale.ROOT), parts.drop(1), directoryName, allowAndroidRRegion = false)
+        }
+        if ('+' in suffix) throw unsupportedQualifier(directoryName)
 
-        val parts = suffix.split("-")
-        require(parts.isNotEmpty() && parts[0].isNotEmpty()) { unsupportedQualifier(directoryName).message ?: "" }
+        val parts = suffix.split('-')
+        if (parts.isEmpty() || parts[0].isEmpty()) throw unsupportedQualifier(directoryName)
         rejectUnsupportedLeadingQualifier(parts[0], directoryName)
         val rawLang = parts[0].lowercase(Locale.ROOT)
-        if (!Regex("^[a-z]{2,3}$").matches(rawLang)) throw unsupportedQualifier(directoryName)
+        if (!LANG_REGEX.matches(rawLang)) throw unsupportedQualifier(directoryName)
         val normalizedLang = when (rawLang) {
             "in" -> "id"
             "iw" -> "he"
             "ji" -> "yi"
             else -> rawLang
         }
-        val tag = StringBuilder(normalizedLang)
+        return formatLocaleSubtags(normalizedLang, parts.drop(1), directoryName, allowAndroidRRegion = true)
+    }
+
+    private fun rejectUnsupportedLeadingQualifier(part: String, directoryName: String) {
+        val normalized = part.lowercase(Locale.ROOT)
+        if (normalized in UNSUPPORTED_LEADING_QUALIFIERS ||
+            UNSUPPORTED_DIM_REGEX.matches(normalized) ||
+            (normalized.startsWith("sw") && normalized.endsWith("dp"))
+        ) {
+            throw unsupportedQualifier(directoryName)
+        }
+    }
+
+    private fun formatLocaleSubtags(
+        language: String,
+        subtags: List<String>,
+        directoryName: String,
+        allowAndroidRRegion: Boolean,
+    ): String {
+        val tag = StringBuilder(language)
         var scriptSeen = false
         var regionSeen = false
-        for (part in parts.drop(1)) {
+        for (part in subtags) {
             when {
                 !scriptSeen && !regionSeen && part.length == 4 && part.all { it.isLetter() } -> {
-                    tag.append('-').append(part.first().uppercaseChar()).append(part.drop(1).lowercase(Locale.ROOT))
+                    tag.append('-').append(part.first().uppercaseChar()).append(part.substring(1).lowercase(Locale.ROOT))
                     scriptSeen = true
                 }
                 !regionSeen && part.length == 2 && part.all { it.isLetter() } -> {
@@ -519,42 +604,10 @@ object BirchResourcesGenerator {
                     tag.append('-').append(part)
                     regionSeen = true
                 }
-                !regionSeen && part.length == 3 && part[0] == 'r' && part.drop(1).all { it.isLetter() } -> {
-                    tag.append('-').append(part.drop(1).uppercase(Locale.ROOT))
+                allowAndroidRRegion && !regionSeen && part.length == 3 && part[0] == 'r' && part.substring(1).all { it.isLetter() } -> {
+                    tag.append('-').append(part.substring(1).uppercase(Locale.ROOT))
                     regionSeen = true
                 }
-                else -> throw unsupportedQualifier(directoryName)
-            }
-        }
-        return tag.toString()
-    }
-
-    private fun rejectUnsupportedLeadingQualifier(part: String, directoryName: String) {
-        val normalized = part.lowercase(Locale.ROOT)
-        if (normalized in setOf(
-                "night", "notnight", "land", "port", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi",
-                "nodpi", "tvdpi", "anydpi", "small", "normal", "large", "xlarge",
-            ) || normalized.matches(Regex("(sw|w|h)\\d+(dp|px)")) || normalized.startsWith("sw") && normalized.endsWith("dp")) {
-            throw unsupportedQualifier(directoryName)
-        }
-    }
-
-    private fun bcp47FromAndroidB(rest: String, directoryName: String): String {
-        val parts = rest.split("+")
-        require(parts.isNotEmpty() && parts[0].isNotEmpty()) { unsupportedQualifier(directoryName).message ?: "" }
-        val tag = StringBuilder(parts[0].lowercase(Locale.ROOT))
-        var scriptSeen = false
-        var regionSeen = false
-        for (part in parts.drop(1)) {
-            when {
-                !scriptSeen && !regionSeen && part.length == 4 && part.all { it.isLetter() } -> {
-                    tag.append('-').append(part.first().uppercaseChar()).append(part.drop(1).lowercase(Locale.ROOT))
-                    scriptSeen = true
-                }
-                !regionSeen && part.length == 2 && part.all { it.isLetter() } -> {
-                    tag.append('-').append(part.uppercase(Locale.ROOT)); regionSeen = true
-                }
-                !regionSeen && part.length == 3 && part.all { it.isDigit() } -> { tag.append('-').append(part); regionSeen = true }
                 else -> throw unsupportedQualifier(directoryName)
             }
         }
@@ -570,134 +623,101 @@ object BirchResourcesGenerator {
         if (moduleAnchor.isNullOrBlank()) kt(key)
         else "resourceCatalogKey(${kt(moduleAnchor)}, ${kt(key)})"
 
-    private fun StringBuilder.appendStringsCatalog(
-        values: Map<String, Map<String, String>>,
+    private fun StringBuilder.appendStringEntry(
+        key: String,
+        localized: Map<String, String>,
         indent: String,
-        argumentName: String,
-        moduleAnchor: String? = null,
+        moduleAnchor: String?,
     ) {
-        append(indent).append(argumentName).append(" = ")
-        if (values.isEmpty()) { append("emptyMap(),\n"); return }
-        append("mapOf(\n")
-        for ((key, localized) in values) {
-            append(indent).append("    ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-            for ((locale, template) in localized) {
-                append(indent).append("        ").append(kt(locale)).append(" to ").append(kt(template)).append(",\n")
+        append(indent).append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
+        for ((locale, template) in localized) {
+            append(indent).append("    ").append(kt(locale)).append(" to ").append(kt(template)).append(",\n")
+        }
+        append(indent).append("),\n")
+    }
+
+    private fun StringBuilder.appendPluralEntry(
+        key: String,
+        localized: Map<String, Map<PluralCategory, String>>,
+        indent: String,
+        moduleAnchor: String?,
+    ) {
+        append(indent).append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
+        for ((locale, categories) in localized) {
+            append(indent).append("    ").append(kt(locale)).append(" to mapOf(\n")
+            for ((category, template) in categories) {
+                append(indent).append("        PluralCategory.").append(category.name).append(" to ").append(kt(template)).append(",\n")
             }
             append(indent).append("    ),\n")
         }
         append(indent).append("),\n")
     }
+
+    private fun StringBuilder.appendStringArrayEntry(
+        key: String,
+        localized: Map<String, List<String>>,
+        indent: String,
+        moduleAnchor: String?,
+    ) {
+        append(indent).append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
+        for ((locale, items) in localized) {
+            append(indent).append("    ").append(kt(locale)).append(" to listOf(")
+            append(items.joinToString(", ") { kt(it) })
+            append("),\n")
+        }
+        append(indent).append("),\n")
+    }
+
+    private inline fun <V> StringBuilder.appendInlineCatalog(
+        values: Map<String, V>,
+        indent: String,
+        argumentName: String,
+        appendEntry: StringBuilder.(String, V, String) -> Unit,
+    ) {
+        append(indent).append(argumentName).append(" = ")
+        if (values.isEmpty()) { append("emptyMap(),\n"); return }
+        append("mapOf(\n")
+        val entryIndent = "$indent    "
+        for ((key, value) in values) appendEntry(key, value, entryIndent)
+        append(indent).append("),\n")
+    }
+
+    private fun StringBuilder.appendStringsCatalog(
+        values: Map<String, Map<String, String>>,
+        indent: String,
+        argumentName: String,
+        moduleAnchor: String? = null,
+    ) = appendInlineCatalog(values, indent, argumentName) { k, v, ind -> appendStringEntry(k, v, ind, moduleAnchor) }
 
     private fun StringBuilder.appendPluralsCatalog(
         values: Map<String, Map<String, Map<PluralCategory, String>>>,
         indent: String,
         argumentName: String,
         moduleAnchor: String? = null,
-    ) {
-        append(indent).append(argumentName).append(" = ")
-        if (values.isEmpty()) { append("emptyMap(),\n"); return }
-        append("mapOf(\n")
-        for ((key, localized) in values) {
-            append(indent).append("    ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-            for ((locale, categories) in localized) {
-                append(indent).append("        ").append(kt(locale)).append(" to mapOf(\n")
-                for ((category, template) in categories) {
-                    append(indent).append("            PluralCategory.").append(category.name).append(" to ").append(kt(template)).append(",\n")
-                }
-                append(indent).append("        ),\n")
-            }
-            append(indent).append("    ),\n")
-        }
-        append(indent).append("),\n")
-    }
+    ) = appendInlineCatalog(values, indent, argumentName) { k, v, ind -> appendPluralEntry(k, v, ind, moduleAnchor) }
 
     private fun StringBuilder.appendStringArraysCatalog(
         values: Map<String, Map<String, List<String>>>,
         indent: String,
         argumentName: String,
         moduleAnchor: String? = null,
-    ) {
-        append(indent).append(argumentName).append(" = ")
-        if (values.isEmpty()) { append("emptyMap(),\n"); return }
-        append("mapOf(\n")
-        for ((key, localized) in values) {
-            append(indent).append("    ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-            for ((locale, items) in localized) {
-                append(indent).append("        ").append(kt(locale)).append(" to listOf(")
-                append(items.joinToString(", ") { kt(it) })
-                append("),\n")
-            }
-            append(indent).append("    ),\n")
-        }
-        append(indent).append("),\n")
-    }
+    ) = appendInlineCatalog(values, indent, argumentName) { k, v, ind -> appendStringArrayEntry(k, v, ind, moduleAnchor) }
 
-    private fun StringBuilder.appendChunkedStringsHelpers(
-        values: Map<String, Map<String, String>>,
+    private inline fun <V> StringBuilder.appendChunkedHelpers(
+        name: String,
+        valueType: String,
+        values: Map<String, V>,
         moduleAnchor: String?,
+        appendEntry: StringBuilder.(String, V, String) -> Unit,
     ) {
         val chunks = values.entries.chunked(CATALOG_CHUNK_SIZE)
-        append("\n    private fun buildStrings(): Map<String, Map<String, String>> = buildMap {\n")
-        for (i in chunks.indices) append("        putAll(buildStringsPart").append(i).append("())\n")
+        append("\n    private fun build").append(name).append("(): Map<String, ").append(valueType).append("> = buildMap {\n")
+        for (i in chunks.indices) append("        putAll(build").append(name).append("Part").append(i).append("())\n")
         append("    }\n")
         for ((i, chunk) in chunks.withIndex()) {
-            append("\n    private fun buildStringsPart").append(i).append("(): Map<String, Map<String, String>> = mapOf(\n")
-            for ((key, localized) in chunk) {
-                append("        ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-                for ((locale, template) in localized) {
-                    append("            ").append(kt(locale)).append(" to ").append(kt(template)).append(",\n")
-                }
-                append("        ),\n")
-            }
-            append("    )\n")
-        }
-    }
-
-    private fun StringBuilder.appendChunkedPluralsHelpers(
-        values: Map<String, Map<String, Map<PluralCategory, String>>>,
-        moduleAnchor: String?,
-    ) {
-        val chunks = values.entries.chunked(CATALOG_CHUNK_SIZE)
-        append("\n    private fun buildPlurals(): Map<String, Map<String, Map<PluralCategory, String>>> = buildMap {\n")
-        for (i in chunks.indices) append("        putAll(buildPluralsPart").append(i).append("())\n")
-        append("    }\n")
-        for ((i, chunk) in chunks.withIndex()) {
-            append("\n    private fun buildPluralsPart").append(i).append("(): Map<String, Map<String, Map<PluralCategory, String>>> = mapOf(\n")
-            for ((key, localized) in chunk) {
-                append("        ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-                for ((locale, categories) in localized) {
-                    append("            ").append(kt(locale)).append(" to mapOf(\n")
-                    for ((category, template) in categories) {
-                        append("                PluralCategory.").append(category.name).append(" to ").append(kt(template)).append(",\n")
-                    }
-                    append("            ),\n")
-                }
-                append("        ),\n")
-            }
-            append("    )\n")
-        }
-    }
-
-    private fun StringBuilder.appendChunkedStringArraysHelpers(
-        values: Map<String, Map<String, List<String>>>,
-        moduleAnchor: String?,
-    ) {
-        val chunks = values.entries.chunked(CATALOG_CHUNK_SIZE)
-        append("\n    private fun buildStringArrays(): Map<String, Map<String, List<String>>> = buildMap {\n")
-        for (i in chunks.indices) append("        putAll(buildStringArraysPart").append(i).append("())\n")
-        append("    }\n")
-        for ((i, chunk) in chunks.withIndex()) {
-            append("\n    private fun buildStringArraysPart").append(i).append("(): Map<String, Map<String, List<String>>> = mapOf(\n")
-            for ((key, localized) in chunk) {
-                append("        ").append(catalogKeyExpr(key, moduleAnchor)).append(" to mapOf(\n")
-                for ((locale, items) in localized) {
-                    append("            ").append(kt(locale)).append(" to listOf(")
-                    append(items.joinToString(", ") { kt(it) })
-                    append("),\n")
-                }
-                append("        ),\n")
-            }
+            append("\n    private fun build").append(name).append("Part").append(i)
+                .append("(): Map<String, ").append(valueType).append("> = mapOf(\n")
+            for ((key, value) in chunk) appendEntry(key, value, "        ")
             append("    )\n")
         }
     }
@@ -714,16 +734,11 @@ object BirchResourcesGenerator {
         for (key in values.keys.sorted()) {
             val translations = values.getValue(key)
             val baseTemplate = translations[fallbackLocale] ?: translations.values.firstOrNull() ?: ""
-            val requirements = placeholderSignature(baseTemplate)
-            val argumentCount = requirements.keys.maxOrNull() ?: 0
-            val argumentDeclarations = mutableListOf<String>()
-            val callArguments = mutableListOf<String>()
-            for (index in 1..argumentCount) {
-                val argumentName = "arg$index"
-                val typeName = requirements[index]?.let { kotlinArgumentType(it) } ?: "Any?"
-                argumentDeclarations += "$argumentName: $typeName"
-                callArguments += argumentName
+            val types = resolvePlaceholderTypes(baseTemplate, strict = true)
+            val argumentDeclarations = types.mapIndexed { idx, type ->
+                "arg${idx + 1}: ${type?.let(::kotlinArgumentType) ?: "Any?"}"
             }
+            val callArguments = List(types.size) { idx -> "arg${idx + 1}" }
 
             val functionName = kotlinFunctionName(key)
             require(functionName !in usedNames) { "Kotlin formatter collision for resource key $key -> $functionName" }
@@ -747,22 +762,10 @@ object BirchResourcesGenerator {
     }
 
     private fun kotlinFunctionName(key: String): String {
-        val parts = key.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
-        val out = StringBuilder()
-        for (part in parts) {
-            if (out.isEmpty()) {
-                out.append(part.first().lowercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            } else {
-                out.append(part.first().uppercaseChar())
-                if (part.length > 1) out.append(part.drop(1))
-            }
-        }
-        if (out.isEmpty()) out.append("_")
-        if (out.first().isDigit()) out.insert(0, '_')
+        val name = lowerCamelCase(key)
         // A resource named `when`/`object`/... must not emit `fun when()`, which
         // is a Kotlin parse error; backticks keep the facade callable as `when()`.
-        return if (out.toString() in KOTLIN_HARD_KEYWORDS) "`$out`" else out.toString()
+        return if (name in KOTLIN_HARD_KEYWORDS) "`$name`" else name
     }
 
     private val KOTLIN_HARD_KEYWORDS = setOf(
@@ -828,11 +831,8 @@ object BirchResourcesGenerator {
         append(indent).append("),\n")
     }
 
-    private fun colorLiteral(normalizedHex: String): String {
-        val raw = normalizedHex.removePrefix("#").uppercase(Locale.ROOT)
-        val argb = if (raw.length == 6) "FF$raw" else raw
-        return "Color(0x${argb}u)"
-    }
+    private fun colorLiteral(normalizedHex: String): String =
+        "Color(0x${toArgbHex8(normalizedHex)}u)"
 
     private data class UniversalImageEntry(
         val key: String,
@@ -922,12 +922,39 @@ object BirchResourcesGenerator {
         append("        ResourceMediaCatalog(\n")
         if (hasColors) appendColorsMap(scanResult.colors, "            ", packageName)
 
+        val sortedFonts = scanResult.fonts.values.sortedBy { it.key }
         when (mediaBackend) {
-            MediaBackend.Web -> appendWebMediaEntries(partitioned, scanResult.fonts, packageName)
-            MediaBackend.Desktop -> appendDesktopMediaEntries(partitioned, scanResult.fonts, packageName)
-            MediaBackend.Android -> appendAndroidMediaEntries(partitioned, androidFonts, packageName)
-            MediaBackend.Ios -> appendIosMediaEntries(partitioned, scanResult.fonts, resObjectName, packageName)
-            MediaBackend.Jvm -> appendJvmMediaEntries(partitioned, scanResult.fonts, packageName)
+            MediaBackend.Web -> appendDirectMediaEntries(
+                partitioned = partitioned,
+                fonts = sortedFonts,
+                moduleAnchor = packageName,
+                imageExpr = { _, v, _, _ -> "ImageSource.PlatformHandle(${kt("birch-resources/${BirchWebResourcesEmitter.imageUrl(v)}")})" },
+                fontExpr = { font -> "FontSource.Named(${kt(BirchWebResourcesEmitter.fontCssFamily(font.key))})" },
+            )
+            MediaBackend.Desktop -> {
+                fun desktopPath(relPath: String): String =
+                    "BirchDesktopFileResources.resolveAssetPath(${kt(relPath)}) ?: ${kt("birch-resources/$relPath")}"
+                appendDirectMediaEntries(
+                    partitioned = partitioned,
+                    fonts = sortedFonts,
+                    moduleAnchor = packageName,
+                    imageExpr = { key, v, _, _ -> "ImageSource.PlatformHandle(${desktopPath(BirchDesktopResourcesEmitter.imageRelativePath(key, v))})" },
+                    fontExpr = { font -> "FontSource.FilePath(${desktopPath("fonts/${font.relativePath.substringAfterLast('/')}")})" },
+                )
+            }
+            MediaBackend.Android -> appendDirectMediaEntries(
+                partitioned = partitioned,
+                fonts = androidFonts,
+                moduleAnchor = packageName,
+                imageExpr = { key, _, hasDark, darkMode ->
+                    val rName = "AndroidR.drawable.${key.replace('.', '_')}"
+                    if (!hasDark) "ImageSource.PlatformHandle($rName)"
+                    else "ImageSource.PlatformHandle(AndroidDrawableHandle($rName, darkMode = $darkMode))"
+                },
+                fontExpr = { font -> "FontSource.PlatformHandle(AndroidR.font.${font.key.replace('.', '_')})" },
+            )
+            MediaBackend.Ios -> appendIosMediaEntries(partitioned, sortedFonts, resObjectName, packageName)
+            MediaBackend.Jvm -> appendJvmMediaEntries(partitioned, sortedFonts, packageName)
             MediaBackend.Common -> {}
         }
 
@@ -940,20 +967,21 @@ object BirchResourcesGenerator {
         }
     }
 
-    private fun StringBuilder.appendWebMediaEntries(
+    private fun StringBuilder.appendDirectMediaEntries(
         partitioned: PartitionedImages,
-        fonts: Map<String, FontAsset>,
+        fonts: List<FontAsset>,
         moduleAnchor: String?,
+        imageExpr: (key: String, variant: ImageVariant, hasDark: Boolean, darkMode: Boolean) -> String,
+        fontExpr: (FontAsset) -> String,
     ) {
         if (partitioned.universal.isNotEmpty()) {
             append("            images = mapOf(\n")
             for (entry in partitioned.universal) {
-                val lightUrl = "birch-resources/${BirchWebResourcesEmitter.imageUrl(entry.light)}"
-                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ImageSource.PlatformHandle(")
-                    .append(kt(lightUrl)).append(")")
+                val hasDark = entry.dark != null
+                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor))
+                    .append(" to LightDarkResource(light = ").append(imageExpr(entry.key, entry.light, hasDark, false))
                 if (entry.dark != null) {
-                    val darkUrl = "birch-resources/${BirchWebResourcesEmitter.imageUrl(entry.dark)}"
-                    append(", dark = ImageSource.PlatformHandle(").append(kt(darkUrl)).append(")")
+                    append(", dark = ").append(imageExpr(entry.key, entry.dark, true, true))
                 }
                 append("),\n")
             }
@@ -962,17 +990,14 @@ object BirchResourcesGenerator {
         if (partitioned.density.isNotEmpty()) {
             append("            densityImages = mapOf(\n")
             for (entry in partitioned.density) {
+                val hasDark = entry.dark.isNotEmpty()
                 append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
                 append("                    light = mapOf(")
-                append(entry.light.entries.joinToString(", ") { (scale, v) ->
-                    "${scale}f to ImageSource.PlatformHandle(${kt("birch-resources/${BirchWebResourcesEmitter.imageUrl(v)}")})"
-                })
+                append(entry.light.entries.joinToString(", ") { (scale, v) -> "${scale}f to ${imageExpr(entry.key, v, hasDark, false)}" })
                 append("),\n")
-                if (entry.dark.isNotEmpty()) {
+                if (hasDark) {
                     append("                    dark = mapOf(")
-                    append(entry.dark.entries.joinToString(", ") { (scale, v) ->
-                        "${scale}f to ImageSource.PlatformHandle(${kt("birch-resources/${BirchWebResourcesEmitter.imageUrl(v)}")})"
-                    })
+                    append(entry.dark.entries.joinToString(", ") { (scale, v) -> "${scale}f to ${imageExpr(entry.key, v, true, true)}" })
                     append("),\n")
                 }
                 append("                ),\n")
@@ -981,123 +1006,9 @@ object BirchResourcesGenerator {
         }
         if (fonts.isNotEmpty()) {
             append("            fonts = mapOf(\n")
-            for (key in fonts.keys.sorted()) {
-                val family = BirchWebResourcesEmitter.fontCssFamily(key)
-                append("                ").append(catalogKeyExpr(key, moduleAnchor)).append(" to FontSource.Named(").append(kt(family)).append("),\n")
-            }
-            append("            ),\n")
-        }
-    }
-
-    private fun StringBuilder.appendDesktopMediaEntries(
-        partitioned: PartitionedImages,
-        fonts: Map<String, FontAsset>,
-        moduleAnchor: String?,
-    ) {
-        fun desktopHandleExpr(relPath: String): String =
-            "ImageSource.PlatformHandle(BirchDesktopFileResources.resolveAssetPath(${kt(relPath)}) ?: ${kt("birch-resources/$relPath")})"
-
-        if (partitioned.universal.isNotEmpty()) {
-            append("            images = mapOf(\n")
-            for (entry in partitioned.universal) {
-                val lightRel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, entry.light)
-                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ")
-                    .append(desktopHandleExpr(lightRel))
-                if (entry.dark != null) {
-                    val darkRel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, entry.dark)
-                    append(", dark = ").append(desktopHandleExpr(darkRel))
-                }
-                append("),\n")
-            }
-            append("            ),\n")
-        }
-        if (partitioned.density.isNotEmpty()) {
-            append("            densityImages = mapOf(\n")
-            for (entry in partitioned.density) {
-                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
-                append("                    light = mapOf(")
-                append(entry.light.entries.joinToString(", ") { (scale, v) ->
-                    val rel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, v)
-                    "${scale}f to ${desktopHandleExpr(rel)}"
-                })
-                append("),\n")
-                if (entry.dark.isNotEmpty()) {
-                    append("                    dark = mapOf(")
-                    append(entry.dark.entries.joinToString(", ") { (scale, v) ->
-                        val rel = BirchDesktopResourcesEmitter.imageRelativePath(entry.key, v)
-                        "${scale}f to ${desktopHandleExpr(rel)}"
-                    })
-                    append("),\n")
-                }
-                append("                ),\n")
-            }
-            append("            ),\n")
-        }
-        if (fonts.isNotEmpty()) {
-            append("            fonts = mapOf(\n")
-            for (key in fonts.keys.sorted()) {
-                val font = fonts.getValue(key)
-                val rel = "fonts/${font.relativePath.substringAfterLast('/')}"
-                append("                ").append(catalogKeyExpr(key, moduleAnchor))
-                    .append(" to FontSource.FilePath(BirchDesktopFileResources.resolveAssetPath(${kt(rel)}) ?: ${kt("birch-resources/$rel")}),\n")
-            }
-            append("            ),\n")
-        }
-    }
-
-    private fun StringBuilder.appendAndroidMediaEntries(
-        partitioned: PartitionedImages,
-        androidFonts: List<FontAsset>,
-        moduleAnchor: String?,
-    ) {
-        fun androidHandle(key: String, hasNight: Boolean, dark: Boolean): String {
-            val rName = "AndroidR.drawable.${key.replace('.', '_')}"
-            return if (!hasNight) {
-                "ImageSource.PlatformHandle($rName)"
-            } else {
-                "ImageSource.PlatformHandle(AndroidDrawableHandle($rName, darkMode = $dark))"
-            }
-        }
-
-        if (partitioned.universal.isNotEmpty()) {
-            append("            images = mapOf(\n")
-            for (entry in partitioned.universal) {
-                val hasNight = entry.dark != null
-                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(light = ")
-                    .append(androidHandle(entry.key, hasNight, dark = false))
-                if (hasNight) {
-                    append(", dark = ").append(androidHandle(entry.key, hasNight = true, dark = true))
-                }
-                append("),\n")
-            }
-            append("            ),\n")
-        }
-        if (partitioned.density.isNotEmpty()) {
-            append("            densityImages = mapOf(\n")
-            for (entry in partitioned.density) {
-                val hasNight = entry.dark.isNotEmpty()
-                append("                ").append(catalogKeyExpr(entry.key, moduleAnchor)).append(" to LightDarkResource(\n")
-                append("                    light = mapOf(")
-                append(entry.light.keys.joinToString(", ") { scale ->
-                    "${scale}f to ${androidHandle(entry.key, hasNight, dark = false)}"
-                })
-                append("),\n")
-                if (hasNight) {
-                    append("                    dark = mapOf(")
-                    append(entry.dark.keys.joinToString(", ") { scale ->
-                        "${scale}f to ${androidHandle(entry.key, hasNight = true, dark = true)}"
-                    })
-                    append("),\n")
-                }
-                append("                ),\n")
-            }
-            append("            ),\n")
-        }
-        if (androidFonts.isNotEmpty()) {
-            append("            fonts = mapOf(\n")
-            for (font in androidFonts) {
+            for (font in fonts) {
                 append("                ").append(catalogKeyExpr(font.key, moduleAnchor))
-                    .append(" to FontSource.PlatformHandle(AndroidR.font.").append(font.key.replace('.', '_')).append("),\n")
+                    .append(" to ").append(fontExpr(font)).append(",\n")
             }
             append("            ),\n")
         }
@@ -1105,25 +1016,21 @@ object BirchResourcesGenerator {
 
     private fun StringBuilder.appendIosMediaEntries(
         partitioned: PartitionedImages,
-        fonts: Map<String, FontAsset>,
+        fonts: List<FontAsset>,
         resObjectName: String,
         moduleAnchor: String?,
     ) {
         if (partitioned.universal.isNotEmpty()) {
             append("            images = buildMap {\n")
             for (entry in partitioned.universal) {
-                val id = kotlinIdentifier(entry.key)
-                append("                ").append(resObjectName).append(".image.").append(id)
-                    .append(".toUIImage(darkMode = false)?.let { light ->\n")
-                if (entry.dark != null) {
-                    append("                    val dark = ").append(resObjectName).append(".image.").append(id)
-                        .append(".toUIImage(darkMode = true)?.let { ImageSource.PlatformHandle(it) }\n")
-                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
-                        .append(", LightDarkResource(light = ImageSource.PlatformHandle(light), dark = dark))\n")
-                } else {
-                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
-                        .append(", LightDarkResource(light = ImageSource.PlatformHandle(light)))\n")
-                }
+                val ref = "$resObjectName.image.${kotlinIdentifier(entry.key)}"
+                append("                ").append(ref).append(".toUIImage(darkMode = false)?.let { light ->\n")
+                val darkArg = if (entry.dark != null) {
+                    append("                    val dark = ").append(ref).append(".toUIImage(darkMode = true)?.let { ImageSource.PlatformHandle(it) }\n")
+                    ", dark = dark"
+                } else ""
+                append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
+                    .append(", LightDarkResource(light = ImageSource.PlatformHandle(light)").append(darkArg).append("))\n")
                 append("                }\n")
             }
             append("            },\n")
@@ -1131,36 +1038,31 @@ object BirchResourcesGenerator {
         if (partitioned.density.isNotEmpty()) {
             append("            densityImages = buildMap {\n")
             for (entry in partitioned.density) {
-                val id = kotlinIdentifier(entry.key)
-                append("                ").append(resObjectName).append(".image.").append(id)
-                    .append(".toUIImage(darkMode = false)?.let { light ->\n")
+                val ref = "$resObjectName.image.${kotlinIdentifier(entry.key)}"
+                append("                ").append(ref).append(".toUIImage(darkMode = false)?.let { light ->\n")
                 append("                    val lightHandle = ImageSource.PlatformHandle(light)\n")
                 append("                    val lightVariants: DensityImageVariants = mapOf(")
                 append(entry.light.keys.joinToString(", ") { "${it}f to lightHandle" })
                 append(")\n")
-                if (entry.dark.isNotEmpty()) {
-                    append("                    val darkHandle = ").append(resObjectName).append(".image.").append(id)
-                        .append(".toUIImage(darkMode = true)?.let { ImageSource.PlatformHandle(it) }\n")
+                val darkArg = if (entry.dark.isNotEmpty()) {
+                    append("                    val darkHandle = ").append(ref).append(".toUIImage(darkMode = true)?.let { ImageSource.PlatformHandle(it) }\n")
                     append("                    val darkVariants: DensityImageVariants? = darkHandle?.let { d -> mapOf(")
                     append(entry.dark.keys.joinToString(", ") { "${it}f to d" })
                     append(") }\n")
-                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
-                        .append(", LightDarkResource(light = lightVariants, dark = darkVariants))\n")
-                } else {
-                    append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
-                        .append(", LightDarkResource(light = lightVariants))\n")
-                }
+                    ", dark = darkVariants"
+                } else ""
+                append("                    put(").append(catalogKeyExpr(entry.key, moduleAnchor))
+                    .append(", LightDarkResource(light = lightVariants").append(darkArg).append("))\n")
                 append("                }\n")
             }
             append("            },\n")
         }
         if (fonts.isNotEmpty()) {
             append("            fonts = buildMap {\n")
-            for (key in fonts.keys.sorted()) {
-                val id = kotlinIdentifier(key)
+            for (font in fonts) {
                 append("                ").append(resObjectName).append("Apple.fontFamily(")
-                    .append(resObjectName).append(".font.").append(id)
-                    .append(")?.let { put(").append(catalogKeyExpr(key, moduleAnchor)).append(", FontSource.Named(it)) }\n")
+                    .append(resObjectName).append(".font.").append(kotlinIdentifier(font.key))
+                    .append(")?.let { put(").append(catalogKeyExpr(font.key, moduleAnchor)).append(", FontSource.Named(it)) }\n")
             }
             append("            },\n")
         }
@@ -1168,7 +1070,7 @@ object BirchResourcesGenerator {
 
     private fun StringBuilder.appendJvmMediaEntries(
         partitioned: PartitionedImages,
-        fonts: Map<String, FontAsset>,
+        fonts: List<FontAsset>,
         packageName: String,
     ) {
         val pkgPath = packageName.replace('.', '/')
@@ -1177,16 +1079,14 @@ object BirchResourcesGenerator {
             for (entry in partitioned.universal) {
                 val lightCp = "birch-resources/$pkgPath/${entry.light.relativePath}"
                 append("                loadClasspathBytes(").append(kt(lightCp)).append(")?.let { light ->\n")
-                if (entry.dark != null) {
+                val darkArg = if (entry.dark != null) {
                     val darkCp = "birch-resources/$pkgPath/${entry.dark.relativePath}"
                     append("                    val dark = loadClasspathBytes(").append(kt(darkCp))
                         .append(")?.let { ImageSource.Bytes(it) }\n")
-                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
-                        .append(", LightDarkResource(light = ImageSource.Bytes(light), dark = dark))\n")
-                } else {
-                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
-                        .append(", LightDarkResource(light = ImageSource.Bytes(light)))\n")
-                }
+                    ", dark = dark"
+                } else ""
+                append("                    put(").append(catalogKeyExpr(entry.key, packageName))
+                    .append(", LightDarkResource(light = ImageSource.Bytes(light)").append(darkArg).append("))\n")
                 append("                }\n")
             }
             append("            },\n")
@@ -1196,57 +1096,36 @@ object BirchResourcesGenerator {
             for (entry in partitioned.density) {
                 append("                val lightVariants: DensityImageVariants = buildMap {\n")
                 for ((scale, v) in entry.light) {
-                    val cp = "birch-resources/$pkgPath/${v.relativePath}"
-                    append("                    loadClasspathBytes(").append(kt(cp))
+                    append("                    loadClasspathBytes(").append(kt("birch-resources/$pkgPath/${v.relativePath}"))
                         .append(")?.let { put(${scale}f, ImageSource.Bytes(it)) }\n")
                 }
                 append("                }\n")
-                if (entry.dark.isNotEmpty()) {
+                val darkArg = if (entry.dark.isNotEmpty()) {
                     append("                val darkVariants: DensityImageVariants? = buildMap {\n")
                     for ((scale, v) in entry.dark) {
-                        val cp = "birch-resources/$pkgPath/${v.relativePath}"
-                        append("                    loadClasspathBytes(").append(kt(cp))
+                        append("                    loadClasspathBytes(").append(kt("birch-resources/$pkgPath/${v.relativePath}"))
                             .append(")?.let { put(${scale}f, ImageSource.Bytes(it)) }\n")
                     }
                     append("                }.takeIf { it.isNotEmpty() }\n")
-                    append("                if (lightVariants.isNotEmpty()) {\n")
-                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
-                        .append(", LightDarkResource(light = lightVariants, dark = darkVariants))\n")
-                    append("                }\n")
-                } else {
-                    append("                if (lightVariants.isNotEmpty()) {\n")
-                    append("                    put(").append(catalogKeyExpr(entry.key, packageName))
-                        .append(", LightDarkResource(light = lightVariants))\n")
-                    append("                }\n")
-                }
+                    ", dark = darkVariants"
+                } else ""
+                append("                if (lightVariants.isNotEmpty()) {\n")
+                append("                    put(").append(catalogKeyExpr(entry.key, packageName))
+                    .append(", LightDarkResource(light = lightVariants").append(darkArg).append("))\n")
+                append("                }\n")
             }
             append("            },\n")
         }
         if (fonts.isNotEmpty()) {
             append("            fonts = buildMap {\n")
-            for (key in fonts.keys.sorted()) {
-                val font = fonts.getValue(key)
-                val cp = "birch-resources/$pkgPath/${font.relativePath}"
-                append("                loadClasspathBytes(").append(kt(cp))
-                    .append(")?.let { put(").append(catalogKeyExpr(key, packageName))
-                    .append(", FontSource.Bytes(it, familyHint = ").append(kt(key)).append(")) }\n")
+            for (font in fonts) {
+                append("                loadClasspathBytes(").append(kt("birch-resources/$pkgPath/${font.relativePath}"))
+                    .append(")?.let { put(").append(catalogKeyExpr(font.key, packageName))
+                    .append(", FontSource.Bytes(it, familyHint = ").append(kt(font.key)).append(")) }\n")
             }
             append("            },\n")
         }
     }
 
-    private fun kt(value: String): String = buildString {
-        append('"')
-        for (c in value) when (c) {
-            '\\' -> append("\\\\")
-            '"' -> append("\\\"")
-            '$' -> append("\\$")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            '\b' -> append("\\b")
-            else -> append(c)
-        }
-        append('"')
-    }
+    private fun kt(value: String): String = ktString(value)
 }

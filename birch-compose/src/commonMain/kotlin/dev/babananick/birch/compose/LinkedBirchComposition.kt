@@ -5,7 +5,10 @@ import androidx.compose.runtime.Composition
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.RememberObserver
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCompositionContext
 import dev.babananick.birch.core.BirchApplier
 import dev.babananick.birch.core.BirchComposable
 import dev.babananick.birch.core.BirchRootNode
@@ -30,7 +33,7 @@ internal class LinkedBirchComposition(
     initialDeviceTheme: DeviceTheme = DeviceTheme.Light,
     initialThemeOverride: BirchTheme? = null,
 ) : RememberObserver {
-    public val rootNode: BirchRootNode = factory.root()
+    public val rootNode: BirchRootNode = factory.createRoot()
     private val applier = BirchApplier(rootNode)
     private var composition: Composition? = null
     private var disposed = false
@@ -98,4 +101,30 @@ internal class LinkedBirchComposition(
             }
         }
     }
+}
+
+@Composable
+internal fun rememberLinkedBirchComposition(
+    key: Any,
+    factory: () -> WidgetFactory,
+    content: @Composable @BirchComposable () -> Unit,
+    theme: BirchTheme?,
+    deviceTheme: DeviceTheme,
+    wrapContent: (@Composable @BirchComposable (@Composable @BirchComposable () -> Unit) -> Unit)? = null,
+): LinkedBirchComposition {
+    val parentContext = rememberCompositionContext()
+    val linked = remember(parentContext, key) {
+        LinkedBirchComposition(
+            factory = factory(),
+            parentContext = parentContext,
+            wrapContent = wrapContent,
+            initialContent = content,
+            initialDeviceTheme = deviceTheme,
+            initialThemeOverride = theme,
+        )
+    }
+    SideEffect {
+        linked.update(content, theme, deviceTheme)
+    }
+    return linked
 }

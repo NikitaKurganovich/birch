@@ -44,7 +44,7 @@ class BirchComposableErgonomicsTest {
     private val factory = TestWidgetFactory()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    private val root = factory.root()
+    private val root = factory.createRoot()
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
 
@@ -83,9 +83,9 @@ class BirchComposableErgonomicsTest {
             }
         }
 
-        val outerCol = root.childAt(0) as BirchColumnNode
-        val cardCol = outerCol.childAt(0) as BirchColumnNode
-        assertEquals("file-scoped-interface", (cardCol.childAt(0) as BirchTextNode).text)
+        val outerCol = root.childAt(0)
+        val cardCol = outerCol.childAt(0)
+        assertEquals("file-scoped-interface", cardCol.childAt(0).text)
     }
 
     @Test
@@ -104,13 +104,13 @@ class BirchComposableErgonomicsTest {
             Column(content = model.content)
         }
 
-        val outerCol = root.childAt(0) as BirchColumnNode
-        val innerCol = outerCol.childAt(0) as BirchColumnNode
-        assertEquals("count=0", (innerCol.childAt(0) as BirchTextNode).text)
+        val outerCol = root.childAt(0)
+        val innerCol = outerCol.childAt(0)
+        assertEquals("count=0", innerCol.childAt(0).text)
 
         count = 3
         clock.sendFrame()
-        assertEquals("count=3", (innerCol.childAt(0) as BirchTextNode).text)
+        assertEquals("count=3", innerCol.childAt(0).text)
     }
 }
 

@@ -122,8 +122,8 @@ class NativeMemoryLeakTest {
         }
 
         mount.dispose()
-        (mount.rootNode as RecordingRootFake).dispose()
-        assertTrue(capturedLazy.isDisposed)
+        mount.rootNode.recording.dispose()
+        assertTrue(capturedLazy.recording.isDisposed)
         return refs
     }
 

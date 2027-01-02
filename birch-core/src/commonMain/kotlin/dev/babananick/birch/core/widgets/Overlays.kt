@@ -1,22 +1,19 @@
 package dev.babananick.birch.core.widgets
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import dev.babananick.birch.core.BirchApplier
-import dev.babananick.birch.core.BirchBottomSheetNode
 import dev.babananick.birch.core.BirchComposable
-import dev.babananick.birch.core.BirchDialogNode
-import dev.babananick.birch.core.BirchPopupNode
+import dev.babananick.birch.core.BirchNode
+import dev.babananick.birch.core.BirchNodeKind
 import dev.babananick.birch.core.LocalBirchDirectRenderer
 import dev.babananick.birch.core.LocalWidgetFactory
 import dev.babananick.birch.core.style.DefaultStyleKeys
 import dev.babananick.birch.core.style.DeviceTheme
 import dev.babananick.birch.core.style.LocalBirchTheme
-import dev.babananick.birch.core.style.LocalBirchThemeSync
 import dev.babananick.birch.core.style.LocalDeviceTheme
 import dev.babananick.birch.core.style.SolidColor
 import dev.babananick.birch.core.style.StyleKey
@@ -39,61 +36,37 @@ import dev.babananick.birch.core.ui.size
  * [BottomSheet], [Popup]) and scrims when no explicit style override is provided.
  */
 public object OverlayDefaults {
+    private val LightForeground = Color(0xFF1B1B1Fu)
+    private val DarkForeground = Color(0xFFECEFF4u)
+
+    private fun surfaceStyle(bg: Color, fg: Color, radius: Dp, border: Color): StyleSpec = StyleSpec(
+        background = SolidColor(bg),
+        foreground = fg,
+        cornerRadius = radius,
+        borderWidth = 1.dp,
+        borderColor = border,
+    )
+
+    private val LightDialogStyle = surfaceStyle(Color.White, LightForeground, 16.dp, Color(0x1F000000u))
+    private val DarkDialogStyle = surfaceStyle(Color(0xFF23262Eu), DarkForeground, 16.dp, Color(0x28FFFFFFu))
+    private val LightSheetStyle = surfaceStyle(Color.White, LightForeground, 20.dp, Color(0x18000000u))
+    private val DarkSheetStyle = surfaceStyle(Color(0xFF23262Eu), DarkForeground, 20.dp, Color(0x22FFFFFFu))
+    private val LightPopupStyle = surfaceStyle(Color.White, LightForeground, 12.dp, Color(0x22000000u))
+    private val DarkPopupStyle = surfaceStyle(Color(0xFF262A33u), DarkForeground, 12.dp, Color(0x2CFFFFFFu))
+
     public fun scrimColor(deviceTheme: DeviceTheme): Color = when (deviceTheme) {
         DeviceTheme.Light -> Color(0x66000000u)
         DeviceTheme.Dark -> Color(0x8C000000u)
     }
 
-    public fun dialogStyle(deviceTheme: DeviceTheme): StyleSpec = when (deviceTheme) {
-        DeviceTheme.Light -> style {
-            background = SolidColor(Color(0xFFFFFFFFu))
-            foreground = Color(0xFF1B1B1Fu)
-            cornerRadius = 16.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x1F000000u)
-        }
-        DeviceTheme.Dark -> style {
-            background = SolidColor(Color(0xFF23262Eu))
-            foreground = Color(0xFFECEFF4u)
-            cornerRadius = 16.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x28FFFFFFu)
-        }
-    }
+    public fun dialogStyle(deviceTheme: DeviceTheme): StyleSpec =
+        if (deviceTheme == DeviceTheme.Light) LightDialogStyle else DarkDialogStyle
 
-    public fun bottomSheetStyle(deviceTheme: DeviceTheme): StyleSpec = when (deviceTheme) {
-        DeviceTheme.Light -> style {
-            background = SolidColor(Color(0xFFFFFFFFu))
-            foreground = Color(0xFF1B1B1Fu)
-            cornerRadius = 20.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x18000000u)
-        }
-        DeviceTheme.Dark -> style {
-            background = SolidColor(Color(0xFF23262Eu))
-            foreground = Color(0xFFECEFF4u)
-            cornerRadius = 20.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x22FFFFFFu)
-        }
-    }
+    public fun bottomSheetStyle(deviceTheme: DeviceTheme): StyleSpec =
+        if (deviceTheme == DeviceTheme.Light) LightSheetStyle else DarkSheetStyle
 
-    public fun popupStyle(deviceTheme: DeviceTheme): StyleSpec = when (deviceTheme) {
-        DeviceTheme.Light -> style {
-            background = SolidColor(Color(0xFFFFFFFFu))
-            foreground = Color(0xFF1B1B1Fu)
-            cornerRadius = 12.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x22000000u)
-        }
-        DeviceTheme.Dark -> style {
-            background = SolidColor(Color(0xFF262A33u))
-            foreground = Color(0xFFECEFF4u)
-            cornerRadius = 12.dp
-            borderWidth = 1.dp
-            borderColor = Color(0x2CFFFFFFu)
-        }
-    }
+    public fun popupStyle(deviceTheme: DeviceTheme): StyleSpec =
+        if (deviceTheme == DeviceTheme.Light) LightPopupStyle else DarkPopupStyle
 }
 
 /**
@@ -136,15 +109,37 @@ private fun slottedOverlayStyle(
     fallback: (DeviceTheme) -> StyleSpec,
 ): StyleSpec {
     val theme = LocalBirchTheme.current
-    val sync = LocalBirchThemeSync.current
-    if (sync != null) {
-        DisposableEffect(sync, theme) {
-            sync(theme)
-            onDispose {}
-        }
-    }
+    syncResolvedTheme(theme)
     val deviceTheme = LocalDeviceTheme.current
     return inline ?: theme.style(key) ?: fallback(deviceTheme)
+}
+
+@Composable
+private fun rememberDismissAdapter(onDismissRequest: () -> Unit): (OverlayDismissReason) -> Unit {
+    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
+    return remember { { _: OverlayDismissReason -> currentOnDismiss() } }
+}
+
+@Composable
+private fun rememberDeclarativeOverlayState(
+    visible: Boolean,
+    animation: OverlayAnimation,
+): OverlayState {
+    val state = rememberOverlayState(initiallyVisible = visible)
+    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    return state
+}
+
+@Composable
+private fun rememberDeclarativeBottomSheetState(
+    visible: Boolean,
+    detent: BottomSheetDetent,
+    animation: OverlayAnimation,
+): BottomSheetState {
+    val state = rememberBottomSheetState(initiallyVisible = visible, initialDetent = detent)
+    SyncDeclarativeDetent(detent = detent, state = state)
+    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    return state
 }
 
 // ---------------------------------------------------------------------------
@@ -178,11 +173,8 @@ public fun BasicDialog(
     )
     if (!state.isMounted) return
 
-    val effectiveStyle = style ?: StyleSpec()
+    val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Dialog(
@@ -193,14 +185,15 @@ public fun BasicDialog(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchDialogNode, BirchApplier>(
-        factory = { factory.dialog() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Dialog) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
@@ -209,13 +202,14 @@ public fun BasicDialog(
             set(properties.dismissOnOutsideClick) { this.dismissOnOutsideClick = it }
             set(properties.dismissOnEscape) { this.dismissOnEscape = it }
             set(properties.scrimColor) { this.scrimColor = it }
-            set(properties.alignment) { this.alignment = it }
+            set(properties.alignment) { this.alignment2D = it }
             set(properties.modal) { this.modal = it }
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**
@@ -233,10 +227,8 @@ public fun BasicDialog(
     style: StyleSpec? = null,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val state = rememberDialogState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeOverlayState(visible, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     BasicDialog(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -312,10 +304,8 @@ public fun AlertDialog(
     onVisibilityChanged: ((Boolean) -> Unit)? = null,
     style: StyleSpec? = null,
 ) {
-    val state = rememberDialogState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeOverlayState(visible, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     AlertDialog(
         state = state,
         confirmButton = confirmButton,
@@ -406,11 +396,8 @@ public fun BasicBottomSheet(
     )
     if (!state.isMounted) return
 
-    val effectiveStyle = style ?: StyleSpec()
+    val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.BottomSheet(
@@ -422,14 +409,15 @@ public fun BasicBottomSheet(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchBottomSheetNode, BirchApplier>(
-        factory = { factory.bottomSheet() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.BottomSheet) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
@@ -445,8 +433,9 @@ public fun BasicBottomSheet(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**
@@ -465,11 +454,8 @@ public fun BasicBottomSheet(
     style: StyleSpec? = null,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val state = rememberBottomSheetState(initiallyVisible = visible, initialDetent = detent)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeDetent(detent = detent, state = state)
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeBottomSheetState(visible, detent, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     BasicBottomSheet(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -543,11 +529,8 @@ public fun BottomSheet(
     footer: (@Composable @BirchComposable () -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val state = rememberBottomSheetState(initiallyVisible = visible, initialDetent = detent)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeDetent(detent = detent, state = state)
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeBottomSheetState(visible, detent, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     BottomSheet(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -632,11 +615,8 @@ public fun BasicPopup(
     )
     if (!state.isMounted) return
 
-    val effectiveStyle = style ?: StyleSpec()
+    val effectiveStyle = style ?: StyleSpec.Empty
     val effectiveAnimation = state.activeAnimation
-    val wrappedContent: @Composable @BirchComposable () -> Unit = {
-        ProvideContainerContentStyle(foreground = effectiveStyle.foreground, textStyle = effectiveStyle.textStyle, content = content)
-    }
     val direct = LocalBirchDirectRenderer.current
     if (direct != null) {
         direct.Popup(
@@ -650,19 +630,20 @@ public fun BasicPopup(
             properties = properties,
             modifier = modifier,
             style = effectiveStyle,
-            content = wrappedContent,
-        )
+        ) {
+            ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+        }
         return
     }
 
     val factory = LocalWidgetFactory.current
-    ReusableComposeNode<BirchPopupNode, BirchApplier>(
-        factory = { factory.popup() },
+    ReusableComposeNode<BirchNode, BirchApplier>(
+        factory = { factory.createNode(BirchNodeKind.Popup) },
         update = {
             set(state.targetVisible) { this.presented = it }
             set(state.progress) { this.animationProgress = it }
             set(effectiveAnimation) { this.animation = it }
-            set(alignment) { this.alignment = it }
+            set(alignment) { this.alignment2D = it }
             set(offsetX) { this.offsetX = it }
             set(offsetY) { this.offsetY = it }
             set(properties.focusable) { this.focusable = it }
@@ -673,8 +654,9 @@ public fun BasicPopup(
             set(modifier) { this.modifier = it }
             set(effectiveStyle) { this.style = it }
         },
-        content = wrappedContent,
-    )
+    ) {
+        ProvideContainerContentStyle(effectiveStyle.foreground, effectiveStyle.textStyle, content)
+    }
 }
 
 /**
@@ -695,10 +677,8 @@ public fun BasicPopup(
     style: StyleSpec? = null,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val state = rememberPopupState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeOverlayState(visible, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     BasicPopup(
         state = state,
         onDismissRequest = dismissAdapter,
@@ -779,10 +759,8 @@ public fun Popup(
     footer: (@Composable @BirchComposable () -> Unit)? = null,
     content: @Composable @BirchComposable () -> Unit,
 ) {
-    val state = rememberPopupState(initiallyVisible = visible)
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-    val dismissAdapter = remember { { _: OverlayDismissReason -> currentOnDismiss() } }
-    SyncDeclarativeVisibility(visible = visible, state = state, animation = animation)
+    val state = rememberDeclarativeOverlayState(visible, animation)
+    val dismissAdapter = rememberDismissAdapter(onDismissRequest)
     Popup(
         state = state,
         onDismissRequest = dismissAdapter,

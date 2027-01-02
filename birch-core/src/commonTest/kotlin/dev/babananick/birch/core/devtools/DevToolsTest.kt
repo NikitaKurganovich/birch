@@ -38,7 +38,7 @@ class DevToolsTest {
     private val factory = TestWidgetFactory()
     private val scope = CoroutineScope(Dispatchers.Unconfined + clock)
     private val recomposer = Recomposer(scope.coroutineContext)
-    private val root: BirchRootNode = factory.root()
+    private val root: BirchRootNode = factory.createRoot()
     private val composition = Composition(BirchApplier(root), recomposer)
     private val notifications = startGlobalSnapshotNotifications(scope)
     private val devObserver = BirchDevTools.installObserver()
