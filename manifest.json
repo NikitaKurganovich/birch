@@ -1,0 +1,169 @@
+{
+  "status": "ok",
+  "generatedAt": "2027-01-02 12:00:38 UTC",
+  "count": 9,
+  "previews": [
+    {
+      "prNumber": 59,
+      "slug": "pr-59",
+      "title": "perf: shrink Birch across all backends and unify BirchNode/BirchPeer with granular updates",
+      "branch": "perf/shrink-and-speedup-birch",
+      "commit": "f87b678",
+      "builtAt": "2027-01-02 12:00:38 UTC",
+      "builtAtEpoch": 1798891238,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-59/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-59"
+    },
+    {
+      "prNumber": 61,
+      "slug": "pr-61",
+      "title": "Reduce renderer work and simplify lazy lists while preserving typed nodes",
+      "branch": "perf/reduce-renderer-work",
+      "commit": "e23af78",
+      "builtAt": "2027-01-01 22:05:56 UTC",
+      "builtAtEpoch": 1798841156,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-61/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-61"
+    },
+    {
+      "prNumber": 60,
+      "slug": "pr-60",
+      "title": "Add native text fields across Birch renderers and the Views showcase",
+      "branch": "t3/implement-text-field-plan-step",
+      "commit": "16f4b3f",
+      "builtAt": "2026-12-30 18:21:29 UTC",
+      "builtAtEpoch": 1798654889,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-60/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-60"
+    },
+    {
+      "prNumber": 58,
+      "slug": "pr-58",
+      "title": "Extract Flex-Lite layout from birch-core into birch-layout-flex",
+      "branch": "t3/implement-next-plan-step-1",
+      "commit": "8e31200",
+      "builtAt": "2026-12-28 18:06:25 UTC",
+      "builtAtEpoch": 1798481185,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-58/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-58"
+    },
+    {
+      "prNumber": 57,
+      "slug": "pr-57",
+      "title": "Unseal Modifier.Element, unify ResolvedModifier, and fix text/padding contracts",
+      "branch": "t3/implement-next-plan-step",
+      "commit": "f258b85",
+      "builtAt": "2026-12-26 19:21:39 UTC",
+      "builtAtEpoch": 1798312899,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-57/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-57"
+    },
+    {
+      "prNumber": 56,
+      "slug": "pr-56",
+      "title": "Enable Gradle Configuration Cache, type-safe project accessors, and Android dark theme",
+      "branch": "t3/implement-next-docs-plan",
+      "commit": "fa9cc17",
+      "builtAt": "2026-12-26 10:04:28 UTC",
+      "builtAtEpoch": 1798279468,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-56/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-56"
+    },
+    {
+      "prNumber": 55,
+      "slug": "pr-55",
+      "title": "Fix Birch core lifecycle and reduce repeated layout work",
+      "branch": "fix/birch-core-lifecycle-and-layout-pr",
+      "commit": "d0be236",
+      "builtAt": "2026-12-26 06:56:14 UTC",
+      "builtAtEpoch": 1798268174,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-55/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-55"
+    },
+    {
+      "prNumber": 53,
+      "slug": "pr-53",
+      "title": "Fix custom layout bounds in the web renderer",
+      "branch": "t3/bd63e15f",
+      "commit": "ee2c0fb",
+      "builtAt": "2026-12-19 15:10:50 UTC",
+      "builtAtEpoch": 1797693050,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-53/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-53"
+    },
+    {
+      "prNumber": 51,
+      "slug": "pr-51",
+      "title": "Implement platform resources baseline",
+      "branch": "t3/platform-resources-baseline",
+      "commit": "da14327",
+      "builtAt": "2026-12-17 11:10:12 UTC",
+      "builtAtEpoch": 1797505812,
+      "activeFlags": [],
+      "counts": {
+        "apks": 4,
+        "desktop": 12,
+        "webApps": 7,
+        "screenshots": 4
+      },
+      "route": "pr-51/",
+      "releaseUrl": "https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-51"
+    }
+  ]
+}

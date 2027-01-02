@@ -1,0 +1,6 @@
+Birch Resources Pipeline (birch-resources):
+- Single canonical source: src/commonMain/birchResources/
+- Android: R.drawable / R.string / values-night / assets
+- Apple: NSBundle (.lproj, stringsdict, Assets.car, BirchRes.swift)
+- Web: CSS vars, static URLs, hybrid locale chunks & ESM facade
+- Desktop: GTK4 GResource/CSS, external directory & C facade

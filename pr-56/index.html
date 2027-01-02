@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PR #56: Enable Gradle Configuration Cache, type-safe project accessors, and Android dark theme &mdash; Birch PR Preview</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card-bg: #181b21;
+      --card-border: #262a33;
+      --accent: #10b981;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      padding: 20px 16px;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+    header { margin-bottom: 24px; text-align: center; }
+    h1 { font-size: 1.65rem; font-weight: 700; margin-bottom: 8px; overflow-wrap: anywhere; }
+    .subtitle { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 10px; overflow-wrap: anywhere; }
+    .meta-pills {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+      margin-top: 8px; font-size: 0.8rem;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--card-border);
+      padding: 3px 10px; border-radius: 9999px; color: #cbd5e1; text-decoration: none;
+    }
+    .pill code { background: none; padding: 0; color: #f3f4f6; }
+    .pill-warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+    .pill-fail { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+    .nav-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .back-link { color: #60a5fa; text-decoration: none; font-size: 0.88rem; font-weight: 500; }
+    .back-link:hover { text-decoration: underline; }
+    .banner {
+      background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 10px; padding: 12px 16px; margin-bottom: 18px; font-size: 0.88rem; color: #fecaca;
+    }
+    .banner a { color: #93c5fd; }
+    .note-box {
+      background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25);
+      border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 0.84rem; color: #cbd5e1;
+    }
+    .note-box code { background: rgba(255, 255, 255, 0.08); padding: 1px 5px; border-radius: 4px; }
+    .badge {
+      display: inline-block; font-size: 0.72rem; font-weight: 600;
+      padding: 2px 8px; border-radius: 9999px; text-transform: uppercase;
+    }
+    .badge-birch { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+    .badge-native { background: rgba(139, 92, 246, 0.15); color: #a78bfa; border: 1px solid rgba(139, 92, 246, 0.3); }
+    .badge-wasm { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+    .badge-interop { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+    .badge-fail { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .badge-skip { background: rgba(156, 163, 175, 0.16); color: #d1d5db; border: 1px solid rgba(156, 163, 175, 0.32); }
+    .section-title {
+      font-size: 0.8rem; font-weight: 600; margin: 24px 0 12px;
+      color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .grid { display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .card-title { font-size: 1.08rem; font-weight: 600; overflow-wrap: anywhere; }
+    .card-desc { font-size: 0.88rem; color: var(--text-muted); overflow-wrap: anywhere; }
+    .card-meta { font-size: 0.8rem; color: #cbd5e1; }
+    .card-meta code { background: rgba(255, 255, 255, 0.08); padding: 1px 5px; border-radius: 4px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--accent); color: #000; font-weight: 600; font-size: 0.92rem;
+      padding: 10px 16px; border-radius: 8px; text-decoration: none; cursor: pointer;
+      margin-top: 4px; align-self: flex-start;
+    }
+    .btn-secondary { background: #2a2f3b; color: var(--text-main); }
+    .btn-download { background: #2563eb; color: #fff; }
+    .btn-interop { background: #f59e0b; color: #000; }
+    .desktop-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+    .desktop-row {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--card-border);
+    }
+    .desktop-row-info { display: flex; flex-direction: column; gap: 2px; font-size: 0.82rem; }
+    .desktop-row-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .desktop-row .btn { margin-top: 0; padding: 6px 12px; font-size: 0.84rem; }
+    .screenshot-frame { display: block; margin-top: 6px; }
+    .screenshot-frame img {
+      width: 100%; max-width: 520px; height: auto; display: block;
+      border-radius: 8px; border: 1px solid var(--card-border); background: #0b0d11;
+    }
+    .empty-state {
+      background: var(--card-bg); border: 1px dashed var(--card-border);
+      border-radius: 12px; padding: 24px; text-align: center; color: var(--text-muted);
+    }
+    footer { margin-top: 32px; text-align: center; font-size: 0.8rem; color: #6b7280; }
+    footer a { color: #60a5fa; text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <nav class="nav-bar">
+    <a href="../" class="back-link">&larr; All PR Previews</a>
+    <a href="../../" class="back-link">Birch Docs &rarr;</a>
+  </nav>
+
+  <header>
+    <h1>PR #56: Enable Gradle Configuration Cache, type-safe project accessors, and Android dark theme</h1>
+    <p class="subtitle">GitHub Pages Web Samples, Android APKs &amp; Portable Desktop Downloads</p>
+    <div class="meta-pills">
+      <a href="https://github.com/NikitaKurganovich/birch/pull/56" target="_blank" class="pill">PR #56</a>
+      <span class="pill">Branch: <code>t3/implement-next-docs-plan</code></span>
+      <span class="pill">Commit: <code>fa9cc17</code></span>
+      <span class="pill">Updated: 2026-12-26 10:04:28 UTC</span>
+      <span class="pill">Flags: none</span>
+      <a href="https://github.com/NikitaKurganovich/birch/releases/tag/pr-preview-56" target="_blank" class="pill">Release: <code>pr-preview-56</code></a>
+    </div>
+  </header>
+
+  
+
+  <div class="section-title">Core Parity Web Samples (Live in Browser)</div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Core WasmJS</span>
+        <div><span class="badge badge-wasm">Kotlin / Wasm</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch Kotlin/Wasm 4-screen parity bundle running Canvas-free DOM nodes.</p>
+      <p class="card-meta">Bundle 856.0 KiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="birch-wasm/" class="btn">Launch Birch Wasm</a>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Core JS</span>
+        <div><span class="badge badge-birch">Kotlin / JS</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch Kotlin/JS production bundle using the identical reactive tree and DOM engine.</p>
+      <p class="card-meta">Bundle 1.96 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="birch-js/" class="btn">Launch Birch JS</a>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Native Web</span>
+        <div><span class="badge badge-native">Vanilla ES6 + CSS</span> </div>
+      </div>
+      <p class="card-desc">Zero-dependency vanilla JavaScript and CSS 4-screen reference benchmark implementation.</p>
+      <p class="card-meta">Bundle 18.5 KiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="native/" class="btn btn-secondary">Launch Native Web</a>
+    </div>
+  </div>
+
+  <div class="section-title">Feature Showcase Web Apps (Interop &amp; Views)</div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase (Native + CMP · WasmJS)</span>
+        <div><span class="badge badge-interop">Native + CMP · Wasm</span> </div>
+      </div>
+      <p class="card-desc">Unified Native Web (Shadow DOM + Light DOM slots, imperative mountWeb) and Birch &lt;-&gt; CMP showcase on Kotlin/Wasm.</p>
+      <p class="card-meta">Bundle 13.57 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="interop-wasm/" class="btn btn-interop">Launch Interop Wasm</a>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase (Native + CMP · JS)</span>
+        <div><span class="badge badge-interop">Native + CMP · JS</span> </div>
+      </div>
+      <p class="card-desc">Unified Native Web (&lt;birch-user-area&gt; Shadow DOM Web Component + imperative mountWeb) and Birch &lt;-&gt; CMP showcase on Kotlin/JS.</p>
+      <p class="card-meta">Bundle 25.77 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="interop-js/" class="btn btn-interop">Launch Interop JS</a>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Views Showcase (WasmJS)</span>
+        <div><span class="badge badge-wasm">Pure Birch · Wasm</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch LazyColumn, LazyRow, Grid, Paint, and Theme showcase on Kotlin/Wasm.</p>
+      <p class="card-meta">Bundle 1.24 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="views-wasm/" class="btn">Launch Views Wasm</a>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Views Showcase (JS)</span>
+        <div><span class="badge badge-birch">Pure Birch · JS</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch LazyColumn, LazyRow, Grid, Paint, and Theme showcase on Kotlin/JS.</p>
+      <p class="card-meta">Bundle 2.71 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:51:46 UTC</p>
+      <a href="views-js/" class="btn">Launch Views JS</a>
+    </div>
+  </div>
+
+  <div class="section-title">Android APK Downloads (Direct Install)</div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Core Android Sample</span>
+        <div><span class="badge badge-birch">Birch Core</span> </div>
+      </div>
+      <p class="card-desc">Pure 4-screen Birch parity gallery (Counter, Animation, Layout, Scroll) on AndroidView with zero Skiko.</p>
+      <p class="card-meta">Package: <code>dev.babananick.birch.sample.birchandroid</code> &bull; 11.98 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:50:37 UTC</p>
+      <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-sample-debug.apk" class="btn btn-download">Download birch-sample-debug.apk</a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Native Android Sample</span>
+        <div><span class="badge badge-native">Jetpack Compose</span> </div>
+      </div>
+      <p class="card-desc">Idiomatic Jetpack Compose 4-screen reference implementation for side-by-side comparison.</p>
+      <p class="card-meta">Package: <code>dev.babananick.birch.sample.nativeandroid</code> &bull; 10.89 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:50:37 UTC</p>
+      <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/native-sample-debug.apk" class="btn btn-download">Download native-sample-debug.apk</a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase (Native + CMP)</span>
+        <div><span class="badge badge-interop">Native + CMP</span> </div>
+      </div>
+      <p class="card-desc">Unified Native (Compose BirchScreenView + Legacy ViewGroup/BirchAndroidView) and bidirectional Birch &lt;-&gt; Compose Multiplatform showcase.</p>
+      <p class="card-meta">Package: <code>dev.babananick.birch.sample.interop</code> &bull; 12.02 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:50:37 UTC</p>
+      <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/interop-sample-debug.apk" class="btn btn-download">Download interop-sample-debug.apk</a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Views Showcase</span>
+        <div><span class="badge badge-wasm">Pure Birch</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch LazyColumn, LazyRow, Grid, custom Paint, and BirchTheme showcase with zero Skiko.</p>
+      <p class="card-meta">Package: <code>dev.babananick.birch.sample.views</code> &bull; 12.15 MiB &bull; Commit <code>fa9cc17</code> &bull; 2026-12-26 09:50:37 UTC</p>
+      <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/views-sample-debug.apk" class="btn btn-download">Download views-sample-debug.apk</a>
+    </div>
+  </div>
+
+  <div class="section-title">Self-Contained Desktop Downloads (Linux · macOS · Windows)</div>
+  <div class="note-box">
+    <strong>Desktop notes:</strong> Linux binaries are single self-extracting executables (run <code>chmod +x</code> then execute; cached once under <code>~/.cache/birch-samples/</code>).
+    Windows builds are single self-extracting <code>.exe</code> binaries (cached under <code>%LOCALAPPDATA%\BirchSamples\</code>).
+    macOS <code>.dmg</code> images hold ad-hoc signed <code>.app</code> bundles (drag to Applications; if Gatekeeper warns, Right-click &rarr; <em>Open</em> or run <code>xattr -cr /Applications/&lt;App&gt;.app</code>).
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Core (GTK4)</span>
+        <span class="badge badge-wasm">GTK4 Desktop</span>
+      </div>
+      <p class="card-desc">Core 4-screen Birch sample gallery rendered natively with GTK4 and FlexLiteLayoutEngine.</p>
+      <div class="desktop-rows">
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Linux x64 (ELF executable)</strong>
+            <span>20.96 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-core-linux-x64" class="btn btn-download">Download birch-core-linux-x64</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>macOS arm64 (.dmg)</strong>
+            <span>16.62 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-core-macos-arm64.dmg" class="btn btn-download">Download birch-core-macos-arm64.dmg</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Windows x64 (.exe)</strong>
+            <span>25.61 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-core-windows-x64.exe" class="btn btn-download">Download birch-core-windows-x64.exe</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Views Showcase (GTK4)</span>
+        <span class="badge badge-wasm">GTK4 · Pure Birch</span>
+      </div>
+      <p class="card-desc">Pure-Birch LazyColumn, LazyRow, Grid, Custom Paint, and Theme showcase on GTK4.</p>
+      <div class="desktop-rows">
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Linux x64 (ELF executable)</strong>
+            <span>21.42 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-views-linux-x64" class="btn btn-download">Download birch-views-linux-x64</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>macOS arm64 (.dmg)</strong>
+            <span>17.04 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-views-macos-arm64.dmg" class="btn btn-download">Download birch-views-macos-arm64.dmg</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Windows x64 (.exe)</strong>
+            <span>26.06 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-views-windows-x64.exe" class="btn btn-download">Download birch-views-windows-x64.exe</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase C Host (GTK4)</span>
+        <span class="badge badge-interop">C11 GTK4 -&gt; Birch -&gt; GTK4</span>
+      </div>
+      <p class="card-desc">Native C11 GTK4 host with statically linked Birch runtime embedding UserAreaScreen and native GTK4 slot widgets.</p>
+      <div class="desktop-rows">
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Linux x64 (ELF executable)</strong>
+            <span>20.97 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-gtk-linux-x64" class="btn btn-download">Download birch-interop-gtk-linux-x64</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>macOS arm64 (.dmg)</strong>
+            <span>16.78 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-gtk-macos-arm64.dmg" class="btn btn-download">Download birch-interop-gtk-macos-arm64.dmg</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Windows x64 (.exe)</strong>
+            <span>26.12 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-gtk-windows-x64.exe" class="btn btn-download">Download birch-interop-gtk-windows-x64.exe</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase (Desktop JVM)</span>
+        <span class="badge badge-interop">JVM · Native + CMP</span>
+      </div>
+      <p class="card-desc">Self-contained jpackage Compose Multiplatform Desktop app hosting BirchView &amp; bidirectional Birch &lt;-&gt; CMP demos.</p>
+      <div class="desktop-rows">
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Linux x64 (ELF executable)</strong>
+            <span>92.24 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-jvm-linux-x64" class="btn btn-download">Download birch-interop-jvm-linux-x64</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>macOS arm64 (.dmg)</strong>
+            <span>101.01 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-jvm-macos-arm64.dmg" class="btn btn-download">Download birch-interop-jvm-macos-arm64.dmg</a>
+          </div>
+        </div>
+        <div class="desktop-row">
+          <div class="desktop-row-info">
+            <strong>Windows x64 (.exe)</strong>
+            <span>87.57 MiB &bull; Commit <code>fa9cc17</code></span>
+          </div>
+          <div class="desktop-row-actions">
+            
+            <a href="https://github.com/NikitaKurganovich/birch/releases/download/pr-preview-56/birch-interop-jvm-windows-x64.exe" class="btn btn-download">Download birch-interop-jvm-windows-x64.exe</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">Desktop Sample Screenshots (Linux x64 Xvfb)</div>
+  <div class="grid">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Birch Core (GTK4)</span>
+        <div><span class="badge badge-wasm">GTK4 Desktop</span> </div>
+      </div>
+      <p class="card-desc">Linux x64 GTK4 core 4-screen sample rendered via BirchGtk and FlexLiteLayoutEngine.</p>
+      <p class="card-meta">Module: <code>:samples:birch:gtk</code> &bull; 420x520 &bull; 26.5 KiB &bull; Commit <code>fa9cc17</code></p>
+      <a href="screenshots/birch-gtk.png?v=fa9cc17" target="_blank" class="screenshot-frame"><img src="screenshots/birch-gtk.png?v=fa9cc17" alt="Birch Core (GTK4)" loading="lazy"></a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Views Showcase (GTK4)</span>
+        <div><span class="badge badge-wasm">GTK4 · Pure Birch</span> </div>
+      </div>
+      <p class="card-desc">Pure-Birch Lazy, Grid, and Custom Paint views showcase built for Linux x64 GTK4.</p>
+      <p class="card-meta">Module: <code>:samples:showcase:views:gtk</code> &bull; 520x700 &bull; 69.2 KiB &bull; Commit <code>fa9cc17</code></p>
+      <a href="screenshots/views-gtk.png?v=fa9cc17" target="_blank" class="screenshot-frame"><img src="screenshots/views-gtk.png?v=fa9cc17" alt="Views Showcase (GTK4)" loading="lazy"></a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase (JVM: Native Screen + CMP)</span>
+        <div><span class="badge badge-interop">Desktop JVM · Native + CMP</span> </div>
+      </div>
+      <p class="card-desc">Desktop JVM Compose Multiplatform host embedding BirchScreenView and bidirectional Birch &lt;-&gt; CMP demos.</p>
+      <p class="card-meta">Module: <code>:samples:showcase:interop:app</code> &bull; 610x770 &bull; 48.1 KiB &bull; Commit <code>fa9cc17</code></p>
+      <a href="screenshots/interop-jvm.png?v=fa9cc17" target="_blank" class="screenshot-frame"><img src="screenshots/interop-jvm.png?v=fa9cc17" alt="Interop Showcase (JVM: Native Screen + CMP)" loading="lazy"></a>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Interop Showcase C Host (GTK4)</span>
+        <div><span class="badge badge-interop">C11 GTK4 -&gt; Birch -&gt; GTK4</span> </div>
+      </div>
+      <p class="card-desc">Native C11 GTK4 host with statically linked libbirch_interop_gtk.a and a native C GTK4 slot.</p>
+      <p class="card-meta">Module: <code>samples/showcase/interop/gtk/c_host</code> &bull; 820x620 &bull; 49.3 KiB &bull; Commit <code>fa9cc17</code></p>
+      <a href="screenshots/interop-gtk.png?v=fa9cc17" target="_blank" class="screenshot-frame"><img src="screenshots/interop-gtk.png?v=fa9cc17" alt="Interop Showcase C Host (GTK4)" loading="lazy"></a>
+    </div>
+  </div>
+
+  <footer>
+    Birch Framework &bull; GitHub Pages PR Preview &bull;
+    <a href="manifest.json">manifest.json</a>
+  </footer>
+</body>
+</html>
