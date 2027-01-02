@@ -85,36 +85,49 @@ public class BirchIosHost<Props : Any> internal constructor(
  */
 public object BirchKit {
 
-    /**
-     * Starts a standalone Birch composition pumped by the shared iOS runtime.
-     */
-    public fun start(content: @Composable @BirchComposable () -> Unit): BirchKitHost {
-        val factory = UIKitWidgetFactory()
+    private fun startWithTraitObserver(
+        rootView: UIView,
+        factory: dev.babananick.birch.core.WidgetFactory,
+        onDisposeRoot: () -> Unit,
+        content: @Composable @BirchComposable () -> Unit,
+    ): BirchKitHost {
         val deviceTheme = mutableStateOf(DeviceTheme.Light)
         val traitObserver = TraitObservingView(deviceTheme)
-        factory.rootNode.uiKitView.addSubview(traitObserver)
+        rootView.addSubview(traitObserver)
         traitObserver.syncCurrentTrait()
-
+        val cleanup: () -> Unit = {
+            traitObserver.removeFromSuperview()
+            onDisposeRoot()
+        }
         val mount: BirchMount = try {
             BirchIosRuntime.runtime.mount(
                 widgetFactory = factory,
-                onDispose = {
-                    traitObserver.removeFromSuperview()
-                    factory.rootNode.disposeUIKitPeer()
-                },
+                onDispose = cleanup,
             ) {
                 CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
                     content()
                 }
             }
         } catch (t: Throwable) {
-            traitObserver.removeFromSuperview()
-            factory.rootNode.disposeUIKitPeer()
+            cleanup()
             throw t
         }
-        return BirchKitHost(factory.rootNode.uiKitView) {
+        return BirchKitHost(rootView) {
             mount.dispose()
         }
+    }
+
+    /**
+     * Starts a standalone Birch composition pumped by the shared iOS runtime.
+     */
+    public fun start(content: @Composable @BirchComposable () -> Unit): BirchKitHost {
+        val factory = UIKitWidgetFactory()
+        return startWithTraitObserver(
+            rootView = factory.rootNode.uiKitView,
+            factory = factory,
+            onDisposeRoot = { factory.rootNode.disposeUIKitPeer() },
+            content = content,
+        )
     }
 
     /**
@@ -137,6 +150,12 @@ public object BirchKit {
         traitObserver.syncCurrentTrait()
 
         var retired = false
+        val cleanup: () -> Unit = {
+            retired = true
+            traitObserver.removeFromSuperview()
+            slotRegistry.clear()
+            factory.rootNode.disposeUIKitPeer()
+        }
         val mounted = try {
             BirchIosRuntime.runtime.mountScreen(
                 screen = screen,
@@ -145,12 +164,7 @@ public object BirchKit {
                 events = events,
                 initialTheme = theme,
                 initialDeviceTheme = deviceTheme,
-                onDispose = {
-                    retired = true
-                    traitObserver.removeFromSuperview()
-                    slotRegistry.clear()
-                    factory.rootNode.disposeUIKitPeer()
-                },
+                onDispose = cleanup,
                 wrapContent = { body ->
                     if (deviceTheme == null) {
                         CompositionLocalProvider(LocalDeviceTheme provides traitTheme.value) {
@@ -162,9 +176,7 @@ public object BirchKit {
                 },
             )
         } catch (t: Throwable) {
-            traitObserver.removeFromSuperview()
-            slotRegistry.clear()
-            factory.rootNode.disposeUIKitPeer()
+            cleanup()
             throw t
         }
         return BirchIosHost(
@@ -184,32 +196,12 @@ public object BirchKit {
         content: @Composable @BirchComposable () -> Unit,
     ): BirchKitHost {
         val factory = SwiftUIKitWidgetFactory(bridge)
-        val deviceTheme = mutableStateOf(DeviceTheme.Light)
-        val traitObserver = TraitObservingView(deviceTheme)
-        val containerView = bridge.rootContainerView()
-        containerView.addSubview(traitObserver)
-        traitObserver.syncCurrentTrait()
-
-        val mount: BirchMount = try {
-            BirchIosRuntime.runtime.mount(
-                widgetFactory = factory,
-                onDispose = {
-                    traitObserver.removeFromSuperview()
-                    factory.rootNode.disposeSwiftUIPeer()
-                },
-            ) {
-                CompositionLocalProvider(LocalDeviceTheme provides deviceTheme.value) {
-                    content()
-                }
-            }
-        } catch (t: Throwable) {
-            traitObserver.removeFromSuperview()
-            factory.rootNode.disposeSwiftUIPeer()
-            throw t
-        }
-        return BirchKitHost(containerView) {
-            mount.dispose()
-        }
+        return startWithTraitObserver(
+            rootView = bridge.rootContainerView(),
+            factory = factory,
+            onDisposeRoot = { factory.rootNode.disposeSwiftUIPeer() },
+            content = content,
+        )
     }
 
     /**

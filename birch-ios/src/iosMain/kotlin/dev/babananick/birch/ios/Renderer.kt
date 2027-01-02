@@ -503,7 +503,31 @@ internal fun applyScale(view: UIView, node: BirchNode) {
     val scale = node.resolvedModifier.scale
     val sx = scale?.scaleX?.toDouble() ?: 1.0
     val sy = scale?.scaleY?.toDouble() ?: 1.0
+    if (sx == 1.0 && sy == 1.0 && view.transform.useContents {
+            a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && tx == 0.0 && ty == 0.0
+        }
+    ) {
+        return
+    }
     view.transform = CGAffineTransformMakeScale(sx, sy)
+}
+
+internal fun BirchNode.applyCommonModifierTo(view: UIView, marginView: UIView = view) {
+    applySizeConstraintsTo(view)
+    applyScale(view, this)
+    applyMarginsAndSafeArea(marginView)
+}
+
+private fun pinToLayoutMarginsGuide(parent: UIView, child: UIView) {
+    val guide = parent.layoutMarginsGuide
+    NSLayoutConstraint.activateConstraints(
+        listOf(
+            child.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
+            child.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
+            child.topAnchor.constraintEqualToAnchor(guide.topAnchor),
+            child.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
+        ),
+    )
 }
 
 /** Shared Objective-C action target for buttons, switches, toggles, and overlay scrims. */
@@ -787,17 +811,14 @@ internal class UIKitStackPeer(private val vertical: Boolean) : UIKitPeer() {
     override val view: UIView get() = stack
 
     private fun sync(node: BirchNode, changedMask: Int) {
-        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
-            node.applyMarginsAndSafeArea(stack)
-            node.applySizeConstraintsTo(stack)
-            applyScale(stack, node)
-        }
-        if (changedMask and BirchPropFlags.LAYOUT != 0) {
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || mask == 0) return
+        if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(stack)
+        if (mask and BirchPropFlags.LAYOUT != 0) {
             applyArrangement(node, stack)
             applyStackAlignment(node, stack, vertical)
         }
-        if (changedMask and BirchPropFlags.STYLE != 0) {
+        if (mask and BirchPropFlags.STYLE != 0) {
             applyStyle(stack, node.style)
         }
     }
@@ -840,17 +861,16 @@ internal class UIKitScrollPeer : UIKitPeer() {
     }
 
     private fun sync(node: BirchNode, changedMask: Int) {
-        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.STYLE != 0) {
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || mask == 0) return
+        if (mask and BirchPropFlags.STYLE != 0) {
             applyStyle(scrollView, node.style)
             scrollView.clipsToBounds = true
         }
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
-            node.applySizeConstraintsTo(scrollView)
-            applyScale(scrollView, node)
-            node.applyMarginsAndSafeArea(stack)
+        if (mask and BirchPropFlags.MODIFIER != 0) {
+            node.applyCommonModifierTo(scrollView, marginView = stack)
         }
-        if (changedMask and BirchPropFlags.LAYOUT != 0) {
+        if (mask and BirchPropFlags.LAYOUT != 0) {
             applyArrangement(node, stack)
             applyStackAlignment(node, stack, vertical = true)
         }
@@ -875,17 +895,15 @@ internal class UIKitScrollPeer : UIKitPeer() {
 internal class UIKitBoxPeer : UIKitPeer() {
     override val view: UIView = UIView()
     private val childConstraints = mutableMapOf<BirchNode, List<NSLayoutConstraint>>()
+    private val childPlacementKeys = mutableMapOf<BirchNode, Int>()
     private var lastAlignment: Alignment2D? = null
 
     private fun sync(node: BirchNode, changedMask: Int) {
-        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
-            node.applySizeConstraintsTo(view)
-            applyScale(view, node)
-            node.applyMarginsAndSafeArea(view)
-        }
-        if (changedMask and BirchPropFlags.LAYOUT != 0 && lastAlignment != node.alignment2D) {
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || mask == 0) return
+        if (mask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+        if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(view)
+        if (mask and BirchPropFlags.LAYOUT != 0 && lastAlignment != node.alignment2D) {
             lastAlignment = node.alignment2D
             for (child in node.children) attachChildConstraints(node, child)
             for (child in node.children) view.bringSubviewToFront(child.uiKitView)
@@ -893,14 +911,22 @@ internal class UIKitBoxPeer : UIKitPeer() {
     }
 
     private fun attachChildConstraints(boxNode: BirchNode, child: BirchNode) {
-        childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
-        if (child.kind.isOverlay) return
+        if (child.kind.isOverlay) {
+            childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
+            childPlacementKeys.remove(child)
+            return
+        }
         val v = child.uiKitView
         child.applySizeConstraintsTo(v)
-        v.translatesAutoresizingMaskIntoConstraints = false
         val resolved = child.resolvedModifier
         val fills = resolved.growWeight > 0f
         val childAnchor = resolved.alignment ?: boxNode.alignment2D
+        val placementKey = (if (fills) 1 shl 8 else 0) or childAnchor.ordinal
+        if (childPlacementKeys[child] == placementKey && childConstraints[child] != null) {
+            return
+        }
+        childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
+        v.translatesAutoresizingMaskIntoConstraints = false
         val guide = view.layoutMarginsGuide
         val cons = mutableListOf<NSLayoutConstraint>()
         if (fills) {
@@ -920,6 +946,7 @@ internal class UIKitBoxPeer : UIKitPeer() {
                 else -> cons += v.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor)
             }
         }
+        childPlacementKeys[child] = placementKey
         childConstraints[child] = cons
         NSLayoutConstraint.activateConstraints(cons)
     }
@@ -940,6 +967,7 @@ internal class UIKitBoxPeer : UIKitPeer() {
     override fun onChildrenRemoved(parent: BirchNode, index: Int, count: Int, removed: List<BirchNode>) {
         for (child in removed) {
             childConstraints.remove(child)?.let { NSLayoutConstraint.deactivateConstraints(it) }
+            childPlacementKeys.remove(child)
             child.uiKitPeerOrNull?.view?.removeFromSuperview()
         }
     }
@@ -949,8 +977,12 @@ internal class UIKitBoxPeer : UIKitPeer() {
     }
 
     override fun disposePeer() = markDisposed {
-        for ((_, old) in childConstraints) old.forEach { it.active = false }
-        childConstraints.clear()
+        if (childConstraints.isNotEmpty()) {
+            val all = childConstraints.values.flatten()
+            if (all.isNotEmpty()) NSLayoutConstraint.deactivateConstraints(all)
+            childConstraints.clear()
+        }
+        childPlacementKeys.clear()
     }
 }
 
@@ -981,15 +1013,7 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
                     translatesAutoresizingMaskIntoConstraints = false
                 }
                 container.addSubview(lbl)
-                val guide = container.layoutMarginsGuide
-                NSLayoutConstraint.activateConstraints(
-                    listOf(
-                        lbl.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
-                        lbl.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
-                        lbl.topAnchor.constraintEqualToAnchor(guide.topAnchor),
-                        lbl.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
-                    ),
-                )
+                pinToLayoutMarginsGuide(container, lbl)
                 view = container
                 label = lbl
                 contentStack = null
@@ -1012,15 +1036,7 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
                     translatesAutoresizingMaskIntoConstraints = false
                 }
                 btn.addSubview(stack)
-                val guide = btn.layoutMarginsGuide
-                NSLayoutConstraint.activateConstraints(
-                    listOf(
-                        stack.leadingAnchor.constraintEqualToAnchor(guide.leadingAnchor),
-                        stack.trailingAnchor.constraintEqualToAnchor(guide.trailingAnchor),
-                        stack.topAnchor.constraintEqualToAnchor(guide.topAnchor),
-                        stack.bottomAnchor.constraintEqualToAnchor(guide.bottomAnchor),
-                    ),
-                )
+                pinToLayoutMarginsGuide(btn, stack)
                 val sink = UIKitActionSink { handleAction() }
                 btn.addTarget(target = sink, action = sel_registerName("fire"), forControlEvents = UIControlEventTouchUpInside)
                 view = btn
@@ -1084,23 +1100,20 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
     private fun sync(node: BirchNode, changedMask: Int) {
         if (isDisposed) return
         ownerNode = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
 
         when (kind) {
             BirchNodeKind.Text -> {
                 val lbl = label!!
-                if (changedMask == BirchPropFlags.TEXT) {
+                if (mask == BirchPropFlags.TEXT) {
                     lbl.text = node.text
                     return
                 }
-                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
-                    node.applySizeConstraintsTo(view)
-                    applyScale(view, node)
-                    node.applyMarginsAndSafeArea(view)
-                }
-                if (changedMask and BirchPropFlags.TEXT != 0) lbl.text = node.text
-                if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.TEXT_STYLE) != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+                if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(view)
+                if (mask and BirchPropFlags.TEXT != 0) lbl.text = node.text
+                if (mask and (BirchPropFlags.STYLE or BirchPropFlags.TEXT_STYLE) != 0) {
                     val merged = node.style.textStyle?.merge(node.textStyle) ?: node.textStyle
                     lbl.textColor = resolveTextColor(node.textStyle, node.style)?.toUIColor() ?: UIColor.labelColor
                     lbl.font = uiFont(merged)
@@ -1108,46 +1121,38 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
                 }
             }
             BirchNodeKind.Spacer -> {
-                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
-                    node.applySizeConstraintsTo(view)
-                    applyScale(view, node)
-                    node.applyMarginsAndSafeArea(view)
-                }
+                if (mask and BirchPropFlags.STYLE != 0) applyStyle(view, node.style)
+                if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(view)
             }
             BirchNodeKind.Button -> {
                 val button = view as UIButton
-                if (changedMask == BirchPropFlags.ENABLED) {
+                if (mask == BirchPropFlags.ENABLED) {
                     button.setEnabled(node.enabled)
                     return
                 }
                 if (changedMask == BirchPropFlags.ALL) button.setTitle("", forState = UIControlStateNormal)
-                if (changedMask and BirchPropFlags.STYLE != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) {
                     button.setTitleColor(
                         node.style.foreground?.toUIColor() ?: button.tintColor ?: UIColor.systemBlueColor,
                         forState = UIControlStateNormal,
                     )
                     applyStyle(button, node.style)
                 }
-                if (changedMask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
-                    node.applySizeConstraintsTo(button)
-                    applyScale(button, node)
-                    node.applyMarginsAndSafeArea(button)
-                }
+                if (mask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
+                if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(button)
             }
             BirchNodeKind.Switch -> {
                 val uiSwitch = view as UISwitch
-                if (changedMask == BirchPropFlags.ENABLED) {
+                if (mask == BirchPropFlags.ENABLED) {
                     uiSwitch.setEnabled(node.enabled)
                     return
                 }
-                if (changedMask and BirchPropFlags.STYLE != 0) {
+                if (mask and BirchPropFlags.STYLE != 0) {
                     applyStyle(uiSwitch, node.style)
                     uiSwitch.onTintColor = node.style.foreground?.toUIColor()
                 }
-                if (changedMask and BirchPropFlags.ENABLED != 0) uiSwitch.setEnabled(node.enabled)
-                if (changedMask and BirchPropFlags.CHECKED != 0) {
+                if (mask and BirchPropFlags.ENABLED != 0) uiSwitch.setEnabled(node.enabled)
+                if (mask and BirchPropFlags.CHECKED != 0) {
                     if (!hasSynced || uiSwitch.isOn() != node.checked) {
                         syncing = true
                         try {
@@ -1158,19 +1163,15 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
                     }
                     hasSynced = true
                 }
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
-                    node.applySizeConstraintsTo(uiSwitch)
-                    applyScale(uiSwitch, node)
-                    node.applyMarginsAndSafeArea(uiSwitch)
-                }
+                if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(uiSwitch)
             }
             BirchNodeKind.Checkbox, BirchNodeKind.RadioButton -> {
                 val button = view as UIButton
-                if (changedMask == BirchPropFlags.ENABLED) {
+                if (mask == BirchPropFlags.ENABLED) {
                     button.setEnabled(node.enabled)
                     return
                 }
-                if (changedMask and (BirchPropFlags.CHECKED or BirchPropFlags.STYLE) != 0) {
+                if (mask and (BirchPropFlags.CHECKED or BirchPropFlags.STYLE) != 0) {
                     val active = node.checked
                     val symbol = if (kind == BirchNodeKind.Checkbox) {
                         if (active) "checkmark.square.fill" else "square"
@@ -1188,13 +1189,9 @@ internal class UIKitControlPeer(private val kind: BirchNodeKind) : UIKitPeer() {
                     }
                     button.setSelected(active)
                 }
-                if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(button, node.style)
-                if (changedMask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
-                if (changedMask and BirchPropFlags.MODIFIER != 0) {
-                    node.applySizeConstraintsTo(button)
-                    applyScale(button, node)
-                    node.applyMarginsAndSafeArea(button)
-                }
+                if (mask and BirchPropFlags.STYLE != 0) applyStyle(button, node.style)
+                if (mask and BirchPropFlags.ENABLED != 0) button.setEnabled(node.enabled)
+                if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(button)
             }
             else -> Unit
         }
@@ -1253,18 +1250,15 @@ internal class UIKitImagePeer : UIKitPeer() {
     private var pendingReloadOnReuse = false
 
     private fun sync(node: BirchNode, changedMask: Int) {
-        if (isDisposed || deactivated || changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and (BirchPropFlags.STYLE or BirchPropFlags.IMAGE) != 0) {
-            if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(imageView, node.style)
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || deactivated || mask == 0) return
+        if (mask and (BirchPropFlags.STYLE or BirchPropFlags.IMAGE) != 0) {
+            if (mask and BirchPropFlags.STYLE != 0) applyStyle(imageView, node.style)
             imageView.clipsToBounds =
                 (node.contentScale == ContentScale.Crop) || ((node.style.cornerRadius?.value ?: 0f) > 0f)
         }
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
-            node.applySizeConstraintsTo(imageView)
-            applyScale(imageView, node)
-            node.applyMarginsAndSafeArea(imageView)
-        }
-        if (changedMask and BirchPropFlags.IMAGE != 0) {
+        if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(imageView)
+        if (mask and BirchPropFlags.IMAGE != 0) {
             imageView.contentMode = contentMode(node.contentScale)
             imageView.isAccessibilityElement = !node.contentDescription.isNullOrEmpty()
             imageView.accessibilityLabel = node.contentDescription
@@ -1590,7 +1584,8 @@ internal class UIKitOverlayPeer(
     private fun sync(node: BirchNode, changedMask: Int) {
         if (isDisposed || deactivated) return
         ownerNode = node
-        if (changedMask == BirchPropFlags.CALLBACK) return
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
         val active = node.presented || node.animationProgress > 0f
         if (!active) {
             mountedRoot?.unregisterOverlay(this)
@@ -1603,7 +1598,7 @@ internal class UIKitOverlayPeer(
             rootHint?.get()?.markOverlayPending(this)
             return
         }
-        if (changedMask == BirchPropFlags.OVERLAY_ANIM &&
+        if (mask == BirchPropFlags.OVERLAY_ANIM &&
             mountedRoot === root &&
             scrimView.superview === root.view &&
             surfaceStack.superview === root.view
@@ -1612,8 +1607,8 @@ internal class UIKitOverlayPeer(
             return
         }
         ensureMounted(node, root)
-        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(surfaceStack, node.style)
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+        if (mask and BirchPropFlags.STYLE != 0) applyStyle(surfaceStack, node.style)
+        if (mask and BirchPropFlags.MODIFIER != 0) {
             node.applySizeConstraintsTo(surfaceStack)
             node.applyMarginsAndSafeArea(surfaceStack)
         }
@@ -1675,6 +1670,10 @@ private class UIKitLazySlotPeer : UIKitPeer() {
         stackMove(stack, from, to, count)
 }
 
+private const val UIKIT_SLOT_MEASURE_MASK: Int =
+    BirchPropFlags.MODIFIER or BirchPropFlags.LAYOUT or BirchPropFlags.TEXT or
+        BirchPropFlags.TEXT_STYLE or BirchPropFlags.IMAGE or BirchPropFlags.HOST_SPEC or BirchPropFlags.LAZY
+
 internal class UIKitLazySlotNode private constructor(
     private val slotPeer: UIKitLazySlotPeer,
     private val onContentChanged: () -> Unit,
@@ -1704,7 +1703,9 @@ internal class UIKitLazySlotNode private constructor(
     }
 
     override fun onChildUpdated(child: BirchNode, changedMask: Int) {
-        needsMeasure = true
+        if (changedMask and UIKIT_SLOT_MEASURE_MASK != 0) {
+            needsMeasure = true
+        }
         super.onChildUpdated(child, changedMask)
     }
 
@@ -1770,6 +1771,7 @@ internal class UIKitLazyListNode private constructor(
                 val raw = scrollView.contentOffset.useContents {
                     if (orientation == Orientation.Vertical) y.toFloat() else x.toFloat()
                 }
+                if (abs(raw - viewport.scrollOffset) < 0.5f) return
                 viewport.setScrollOffset(raw)
                 bindAndLayout()
             }
@@ -1825,7 +1827,6 @@ internal class UIKitLazyListNode private constructor(
 
     override fun onCommitted() {
         if (isDisposed) return
-        syncContainer(BirchPropFlags.ALL)
         configureViewport()
         ensureDriverBound()
         bindAndLayout()
@@ -1880,14 +1881,15 @@ internal class UIKitLazyListNode private constructor(
     }
 
     private fun syncContainer(changedMask: Int) {
-        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
-        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(scrollView, style)
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || mask == 0) return
+        if (mask and BirchPropFlags.STYLE != 0) applyStyle(scrollView, style)
+        if (mask and BirchPropFlags.MODIFIER != 0) {
             applySizeConstraintsTo(scrollView)
             applyScale(scrollView, this)
             syncInsets(scrollView.resolveIsRtl())
         }
-        if (changedMask and BirchPropFlags.LAZY != 0) {
+        if (mask and BirchPropFlags.LAZY != 0) {
             scrollView.alwaysBounceVertical = orientation == Orientation.Vertical
             scrollView.alwaysBounceHorizontal = orientation == Orientation.Horizontal
         }

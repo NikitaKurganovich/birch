@@ -52,6 +52,8 @@ import dev.babananick.birch.core.BirchPeer
 import dev.babananick.birch.core.BirchRootNode
 import dev.babananick.birch.core.WidgetFactory
 import dev.babananick.birch.core.devtools.DevOverlay
+import dev.babananick.birch.core.layout.BirchMeasurable
+import dev.babananick.birch.core.layout.LayoutSize
 import dev.babananick.birch.core.lazy.BirchLazyListNode
 import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.LazyRow
@@ -905,5 +907,99 @@ class BirchComposeInteropTest {
                 assertTrue(getTextLayoutResult(textLayouts))
             }
         assertEquals(ComposeFontWeight.Bold, textLayouts.single().layoutInput.style.fontWeight)
+    }
+
+    @Test
+    fun birchMeasurableAndCustomLayoutComputeIntrinsicsLazily() = runComposeUiTest {
+        var providerCalls = 0
+        val lazyMeasurable = BirchMeasurable(
+            node = null,
+            intrinsicSizeProvider = {
+                providerCalls++
+                LayoutSize(42f, 24f)
+            },
+            measureBlock = { error("not measured") },
+        )
+        assertEquals(0, providerCalls, "Provider must not run until intrinsicSize is queried")
+        assertEquals(42f, lazyMeasurable.intrinsicWidth)
+        assertEquals(24f, lazyMeasurable.intrinsicHeight)
+        assertEquals(1, providerCalls, "Provider result must be cached after first query")
+
+        // A LayoutPolicy wrapping a SubcomposeLayout child that never reads intrinsicSize
+        // must not trigger eager intrinsic queries on Compose children.
+        val nonIntrinsicPolicy = LayoutPolicy { measurables, constraints ->
+            val placeables = measurables.map { it.measure(constraints) }
+            val w = placeables.maxOfOrNull { it.width } ?: 0f
+            val h = placeables.maxOfOrNull { it.height } ?: 0f
+            layout(w, h) { placeables.forEach { it.place(0f, 0f) } }
+        }
+        setContent {
+            BirchView(modifier = ComposeModifier.composeWidth(200.composeDp).composeHeight(120.composeDp)) {
+                BirchLayout(
+                    modifier = BirchModifier.size(200.dp, 120.dp),
+                    measurePolicy = nonIntrinsicPolicy,
+                ) {
+                    ComposeView(modifier = BirchModifier.size(160.dp, 80.dp)) {
+                        BoxWithConstraints(ComposeModifier.fillMaxSize()) {
+                            MaterialText("LazyIntrinsicSafe")
+                        }
+                    }
+                }
+            }
+        }
+        onNodeWithText("LazyIntrinsicSafe").assertIsDisplayed()
+    }
+
+    @Test
+    fun birchBoxModifierMemoizesAcrossUnchangedRecompositionsAndSingleChildLayoutsAlignAccurately() = runComposeUiTest {
+        var tick by mutableStateOf(0)
+        val observedModifiers = mutableListOf<ComposeModifier>()
+        val fixedBirchMod = BirchModifier.size(120.dp, 60.dp).padding(8.dp)
+        val fixedStyle = style { background = SolidColor(BirchColor(0xFF112233u)) }
+
+        setContent {
+            @Suppress("UNUSED_VARIABLE")
+            val currentTick = tick
+            val resolvedComposeMod = birchBoxModifier(fixedBirchMod, fixedStyle)
+            observedModifiers += resolvedComposeMod
+
+            BirchView(modifier = ComposeModifier.composeWidth(200.composeDp).composeHeight(200.composeDp)) {
+                BirchBox(
+                    modifier = BirchModifier.size(120.dp, 80.dp),
+                    alignment = Alignment2D.BottomEnd,
+                ) {
+                    BirchBox(modifier = BirchModifier.size(40.dp, 20.dp)) {
+                        BirchText("SingleBox:$currentTick")
+                    }
+                }
+                BirchColumn(
+                    modifier = BirchModifier.size(120.dp, 80.dp),
+                    arrangement = Arrangement.Center,
+                    alignment = Alignment.End,
+                ) {
+                    BirchBox(modifier = BirchModifier.size(40.dp, 20.dp)) {
+                        BirchText("SingleCol:$currentTick")
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(1, observedModifiers.size)
+        onNodeWithText("SingleBox:0")
+            .assertLeftPositionInRootIsEqualTo(80.composeDp)
+            .assertTopPositionInRootIsEqualTo(60.composeDp)
+        onNodeWithText("SingleCol:0")
+            .assertLeftPositionInRootIsEqualTo(80.composeDp)
+            .assertTopPositionInRootIsEqualTo(110.composeDp)
+
+        tick = 1
+        waitForIdle()
+        assertTrue(observedModifiers.size >= 2)
+        assertTrue(
+            observedModifiers[0] === observedModifiers[1],
+            "birchBoxModifier must reuse the exact same ComposeModifier instance when inputs are unchanged",
+        )
+        onNodeWithText("SingleBox:1").assertIsDisplayed()
+        onNodeWithText("SingleCol:1").assertIsDisplayed()
     }
 }

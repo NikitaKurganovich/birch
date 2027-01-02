@@ -126,8 +126,10 @@ public class BirchHostContainerView : UIView(frame = cValue<CGRect> {}) {
     }
 
     public fun detachHosted() {
-        pinnedConstraints.forEach { it.active = false }
-        pinnedConstraints = emptyList()
+        if (pinnedConstraints.isNotEmpty()) {
+            NSLayoutConstraint.deactivateConstraints(pinnedConstraints)
+            pinnedConstraints = emptyList()
+        }
 
         val vc = hostedViewController
         if (vc != null) {
@@ -228,14 +230,11 @@ internal class UIKitHostPeer(
     private var mountedSlotView: UIView? = null
 
     private fun sync(node: BirchNode, changedMask: Int) {
-        if (isDisposed || changedMask == BirchPropFlags.CALLBACK) return
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (isDisposed || mask == 0) return
         ownerNode = node
-        if (changedMask and BirchPropFlags.STYLE != 0) applyStyle(container, node.style)
-        if (changedMask and BirchPropFlags.MODIFIER != 0) {
-            node.applySizeConstraintsTo(container)
-            applyScale(container, node)
-            node.applyMarginsAndSafeArea(container)
-        }
+        if (mask and BirchPropFlags.STYLE != 0) applyStyle(container, node.style)
+        if (mask and BirchPropFlags.MODIFIER != 0) node.applyCommonModifierTo(container)
 
         when (val currentSpec = node.spec) {
             is BirchNativeSlotSpec -> {

@@ -210,8 +210,9 @@ internal open class SwiftUIPeer(
             bridge.didCreate(swift)
             return
         }
-        if (changedMask == BirchPropFlags.CALLBACK) return
-        fillSnapshot(node, changedMask)
+        val mask = changedMask and BirchPropFlags.CALLBACK.inv()
+        if (mask == 0) return
+        fillSnapshot(node, mask)
         bridge.didUpdate(swift)
     }
 
@@ -606,6 +607,8 @@ internal class SwiftUILazyListNode private constructor(
     private var attachedState: LazyListState? = null
     private var scrollDriver: LazyScrollDriver? = null
     private var scrollTriggerCounter = 0
+    private var lastSyncedItemCount = -1
+    private var lastSyncedVersion = -1
 
     init {
         lazyPeer.bind(
@@ -664,6 +667,8 @@ internal class SwiftUILazyListNode private constructor(
             }
             swift.lazyItemCount = itemProvider.itemCount
             swift.lazyVersion = providerVersion
+            lastSyncedItemCount = itemProvider.itemCount
+            lastSyncedVersion = providerVersion
         }
         if (changedMask and BirchPropFlags.STYLE != 0) fillStyleInto(swift)
         if (changedMask and BirchPropFlags.MODIFIER != 0) fillModifierInto(swift)
@@ -671,7 +676,9 @@ internal class SwiftUILazyListNode private constructor(
 
     override fun onCommitted() {
         ensureDriverBound()
-        onUpdated(BirchPropFlags.ALL)
+        if (itemProvider.itemCount != lastSyncedItemCount || providerVersion != lastSyncedVersion) {
+            onUpdated(BirchPropFlags.LAZY)
+        }
     }
 
     private fun ensureDriverBound() {

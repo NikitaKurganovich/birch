@@ -149,7 +149,27 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
     var handleImage: UIImage?
     private var lastImageDataBase64 = ""
     private var lastImagePath = ""
-    public var children: [BirchNodeModel] = []
+    private var overlayChildCount = 0
+    private var lastOverlayActive = false
+    public var children: [BirchNodeModel] = [] {
+        didSet {
+            overlayChildCount = children.reduce(0) { $0 + ($1.isOverlayKind ? 1 : 0) }
+        }
+    }
+
+    var visibleChildren: [BirchNodeModel] {
+        overlayChildCount == 0 ? children : children.filter { !$0.isOverlayKind }
+    }
+
+    var hasAbsolutePadding: Bool {
+        absolutePaddingTop != 0 || absolutePaddingBottom != 0 ||
+            absolutePaddingLeft != 0 || absolutePaddingRight != 0
+    }
+
+    var hasAnyPadding: Bool {
+        hasAbsolutePadding || paddingTop != 0 || paddingBottom != 0 ||
+            paddingStart != 0 || paddingEnd != 0
+    }
 
     weak var bridge: BirchSwiftUIBridge?
     var onTap: (() -> Void)?
@@ -158,6 +178,10 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
 
     var isOverlayKind: Bool {
         kind == BirchKind.dialog || kind == BirchKind.bottomSheet || kind == BirchKind.popup
+    }
+
+    var isActiveOverlay: Bool {
+        isOverlayKind && (overlayPresented || overlayProgress > 0.001)
     }
 
     var overlayScrimColor: Color? { color(overlayScrimArgb) }
@@ -184,7 +208,11 @@ public final class BirchNodeModel: ObservableObject, Identifiable {
             objectWillChange.send()
         }
         if isOverlayKind {
-            bridge?.syncOverlays()
+            let nowActive = isActiveOverlay
+            if nowActive != lastOverlayActive {
+                lastOverlayActive = nowActive
+                bridge?.syncOverlays()
+            }
         }
     }
 
@@ -649,20 +677,27 @@ public struct BirchStackView: View {
 
     @ViewBuilder
     private var stackContent: some View {
-        let visibleChildren = model.children.filter { !$0.isOverlayKind }
+        let visibleChildren = model.visibleChildren
         let fillCross = model.crossAlignment == BirchCrossAlignment.fill
         let arr = model.arrangement
+        let needsInterItemSpacers = arr == BirchArrangement.spaceBetween ||
+            arr == BirchArrangement.spaceAround ||
+            arr == BirchArrangement.spaceEvenly
         if arr == BirchArrangement.end || arr == BirchArrangement.center ||
             arr == BirchArrangement.spaceAround || arr == BirchArrangement.spaceEvenly {
             Spacer(minLength: 0)
         }
-        ForEach(Array(visibleChildren.enumerated()), id: \.element.id) { index, child in
-            if index > 0 && (arr == BirchArrangement.spaceBetween ||
-                arr == BirchArrangement.spaceAround ||
-                arr == BirchArrangement.spaceEvenly) {
-                Spacer(minLength: 0)
+        if needsInterItemSpacers {
+            ForEach(Array(visibleChildren.enumerated()), id: \.element.id) { index, child in
+                if index > 0 {
+                    Spacer(minLength: 0)
+                }
+                BirchStackChildView(child: child, fillCross: fillCross, vertical: vertical)
             }
-            BirchStackChildView(child: child, fillCross: fillCross, vertical: vertical)
+        } else {
+            ForEach(visibleChildren) { child in
+                BirchStackChildView(child: child, fillCross: fillCross, vertical: vertical)
+            }
         }
         if arr == BirchArrangement.center ||
             arr == BirchArrangement.spaceAround ||
@@ -692,9 +727,8 @@ public struct BirchOverlayView: View {
     @ObservedObject var model: BirchNodeModel
 
     public var body: some View {
-        let visibleChildren = model.children.filter { !$0.isOverlayKind }
         ZStack(alignment: birch2DAlignment(model.boxAnchor)) {
-            ForEach(visibleChildren) { child in
+            ForEach(model.visibleChildren) { child in
                 BirchOverlayChildView(child: child)
             }
         }
@@ -1024,8 +1058,20 @@ extension View {
         }
     }
 
+    @ViewBuilder
     func birchPadding(_ model: BirchNodeModel) -> some View {
-        self.modifier(BirchPaddingModifier(model: model))
+        if !model.hasAnyPadding {
+            self
+        } else if !model.hasAbsolutePadding {
+            self.padding(EdgeInsets(
+                top: birchClampEdge(model.paddingTop),
+                leading: birchClampEdge(model.paddingStart),
+                bottom: birchClampEdge(model.paddingBottom),
+                trailing: birchClampEdge(model.paddingEnd)
+            ))
+        } else {
+            self.modifier(BirchPaddingModifier(model: model))
+        }
     }
 
     @ViewBuilder
@@ -1044,17 +1090,21 @@ extension View {
 
     @ViewBuilder
     func birchPaint(_ model: BirchNodeModel) -> some View {
-        let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
-        let painted = self
-            .background(model.backgroundColor ?? .clear, in: shape)
-        if model.borderWidth > 0 {
-            painted.overlay(
-                RoundedRectangle(cornerRadius: model.cornerRadius)
-                    .strokeBorder(model.borderColor ?? .clear, lineWidth: model.borderWidth)
-            )
-            .opacity(model.opacity)
+        if model.backgroundArgb < 0 && model.borderWidth <= 0 && model.opacity >= 1.0 {
+            self
         } else {
-            painted.opacity(model.opacity)
+            let shape = RoundedRectangle(cornerRadius: model.cornerRadius)
+            let painted = self
+                .background(model.backgroundColor ?? .clear, in: shape)
+            if model.borderWidth > 0 {
+                painted.overlay(
+                    RoundedRectangle(cornerRadius: model.cornerRadius)
+                        .strokeBorder(model.borderColor ?? .clear, lineWidth: model.borderWidth)
+                )
+                .opacity(model.opacity)
+            } else {
+                painted.opacity(model.opacity)
+            }
         }
     }
 
@@ -1068,21 +1118,21 @@ extension View {
     }
 }
 
+private func birchClampEdge(_ value: CGFloat) -> CGFloat {
+    min(value, CGFloat(Float.greatestFiniteMagnitude))
+}
+
 private struct BirchPaddingModifier: ViewModifier {
     @Environment(\.layoutDirection) private var layoutDirection
     let model: BirchNodeModel
 
-    private func edge(_ logical: CGFloat, _ physical: CGFloat) -> CGFloat {
-        min(logical + physical, CGFloat(Float.greatestFiniteMagnitude))
-    }
-
     func body(content: Content) -> some View {
         let rtl = layoutDirection == .rightToLeft
         return content.padding(EdgeInsets(
-            top: edge(model.paddingTop, model.absolutePaddingTop),
-            leading: edge(model.paddingStart, rtl ? model.absolutePaddingRight : model.absolutePaddingLeft),
-            bottom: edge(model.paddingBottom, model.absolutePaddingBottom),
-            trailing: edge(model.paddingEnd, rtl ? model.absolutePaddingLeft : model.absolutePaddingRight)
+            top: birchClampEdge(model.paddingTop + model.absolutePaddingTop),
+            leading: birchClampEdge(model.paddingStart + (rtl ? model.absolutePaddingRight : model.absolutePaddingLeft)),
+            bottom: birchClampEdge(model.paddingBottom + model.absolutePaddingBottom),
+            trailing: birchClampEdge(model.paddingEnd + (rtl ? model.absolutePaddingLeft : model.absolutePaddingRight))
         ))
     }
 }
@@ -1186,12 +1236,16 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         models[ObjectIdentifier(node)]
     }
 
+    private var hasAnyActiveOverlay: Bool {
+        overlayModelKeys.contains { models[$0]?.isActiveOverlay == true }
+    }
+
     public func didAttach(parent: SwiftUINode, child: SwiftUINode, index: Int32) {
         guard let p = models[ObjectIdentifier(parent)],
               let c = models[ObjectIdentifier(child)] else { return }
         p.objectWillChange.send()
         p.children.insert(c, at: min(Int(index), p.children.count))
-        if !overlayModelKeys.isEmpty { syncOverlays() }
+        if hasAnyActiveOverlay || !activeOverlays.isEmpty { syncOverlays() }
     }
 
     public func didRemoveChildren(parent: SwiftUINode, index: Int32, count: Int32) {
@@ -1203,7 +1257,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         // Compose may detach a subtree temporarily for movable content and attach the
         // same Swift model instances again during late apply. Permanent disposal arrives
         // through didDispose; only that callback purges the model registry.
-        if !overlayModelKeys.isEmpty || !activeOverlays.isEmpty { syncOverlays() }
+        if hasAnyActiveOverlay || !activeOverlays.isEmpty { syncOverlays() }
     }
 
     public func didMoveChildren(parent: SwiftUINode, from: Int32, to: Int32, count: Int32) {
@@ -1217,7 +1271,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
         for (offset, m) in moving.enumerated() {
             p.children.insert(m, at: min(target + offset, p.children.count))
         }
-        if !overlayModelKeys.isEmpty { syncOverlays() }
+        if hasAnyActiveOverlay || !activeOverlays.isEmpty { syncOverlays() }
     }
 
     public func didUpdate(node: SwiftUINode) {
@@ -1226,7 +1280,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
 
     public func didDispose(node: SwiftUINode) {
         let key = ObjectIdentifier(node)
-        let hadOverlays = !overlayModelKeys.isEmpty || !activeOverlays.isEmpty
+        let hadActiveOverlays = !activeOverlays.isEmpty || hasAnyActiveOverlay
         if let removed = models.removeValue(forKey: key) {
             overlayModelKeys.remove(key)
             removed.cancelPendingImageDecode()
@@ -1235,11 +1289,14 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
                 rootModel = nil
             }
         }
-        if hadOverlays { syncOverlays() }
+        if hadActiveOverlays { syncOverlays() }
     }
 
     func syncOverlays() {
-        if overlayModelKeys.isEmpty && activeOverlays.isEmpty { return }
+        if !hasAnyActiveOverlay {
+            if !activeOverlays.isEmpty { activeOverlays = [] }
+            return
+        }
         var collected: [BirchNodeModel] = []
         if let root = rootModel {
             collectActiveOverlays(in: root, into: &collected)
@@ -1253,7 +1310,7 @@ public final class BirchSwiftUIBridge: NSObject, ObservableObject, SwiftUIBridge
 
     private func collectActiveOverlays(in node: BirchNodeModel, into output: inout [BirchNodeModel]) {
         for child in node.children {
-            if child.isOverlayKind && (child.overlayPresented || child.overlayProgress > 0.001) {
+            if child.isActiveOverlay {
                 output.append(child)
             }
             collectActiveOverlays(in: child, into: &output)

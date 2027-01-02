@@ -79,6 +79,9 @@ internal expect fun FontSource.toComposeFontFamily(): androidx.compose.ui.text.f
 internal fun TextStyle.toComposeTextStyle(
     colorOverride: ComposeColor? = null,
 ): androidx.compose.ui.text.TextStyle {
+    if (this == TextStyle.Default && (colorOverride == null || colorOverride == ComposeColor.Unspecified)) {
+        return androidx.compose.ui.text.TextStyle.Default
+    }
     val lineSize: TextUnit =
         if (fontSize.isSpecified) fontSize.value.sp else TextUnit.Unspecified
     val lineHeightValue: TextUnit =
@@ -255,13 +258,17 @@ internal fun birchBoxModifier(
     extraBeforeInset: ComposeModifier = ComposeModifier,
 ): ComposeModifier {
     val resolved = rememberResolvedModifier(modifier)
-    return ComposeModifier
-        .birchChildLayoutData(resolved, isForeignHost = isForeignHost)
-        .then(visualLayer(resolved, style))
-        .then(resolved.toComposeSizeModifier())
-        .then(style.paintModifier())
-        .then(extraBeforeInset)
-        .then(resolved.toComposeInsetModifier())
+    val base = remember(resolved, style, isForeignHost, extraBeforeInset) {
+        var m: ComposeModifier = ComposeModifier
+            .birchChildLayoutData(resolved, isForeignHost = isForeignHost)
+            .then(visualLayer(resolved, style))
+            .then(resolved.toComposeSizeModifier())
+            .then(style.paintModifier())
+            .then(extraBeforeInset)
+        resolved.contentPaddingOrNull()?.let { m = m.padding(it) }
+        m
+    }
+    return if (resolved.safeArea.isAny) base.withSafeArea(resolved.safeArea) else base
 }
 
 internal fun Alignment.toComposeHorizontalAlignment(): androidx.compose.ui.Alignment.Horizontal =

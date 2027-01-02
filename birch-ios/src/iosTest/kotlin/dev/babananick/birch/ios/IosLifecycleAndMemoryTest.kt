@@ -20,12 +20,16 @@ import dev.babananick.birch.core.lazy.LazyColumn
 import dev.babananick.birch.core.lazy.items
 import dev.babananick.birch.core.style.BirchTheme
 import dev.babananick.birch.core.style.DeviceTheme
+import dev.babananick.birch.core.ui.Alignment2D
 import dev.babananick.birch.core.ui.Modifier
 import dev.babananick.birch.core.ui.absolutePadding
 import dev.babananick.birch.core.ui.dp
+import dev.babananick.birch.core.ui.grow
 import dev.babananick.birch.core.ui.padding
+import dev.babananick.birch.core.ui.scale
 import dev.babananick.birch.core.ui.size
 import dev.babananick.birch.core.widgets.BasicDialog
+import dev.babananick.birch.core.widgets.Box
 import dev.babananick.birch.core.widgets.Button
 import dev.babananick.birch.core.widgets.Column
 import dev.babananick.birch.core.widgets.Host
@@ -86,6 +90,7 @@ private class RecordingSwiftUIBridge : SwiftUIBridge {
     val container = UIView(frame = cValue<CGRect> {})
     val ops = mutableListOf<String>()
     val createdNodes = mutableSetOf<SwiftUINode>()
+    val updatedNodes = mutableListOf<SwiftUINode>()
     val disposedNodes = mutableSetOf<SwiftUINode>()
 
     override fun rootContainerView(): UIView = container
@@ -100,7 +105,10 @@ private class RecordingSwiftUIBridge : SwiftUIBridge {
     }
     override fun didRemoveChildren(parent: SwiftUINode, index: Int, count: Int) { ops += "remove@$index:$count" }
     override fun didMoveChildren(parent: SwiftUINode, from: Int, to: Int, count: Int) { ops += "move@$from>$to:$count" }
-    override fun didUpdate(node: SwiftUINode) { ops += "update" }
+    override fun didUpdate(node: SwiftUINode) {
+        updatedNodes += node
+        ops += "update"
+    }
     override fun didDispose(node: SwiftUINode) {
         disposedNodes += node
         ops += "dispose"
@@ -305,6 +313,53 @@ class UIKitRendererContractTest : RendererContractTest() {
         }
         harness.afterDisposeVerify()
     }
+
+    @Test
+    fun uikitBoxPeerKeepsConstraintsStableOnPaddingOrScaleOnlyUpdate() {
+        val factory = TrackingIosWidgetFactory(UIKitWidgetFactory(UIKitSlotRegistry()))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { (it.peer as UIKitControlPeer).simulateTap() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var pad by mutableStateOf(4)
+        var scaleVal by mutableStateOf(1f)
+        var growChild by mutableStateOf(false)
+        try {
+            harness.setContent {
+                Box(modifier = Modifier.size(200.dp, 200.dp), alignment = Alignment2D.Center) {
+                    val base = if (growChild) Modifier.grow(1f) else Modifier
+                    Text("Hi", modifier = base.padding(pad.dp).scale(scaleVal))
+                }
+            }
+            val boxView = harness.root.childAt(0).uiKitView
+            val initialConstraints = boxView.constraints.toList()
+            assertTrue(initialConstraints.isNotEmpty())
+
+            // Changing only padding and scale must reuse the existing placement constraints.
+            pad = 12
+            scaleVal = 1.5f
+            harness.pump()
+            val afterPadScale = boxView.constraints.toList()
+            assertEquals(initialConstraints.size, afterPadScale.size)
+            assertTrue(
+                initialConstraints.all { prev -> afterPadScale.any { it === prev } },
+                "Expected Box placement constraints to stay intact on padding/scale-only child update",
+            )
+
+            // Switching child to grow(1f) must rebuild placement constraints to fill all 4 edges.
+            growChild = true
+            harness.pump()
+            val afterGrow = boxView.constraints.toList()
+            assertEquals(initialConstraints.size + 2, afterGrow.size)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
 }
 
 class SwiftUiBridgeContractTest : RendererContractTest() {
@@ -391,6 +446,68 @@ class SwiftUiBridgeContractTest : RendererContractTest() {
             assertTrue(dismissed)
             harness.pump()
             assertTrue(dialogSwift in bridge.disposedNodes)
+        } finally {
+            harness.dispose()
+        }
+        harness.afterDisposeVerify()
+    }
+
+    @Test
+    fun swiftUiLazyListAndCallbackOnlyUpdatesAvoidSpuriousBridgeUpdates() {
+        val bridge = RecordingSwiftUIBridge()
+        val factory = TrackingIosWidgetFactory(SwiftUIKitWidgetFactory(bridge))
+        val harness = StandaloneRendererHarness(
+            factory = factory,
+            onClickButton = { it.swiftNode.performClick() },
+            nodeDisposedState = ::iosNodeDisposed,
+            extraDisposeNode = ::iosDisposeExtra,
+            onDisposeRoot = ::iosDisposeRoot,
+            afterDisposeHook = { factory.verifyAllDisposed() },
+        )
+        var count by mutableStateOf(0)
+        var itemCount by mutableStateOf(5)
+        var tappedWith = -1
+        try {
+            harness.setContent {
+                Column {
+                    Text("Counter $count")
+                    Button(onClick = { tappedWith = count }) {
+                        Text("Tap")
+                    }
+                    LazyColumn(modifier = Modifier.size(200.dp, 120.dp)) {
+                        items(itemCount, key = { it }) { idx -> Text("Row $idx") }
+                    }
+                }
+            }
+            val col = harness.root.childAt(0)
+            val buttonSwift = col.childAt(1).swiftNode
+            val lazyNode = col.childAt(2) as BirchLazyListNode
+            val lazySwift = lazyNode.swiftNode
+
+            bridge.updatedNodes.clear()
+            count = 1
+            harness.pump()
+            lazyNode.onCommitted()
+            assertFalse(
+                lazySwift in bridge.updatedNodes,
+                "Unchanged LazyList must not emit spurious didUpdate on parent recomposition or commit",
+            )
+            assertFalse(
+                buttonSwift in bridge.updatedNodes,
+                "Callback-only Button recomposition must not emit bridge didUpdate",
+            )
+            buttonSwift.performClick()
+            assertEquals(1, tappedWith, "Updated click closure must fire even without bridge didUpdate")
+
+            bridge.updatedNodes.clear()
+            itemCount = 6
+            harness.pump()
+            assertEquals(
+                1,
+                bridge.updatedNodes.count { it === lazySwift },
+                "Item count change must emit exactly one LazyList didUpdate (no duplicate onCommitted update)",
+            )
+            assertEquals(6, lazySwift.lazyItemCount)
         } finally {
             harness.dispose()
         }
